@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import pathlib, sys
+import pathlib, re, sys
 root = pathlib.Path(__file__).resolve().parent.parent
 errors = []
 main = (root/"app/src/main/java/com/mrm/server/MainActivity.kt").read_text()
@@ -24,6 +24,29 @@ if "PersianFormat.latency" not in main:
     errors.append("latency must go through PersianFormat.latency")
 if "LinearProgressIndicator(" in main:
     errors.append("use the RTL-correct custom ResourceBar, not LinearProgressIndicator")
+# Home/servers defects fixed 2026-12-21 from the on-phone screenshot:
+# title must clear the status bar, no duplicate add or disabled quick
+# actions on the servers screen, white text on violet buttons, and the
+# dock must not duplicate the server list with a separate home item.
+if "statusBarsPadding()" not in main:
+    errors.append("root content must apply statusBarsPadding() so titles clear the status bar")
+if "Screen.HOME" in main or "Icons.Default.Home" in main:
+    errors.append("duplicate home destination in dock; servers is the home screen")
+dock = main.split("private fun HorizontalDock", 1)[1].split("private fun GlassCard", 1)[0]
+dock_labels = re.findall(r'Triple\(Screen\.\w+, Icons\.Default\.\w+, "([^"]+)"\)', dock)
+if dock_labels != ["سرورها", "پنل‌ها", "تانل‌ها", "ترمینال", "تنظیمات"]:
+    errors.append(f"dock must be servers/panels/tunnels/terminal/settings only, got {dock_labels}")
+servers_screen = main.split("private fun ServersScreen", 1)[1].split("private fun EmptyServersCard", 1)[0]
+for banned in ("QuickAction", "سرور تازه", "به‌زودی"):
+    if banned in servers_screen:
+        errors.append(f"servers screen must not contain duplicate/disabled action: {banned}")
+if "contentAlignment = Alignment.Center" not in servers_screen:
+    errors.append("empty state must be centred instead of leaving a blank lower half")
+empty_card = main.split("private fun EmptyServersCard", 1)[1].split("private fun EmptyServersScreen", 1)[0]
+if "height(72.dp)" not in empty_card or "height(104.dp)" in empty_card:
+    errors.append("empty-state card must stay compact (72dp orb area)")
+if "contentColor = Color.White" not in empty_card or 'Text("افزودن سرور", color = Color.White' not in empty_card:
+    errors.append("add-server button text must be explicitly white")
 manifest = (root/"app/src/main/AndroidManifest.xml").read_text()
 if 'android:allowBackup="false"' not in manifest:
     errors.append("allowBackup must be false")

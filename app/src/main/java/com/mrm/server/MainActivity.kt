@@ -45,7 +45,7 @@ private val NeonBlue = Color(0xFF38BDF8)
 private val Glass = Color(0x33FFFFFF)
 private val GlassBorder = Color(0x55C4B5FD)
 
-enum class Screen { HOME, ADD, DETAIL, TERMINAL, PANELS, TUNNELS, SETTINGS }
+enum class Screen { SERVERS, ADD, DETAIL, TERMINAL, PANELS, TUNNELS, SETTINGS }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -63,7 +63,7 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun MrmServerApp(vault: CredentialVault) {
-    var screen by remember { mutableStateOf(Screen.HOME) }
+    var screen by remember { mutableStateOf(Screen.SERVERS) }
     // Honest start: no sample servers or invented health data. The list only
     // contains servers the user actually added in this session (persistence
     // is a later stage), and unknown metrics stay labelled as unchecked.
@@ -72,10 +72,11 @@ fun MrmServerApp(vault: CredentialVault) {
 
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF1B0B3B), DeepPurple, Color(0xFF070313))))) {
         CosmicBackground()
-        Column(Modifier.fillMaxSize()) {
+        // Keep every screen title below the phone status bar.
+        Column(Modifier.fillMaxSize().statusBarsPadding()) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when (screen) {
-                    Screen.HOME -> HomeScreen(servers, onAdd = { screen = Screen.ADD }) {
+                    Screen.SERVERS -> ServersScreen(servers, onAdd = { screen = Screen.ADD }) {
                         selected = it; screen = Screen.DETAIL
                     }
                     Screen.ADD -> AddServerScreen(vault) { profile ->
@@ -110,9 +111,10 @@ private fun CosmicBackground() {
 
 @Composable
 private fun HorizontalDock(current: Screen, onSelect: (Screen) -> Unit) {
+    // One destination per job: the server list is the home screen, so a
+    // separate «خانه» item would only duplicate «سرورها».
     val items = listOf(
-        Triple(Screen.HOME, Icons.Default.Home, "خانه"),
-        Triple(Screen.DETAIL, Icons.Default.Storage, "سرورها"),
+        Triple(Screen.SERVERS, Icons.Default.Storage, "سرورها"),
         Triple(Screen.PANELS, Icons.Default.Dashboard, "پنل‌ها"),
         Triple(Screen.TUNNELS, Icons.Default.Hub, "تانل‌ها"),
         Triple(Screen.TERMINAL, Icons.Default.Terminal, "ترمینال"),
@@ -127,7 +129,8 @@ private fun HorizontalDock(current: Screen, onSelect: (Screen) -> Unit) {
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         items.forEach { (screen, icon, label) ->
-            val active = current == screen || (screen == Screen.DETAIL && current == Screen.ADD)
+            val active = current == screen ||
+                (screen == Screen.SERVERS && (current == Screen.ADD || current == Screen.DETAIL))
             Column(
                 Modifier.weight(1f).clip(RoundedCornerShape(24.dp))
                     .background(if (active) Color.White else Color.Transparent)
@@ -156,42 +159,60 @@ private fun GlassCard(
 }
 
 @Composable
-private fun HomeScreen(servers: List<ServerProfile>, onAdd: () -> Unit, onOpen: (ServerProfile) -> Unit) {
-    LazyColumn(
-        Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 12.dp),
+private fun ServersScreen(servers: List<ServerProfile>, onAdd: () -> Unit, onOpen: (ServerProfile) -> Unit) {
+    Column(
+        Modifier.fillMaxSize().padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        item {
-            Text("سرورها", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-        }
-        if (servers.isEmpty()) {
-            item { EmptyServersCard(onAdd) }
-        }
-        item {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                QuickAction(Icons.Default.Add, "سرور تازه", Modifier.weight(1f), onClick = onAdd)
-                QuickAction(Icons.Default.Update, "آپدیت", Modifier.weight(1f), enabled = false) {}
-                QuickAction(Icons.Default.Speed, "اپتیمایز", Modifier.weight(1f), enabled = false) {}
-                QuickAction(Icons.Default.Backup, "بکاپ", Modifier.weight(1f), enabled = false) {}
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "سرورها",
+                color = Color.White,
+                fontSize = 24.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f)
+            )
+            // The empty state already has the one add button; only show
+            // this compact add action once the list has servers.
+            if (servers.isNotEmpty()) {
+                IconButton(
+                    onClick = onAdd,
+                    modifier = Modifier.size(44.dp).clip(CircleShape).background(Violet)
+                ) {
+                    Icon(Icons.Default.Add, "افزودن سرور", tint = Color.White)
+                }
             }
         }
-        items(servers, key = { it.id }) { server ->
-            GlassCard(Modifier.fillMaxWidth().clickable { onOpen(server) }, contentPadding = 12) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    StatusDot(server.status)
-                    Spacer(Modifier.width(8.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(server.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                        Text(server.panel ?: "پنل بررسی نشده", color = Color(0xFFC4B5FD), fontSize = 11.sp)
+        if (servers.isEmpty()) {
+            // Centre the one useful card instead of leaving the lower half
+            // of the screen as a single blank block.
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                EmptyServersCard(onAdd)
+            }
+        } else {
+            LazyColumn(
+                Modifier.weight(1f).fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items(servers, key = { it.id }) { server ->
+                    GlassCard(Modifier.fillMaxWidth().clickable { onOpen(server) }, contentPadding = 12) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            StatusDot(server.status)
+                            Spacer(Modifier.width(8.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(server.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                                Text(server.panel ?: "پنل بررسی نشده", color = Color(0xFFC4B5FD), fontSize = 11.sp)
+                            }
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(PersianFormat.latency(server.latencyMs), color = Color.White, fontSize = 12.sp)
+                                Text(server.lastCheckedLabel, color = Color(0xFFA5B4FC), fontSize = 11.sp)
+                            }
+                        }
+                        if (server.diskPercent != null) {
+                            Spacer(Modifier.height(8.dp))
+                            ResourceBar("دیسک", server.diskPercent)
+                        }
                     }
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text(PersianFormat.latency(server.latencyMs), color = Color.White, fontSize = 12.sp)
-                        Text(server.lastCheckedLabel, color = Color(0xFFA5B4FC), fontSize = 11.sp)
-                    }
-                }
-                if (server.diskPercent != null) {
-                    Spacer(Modifier.height(8.dp))
-                    ResourceBar("دیسک", server.diskPercent)
                 }
             }
         }
@@ -200,32 +221,35 @@ private fun HomeScreen(servers: List<ServerProfile>, onAdd: () -> Unit, onOpen: 
 
 @Composable
 private fun EmptyServersCard(onAdd: () -> Unit) {
-    GlassCard(Modifier.fillMaxWidth(), contentPadding = 16) {
-        Box(Modifier.fillMaxWidth().height(104.dp), contentAlignment = Alignment.Center) {
-            Canvas(Modifier.size(96.dp)) {
+    GlassCard(Modifier.fillMaxWidth(), contentPadding = 14) {
+        Box(Modifier.fillMaxWidth().height(72.dp), contentAlignment = Alignment.Center) {
+            Canvas(Modifier.size(64.dp)) {
                 listOf(.48f, .35f).forEachIndexed { i, r ->
                     drawCircle(Color(0xFFA78BFA).copy(alpha = .3f + i * .25f), radius = size.minDimension * r, style = Stroke(3f))
                 }
                 drawCircle(Brush.radialGradient(listOf(Color.White, Violet, Color(0xFF2E1065))), radius = size.minDimension * .15f)
             }
         }
-        Text("اولین سرورت را اضافه کن", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+        Text("اولین سرورت را اضافه کن", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
         Text(
-            "نشانی و رمز سرور را بده؛ اتصال را همان‌جا تست می‌کنیم. تا وقتی سروری اضافه نکنی، هیچ عدد یا وضعیتی نمایش داده نمی‌شود.",
+            "نشانی و رمز سرور را بده؛ اتصال را همان‌جا تست می‌کنیم.",
             color = Color(0xFFDDD6FE), fontSize = 13.sp
         )
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
         Button(
             onClick = onAdd,
             modifier = Modifier.fillMaxWidth().height(48.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = Violet)
-        ) { Text("افزودن سرور", fontWeight = FontWeight.Bold) }
+            colors = ButtonDefaults.buttonColors(containerColor = Violet, contentColor = Color.White)
+        ) { Text("افزودن سرور", color = Color.White, fontWeight = FontWeight.Bold) }
     }
 }
 
 @Composable
 private fun EmptyServersScreen(onAdd: () -> Unit) {
-    Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(
+        Modifier.fillMaxSize().padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
         Text("سرورها", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
         EmptyServersCard(onAdd)
     }
@@ -377,8 +401,8 @@ private fun AddServerScreen(vault: CredentialVault, onSaved: (ServerProfile) -> 
                 }
             },
             modifier = Modifier.fillMaxWidth().height(56.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = Violet)
-        ) { Text("اتصال و شناسایی خودکار", fontSize = 16.sp, fontWeight = FontWeight.Bold) }
+            colors = ButtonDefaults.buttonColors(containerColor = Violet, contentColor = Color.White)
+        ) { Text("اتصال و شناسایی خودکار", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold) }
         Text("رمز فقط رمزگذاری‌شده روی همین گوشی می‌ماند.", color = Color(0xFFA5B4FC), fontSize = 12.sp)
     }
 }
@@ -443,8 +467,18 @@ private fun ServerDetailScreen(server: ServerProfile, onTerminal: () -> Unit) {
             QuickAction(Icons.Default.Backup, "بکاپ", Modifier.weight(1f), enabled = false) {}
             QuickAction(Icons.Default.Terminal, "ترمینال", Modifier.weight(1f), onClick = onTerminal)
         }
-        Button(onClick = {}, enabled = false, modifier = Modifier.fillMaxWidth().height(52.dp), colors = ButtonDefaults.buttonColors(containerColor = Violet)) {
-            Text("نصب پنل تازه (به‌زودی)", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+        Button(
+            onClick = {},
+            enabled = false,
+            modifier = Modifier.fillMaxWidth().height(52.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = Violet,
+                contentColor = Color.White,
+                disabledContainerColor = Violet.copy(alpha = .55f),
+                disabledContentColor = Color.White.copy(alpha = .75f)
+            )
+        ) {
+            Text("نصب پنل تازه (به‌زودی)", color = Color.White.copy(alpha = .75f), fontWeight = FontWeight.Bold, fontSize = 15.sp)
         }
     }
 }
