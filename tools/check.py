@@ -3,10 +3,10 @@ import pathlib, sys
 root = pathlib.Path(__file__).resolve().parent.parent
 errors = []
 main = (root/"app/src/main/java/com/mrm/server/MainActivity.kt").read_text()
-if "BottomNavigation" in main or "NavigationBar" in main:
-    errors.append("bottom navigation found; approved design is vertical dock only")
-if "VerticalDock" not in main:
-    errors.append("vertical dock missing")
+if "VerticalDock" in main:
+    errors.append("vertical dock found; user direction is horizontal bottom dock only")
+if "HorizontalDock" not in main:
+    errors.append("horizontal bottom dock missing")
 manifest = (root/"app/src/main/AndroidManifest.xml").read_text()
 if 'android:allowBackup="false"' not in manifest:
     errors.append("allowBackup must be false")

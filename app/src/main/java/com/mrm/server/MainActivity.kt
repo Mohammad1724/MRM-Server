@@ -78,10 +78,8 @@ fun MrmServerApp(vault: CredentialVault) {
 
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF1B0B3B), DeepPurple, Color(0xFF070313))))) {
         CosmicBackground()
-        Row(Modifier.fillMaxSize()) {
-            // Approved design: vertical glass dock ONLY, no bottom navigation.
-            VerticalDock(screen, compact = screen == Screen.TERMINAL) { screen = it }
-            Box(Modifier.weight(1f).fillMaxHeight()) {
+        Column(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f).fillMaxWidth()) {
                 when (screen) {
                     Screen.HOME -> HomeScreen(servers, onAdd = { screen = Screen.ADD }) {
                         selected = it; screen = Screen.DETAIL
@@ -96,6 +94,8 @@ fun MrmServerApp(vault: CredentialVault) {
                     Screen.SETTINGS -> PlaceholderScreen("تنظیمات", "قفل اثر انگشت، بکاپ رمزگذاری‌شده و هشدارها.")
                 }
             }
+            // User direction: horizontal bottom glass dock ONLY.
+            HorizontalDock(screen) { screen = it }
         }
     }
 }
@@ -113,35 +113,36 @@ private fun CosmicBackground() {
 }
 
 @Composable
-private fun VerticalDock(current: Screen, compact: Boolean, onSelect: (Screen) -> Unit) {
+private fun HorizontalDock(current: Screen, onSelect: (Screen) -> Unit) {
     val items = listOf(
-        Screen.HOME to Icons.Default.Home,
-        Screen.DETAIL to Icons.Default.Storage,
-        Screen.PANELS to Icons.Default.Dashboard,
-        Screen.TUNNELS to Icons.Default.Hub,
-        Screen.TERMINAL to Icons.Default.Terminal,
-        Screen.SETTINGS to Icons.Default.Settings
+        Triple(Screen.HOME, Icons.Default.Home, "خانه"),
+        Triple(Screen.DETAIL, Icons.Default.Storage, "سرورها"),
+        Triple(Screen.PANELS, Icons.Default.Dashboard, "پنل‌ها"),
+        Triple(Screen.TUNNELS, Icons.Default.Hub, "تانل‌ها"),
+        Triple(Screen.TERMINAL, Icons.Default.Terminal, "ترمینال"),
+        Triple(Screen.SETTINGS, Icons.Default.Settings, "تنظیمات")
     )
-    Column(
-        Modifier.padding(10.dp).width(if (compact) 52.dp else 62.dp).fillMaxHeight()
-            .clip(RoundedCornerShape(32.dp)).background(Glass).border(1.dp, GlassBorder, RoundedCornerShape(32.dp))
-            .padding(vertical = 14.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+    Row(
+        Modifier.padding(horizontal = 14.dp, vertical = 10.dp).fillMaxWidth()
+            .clip(RoundedCornerShape(32.dp)).background(Glass)
+            .border(1.dp, GlassBorder, RoundedCornerShape(32.dp))
+            .padding(horizontal = 8.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Icon(Icons.Default.AutoAwesome, null, tint = Color.White)
-        items.forEach { (screen, icon) ->
+        items.forEach { (screen, icon, label) ->
             val active = current == screen || (screen == Screen.DETAIL && current == Screen.ADD)
-            Box(
-                Modifier.size(44.dp).clip(CircleShape)
+            Column(
+                Modifier.weight(1f).clip(RoundedCornerShape(24.dp))
                     .background(if (active) Color.White else Color.Transparent)
-                    .clickable { onSelect(screen) },
-                contentAlignment = Alignment.Center
-            ) { Icon(icon, screen.name, tint = if (active) Violet else Color.White) }
-        }
-        Spacer(Modifier.weight(1f))
-        Box(Modifier.size(40.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Violet, NeonBlue))), contentAlignment = Alignment.Center) {
-            Text("م", color = Color.White, fontWeight = FontWeight.Bold)
+                    .clickable { onSelect(screen) }
+                    .padding(vertical = 7.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Icon(icon, label, tint = if (active) Violet else Color.White, modifier = Modifier.size(22.dp))
+                Text(label, color = if (active) Violet else Color.White, fontSize = 10.sp, fontWeight = if (active) FontWeight.Bold else FontWeight.Normal)
+            }
         }
     }
 }
