@@ -2,6 +2,9 @@ package com.mrm.server.ssh
 
 import com.mrm.server.model.ProxyType
 import com.mrm.server.model.ServerProfile
+import com.mrm.server.model.ServerStats
+import com.mrm.server.model.ServerStatsParser
+import com.mrm.server.model.ServerStatsProbe
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.jcraft.jsch.ChannelExec
@@ -17,6 +20,25 @@ data class SshResult(val exitCode: Int, val stdout: String, val stderr: String)
 interface SshClient {
  suspend fun testConnection(profile: ServerProfile, password: String): Result<String>
  suspend fun exec(profile: ServerProfile, password: String, command: String): Result<SshResult>
+
+ /**
+  * Log in once and collect the read-only stats snapshot. Latency is the
+  * measured SSH round trip for that exec, minus the probe's own CPU
+  * sampling sleep, so the number stays honest.
+  */
+ suspend fun fetchStats(profile: ServerProfile, password: String): Result<ServerStats> {
+  val started = System.nanoTime()
+  return exec(profile, password, ServerStatsProbe.command).mapCatching { result ->
+   val elapsedMs = (System.nanoTime() - started) / 1_000_000
+   val latency = (elapsedMs - ServerStatsProbe.CPU_SAMPLE_MS).coerceAtLeast(0).toInt()
+   val stats = ServerStatsParser.parse(result.stdout, latency)
+   // A login that produced no recognisable output is not a success.
+   check(stats.osName != null || stats.uptimeSeconds != null || stats.cpuPercent != null) {
+    "سرور پاسخ داد ولی آمار قابل خواندن نبود"
+   }
+   stats
+  }
+ }
 }
 
 /**
@@ -55,7 +77,11 @@ class JschSshClient : SshClient {
      val out = ByteArrayOutputStream(); val err = ByteArrayOutputStream()
      channel.outputStream = out; channel.setErrStream(err)
      channel.connect(15_000)
-     while (!channel.isClosed) Thread.sleep(50)
+     val deadline = System.currentTimeMillis() + 30_000
+     while (!channel.isClosed) {
+      check(System.currentTimeMillis() < deadline) { "پاسخ سرور بیش از حد طول کشید" }
+      Thread.sleep(50)
+     }
      SshResult(channel.exitStatus, out.toString("UTF-8"), err.toString("UTF-8"))
     } finally { session.disconnect() }
    }

@@ -64,6 +64,26 @@ if "if (useProxy)" not in add_screen or "نشانی پروکسی" not in add_scr
     errors.append("proxy fields must appear when the proxy switch is enabled")
 if "screen != Screen.ADD && !imeVisible" not in main:
     errors.append("dock must hide on the add-server form and while keyboard is open")
+# Real stats (2026-12-21): after SSH login the dashboard must show measured
+# CPU/RAM/disk/latency/uptime/OS + panel detection, with refresh, and no
+# coming-soon action clutter until those actions are implemented.
+if "به‌زودی" in main:
+    errors.append("coming-soon clutter must stay removed until implemented")
+detail = main.split("private fun ServerDetailScreen", 1)[1].split("private fun TerminalScreen", 1)[0]
+for required in ("fetchStats", "تازه‌سازی آمار", "آپتایم", "سیستم‌عامل", "panelLabel"):
+    if required not in detail and required not in main:
+        errors.append(f"server detail missing real-stats element: {required}")
+for banned in ("QuickAction", "نصب پنل تازه", "سرویس‌ها"):
+    if banned in detail:
+        errors.append(f"server detail must not contain unimplemented clutter: {banned}")
+stats_src = (root/"app/src/main/java/com/mrm/server/model/ServerStats.kt").read_text()
+for required in ("/proc/stat", "/proc/meminfo", "/proc/uptime", "os-release",
+                 "PasarGuard", "Marzban", "3x-ui", "panel_checked"):
+    if required not in stats_src:
+        errors.append(f"stats probe missing: {required}")
+for banned in ("pgrep", "systemctl restart", "rm -", "sed -i"):
+    if banned in stats_src:
+        errors.append(f"stats probe must stay read-only / false-positive-free: {banned}")
 manifest = (root/"app/src/main/AndroidManifest.xml").read_text()
 if 'android:allowBackup="false"' not in manifest:
     errors.append("allowBackup must be false")

@@ -26,8 +26,42 @@ data class ServerProfile(
  val diskPercent: Int? = null,
  val latencyMs: Int? = null,
  val panel: String? = null,
+ val panelChecked: Boolean = false,
+ val osName: String? = null,
+ val kernel: String? = null,
+ val uptimeSeconds: Long? = null,
+ val cpuCores: Int? = null,
+ val loadAverage: Double? = null,
+ val ramUsedKb: Long? = null,
+ val ramTotalKb: Long? = null,
+ val diskUsedKb: Long? = null,
+ val diskTotalKb: Long? = null,
  val lastCheckedLabel: String = "بررسی نشده"
-)
+) {
+ /** Merge a fresh SSH snapshot; unknown fields never erase known ones. */
+ fun withStats(stats: ServerStats, checkedLabel: String): ServerProfile = copy(
+  status = ServerStatus.ONLINE,
+  cpuPercent = stats.cpuPercent ?: cpuPercent,
+  ramPercent = stats.ramPercent ?: ramPercent,
+  diskPercent = stats.diskPercent ?: diskPercent,
+  latencyMs = stats.latencyMs ?: latencyMs,
+  panel = if (stats.panelChecked) stats.panel else panel,
+  panelChecked = panelChecked || stats.panelChecked,
+  osName = stats.osName ?: osName,
+  kernel = stats.kernel ?: kernel,
+  uptimeSeconds = stats.uptimeSeconds ?: uptimeSeconds,
+  cpuCores = stats.cpuCores ?: cpuCores,
+  loadAverage = stats.loadAverage ?: loadAverage,
+  ramUsedKb = stats.ramUsedKb ?: ramUsedKb,
+  ramTotalKb = stats.ramTotalKb ?: ramTotalKb,
+  diskUsedKb = stats.diskUsedKb ?: diskUsedKb,
+  diskTotalKb = stats.diskTotalKb ?: diskTotalKb,
+  lastCheckedLabel = checkedLabel
+ )
+
+ val panelLabel: String
+  get() = panel ?: if (panelChecked) "پنلی پیدا نشد" else "پنل بررسی نشده"
+}
 
 object ServerValidation {
  // Keys are stable field ids the form maps to inline error messages.

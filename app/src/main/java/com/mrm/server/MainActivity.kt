@@ -27,7 +27,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.foundation.text.KeyboardOptions
@@ -91,8 +90,17 @@ fun MrmServerApp(vault: CredentialVault) {
                     ) { profile ->
                         servers = servers + profile; selected = profile; screen = Screen.DETAIL
                     }
-                    Screen.DETAIL -> selected?.let { ServerDetailScreen(it) { screen = Screen.TERMINAL } }
-                        ?: EmptyServersScreen { screen = Screen.ADD }
+                    Screen.DETAIL -> selected?.let { current ->
+                        ServerDetailScreen(
+                            server = current,
+                            vault = vault,
+                            onUpdated = { updated ->
+                                selected = updated
+                                servers = servers.map { if (it.id == updated.id) updated else it }
+                            },
+                            onTerminal = { screen = Screen.TERMINAL }
+                        )
+                    } ?: EmptyServersScreen { screen = Screen.ADD }
                     Screen.TERMINAL -> selected?.let { TerminalScreen(it) }
                         ?: EmptyServersScreen { screen = Screen.ADD }
                     Screen.PANELS -> PlaceholderScreen("نصب پنل‌ها", "PasarGuard، 3x-ui، S-UI، Rebecca و Hiddify در مرحلهٔ پنل‌ها می‌آیند.")
@@ -215,7 +223,7 @@ private fun ServersScreen(servers: List<ServerProfile>, onAdd: () -> Unit, onOpe
                             Spacer(Modifier.width(8.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(server.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                                Text(server.panel ?: "پنل بررسی نشده", color = Color(0xFFC4B5FD), fontSize = 11.sp)
+                                Text(server.panelLabel, color = Color(0xFFC4B5FD), fontSize = 11.sp)
                             }
                             Column(horizontalAlignment = Alignment.End) {
                                 Text(PersianFormat.latency(server.latencyMs), color = Color.White, fontSize = 12.sp)
@@ -266,27 +274,6 @@ private fun EmptyServersScreen(onAdd: () -> Unit) {
     ) {
         Text("سرورها", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
         EmptyServersCard(onAdd)
-    }
-}
-
-@Composable
-private fun QuickAction(
-    icon: ImageVector,
-    label: String,
-    modifier: Modifier,
-    enabled: Boolean = true,
-    onClick: () -> Unit
-) {
-    val content = if (enabled) Color.White else Color.White.copy(alpha = .45f)
-    Column(
-        modifier.clip(RoundedCornerShape(16.dp)).background(Glass).border(1.dp, GlassBorder, RoundedCornerShape(16.dp))
-            .clickable(enabled = enabled) { onClick() }.padding(vertical = 9.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp)
-    ) {
-        Icon(icon, label, tint = content, modifier = Modifier.size(21.dp))
-        Text(label, color = content, fontSize = 11.sp)
-        if (!enabled) Text("به‌زودی", color = content, fontSize = 9.sp)
     }
 }
 
@@ -361,12 +348,13 @@ private fun AddServerScreen(
     )
     fun error(key: String) = if (submitted) errors[key] else null
 
-    fun save(status: ServerStatus, label: String) {
-        val profile = ServerProfile(
+    fun save(status: ServerStatus, label: String, stats: ServerStats? = null) {
+        val base = ServerProfile(
             UUID.randomUUID().toString(), name.trim(), host.trim(),
             port.trim().toInt(), username.trim(), currentProxy(),
             status = status, lastCheckedLabel = label
         )
+        val profile = stats?.let { base.withStats(it, label) } ?: base
         vault.put(profile.id, password)
         onSaved(profile)
     }
@@ -517,10 +505,12 @@ private fun AddServerScreen(
                         username.trim(), currentProxy()
                     )
                     scope.launch {
-                        val result = JschSshClient().testConnection(profile, password)
+                        // One login both proves the credentials and fills
+                        // the dashboard with real stats + panel detection.
+                        val result = JschSshClient().fetchStats(profile, password)
                         testing = false
                         result.fold(
-                            { save(ServerStatus.ONLINE, "تست اتصال موفق بود") },
+                            { save(ServerStatus.ONLINE, checkedNowLabel(), it) },
                             {
                                 connectionError =
                                     "سرور پاسخ نداد یا ورود رد شد. جزئیات فنی: " +
@@ -543,7 +533,7 @@ private fun AddServerScreen(
                     Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp
                 )
                 Spacer(Modifier.width(10.dp))
-                Text("در حال تست اتصال…", color = Color.White, fontWeight = FontWeight.Bold)
+                Text("در حال اتصال و گرفتن آمار…", color = Color.White, fontWeight = FontWeight.Bold)
             } else {
                 Text(
                     if (connectionError == null) "اتصال و شناسایی خودکار" else "تلاش دوباره",
@@ -646,76 +636,168 @@ private fun PasswordField(
     )
 }
 
+/** «آخرین بررسی ۱۴:۵۵» in Persian digits, from the phone clock. */
+private fun checkedNowLabel(): String {
+    val cal = java.util.Calendar.getInstance()
+    val hh = PersianFormat.digits(cal.get(java.util.Calendar.HOUR_OF_DAY).toString().padStart(2, '0'))
+    val mm = PersianFormat.digits(cal.get(java.util.Calendar.MINUTE).toString().padStart(2, '0'))
+    return "آخرین بررسی $hh:$mm"
+}
+
 @Composable
-private fun ServerDetailScreen(server: ServerProfile, onTerminal: () -> Unit) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+private fun ServerDetailScreen(
+    server: ServerProfile,
+    vault: CredentialVault,
+    onUpdated: (ServerProfile) -> Unit,
+    onTerminal: () -> Unit
+) {
+    var refreshing by remember(server.id) { mutableStateOf(false) }
+    var refreshError by remember(server.id) { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    fun refresh() {
+        if (refreshing) return
+        val password = vault.get(server.id)
+        if (password == null) {
+            refreshError = "رمز این سرور روی گوشی پیدا نشد؛ سرور را دوباره اضافه کن."
+            return
+        }
+        refreshing = true
+        refreshError = null
+        scope.launch {
+            val result = JschSshClient().fetchStats(server, password)
+            refreshing = false
+            result.fold(
+                { onUpdated(server.withStats(it, checkedNowLabel())) },
+                {
+                    refreshError = "آمار تازه گرفته نشد؛ سرور پاسخ نداد یا ورود رد شد. " +
+                        "جزئیات فنی: " + (it.message ?: it.javaClass.simpleName)
+                }
+            )
+        }
+    }
+
+    // A server saved without the connection test has no stats yet; fetch
+    // them once when its page opens instead of showing «—» forever.
+    LaunchedEffect(server.id) {
+        if (server.cpuPercent == null && server.osName == null) refresh()
+    }
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            .padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             StatusDot(server.status); Spacer(Modifier.width(10.dp))
-            Column {
-                Text(server.name, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-                Text("${server.host} · ${server.panel ?: "پنل بررسی نشده"}", color = Color(0xFFC4B5FD), fontSize = 13.sp)
+            Column(Modifier.weight(1f)) {
+                Text(server.name, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    "${server.host} · ${server.panelLabel}",
+                    color = Color(0xFFC4B5FD), fontSize = 12.sp
+                )
+                Text(server.lastCheckedLabel, color = Color(0xFFA5B4FC), fontSize = 11.sp)
             }
-        }
-        // Bento tiles with big numbers, per the approved design language.
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            StatTile("پردازنده", server.cpuPercent, Modifier.weight(1f))
-            StatTile("رم", server.ramPercent, Modifier.weight(1f))
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            StatTile("دیسک", server.diskPercent, Modifier.weight(1f))
-            GlassCard(Modifier.weight(1f)) {
-                Text("تأخیر", color = Color(0xFFC4B5FD), fontSize = 12.sp)
-                Text(server.latencyMs?.let { PersianFormat.digits(it) } ?: "—", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
-                Text("میلی‌ثانیه", color = Color(0xFFA5B4FC), fontSize = 12.sp)
-            }
-        }
-        GlassCard(Modifier.fillMaxWidth()) {
-            Text("سرویس‌ها", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-            Spacer(Modifier.height(6.dp))
-            // Nothing here is claimed until a real check has run on the server.
-            listOf(
-                "SSH" to server.lastCheckedLabel,
-                "پنل" to (server.panel ?: "بررسی نشده"),
-                "تانل" to "بررسی نشده"
-            ).forEach { (name, state) ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.HelpOutline, null, tint = Color(0xFFA5B4FC), modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(name, color = Color.White, modifier = Modifier.weight(1f))
-                    Text(state, color = Color(0xFFC4B5FD), fontSize = 12.sp)
+            IconButton(
+                onClick = { refresh() },
+                enabled = !refreshing,
+                modifier = Modifier.size(44.dp).clip(CircleShape).background(Glass)
+                    .border(1.dp, GlassBorder, CircleShape)
+            ) {
+                if (refreshing) {
+                    CircularProgressIndicator(
+                        Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp
+                    )
+                } else {
+                    Icon(Icons.Default.Refresh, "تازه‌سازی آمار", tint = Color.White)
                 }
-                Spacer(Modifier.height(4.dp))
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            QuickAction(Icons.Default.Update, "آپدیت", Modifier.weight(1f), enabled = false) {}
-            QuickAction(Icons.Default.Speed, "اپتیمایز", Modifier.weight(1f), enabled = false) {}
-            QuickAction(Icons.Default.Backup, "بکاپ", Modifier.weight(1f), enabled = false) {}
-            QuickAction(Icons.Default.Terminal, "ترمینال", Modifier.weight(1f), onClick = onTerminal)
+
+        refreshError?.let {
+            GlassCard(Modifier.fillMaxWidth(), contentPadding = 10) {
+                Text(it, color = Color(0xFFFCA5A5), fontSize = 12.sp)
+            }
         }
+
+        // Compact bento tiles: real numbers only, unknown stays «—».
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            StatTile(
+                "پردازنده", server.cpuPercent,
+                server.cpuCores?.let { "${PersianFormat.digits(it)} هسته" },
+                Modifier.weight(1f)
+            )
+            StatTile(
+                "رم", server.ramPercent,
+                PersianFormat.usedOfTotal(server.ramUsedKb, server.ramTotalKb),
+                Modifier.weight(1f)
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            StatTile(
+                "دیسک", server.diskPercent,
+                PersianFormat.usedOfTotal(server.diskUsedKb, server.diskTotalKb),
+                Modifier.weight(1f)
+            )
+            GlassCard(Modifier.weight(1f), contentPadding = 10) {
+                Text("تأخیر SSH", color = Color(0xFFC4B5FD), fontSize = 11.sp)
+                Text(
+                    server.latencyMs?.let { PersianFormat.digits(it) } ?: "—",
+                    color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold
+                )
+                Text("میلی‌ثانیه", color = Color(0xFFA5B4FC), fontSize = 11.sp)
+            }
+        }
+
+        GlassCard(Modifier.fillMaxWidth(), contentPadding = 10) {
+            DetailRow("سیستم‌عامل", server.osName ?: "بررسی نشده")
+            DetailRow("کرنل", server.kernel ?: "بررسی نشده")
+            DetailRow("آپتایم", PersianFormat.uptime(server.uptimeSeconds))
+            DetailRow("پنل", server.panelLabel.removePrefix("پنل "))
+            DetailRow("SSH", if (server.status == ServerStatus.ONLINE) "متصل" else server.lastCheckedLabel)
+        }
+
+        // Only actions that actually work are shown; update / optimize /
+        // backup / install return when they are implemented, not as
+        // as coming-soon clutter.
         Button(
-            onClick = {},
-            enabled = false,
-            modifier = Modifier.fillMaxWidth().height(52.dp),
+            onClick = onTerminal,
+            modifier = Modifier.fillMaxWidth().height(48.dp),
             colors = ButtonDefaults.buttonColors(
-                containerColor = Violet,
-                contentColor = Color.White,
-                disabledContainerColor = Violet.copy(alpha = .55f),
-                disabledContentColor = Color.White.copy(alpha = .75f)
+                containerColor = Violet, contentColor = Color.White
             )
         ) {
-            Text("نصب پنل تازه (به‌زودی)", color = Color.White.copy(alpha = .75f), fontWeight = FontWeight.Bold, fontSize = 15.sp)
+            Icon(Icons.Default.Terminal, null, tint = Color.White, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("ترمینال", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
         }
     }
 }
 
 @Composable
-private fun StatTile(label: String, percent: Int?, modifier: Modifier) {
-    GlassCard(modifier) {
-        Text(label, color = Color(0xFFC4B5FD), fontSize = 12.sp)
-        Text(PersianFormat.percent(percent), color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+private fun DetailRow(label: String, value: String) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, color = Color(0xFFC4B5FD), fontSize = 12.sp, modifier = Modifier.width(92.dp))
+        Text(value, color = Color.White, fontSize = 13.sp, modifier = Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun StatTile(label: String, percent: Int?, detail: String?, modifier: Modifier) {
+    GlassCard(modifier, contentPadding = 10) {
+        Text(label, color = Color(0xFFC4B5FD), fontSize = 11.sp)
+        Text(
+            PersianFormat.percent(percent),
+            color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold
+        )
         if (percent != null) ResourceBar("", percent)
-        else Text("بررسی نشده", color = Color(0xFFA5B4FC), fontSize = 11.sp)
+        Text(
+            detail ?: "بررسی نشده",
+            color = Color(0xFFA5B4FC), fontSize = 11.sp
+        )
     }
 }
 
