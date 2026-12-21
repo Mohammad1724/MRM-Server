@@ -47,6 +47,23 @@ if "height(72.dp)" not in empty_card or "height(104.dp)" in empty_card:
     errors.append("empty-state card must stay compact (72dp orb area)")
 if "contentColor = Color.White" not in empty_card or 'Text("افزودن سرور", color = Color.White' not in empty_card:
     errors.append("add-server button text must be explicitly white")
+# Add-server form defects fixed 2026-12-21 from the on-phone screenshot:
+# no TAP hero eating the screen, a back button, examples, password
+# show/hide, proxy fields only when enabled, dock hidden on the form /
+# keyboard, and inline per-field validation messages.
+add_screen = main.split("private fun AddServerScreen", 1)[1].split("private fun fieldColors", 1)[0]
+if '"TAP"' in add_screen or "height(170.dp)" in add_screen:
+    errors.append("add-server TAP hero card must stay removed/compact")
+for required in ("BackHandler", 'Icons.Default.ArrowForward', '"برگشت"',
+                 "VisibilityOff", '"نمایش رمز"', '"پنهان کردن رمز"',
+                 "validateFields", "isError", "imePadding()",
+                 "مثلاً فرانکفورت", "مثلاً server.example.com"):
+    if required not in main:
+        errors.append(f"add-server form missing: {required}")
+if "if (useProxy)" not in add_screen or "نشانی پروکسی" not in add_screen:
+    errors.append("proxy fields must appear when the proxy switch is enabled")
+if "screen != Screen.ADD && !imeVisible" not in main:
+    errors.append("dock must hide on the add-server form and while keyboard is open")
 manifest = (root/"app/src/main/AndroidManifest.xml").read_text()
 if 'android:allowBackup="false"' not in manifest:
     errors.append("allowBackup must be false")

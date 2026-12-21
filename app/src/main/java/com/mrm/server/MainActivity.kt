@@ -2,6 +2,7 @@ package com.mrm.server
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -27,8 +28,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -79,7 +85,10 @@ fun MrmServerApp(vault: CredentialVault) {
                     Screen.SERVERS -> ServersScreen(servers, onAdd = { screen = Screen.ADD }) {
                         selected = it; screen = Screen.DETAIL
                     }
-                    Screen.ADD -> AddServerScreen(vault) { profile ->
+                    Screen.ADD -> AddServerScreen(
+                        vault = vault,
+                        onBack = { screen = Screen.SERVERS }
+                    ) { profile ->
                         servers = servers + profile; selected = profile; screen = Screen.DETAIL
                     }
                     Screen.DETAIL -> selected?.let { ServerDetailScreen(it) { screen = Screen.TERMINAL } }
@@ -91,8 +100,13 @@ fun MrmServerApp(vault: CredentialVault) {
                     Screen.SETTINGS -> PlaceholderScreen("تنظیمات", "قفل اثر انگشت، بکاپ رمزگذاری‌شده و هشدارها.")
                 }
             }
-            // User direction: horizontal bottom glass dock ONLY.
-            HorizontalDock(screen) { screen = it }
+            // User direction: horizontal bottom glass dock ONLY. It hides
+            // on the add-server form and whenever the keyboard is open, so
+            // it never covers fields or the submit button.
+            val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+            if (screen != Screen.ADD && !imeVisible) {
+                HorizontalDock(screen) { screen = it }
+            }
         }
     }
 }
@@ -314,7 +328,11 @@ private fun ResourceBar(label: String, percent: Int) {
 }
 
 @Composable
-private fun AddServerScreen(vault: CredentialVault, onSaved: (ServerProfile) -> Unit) {
+private fun AddServerScreen(
+    vault: CredentialVault,
+    onBack: () -> Unit,
+    onSaved: (ServerProfile) -> Unit
+) {
     var name by remember { mutableStateOf("") }
     var host by remember { mutableStateOf("") }
     var port by remember { mutableStateOf("22") }
@@ -324,86 +342,227 @@ private fun AddServerScreen(vault: CredentialVault, onSaved: (ServerProfile) -> 
     var proxyType by remember { mutableStateOf(ProxyType.SOCKS5) }
     var proxyHost by remember { mutableStateOf("") }
     var proxyPort by remember { mutableStateOf("1080") }
-    var message by remember { mutableStateOf<String?>(null) }
+    var proxyUsername by remember { mutableStateOf("") }
+    var proxyPassword by remember { mutableStateOf("") }
+    var submitted by remember { mutableStateOf(false) }
+    var testing by remember { mutableStateOf(false) }
+    var connectionError by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("افزودن سرور", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-        // Large glass card with concentric orb + TAP, from the approved reference.
-        GlassCard(Modifier.fillMaxWidth()) {
-            Box(Modifier.fillMaxWidth().height(170.dp), contentAlignment = Alignment.Center) {
-                Canvas(Modifier.size(150.dp)) {
-                    listOf(.48f, .36f, .24f).forEachIndexed { i, r ->
-                        drawCircle(Color(0xFFA78BFA).copy(alpha = .25f + i * .2f), radius = size.minDimension * r, style = Stroke(3f))
-                    }
-                    drawCircle(Brush.radialGradient(listOf(Color.White, Violet, Color(0xFF2E1065))), radius = size.minDimension * .16f)
-                }
-                Text("TAP", color = Color.White, modifier = Modifier.align(Alignment.BottomCenter))
-            }
-            Text("اطلاعات سرور", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-        }
-        Field("نام سرور", name) { name = it }
-        Field("نشانی IP یا دامنه", host) { host = it }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Field("پورت SSH", port, Modifier.weight(1f)) { port = it }
-            Field("نام کاربری", username, Modifier.weight(1f)) { username = it }
-        }
-        OutlinedTextField(
-            password, { password = it }, label = { Text("رمز عبور") },
-            visualTransformation = PasswordVisualTransformation(),
-            modifier = Modifier.fillMaxWidth(), colors = fieldColors()
+    fun currentProxy() = ProxyConfig(
+        type = if (useProxy) proxyType else ProxyType.NONE,
+        host = proxyHost.trim(),
+        port = proxyPort.trim().toIntOrNull() ?: 0,
+        username = proxyUsername.trim(),
+        password = proxyPassword
+    )
+    val errors = ServerValidation.validateFields(
+        name, host, port, username, password, currentProxy(), proxyPort
+    )
+    fun error(key: String) = if (submitted) errors[key] else null
+
+    fun save(status: ServerStatus, label: String) {
+        val profile = ServerProfile(
+            UUID.randomUUID().toString(), name.trim(), host.trim(),
+            port.trim().toInt(), username.trim(), currentProxy(),
+            status = status, lastCheckedLabel = label
         )
-        GlassCard(Modifier.fillMaxWidth()) {
+        vault.put(profile.id, password)
+        onSaved(profile)
+    }
+
+    BackHandler(enabled = !testing) { onBack() }
+
+    Column(
+        Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState())
+            .padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(
+                onClick = onBack,
+                enabled = !testing,
+                modifier = Modifier.size(44.dp).clip(CircleShape).background(Glass)
+                    .border(1.dp, GlassBorder, CircleShape)
+            ) {
+                // RTL: back points right, towards the start edge.
+                Icon(Icons.Default.ArrowForward, "برگشت", tint = Color.White)
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text("افزودن سرور", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    "IP و رمز را بده؛ اتصال را همان‌جا تست می‌کنیم.",
+                    color = Color(0xFFC4B5FD), fontSize = 12.sp
+                )
+            }
+            // Small orb keeps the approved identity without the old
+            // screen-eating TAP hero card.
+            Canvas(Modifier.size(40.dp)) {
+                drawCircle(Color(0xFFA78BFA).copy(alpha = .45f), radius = size.minDimension * .48f, style = Stroke(2.5f))
+                drawCircle(Brush.radialGradient(listOf(Color.White, Violet, Color(0xFF2E1065))), radius = size.minDimension * .22f)
+            }
+        }
+
+        Field(
+            label = "نام سرور", value = name, placeholder = "مثلاً فرانکفورت",
+            error = error("name"), imeAction = ImeAction.Next
+        ) { name = it; connectionError = null }
+        Field(
+            label = "نشانی IP یا دامنه", value = host,
+            placeholder = "مثلاً server.example.com",
+            supporting = "بدون http و بدون مسیر",
+            error = error("host"), keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next
+        ) { host = it; connectionError = null }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Field(
+                label = "پورت SSH", value = port, placeholder = "22",
+                supporting = "معمولاً ۲۲", error = error("port"),
+                modifier = Modifier.weight(1f),
+                keyboardType = KeyboardType.Number, imeAction = ImeAction.Next
+            ) { port = it.filter(Char::isDigit).take(5); connectionError = null }
+            Field(
+                label = "نام کاربری", value = username, placeholder = "root",
+                supporting = "معمولاً root", error = error("username"),
+                modifier = Modifier.weight(1f),
+                keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next
+            ) { username = it; connectionError = null }
+        }
+        PasswordField(
+            label = "رمز عبور SSH", value = password,
+            supporting = "فقط رمزگذاری‌شده روی همین گوشی می‌ماند",
+            error = error("password"), imeAction = ImeAction.Done
+        ) { password = it; connectionError = null }
+
+        GlassCard(Modifier.fillMaxWidth(), contentPadding = 12) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("اتصال از طریق پروکسی", color = Color.White, fontWeight = FontWeight.Bold)
-                    Text("وقتی اتصال مستقیم به سرور نمی‌رسد", color = Color(0xFFC4B5FD), fontSize = 12.sp)
+                    Text("اتصال از طریق پروکسی", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Text(
+                        "فقط وقتی اتصال مستقیم به سرور نمی‌رسد",
+                        color = Color(0xFFC4B5FD), fontSize = 12.sp
+                    )
                 }
-                Switch(useProxy, { useProxy = it })
+                Switch(useProxy, { useProxy = it; connectionError = null })
             }
             if (useProxy) {
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(proxyType == ProxyType.SOCKS5, { proxyType = ProxyType.SOCKS5 }, { Text("SOCKS5") })
-                    FilterChip(proxyType == ProxyType.HTTP, { proxyType = ProxyType.HTTP }, { Text("HTTP") })
+                    FilterChip(
+                        proxyType == ProxyType.SOCKS5,
+                        { proxyType = ProxyType.SOCKS5; connectionError = null },
+                        { Text("SOCKS5") }
+                    )
+                    FilterChip(
+                        proxyType == ProxyType.HTTP,
+                        { proxyType = ProxyType.HTTP; connectionError = null },
+                        { Text("HTTP") }
+                    )
                 }
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Field("نشانی پروکسی", proxyHost, Modifier.weight(2f)) { proxyHost = it }
-                    Field("پورت", proxyPort, Modifier.weight(1f)) { proxyPort = it }
+                    Field(
+                        label = "نشانی پروکسی", value = proxyHost,
+                        placeholder = "مثلاً 127.0.0.1", error = error("proxyHost"),
+                        modifier = Modifier.weight(2f),
+                        keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next
+                    ) { proxyHost = it; connectionError = null }
+                    Field(
+                        label = "پورت پروکسی", value = proxyPort, placeholder = "1080",
+                        error = error("proxyPort"), modifier = Modifier.weight(1f),
+                        keyboardType = KeyboardType.Number, imeAction = ImeAction.Next
+                    ) { proxyPort = it.filter(Char::isDigit).take(5); connectionError = null }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Field(
+                        label = "نام کاربری پروکسی (اختیاری)", value = proxyUsername,
+                        modifier = Modifier.weight(1f),
+                        keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next
+                    ) { proxyUsername = it; connectionError = null }
+                    PasswordField(
+                        label = "رمز پروکسی (اختیاری)", value = proxyPassword,
+                        error = error("proxyPassword"), modifier = Modifier.weight(1f),
+                        imeAction = ImeAction.Done
+                    ) { proxyPassword = it; connectionError = null }
                 }
             }
         }
-        message?.let { Text(it, color = Color(0xFFFCA5A5)) }
+
+        if (submitted && errors.isNotEmpty()) {
+            Text(
+                "چند فیلد ناقص یا اشتباه است؛ زیر هر فیلد نوشتم چه چیزی را اصلاح کنی.",
+                color = Color(0xFFFCA5A5), fontSize = 13.sp
+            )
+        }
+        connectionError?.let {
+            GlassCard(Modifier.fillMaxWidth(), contentPadding = 12) {
+                Text("اتصال برقرار نشد", color = Color(0xFFFCA5A5), fontWeight = FontWeight.Bold)
+                Text(it, color = Color(0xFFDDD6FE), fontSize = 13.sp)
+                Text(
+                    "نشانی، پورت، رمز و پروکسی را بررسی کن و دوباره بزن؛ یا سرور را بدون تست ذخیره کن.",
+                    color = Color(0xFFC4B5FD), fontSize = 12.sp
+                )
+            }
+        }
+
         Button(
             onClick = {
-                val proxy = ProxyConfig(
-                    if (useProxy) proxyType else ProxyType.NONE,
-                    proxyHost, proxyPort.toIntOrNull() ?: 0
-                )
-                val errors = ServerValidation.validate(name, host, port, username, proxy)
-                if (errors.isNotEmpty()) {
-                    message = errors.first()
-                } else {
-                    val profile = ServerProfile(UUID.randomUUID().toString(), name.trim(), host.trim(), port.toInt(), username.trim(), proxy)
-                    if (password.isNotEmpty()) vault.put(profile.id, password)
-                    message = "در حال تست اتصال…"
+                submitted = true
+                connectionError = null
+                if (errors.isEmpty() && !testing) {
+                    testing = true
+                    val profile = ServerProfile(
+                        "test", name.trim(), host.trim(), port.trim().toInt(),
+                        username.trim(), currentProxy()
+                    )
                     scope.launch {
                         val result = JschSshClient().testConnection(profile, password)
-                        // Only the connection test is known at this point;
-                        // metrics/panel stay unknown until a real check runs.
-                        val saved = result.fold(
-                            { profile.copy(status = ServerStatus.ONLINE, lastCheckedLabel = "تست اتصال موفق بود") },
-                            { profile.copy(status = ServerStatus.UNKNOWN, lastCheckedLabel = "تست اتصال ناموفق بود") }
+                        testing = false
+                        result.fold(
+                            { save(ServerStatus.ONLINE, "تست اتصال موفق بود") },
+                            {
+                                connectionError =
+                                    "سرور پاسخ نداد یا ورود رد شد. جزئیات فنی: " +
+                                    (it.message ?: it.javaClass.simpleName)
+                            }
                         )
-                        onSaved(saved)
                     }
                 }
             },
-            modifier = Modifier.fillMaxWidth().height(56.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = Violet, contentColor = Color.White)
-        ) { Text("اتصال و شناسایی خودکار", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold) }
-        Text("رمز فقط رمزگذاری‌شده روی همین گوشی می‌ماند.", color = Color(0xFFA5B4FC), fontSize = 12.sp)
+            enabled = !testing,
+            modifier = Modifier.fillMaxWidth().height(52.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = Violet, contentColor = Color.White,
+                disabledContainerColor = Violet.copy(alpha = .65f),
+                disabledContentColor = Color.White
+            )
+        ) {
+            if (testing) {
+                CircularProgressIndicator(
+                    Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp
+                )
+                Spacer(Modifier.width(10.dp))
+                Text("در حال تست اتصال…", color = Color.White, fontWeight = FontWeight.Bold)
+            } else {
+                Text(
+                    if (connectionError == null) "اتصال و شناسایی خودکار" else "تلاش دوباره",
+                    color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold
+                )
+            }
+        }
+        if (connectionError != null) {
+            OutlinedButton(
+                onClick = {
+                    submitted = true
+                    if (errors.isEmpty()) save(ServerStatus.UNKNOWN, "بدون تست اتصال ذخیره شد")
+                },
+                enabled = !testing,
+                modifier = Modifier.fillMaxWidth().height(48.dp)
+            ) {
+                Text("ذخیره بدون تست", color = Color.White, fontWeight = FontWeight.Bold)
+            }
+        }
     }
 }
 
@@ -412,12 +571,79 @@ private fun fieldColors() = OutlinedTextFieldDefaults.colors(
     focusedTextColor = Color.White, unfocusedTextColor = Color.White,
     focusedBorderColor = Violet, unfocusedBorderColor = GlassBorder,
     focusedLabelColor = Color(0xFFC4B5FD), unfocusedLabelColor = Color(0xFFA5B4FC),
+    focusedPlaceholderColor = Color.White.copy(alpha = .38f),
+    unfocusedPlaceholderColor = Color.White.copy(alpha = .38f),
+    focusedSupportingTextColor = Color(0xFFA5B4FC),
+    unfocusedSupportingTextColor = Color(0xFFA5B4FC),
+    errorTextColor = Color.White,
+    errorBorderColor = Color(0xFFF87171),
+    errorLabelColor = Color(0xFFFCA5A5),
+    errorSupportingTextColor = Color(0xFFFCA5A5),
+    errorCursorColor = Color(0xFFF87171),
     cursorColor = NeonBlue
 )
 
 @Composable
-private fun Field(label: String, value: String, modifier: Modifier = Modifier.fillMaxWidth(), onChange: (String) -> Unit) {
-    OutlinedTextField(value, onChange, label = { Text(label) }, modifier = modifier, colors = fieldColors(), singleLine = true)
+private fun Field(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier.fillMaxWidth(),
+    placeholder: String? = null,
+    supporting: String? = null,
+    error: String? = null,
+    keyboardType: KeyboardType = KeyboardType.Text,
+    imeAction: ImeAction = ImeAction.Next,
+    onChange: (String) -> Unit
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onChange,
+        label = { Text(label) },
+        placeholder = placeholder?.let { { Text(it) } },
+        supportingText = (error ?: supporting)?.let { { Text(it) } },
+        isError = error != null,
+        modifier = modifier,
+        colors = fieldColors(),
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = imeAction)
+    )
+}
+
+@Composable
+private fun PasswordField(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier.fillMaxWidth(),
+    supporting: String? = null,
+    error: String? = null,
+    imeAction: ImeAction = ImeAction.Done,
+    onChange: (String) -> Unit
+) {
+    var visible by remember { mutableStateOf(false) }
+    OutlinedTextField(
+        value = value,
+        onValueChange = onChange,
+        label = { Text(label) },
+        supportingText = (error ?: supporting)?.let { { Text(it) } },
+        isError = error != null,
+        modifier = modifier,
+        colors = fieldColors(),
+        singleLine = true,
+        visualTransformation = if (visible) VisualTransformation.None
+            else PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(
+            keyboardType = KeyboardType.Password, imeAction = imeAction
+        ),
+        trailingIcon = {
+            IconButton(onClick = { visible = !visible }) {
+                Icon(
+                    if (visible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                    contentDescription = if (visible) "پنهان کردن رمز" else "نمایش رمز",
+                    tint = Color(0xFFC4B5FD)
+                )
+            }
+        }
+    )
 }
 
 @Composable

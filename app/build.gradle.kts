@@ -9,7 +9,7 @@ val hasStableSigning = !stableKeystorePath.isNullOrBlank() && file(stableKeystor
 
 android {
  namespace="com.mrm.server"; compileSdk=35
- defaultConfig { applicationId="com.mrm.server"; minSdk=26; targetSdk=35; versionCode=3; versionName="0.1.2" }
+ defaultConfig { applicationId="com.mrm.server"; minSdk=26; targetSdk=35; versionCode=4; versionName="0.1.3" }
  signingConfigs {
   if (hasStableSigning) {
    create("stable") {

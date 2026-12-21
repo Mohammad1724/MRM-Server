@@ -15,4 +15,24 @@ class ServerValidationTest {
  @Test fun validProxy() {
   assertTrue(ServerValidation.validate("x","host","22","root",ProxyConfig(ProxyType.HTTP,"127.0.0.1",8080)).isEmpty())
  }
+ @Test fun fieldErrorsAreSpecific() {
+  val errors = ServerValidation.validateFields("", "https://host/path", "", "", "", ProxyConfig())
+  assertTrue(errors.keys.containsAll(listOf("name", "host", "port", "username", "password")))
+ }
+ @Test fun proxyFieldErrorsAreSpecific() {
+  val errors = ServerValidation.validateFields(
+   "x", "host", "22", "root", "secret",
+   ProxyConfig(ProxyType.SOCKS5, "", 0, username = "proxy-user"),
+   proxyPortText = ""
+  )
+  assertTrue(errors.keys.containsAll(listOf("proxyHost", "proxyPort", "proxyPassword")))
+ }
+ @Test fun validFieldsPass() {
+  assertTrue(
+   ServerValidation.validateFields(
+    "فرانکفورت", "server.example.com", "22", "root", "secret",
+    ProxyConfig(ProxyType.SOCKS5, "127.0.0.1", 1080)
+   ).isEmpty()
+  )
+ }
 }

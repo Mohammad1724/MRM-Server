@@ -30,17 +30,54 @@ data class ServerProfile(
 )
 
 object ServerValidation {
- fun validate(name: String, host: String, portText: String, username: String, proxy: ProxyConfig): List<String> {
-  val errors = mutableListOf<String>()
-  if (name.isBlank()) errors += "نام سرور را وارد کن"
-  if (host.isBlank() || host.any { it.isWhitespace() }) errors += "نشانی سرور درست نیست"
-  val port = portText.toIntOrNull()
-  if (port == null || port !in 1..65535) errors += "پورت باید بین ۱ تا ۶۵۵۳۵ باشد"
-  if (username.isBlank()) errors += "نام کاربری را وارد کن"
+ // Keys are stable field ids the form maps to inline error messages.
+ fun validateFields(
+  name: String,
+  host: String,
+  portText: String,
+  username: String,
+  password: String,
+  proxy: ProxyConfig,
+  proxyPortText: String = proxy.port.toString()
+ ): Map<String, String> {
+  val errors = linkedMapOf<String, String>()
+  if (name.isBlank()) errors["name"] = "نام سرور را وارد کن؛ مثلاً فرانکفورت"
+  val cleanHost = host.trim()
+  when {
+   cleanHost.isBlank() -> errors["host"] = "نشانی IP یا دامنهٔ سرور را وارد کن"
+   cleanHost.contains("://") || cleanHost.contains('/') ->
+    errors["host"] = "فقط IP یا دامنه را بنویس؛ بدون http و بدون مسیر"
+   cleanHost.any { it.isWhitespace() } -> errors["host"] = "نشانی سرور نباید فاصله داشته باشد"
+  }
+  val port = portText.trim().toIntOrNull()
+  if (port == null || port !in 1..65535) {
+   errors["port"] = "پورت SSH باید عددی بین ۱ تا ۶۵۵۳۵ باشد؛ معمولاً ۲۲"
+  }
+  when {
+   username.isBlank() -> errors["username"] = "نام کاربری SSH را وارد کن؛ معمولاً root"
+   username.any { it.isWhitespace() } -> errors["username"] = "نام کاربری نباید فاصله داشته باشد"
+  }
+  if (password.isEmpty()) errors["password"] = "رمز عبور SSH را وارد کن"
   if (proxy.enabled) {
-   if (proxy.host.isBlank()) errors += "نشانی پروکسی را وارد کن"
-   if (proxy.port !in 1..65535) errors += "پورت پروکسی درست نیست"
+   val cleanProxyHost = proxy.host.trim()
+   when {
+    cleanProxyHost.isBlank() -> errors["proxyHost"] = "نشانی پروکسی را وارد کن"
+    cleanProxyHost.contains("://") || cleanProxyHost.contains('/') ->
+     errors["proxyHost"] = "فقط IP یا دامنهٔ پروکسی را بنویس؛ بدون http و بدون مسیر"
+    cleanProxyHost.any { it.isWhitespace() } ->
+     errors["proxyHost"] = "نشانی پروکسی نباید فاصله داشته باشد"
+   }
+   val proxyPort = proxyPortText.trim().toIntOrNull()
+   if (proxyPort == null || proxyPort !in 1..65535) {
+    errors["proxyPort"] = "پورت پروکسی باید عددی بین ۱ تا ۶۵۵۳۵ باشد"
+   }
+   if (proxy.username.isNotBlank() && proxy.password.isEmpty()) {
+    errors["proxyPassword"] = "برای نام کاربری پروکسی، رمزش را هم وارد کن"
+   }
   }
   return errors
  }
+
+ fun validate(name: String, host: String, portText: String, username: String, proxy: ProxyConfig): List<String> =
+  validateFields(name, host, portText, username, password = "x", proxy = proxy).values.toList()
 }
