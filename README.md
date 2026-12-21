@@ -13,3 +13,19 @@
 ## امنیت
 - هیچ رمزی روی سرور واسطه نمی‌رود؛ `allowBackup=false`
 - مرحلهٔ بعد: پین‌کردن اثر انگشت میزبان SSH و قفل اثر انگشت برای خزانهٔ رمز
+
+## امضای ثابت APK (نصب روی نسخهٔ قبلی)
+هر ساخت ابری بدون کلید ثابت، امضای موقت تازه می‌گیرد و روی نسخهٔ قبلی نصب
+نمی‌شود. راه‌حل آماده است و هیچ رازی داخل مخزن نیست:
+
+1. یک بار روی یک ماشین امن keystore بساز (رمزها را فقط خودت بدان):
+   `keytool -genkeypair -v -keystore mrm-server.keystore -alias mrm-server -keyalg RSA -keysize 2048 -validity 10000`
+2. فایل را base64 کن و در GitHub → Settings → Secrets and variables →
+   Actions چهار secret بساز: `ANDROID_KEYSTORE_BASE64` (متن base64)،
+   `ANDROID_KEYSTORE_PASSWORD`، `ANDROID_KEY_ALIAS` (= `mrm-server`) و
+   `ANDROID_KEY_PASSWORD`.
+3. از آن به بعد CI خودکار با همان کلید امضا می‌کند و نسخه‌ها روی هم نصب
+   می‌شوند. فقط اولین APK با امضای ثابت نیازمند حذف نسخهٔ موقت قبلی است
+   (اپ هنوز داده‌ای نگه نمی‌دارد).
+4. فایل keystore و رمزها هرگز commit نشوند؛ از دست رفتنشان یعنی دیگر
+   هیچ نسخه‌ای روی نصب فعلی سوار نمی‌شود.

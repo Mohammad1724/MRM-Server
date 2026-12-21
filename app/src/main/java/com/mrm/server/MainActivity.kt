@@ -64,17 +64,11 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun MrmServerApp(vault: CredentialVault) {
     var screen by remember { mutableStateOf(Screen.HOME) }
-    var servers by remember {
-        mutableStateOf(
-            listOf(
-                ServerProfile("fra", "فرانکفورت", "203.0.113.10", status = ServerStatus.ONLINE, cpuPercent = 34, ramPercent = 58, diskPercent = 41, latencyMs = 82, panel = "PasarGuard", lastCheckedLabel = "۲ دقیقه پیش"),
-                ServerProfile("teh", "تهران", "198.51.100.20", status = ServerStatus.ONLINE, cpuPercent = 22, ramPercent = 44, diskPercent = 63, latencyMs = 18, panel = null, lastCheckedLabel = "۲ دقیقه پیش"),
-                ServerProfile("ams", "هلند", "192.0.2.30", status = ServerStatus.WARNING, cpuPercent = 71, ramPercent = 80, diskPercent = 92, latencyMs = 96, panel = "3x-ui", lastCheckedLabel = "۵ دقیقه پیش"),
-                ServerProfile("ist", "استانبول", "192.0.2.40", status = ServerStatus.OFFLINE, lastCheckedLabel = "۱۸ دقیقه پیش پاسخ نداد")
-            )
-        )
-    }
-    var selected by remember { mutableStateOf(servers.first()) }
+    // Honest start: no sample servers or invented health data. The list only
+    // contains servers the user actually added in this session (persistence
+    // is a later stage), and unknown metrics stay labelled as unchecked.
+    var servers by remember { mutableStateOf<List<ServerProfile>>(emptyList()) }
+    var selected by remember { mutableStateOf<ServerProfile?>(null) }
 
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF1B0B3B), DeepPurple, Color(0xFF070313))))) {
         CosmicBackground()
@@ -87,8 +81,10 @@ fun MrmServerApp(vault: CredentialVault) {
                     Screen.ADD -> AddServerScreen(vault) { profile ->
                         servers = servers + profile; selected = profile; screen = Screen.DETAIL
                     }
-                    Screen.DETAIL -> ServerDetailScreen(selected) { screen = Screen.TERMINAL }
-                    Screen.TERMINAL -> TerminalScreen(selected)
+                    Screen.DETAIL -> selected?.let { ServerDetailScreen(it) { screen = Screen.TERMINAL } }
+                        ?: EmptyServersScreen { screen = Screen.ADD }
+                    Screen.TERMINAL -> selected?.let { TerminalScreen(it) }
+                        ?: EmptyServersScreen { screen = Screen.ADD }
                     Screen.PANELS -> PlaceholderScreen("نصب پنل‌ها", "PasarGuard، 3x-ui، S-UI، Rebecca و Hiddify در مرحلهٔ پنل‌ها می‌آیند.")
                     Screen.TUNNELS -> PlaceholderScreen("تانل‌ها", "Backhaul، Rathole، FRP و GOST در مرحلهٔ تانل‌ها می‌آیند.")
                     Screen.SETTINGS -> PlaceholderScreen("تنظیمات", "قفل اثر انگشت، بکاپ رمزگذاری‌شده و هشدارها.")
@@ -148,53 +144,51 @@ private fun HorizontalDock(current: Screen, onSelect: (Screen) -> Unit) {
 }
 
 @Composable
-private fun GlassCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+private fun GlassCard(
+    modifier: Modifier = Modifier,
+    contentPadding: Int = 12,
+    content: @Composable ColumnScope.() -> Unit
+) {
     Column(
-        modifier.clip(RoundedCornerShape(24.dp)).background(Glass).border(1.dp, GlassBorder, RoundedCornerShape(24.dp)).padding(16.dp),
+        modifier.clip(RoundedCornerShape(20.dp)).background(Glass).border(1.dp, GlassBorder, RoundedCornerShape(20.dp)).padding(contentPadding.dp),
         content = content
     )
 }
 
 @Composable
 private fun HomeScreen(servers: List<ServerProfile>, onAdd: () -> Unit, onOpen: (ServerProfile) -> Unit) {
-    LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    LazyColumn(
+        Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
         item {
-            Text("صبح بخیر، محمدرضا!", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-            Text("همهٔ سرورهایت اینجاست", color = Color(0xFFC4B5FD))
+            Text("سرورها", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        }
+        if (servers.isEmpty()) {
+            item { EmptyServersCard(onAdd) }
         }
         item {
-            GlassCard(Modifier.fillMaxWidth()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    HealthRing(92)
-                    Spacer(Modifier.width(16.dp))
-                    Column {
-                        Text("سلامت ناوگان", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                        Text("۳ سالم · ۱ هشدار · آخرین چک ۲ دقیقه پیش", color = Color(0xFFDDD6FE))
-                    }
-                }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                QuickAction(Icons.Default.Add, "سرور تازه", Modifier.weight(1f), onClick = onAdd)
+                QuickAction(Icons.Default.Update, "آپدیت", Modifier.weight(1f), enabled = false) {}
+                QuickAction(Icons.Default.Speed, "اپتیمایز", Modifier.weight(1f), enabled = false) {}
+                QuickAction(Icons.Default.Backup, "بکاپ", Modifier.weight(1f), enabled = false) {}
             }
         }
-        item {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                QuickAction(Icons.Default.Add, "سرور تازه", Modifier.weight(1f), onAdd)
-                QuickAction(Icons.Default.Update, "آپدیت", Modifier.weight(1f)) {}
-                QuickAction(Icons.Default.Speed, "اپتیمایز", Modifier.weight(1f)) {}
-                QuickAction(Icons.Default.Backup, "بکاپ", Modifier.weight(1f)) {}
-            }
-        }
-        items(servers) { server ->
-            GlassCard(Modifier.fillMaxWidth().clickable { onOpen(server) }) {
+        items(servers, key = { it.id }) { server ->
+            GlassCard(Modifier.fillMaxWidth().clickable { onOpen(server) }, contentPadding = 12) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     StatusDot(server.status)
-                    Spacer(Modifier.width(10.dp))
+                    Spacer(Modifier.width(8.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(server.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                        Text(server.panel ?: "بدون پنل", color = Color(0xFFC4B5FD), fontSize = 12.sp)
+                        Text(server.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        Text(server.panel ?: "پنل بررسی نشده", color = Color(0xFFC4B5FD), fontSize = 11.sp)
                     }
-                    Text(server.latencyMs?.let { "$it ms" } ?: "—", color = Color.White)
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(PersianFormat.latency(server.latencyMs), color = Color.White, fontSize = 12.sp)
+                        Text(server.lastCheckedLabel, color = Color(0xFFA5B4FC), fontSize = 11.sp)
+                    }
                 }
-                Spacer(Modifier.height(8.dp))
-                Text(server.lastCheckedLabel, color = Color(0xFFA5B4FC), fontSize = 12.sp)
                 if (server.diskPercent != null) {
                     Spacer(Modifier.height(8.dp))
                     ResourceBar("دیسک", server.diskPercent)
@@ -205,25 +199,56 @@ private fun HomeScreen(servers: List<ServerProfile>, onAdd: () -> Unit, onOpen: 
 }
 
 @Composable
-private fun HealthRing(percent: Int) {
-    Box(Modifier.size(92.dp), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.fillMaxSize()) {
-            drawArc(Color.White.copy(alpha = .15f), -90f, 360f, false, style = Stroke(10f, cap = StrokeCap.Round))
-            drawArc(Brush.linearGradient(listOf(NeonBlue, Violet)), -90f, 360f * percent / 100f, false, style = Stroke(10f, cap = StrokeCap.Round))
+private fun EmptyServersCard(onAdd: () -> Unit) {
+    GlassCard(Modifier.fillMaxWidth(), contentPadding = 16) {
+        Box(Modifier.fillMaxWidth().height(104.dp), contentAlignment = Alignment.Center) {
+            Canvas(Modifier.size(96.dp)) {
+                listOf(.48f, .35f).forEachIndexed { i, r ->
+                    drawCircle(Color(0xFFA78BFA).copy(alpha = .3f + i * .25f), radius = size.minDimension * r, style = Stroke(3f))
+                }
+                drawCircle(Brush.radialGradient(listOf(Color.White, Violet, Color(0xFF2E1065))), radius = size.minDimension * .15f)
+            }
         }
-        Text("$percent٪", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+        Text("اولین سرورت را اضافه کن", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+        Text(
+            "نشانی و رمز سرور را بده؛ اتصال را همان‌جا تست می‌کنیم. تا وقتی سروری اضافه نکنی، هیچ عدد یا وضعیتی نمایش داده نمی‌شود.",
+            color = Color(0xFFDDD6FE), fontSize = 13.sp
+        )
+        Spacer(Modifier.height(10.dp))
+        Button(
+            onClick = onAdd,
+            modifier = Modifier.fillMaxWidth().height(48.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Violet)
+        ) { Text("افزودن سرور", fontWeight = FontWeight.Bold) }
     }
 }
 
 @Composable
-private fun QuickAction(icon: ImageVector, label: String, modifier: Modifier, onClick: () -> Unit) {
+private fun EmptyServersScreen(onAdd: () -> Unit) {
+    Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("سرورها", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        EmptyServersCard(onAdd)
+    }
+}
+
+@Composable
+private fun QuickAction(
+    icon: ImageVector,
+    label: String,
+    modifier: Modifier,
+    enabled: Boolean = true,
+    onClick: () -> Unit
+) {
+    val content = if (enabled) Color.White else Color.White.copy(alpha = .45f)
     Column(
-        modifier.clip(RoundedCornerShape(18.dp)).background(Glass).border(1.dp, GlassBorder, RoundedCornerShape(18.dp))
-            .clickable { onClick() }.padding(vertical = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+        modifier.clip(RoundedCornerShape(16.dp)).background(Glass).border(1.dp, GlassBorder, RoundedCornerShape(16.dp))
+            .clickable(enabled = enabled) { onClick() }.padding(vertical = 9.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        Icon(icon, label, tint = Color.White)
-        Text(label, color = Color.White, fontSize = 11.sp)
+        Icon(icon, label, tint = content, modifier = Modifier.size(21.dp))
+        Text(label, color = content, fontSize = 11.sp)
+        if (!enabled) Text("به‌زودی", color = content, fontSize = 9.sp)
     }
 }
 
@@ -240,17 +265,27 @@ private fun StatusDot(status: ServerStatus) {
 
 @Composable
 private fun ResourceBar(label: String, percent: Int) {
-    Column {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(label, color = Color(0xFFDDD6FE), fontSize = 12.sp)
-            Text("$percent٪", color = Color.White, fontSize = 12.sp)
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (label.isNotEmpty()) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(label, color = Color(0xFFDDD6FE), fontSize = 12.sp)
+                Text(PersianFormat.percent(percent), color = Color.White, fontSize = 12.sp)
+            }
         }
-        LinearProgressIndicator(
-            progress = { percent / 100f },
-            modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp)),
-            color = if (percent >= 90) Color(0xFFF87171) else NeonBlue,
-            trackColor = Color.White.copy(alpha = .15f)
-        )
+        // Custom bar instead of LinearProgressIndicator: in this RTL layout
+        // Alignment.CenterStart is the right edge, so the fill grows from
+        // the right (start) towards the left, matching reading direction.
+        Box(
+            Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp))
+                .background(Color.White.copy(alpha = .15f))
+        ) {
+            Box(
+                Modifier.fillMaxWidth(percent.coerceIn(0, 100) / 100f).fillMaxHeight()
+                    .align(Alignment.CenterStart)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(if (percent >= 90) Color(0xFFF87171) else NeonBlue)
+            )
+        }
     }
 }
 
@@ -331,11 +366,13 @@ private fun AddServerScreen(vault: CredentialVault, onSaved: (ServerProfile) -> 
                     message = "در حال تست اتصال…"
                     scope.launch {
                         val result = JschSshClient().testConnection(profile, password)
-                        message = result.fold(
-                            { "اتصال برقرار شد: $it" },
-                            { "اتصال ناموفق بود؛ سرور ذخیره شد تا بعداً دوباره تست کنی." }
+                        // Only the connection test is known at this point;
+                        // metrics/panel stay unknown until a real check runs.
+                        val saved = result.fold(
+                            { profile.copy(status = ServerStatus.ONLINE, lastCheckedLabel = "تست اتصال موفق بود") },
+                            { profile.copy(status = ServerStatus.UNKNOWN, lastCheckedLabel = "تست اتصال ناموفق بود") }
                         )
-                        onSaved(profile)
+                        onSaved(saved)
                     }
                 }
             },
@@ -361,12 +398,12 @@ private fun Field(label: String, value: String, modifier: Modifier = Modifier.fi
 
 @Composable
 private fun ServerDetailScreen(server: ServerProfile, onTerminal: () -> Unit) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             StatusDot(server.status); Spacer(Modifier.width(10.dp))
             Column {
                 Text(server.name, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-                Text("${server.host} · ${server.panel ?: "بدون پنل"}", color = Color(0xFFC4B5FD))
+                Text("${server.host} · ${server.panel ?: "پنل بررسی نشده"}", color = Color(0xFFC4B5FD), fontSize = 13.sp)
             }
         }
         // Bento tiles with big numbers, per the approved design language.
@@ -378,29 +415,36 @@ private fun ServerDetailScreen(server: ServerProfile, onTerminal: () -> Unit) {
             StatTile("دیسک", server.diskPercent, Modifier.weight(1f))
             GlassCard(Modifier.weight(1f)) {
                 Text("تأخیر", color = Color(0xFFC4B5FD), fontSize = 12.sp)
-                Text(server.latencyMs?.let { "$it" } ?: "—", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold)
+                Text(server.latencyMs?.let { PersianFormat.digits(it) } ?: "—", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
                 Text("میلی‌ثانیه", color = Color(0xFFA5B4FC), fontSize = 12.sp)
             }
         }
         GlassCard(Modifier.fillMaxWidth()) {
-            Text("سرویس‌ها", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-            Spacer(Modifier.height(8.dp))
-            listOf("SSH", server.panel ?: "پنل نصب نشده", "تانل تهران ↔ فرانکفورت").forEach {
+            Text("سرویس‌ها", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            Spacer(Modifier.height(6.dp))
+            // Nothing here is claimed until a real check has run on the server.
+            listOf(
+                "SSH" to server.lastCheckedLabel,
+                "پنل" to (server.panel ?: "بررسی نشده"),
+                "تانل" to "بررسی نشده"
+            ).forEach { (name, state) ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.CheckCircle, null, tint = Color(0xFF34D399), modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp)); Text(it, color = Color.White)
+                    Icon(Icons.Default.HelpOutline, null, tint = Color(0xFFA5B4FC), modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(name, color = Color.White, modifier = Modifier.weight(1f))
+                    Text(state, color = Color(0xFFC4B5FD), fontSize = 12.sp)
                 }
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(4.dp))
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            QuickAction(Icons.Default.Update, "آپدیت", Modifier.weight(1f)) {}
-            QuickAction(Icons.Default.Speed, "اپتیمایز", Modifier.weight(1f)) {}
-            QuickAction(Icons.Default.Backup, "بکاپ", Modifier.weight(1f)) {}
-            QuickAction(Icons.Default.Terminal, "ترمینال", Modifier.weight(1f), onTerminal)
+            QuickAction(Icons.Default.Update, "آپدیت", Modifier.weight(1f), enabled = false) {}
+            QuickAction(Icons.Default.Speed, "اپتیمایز", Modifier.weight(1f), enabled = false) {}
+            QuickAction(Icons.Default.Backup, "بکاپ", Modifier.weight(1f), enabled = false) {}
+            QuickAction(Icons.Default.Terminal, "ترمینال", Modifier.weight(1f), onClick = onTerminal)
         }
-        Button(onClick = {}, modifier = Modifier.fillMaxWidth().height(56.dp), colors = ButtonDefaults.buttonColors(containerColor = Violet)) {
-            Text("نصب پنل تازه", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        Button(onClick = {}, enabled = false, modifier = Modifier.fillMaxWidth().height(52.dp), colors = ButtonDefaults.buttonColors(containerColor = Violet)) {
+            Text("نصب پنل تازه (به‌زودی)", fontWeight = FontWeight.Bold, fontSize = 15.sp)
         }
     }
 }
@@ -409,8 +453,9 @@ private fun ServerDetailScreen(server: ServerProfile, onTerminal: () -> Unit) {
 private fun StatTile(label: String, percent: Int?, modifier: Modifier) {
     GlassCard(modifier) {
         Text(label, color = Color(0xFFC4B5FD), fontSize = 12.sp)
-        Text(percent?.let { "$it٪" } ?: "—", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold)
+        Text(PersianFormat.percent(percent), color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
         if (percent != null) ResourceBar("", percent)
+        else Text("بررسی نشده", color = Color(0xFFA5B4FC), fontSize = 11.sp)
     }
 }
 
@@ -421,12 +466,12 @@ private fun TerminalScreen(server: ServerProfile) {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             GlassCard(Modifier.fillMaxWidth().weight(1f)) {
                 Text(
-                    "root@${server.name.lowercase()}:~# uptime\n 11:34:01 up 456 days, load average: 0.42\nroot@${server.name.lowercase()}:~# ▊",
+                    "\$ —",
                     color = Color(0xFFA7F3D0), fontSize = 13.sp
                 )
             }
         }
-        Text("ترمینال کامل در ادامهٔ مرحلهٔ ۱ به SSH زنده وصل می‌شود.", color = Color(0xFFA5B4FC), fontSize = 12.sp)
+        Text("هنوز به SSH زنده وصل نشده؛ خروجی نمونه نمایش داده نمی‌شود. ترمینال کامل در ادامهٔ مرحلهٔ ۱ می‌آید.", color = Color(0xFFA5B4FC), fontSize = 12.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("Ctrl", "Tab", "↑", "↓", "Esc").forEach {
                 Box(Modifier.clip(RoundedCornerShape(10.dp)).background(Glass).border(1.dp, GlassBorder, RoundedCornerShape(10.dp)).padding(horizontal = 14.dp, vertical = 8.dp)) {

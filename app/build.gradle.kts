@@ -1,7 +1,29 @@
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
+
+// Stable signing, secret-driven only: CI decodes the keystore from GitHub
+// Actions secrets into a runner temp file and passes these env vars.
+// Nothing secret lives in the repo. Without them (local dev) builds fall
+// back to the ephemeral debug key and will not install over CI builds.
+val stableKeystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
+val hasStableSigning = !stableKeystorePath.isNullOrBlank() && file(stableKeystorePath).exists()
+
 android {
  namespace="com.mrm.server"; compileSdk=35
- defaultConfig { applicationId="com.mrm.server"; minSdk=26; targetSdk=35; versionCode=1; versionName="0.1.0" }
+ defaultConfig { applicationId="com.mrm.server"; minSdk=26; targetSdk=35; versionCode=2; versionName="0.1.1" }
+ signingConfigs {
+  if (hasStableSigning) {
+   create("stable") {
+    storeFile = file(stableKeystorePath!!)
+    storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+    keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+    keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+   }
+  }
+ }
+ buildTypes {
+  debug { if (hasStableSigning) signingConfig = signingConfigs.getByName("stable") }
+  release { if (hasStableSigning) signingConfig = signingConfigs.getByName("stable") }
+ }
  compileOptions { sourceCompatibility=JavaVersion.VERSION_17; targetCompatibility=JavaVersion.VERSION_17 }
  kotlinOptions { jvmTarget="17" }
  buildFeatures { compose=true }
