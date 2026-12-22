@@ -27,7 +27,7 @@ class ServerProfileCodecTest {
     }
 
     @Test fun persianDecimalUsesMiddleDot() {
-        assertEquals("۷·۸ گیگ", PersianFormat.gib(8_189_768))
+        assertEquals("\u200F\u2066۷·۸\u2069 گیگ", PersianFormat.gib(8_189_768))
         assertFalse(PersianFormat.gib(8_189_768).contains('٫'))
         assertFalse(PersianFormat.gib(8_189_768).contains(','))
     }

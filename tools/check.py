@@ -112,5 +112,18 @@ if "هنوز به SSH زنده وصل نشده" in main:
 fmt = (root/"app/src/main/java/com/mrm/server/model/PersianFormat.kt").read_text()
 if "·" not in fmt or "٫" in fmt:
     errors.append("decimal separator must be the middle dot, not the comma-looking glyph")
+# Bidi numeric defects (2026-12-22 on-phone): decimal tokens reversed in
+# RTL (1.4 GiB showed 4.1), percent/latency flipped, uptime phrase
+# reversed by the LTR-forced DetailRow. Numeric tokens must be
+# LRI…PDI-isolated and only Latin detail values may force LTR.
+for required in (r"\u2066", r"\u2069", r"\u200F", "fun isolate", "fun usedOfTotal"):
+    if required not in fmt:
+        errors.append(f"PersianFormat bidi isolate missing: {required}")
+if 'DetailRow("آپتایم", PersianFormat.uptime(server.uptimeSeconds))' not in main:
+    errors.append("uptime DetailRow must stay RTL (no ltr = true)")
+if 'DetailRow("کرنل", server.kernel ?: "بررسی نشده", ltr = true)' not in main:
+    errors.append("kernel DetailRow must force LTR")
+if "PersianFormat.latencyNumber" not in main or "PersianFormat.cores" not in main:
+    errors.append("latency tile / cores must go through isolated PersianFormat helpers")
 print("\n".join(errors) if errors else "gates OK")
 sys.exit(1 if errors else 0)

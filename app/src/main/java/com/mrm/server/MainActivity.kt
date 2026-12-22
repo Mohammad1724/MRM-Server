@@ -459,7 +459,7 @@ private fun AddServerScreen(
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Field(
                 label = "پورت SSH", value = port, placeholder = "22",
-                supporting = "معمولاً ۲۲", error = error("port"),
+                supporting = "معمولاً ${PersianFormat.isolate("۲۲")}", error = error("port"),
                 modifier = Modifier.weight(1f),
                 keyboardType = KeyboardType.Number, imeAction = ImeAction.Next
             ) { port = it.filter(Char::isDigit).take(5); connectionError = null }
@@ -693,9 +693,10 @@ private fun PasswordField(
 /** «آخرین بررسی ۱۴:۵۵» in Persian digits, from the phone clock. */
 private fun checkedNowLabel(): String {
     val cal = java.util.Calendar.getInstance()
-    val hh = PersianFormat.digits(cal.get(java.util.Calendar.HOUR_OF_DAY).toString().padStart(2, '0'))
-    val mm = PersianFormat.digits(cal.get(java.util.Calendar.MINUTE).toString().padStart(2, '0'))
-    return "آخرین بررسی $hh:$mm"
+    return PersianFormat.checkedAt(
+        cal.get(java.util.Calendar.HOUR_OF_DAY),
+        cal.get(java.util.Calendar.MINUTE)
+    )
 }
 
 @Composable
@@ -758,7 +759,7 @@ private fun ServerDetailScreen(
             Column(Modifier.weight(1f)) {
                 Text(server.name, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
                 Text(
-                    "${server.host} · ${server.panelLabel}",
+                    "\u200F${PersianFormat.isolate(server.host)} · ${server.panelLabel}",
                     color = Color(0xFFC4B5FD), fontSize = 12.sp
                 )
                 Text(server.lastCheckedLabel, color = Color(0xFFA5B4FC), fontSize = 11.sp)
@@ -789,7 +790,7 @@ private fun ServerDetailScreen(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             StatTile(
                 "پردازنده", server.cpuPercent,
-                server.cpuCores?.let { "${PersianFormat.digits(it)} هسته" },
+                PersianFormat.cores(server.cpuCores),
                 Modifier.weight(1f)
             )
             StatTile(
@@ -807,7 +808,7 @@ private fun ServerDetailScreen(
             GlassCard(Modifier.weight(1f), contentPadding = 10) {
                 Text("تأخیر SSH", color = Color(0xFFC4B5FD), fontSize = 11.sp)
                 Text(
-                    server.latencyMs?.let { PersianFormat.digits(it) } ?: "—",
+                    PersianFormat.latencyNumber(server.latencyMs),
                     color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold
                 )
                 Text("میلی‌ثانیه", color = Color(0xFFA5B4FC), fontSize = 11.sp)
@@ -815,10 +816,10 @@ private fun ServerDetailScreen(
         }
 
         GlassCard(Modifier.fillMaxWidth(), contentPadding = 10) {
-            DetailRow("سیستم‌عامل", server.osName ?: "بررسی نشده")
-            DetailRow("کرنل", server.kernel ?: "بررسی نشده")
+            DetailRow("سیستم‌عامل", server.osName ?: "بررسی نشده", ltr = true)
+            DetailRow("کرنل", server.kernel ?: "بررسی نشده", ltr = true)
             DetailRow("آپتایم", PersianFormat.uptime(server.uptimeSeconds))
-            DetailRow("پنل", server.panelLabel.removePrefix("پنل "))
+            DetailRow("پنل", server.panelLabel.removePrefix("پنل "), ltr = true)
             DetailRow("SSH", if (server.status == ServerStatus.ONLINE) "متصل" else server.lastCheckedLabel)
         }
 
@@ -866,15 +867,25 @@ private fun ServerDetailScreen(
 }
 
 @Composable
-private fun DetailRow(label: String, value: String) {
+private fun DetailRow(label: String, value: String, ltr: Boolean = false) {
     Row(
         Modifier.fillMaxWidth().padding(vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(label, color = Color(0xFFC4B5FD), fontSize = 12.sp, modifier = Modifier.width(92.dp))
-        // Kernel/OS/host strings are Latin: force LTR so bidi cannot turn
-        // 6.8.0-147-generic into generic-6.8.0-147, and let long values wrap.
-        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        if (ltr) {
+            // Kernel/OS/panel strings are Latin: force LTR so bidi cannot
+            // turn 6.8.0-147-generic into generic-6.8.0-147, and let long
+            // values wrap. Persian values (uptime, SSH state, last-checked)
+            // must NOT go through this: forcing LTR reversed the uptime
+            // phrase on the phone («روز و ۱۵ ساعت ۱۶»).
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Text(
+                    value, color = Color.White, fontSize = 13.sp,
+                    softWrap = true, modifier = Modifier.weight(1f)
+                )
+            }
+        } else {
             Text(
                 value, color = Color.White, fontSize = 13.sp,
                 softWrap = true, modifier = Modifier.weight(1f)
@@ -928,7 +939,7 @@ private fun TerminalScreen(server: ServerProfile, vault: CredentialVault, onBack
                         append("$ ").append(cmd).append('\n')
                         if (r.stdout.isNotBlank()) append(r.stdout.trimEnd()).append('\n')
                         if (r.stderr.isNotBlank()) append(r.stderr.trimEnd()).append('\n')
-                        append("[کد خروج: ").append(PersianFormat.digits(r.exitCode)).append(']')
+                        append("[کد خروج: ").append(PersianFormat.isolate(PersianFormat.digits(r.exitCode))).append(']')
                     }.take(12_000)
                 },
                 { e -> "$ $cmd\nاجرا نشد: ${e.message ?: e.javaClass.simpleName}" }

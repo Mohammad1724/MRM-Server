@@ -4,13 +4,24 @@ package com.mrm.server.model
 object PersianFormat {
     private val digits = charArrayOf('۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹')
 
+    // Bidi controls. Persian digits are weak (AN) and separators like «·»
+    // and «٪» are neutral, so inside an RTL paragraph the renderer
+    // reversed decimal tokens on the phone (1.4 GiB showed as 4.1, 7.0 of
+    // 76.4 as 0.7 of 4.76) and flipped number+unit phrases. Every numeric
+    // token is therefore wrapped in an LTR isolate (LRI…PDI) so its
+    // internal order is fixed left-to-right, and phrases that start with
+    // a number get a leading RLM so the phrase itself stays RTL
+    // (number on the right, unit on its left).
+    private const val LRI = "\u2066"
+    private const val PDI = "\u2069"
+    private const val RLM = "\u200F"
+
+    /** Wrap a numeric token in an LTR isolate so bidi cannot reorder it. */
+    fun isolate(token: String): String = "$LRI$token$PDI"
+
     fun digits(value: Int): String = value.toString().map { ch ->
         if (ch in '0'..'9') digits[ch - '0'] else ch
     }.joinToString("")
-
-    fun percent(value: Int?): String = value?.let { "${digits(it)}٪" } ?: "—"
-
-    fun latency(valueMs: Int?): String = valueMs?.let { "${digits(it)} میلی‌ثانیه" } ?: "بررسی نشده"
 
     fun digits(value: Long): String = digits(value.toString())
 
@@ -18,24 +29,41 @@ object PersianFormat {
         if (ch in '0'..'9') digits[ch - '0'] else ch
     }.joinToString("")
 
-    /** «۳ روز و ۴ ساعت» / «۵ ساعت و ۱۲ دقیقه» / «۴۰ دقیقه» */
+    fun percent(value: Int?): String = value?.let { isolate("${digits(it)}٪") } ?: "—"
+
+    fun latency(valueMs: Int?): String =
+        valueMs?.let { "$RLM${isolate(digits(it))} میلی‌ثانیه" } ?: "بررسی نشده"
+
+    /** Bare latency number for the big tile, isolated like every token. */
+    fun latencyNumber(valueMs: Int?): String = valueMs?.let { isolate(digits(it)) } ?: "—"
+
+    fun cores(value: Int?): String? = value?.let { "$RLM${isolate(digits(it))} هسته" }
+
+    /** «آخرین بررسی ⁦۰۸:۰۰⁩» — clock token isolated, phrase stays RTL. */
+    fun checkedAt(hour: Int, minute: Int): String {
+        val hh = digits(hour.toString().padStart(2, '0'))
+        val mm = digits(minute.toString().padStart(2, '0'))
+        return "آخرین بررسی ${isolate("$hh:$mm")}"
+    }
+
+    /** «۱۶ روز و ۱۵ ساعت» / «۵ ساعت و ۱۲ دقیقه» / «۴۰ دقیقه» */
     fun uptime(totalSeconds: Long?): String {
         if (totalSeconds == null || totalSeconds < 0) return "بررسی نشده"
         val days = totalSeconds / 86_400
         val hours = (totalSeconds % 86_400) / 3_600
         val minutes = (totalSeconds % 3_600) / 60
-        return when {
-            days > 0 -> "${digits(days)} روز و ${digits(hours)} ساعت"
-            hours > 0 -> "${digits(hours)} ساعت و ${digits(minutes)} دقیقه"
-            else -> "${digits(minutes)} دقیقه"
+        return RLM + when {
+            days > 0 -> "${isolate(digits(days))} روز و ${isolate(digits(hours))} ساعت"
+            hours > 0 -> "${isolate(digits(hours))} ساعت و ${isolate(digits(minutes))} دقیقه"
+            else -> "${isolate(digits(minutes))} دقیقه"
         }
     }
 
-    /** KiB from /proc and df, shown as GiB with one decimal with a middle dot (the Persian decimal glyph renders like a comma in this font). */
+    /** KiB from /proc and df, shown as GiB with one decimal with a middle dot (the Persian decimal glyph renders like a comma in this font). The decimal token is LTR-isolated so ۱·۴ never renders as ۴·۱. */
     fun gib(kb: Long?): String {
         if (kb == null || kb < 0) return "—"
         val tenths = (kb * 10 + 524_288) / 1_048_576
-        return "${digits(tenths / 10)}·${digits((tenths % 10).toInt())} گیگ"
+        return "$RLM${isolate("${digits(tenths / 10)}·${digits((tenths % 10).toInt())}")} گیگ"
     }
 
     fun usedOfTotal(usedKb: Long?, totalKb: Long?): String =

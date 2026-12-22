@@ -85,7 +85,7 @@ object ServerValidation {
   }
   val port = portText.trim().toIntOrNull()
   if (port == null || port !in 1..65535) {
-   errors["port"] = "پورت SSH باید عددی بین ۱ تا ۶۵۵۳۵ باشد؛ معمولاً ۲۲"
+   errors["port"] = "پورت SSH باید عددی بین ${PersianFormat.isolate("۱")} تا ${PersianFormat.isolate("۶۵۵۳۵")} باشد؛ معمولاً ${PersianFormat.isolate("۲۲")}"
   }
   when {
    username.isBlank() -> errors["username"] = "نام کاربری SSH را وارد کن؛ معمولاً root"
@@ -103,7 +103,7 @@ object ServerValidation {
    }
    val proxyPort = proxyPortText.trim().toIntOrNull()
    if (proxyPort == null || proxyPort !in 1..65535) {
-    errors["proxyPort"] = "پورت پروکسی باید عددی بین ۱ تا ۶۵۵۳۵ باشد"
+    errors["proxyPort"] = "پورت پروکسی باید عددی بین ${PersianFormat.isolate("۱")} تا ${PersianFormat.isolate("۶۵۵۳۵")} باشد"
    }
    if (proxy.username.isNotBlank() && proxy.password.isEmpty()) {
     errors["proxyPassword"] = "برای نام کاربری پروکسی، رمزش را هم وارد کن"

@@ -2,22 +2,70 @@ package com.mrm.server
 
 import com.mrm.server.model.PersianFormat
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class PersianFormatTest {
+    // LRI…PDI isolate a numeric token LTR; RLM keeps a number-first
+    // phrase RTL. Without them the phone reversed 1.4 GiB to 4.1 and
+    // flipped the uptime phrase.
+    private val lri = "\u2066"
+    private val pdi = "\u2069"
+    private val rlm = "\u200F"
+
     @Test fun digitsArePersian() {
         assertEquals("۸۲", PersianFormat.digits(82))
         assertEquals("۰", PersianFormat.digits(0))
         assertEquals("۱۰۸۰", PersianFormat.digits(1080))
     }
 
-    @Test fun percentIsPersianAndUnknownIsHonest() {
-        assertEquals("۴۱٪", PersianFormat.percent(41))
+    @Test fun percentTokenIsIsolated() {
+        assertEquals("${lri}۴۱٪$pdi", PersianFormat.percent(41))
+        assertEquals("${lri}۱۸٪$pdi", PersianFormat.percent(18))
         assertEquals("—", PersianFormat.percent(null))
     }
 
-    @Test fun latencyReadsRightToLeft() {
-        assertEquals("۸۲ میلی‌ثانیه", PersianFormat.latency(82))
+    @Test fun latencyPhraseStaysRtlWithIsolatedNumber() {
+        assertEquals("$rlm${lri}۸۲$pdi میلی‌ثانیه", PersianFormat.latency(82))
+        assertEquals("$rlm${lri}۲۱۱۴$pdi میلی‌ثانیه", PersianFormat.latency(2114))
+        assertEquals("${lri}۲۱۱۴$pdi", PersianFormat.latencyNumber(2114))
         assertEquals("بررسی نشده", PersianFormat.latency(null))
+        assertEquals("—", PersianFormat.latencyNumber(null))
+    }
+
+    @Test fun gibDecimalTokenIsIsolatedNotReversed() {
+        // Phone values: RAM 1.4 of 7.7 GiB, disk 7.0 of 76.4 GiB.
+        val gib = 1_048_576L
+        assertEquals("$rlm${lri}۱·۴$pdi گیگ", PersianFormat.gib(1468006))
+        assertEquals(
+            "$rlm${lri}۱·۴$pdi گیگ از $rlm${lri}۷·۷$pdi گیگ",
+            PersianFormat.usedOfTotal(1468006, 8074035)
+        )
+        assertEquals(
+            "$rlm${lri}۷·۰$pdi گیگ از $rlm${lri}۷۶·۴$pdi گیگ",
+            PersianFormat.usedOfTotal(7 * gib, 80111206)
+        )
+        assertEquals("بررسی نشده", PersianFormat.usedOfTotal(null, 7 * gib))
+        assertFalse(PersianFormat.gib(8_189_768).contains('٫'))
+        assertFalse(PersianFormat.gib(8_189_768).contains(','))
+    }
+
+    @Test fun uptimePhraseOrderIsDaysThenHours() {
+        assertEquals(
+            "$rlm${lri}۱۶$pdi روز و ${lri}۱۵$pdi ساعت",
+            PersianFormat.uptime(16 * 86_400L + 15 * 3_600L)
+        )
+        assertEquals(
+            "$rlm${lri}۵$pdi ساعت و ${lri}۱۲$pdi دقیقه",
+            PersianFormat.uptime(18_720)
+        )
+        assertEquals("$rlm${lri}۴۰$pdi دقیقه", PersianFormat.uptime(2_400))
+        assertEquals("بررسی نشده", PersianFormat.uptime(null))
+    }
+
+    @Test fun coresAndClockTokensAreIsolated() {
+        assertEquals("$rlm${lri}۴$pdi هسته", PersianFormat.cores(4))
+        assertEquals(null, PersianFormat.cores(null))
+        assertEquals("آخرین بررسی ${lri}۰۸:۰۰$pdi", PersianFormat.checkedAt(8, 0))
     }
 }

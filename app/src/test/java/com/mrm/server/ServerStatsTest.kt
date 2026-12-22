@@ -61,10 +61,10 @@ class ServerStatsTest {
     }
 
     @Test fun persianUptimeAndSize() {
-        assertEquals("۴ روز و ۱۳ ساعت", PersianFormat.uptime(395_300))
-        assertEquals("۵ ساعت و ۱۲ دقیقه", PersianFormat.uptime(18_720))
+        assertEquals("\u200F\u2066۴\u2069 روز و \u2066۱۳\u2069 ساعت", PersianFormat.uptime(395_300))
+        assertEquals("\u200F\u2066۵\u2069 ساعت و \u2066۱۲\u2069 دقیقه", PersianFormat.uptime(18_720))
         assertEquals("بررسی نشده", PersianFormat.uptime(null))
-        assertEquals("۷·۸ گیگ", PersianFormat.gib(8_189_768))
+        assertEquals("\u200F\u2066۷·۸\u2069 گیگ", PersianFormat.gib(8_189_768))
         assertEquals("۰۹", PersianFormat.digits("09"))
     }
 }
