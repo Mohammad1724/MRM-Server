@@ -839,7 +839,7 @@ private fun ServerDetailScreen(
             AlertDialog(
                 onDismissRequest = { confirmDelete = false },
                 title = { Text("سرور حذف شود؟") },
-                text = { Text("«${server.name}» و رمز ذخیره‌شده‌اش از این گوشی حذف می‌شوند. خود سرور و پنلش دست نمی‌خورند.") },
+                text = { Text("«${PersianFormat.isolate(server.name)}» و رمز ذخیره‌شده‌اش از این گوشی حذف می‌شوند. خود سرور و پنلش دست نمی‌خورند.") },
                 confirmButton = {
                     TextButton(onClick = onDelete) { Text("حذف", color = Color(0xFFF87171)) }
                 },
@@ -913,8 +913,12 @@ private fun StatTile(label: String, percent: Int?, detail: String?, modifier: Mo
 @Composable
 private fun TerminalScreen(server: ServerProfile, vault: CredentialVault, onBack: () -> Unit) {
     var command by remember(server.id) { mutableStateOf("") }
-    var output by remember(server.id) {
-        mutableStateOf("دستور را بنویس و اجرا کن. هر دستور یک اتصال SSH جدا می‌گیرد؛ برنامه‌های تعاملی و دستورهای طولانی اینجا پشتیبانی نمی‌شوند.")
+    // Terminal output is LTR; Persian notices must render in their own
+    // RTL paragraph. Mixing them into the LTR output reversed the intro
+    // sentence and the exit-code line on the phone.
+    var output by remember(server.id) { mutableStateOf("") }
+    var notice by remember(server.id) {
+        mutableStateOf<String?>("دستور را بنویس و اجرا کن. هر دستور یک اتصال SSH جدا می‌گیرد؛ برنامه‌های تعاملی و دستورهای طولانی اینجا پشتیبانی نمی‌شوند.")
     }
     var running by remember(server.id) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -925,24 +929,28 @@ private fun TerminalScreen(server: ServerProfile, vault: CredentialVault, onBack
         if (cmd.isEmpty() || running) return
         val password = vault.get(server.id)
         if (password == null) {
-            output = "رمز این سرور روی گوشی پیدا نشد؛ سرور را ویرایش و رمز را دوباره وارد کن."
+            notice = "رمز این سرور روی گوشی پیدا نشد؛ سرور را ویرایش و رمز را دوباره وارد کن."
             return
         }
         running = true
-        output = "$ $cmd\nدر حال اجرا…"
+        output = "$ $cmd"
+        notice = "در حال اجرا…"
         scope.launch {
             val result = JschSshClient().exec(server, password, cmd)
             running = false
-            output = result.fold(
+            result.fold(
                 { r ->
-                    buildString {
+                    output = buildString {
                         append("$ ").append(cmd).append('\n')
                         if (r.stdout.isNotBlank()) append(r.stdout.trimEnd()).append('\n')
-                        if (r.stderr.isNotBlank()) append(r.stderr.trimEnd()).append('\n')
-                        append("[کد خروج: ").append(PersianFormat.isolate(PersianFormat.digits(r.exitCode))).append(']')
+                        if (r.stderr.isNotBlank()) append(r.stderr.trimEnd())
                     }.take(12_000)
+                    notice = PersianFormat.exitCode(r.exitCode)
                 },
-                { e -> "$ $cmd\nاجرا نشد: ${e.message ?: e.javaClass.simpleName}" }
+                { e ->
+                    output = "$ $cmd"
+                    notice = "اجرا نشد: ${PersianFormat.isolate(e.message ?: e.javaClass.simpleName)}"
+                }
             )
         }
     }
@@ -959,17 +967,30 @@ private fun TerminalScreen(server: ServerProfile, vault: CredentialVault, onBack
             ) { Icon(Icons.Default.ArrowForward, "برگشت به سرور", tint = Color.White) }
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Text("ترمینال ${server.name}", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
-                Text("اجرای واقعی دستور با SSH؛ با احتیاط، مخصوصاً با کاربر root", color = Color(0xFFFCA5A5), fontSize = 11.sp)
+                Text("ترمینال ${PersianFormat.isolate(server.name)}", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    "اجرای واقعی دستور با ${PersianFormat.isolate("SSH")}؛ با احتیاط، مخصوصاً با کاربر ${PersianFormat.isolate("root")}",
+                    color = Color(0xFFFCA5A5), fontSize = 11.sp
+                )
             }
         }
-        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-            GlassCard(Modifier.fillMaxWidth().weight(1f), contentPadding = 10) {
-                Text(
-                    output,
-                    color = Color(0xFFA7F3D0), fontSize = 12.sp,
-                    modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                )
+        GlassCard(Modifier.fillMaxWidth().weight(1f), contentPadding = 10) {
+            Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (output.isNotEmpty()) {
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        Text(
+                            output,
+                            color = Color(0xFFA7F3D0), fontSize = 12.sp,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+                notice?.let {
+                    Text(it, color = Color(0xFFA7F3D0), fontSize = 12.sp)
+                }
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -977,7 +998,9 @@ private fun TerminalScreen(server: ServerProfile, vault: CredentialVault, onBack
                 FilterChip(
                     selected = false, enabled = !running,
                     onClick = { command = preset; run(preset) },
-                    label = { Text(preset, fontSize = 11.sp) }
+                    // Isolate: in the RTL chip the trailing "/" of
+                    // "df -h /" is neutral and jumped to the left.
+                    label = { Text(PersianFormat.isolate(preset), fontSize = 11.sp) }
                 )
             }
         }

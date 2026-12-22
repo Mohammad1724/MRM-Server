@@ -63,6 +63,11 @@ class PersianFormatTest {
         assertEquals("بررسی نشده", PersianFormat.uptime(null))
     }
 
+    @Test fun exitCodeLineIsRtlSafeWithoutBrackets() {
+        assertEquals("کد خروج: ${lri}۰$pdi", PersianFormat.exitCode(0))
+        assertEquals("کد خروج: ${lri}۱۲۷$pdi", PersianFormat.exitCode(127))
+    }
+
     @Test fun coresAndClockTokensAreIsolated() {
         assertEquals("$rlm${lri}۴$pdi هسته", PersianFormat.cores(4))
         assertEquals(null, PersianFormat.cores(null))

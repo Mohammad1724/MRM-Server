@@ -125,5 +125,12 @@ if 'DetailRow("کرنل", server.kernel ?: "بررسی نشده", ltr = true)' n
     errors.append("kernel DetailRow must force LTR")
 if "PersianFormat.latencyNumber" not in main or "PersianFormat.cores" not in main:
     errors.append("latency tile / cores must go through isolated PersianFormat helpers")
+# Terminal bidi (2026-12-22 screenshots): Persian intro/exit inside the
+# LTR output reversed; "df -h /" chip slash jumped left.
+for required in ("PersianFormat.exitCode", "PersianFormat.isolate(preset)", "var notice"):
+    if required not in main:
+        errors.append(f"terminal bidi fix missing: {required}")
+if "[کد خروج:" in main:
+    errors.append("exit code must not use neutral brackets inside LTR output")
 print("\n".join(errors) if errors else "gates OK")
 sys.exit(1 if errors else 0)

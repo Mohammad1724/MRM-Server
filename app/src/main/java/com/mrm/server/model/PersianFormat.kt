@@ -29,6 +29,9 @@ object PersianFormat {
         if (ch in '0'..'9') digits[ch - '0'] else ch
     }.joinToString("")
 
+    /** Terminal exit line, rendered in its own RTL paragraph (never inside the LTR output). No brackets: neutral brackets flip sides in RTL. */
+    fun exitCode(value: Int): String = "کد خروج: ${isolate(digits(value))}"
+
     fun percent(value: Int?): String = value?.let { isolate("${digits(it)}٪") } ?: "—"
 
     fun latency(valueMs: Int?): String =
