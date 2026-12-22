@@ -64,7 +64,7 @@ class ServerStatsTest {
         assertEquals("۴ روز و ۱۳ ساعت", PersianFormat.uptime(395_300))
         assertEquals("۵ ساعت و ۱۲ دقیقه", PersianFormat.uptime(18_720))
         assertEquals("بررسی نشده", PersianFormat.uptime(null))
-        assertEquals("۷٫۸ گیگ", PersianFormat.gib(8_189_768))
+        assertEquals("۷·۸ گیگ", PersianFormat.gib(8_189_768))
         assertEquals("۰۹", PersianFormat.digits("09"))
     }
 }

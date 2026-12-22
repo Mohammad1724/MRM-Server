@@ -42,13 +42,13 @@ class CredentialVault(context: Context) {
    .apply()
  }
 
- fun get(id: String): String? {
+ fun get(id: String): String? = runCatching {
   val iv = prefs.getString("$id.iv", null) ?: return null
   val data = prefs.getString("$id.data", null) ?: return null
   val cipher = Cipher.getInstance(TRANSFORM)
   cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, Base64.decode(iv, Base64.NO_WRAP)))
-  return String(cipher.doFinal(Base64.decode(data, Base64.NO_WRAP)), Charsets.UTF_8)
- }
+  String(cipher.doFinal(Base64.decode(data, Base64.NO_WRAP)), Charsets.UTF_8)
+ }.getOrNull()
 
  fun remove(id: String) { prefs.edit().remove("$id.iv").remove("$id.data").apply() }
 

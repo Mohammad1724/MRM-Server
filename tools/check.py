@@ -15,8 +15,10 @@ for banned in ("صبح بخیر", "سلامت ناوگان", "HealthRing", "Flee
 for banned in ("203.0.113", "198.51.100", "192.0.2", "HealthRing(92", "up 456 days"):
     if banned in main:
         errors.append(f"fake sample data in UI: {banned}")
-if "emptyList()" not in main:
-    errors.append("server list must start empty (no sample servers)")
+if "ServerProfileCodec.decode(vault.get(PROFILE_STORE_ID))" not in main:
+    errors.append("server list must load from encrypted persistent storage")
+if "vault.put(PROFILE_STORE_ID, ServerProfileCodec.encode(updated))" not in main:
+    errors.append("server list changes must persist encrypted")
 # Persian digits / latency direction.
 if '"$it ms"' in main or " ms\"" in main:
     errors.append("Latin 'ms' latency label; use PersianFormat.latency")
@@ -62,7 +64,7 @@ for required in ("BackHandler", 'Icons.Default.ArrowForward', '"برگشت"',
         errors.append(f"add-server form missing: {required}")
 if "if (useProxy)" not in add_screen or "نشانی پروکسی" not in add_screen:
     errors.append("proxy fields must appear when the proxy switch is enabled")
-if "screen != Screen.ADD && !imeVisible" not in main:
+if "screen != Screen.ADD && screen != Screen.EDIT && !imeVisible" not in main:
     errors.append("dock must hide on the add-server form and while keyboard is open")
 # Real stats (2026-12-21): after SSH login the dashboard must show measured
 # CPU/RAM/disk/latency/uptime/OS + panel detection, with refresh, and no
@@ -99,5 +101,16 @@ for p in root.rglob("*.kt"):
     t = p.read_text()
     if needle in t and "TODO(stage2)" not in t:
         errors.append(f"{p}: host-key bypass without pinning TODO")
+
+# Persistence / edit / delete / terminal / bidi fixes (2026-12-22).
+for required in ("Screen.EDIT", '"ویرایش سرور"', '"حذف سرور"', "vault.remove(current.id)",
+                 "JschSshClient().exec(server, password, cmd)", "LayoutDirection.Ltr"):
+    if required not in main:
+        errors.append(f"missing persistence/edit/terminal element: {required}")
+if "هنوز به SSH زنده وصل نشده" in main:
+    errors.append("terminal must run real SSH commands, not a placeholder")
+fmt = (root/"app/src/main/java/com/mrm/server/model/PersianFormat.kt").read_text()
+if "·" not in fmt or "٫" in fmt:
+    errors.append("decimal separator must be the middle dot, not the comma-looking glyph")
 print("\n".join(errors) if errors else "gates OK")
 sys.exit(1 if errors else 0)

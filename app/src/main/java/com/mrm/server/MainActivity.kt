@@ -49,8 +49,9 @@ private val Violet = Color(0xFF7C3AED)
 private val NeonBlue = Color(0xFF38BDF8)
 private val Glass = Color(0x33FFFFFF)
 private val GlassBorder = Color(0x55C4B5FD)
+private const val PROFILE_STORE_ID = "server_profiles_v1"
 
-enum class Screen { SERVERS, ADD, DETAIL, TERMINAL, PANELS, TUNNELS, SETTINGS }
+enum class Screen { SERVERS, ADD, EDIT, DETAIL, TERMINAL, PANELS, TUNNELS, SETTINGS }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -69,11 +70,23 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun MrmServerApp(vault: CredentialVault) {
     var screen by remember { mutableStateOf(Screen.SERVERS) }
-    // Honest start: no sample servers or invented health data. The list only
-    // contains servers the user actually added in this session (persistence
-    // is a later stage), and unknown metrics stay labelled as unchecked.
-    var servers by remember { mutableStateOf<List<ServerProfile>>(emptyList()) }
+    // Persistent list: profiles (including proxy credentials) are stored
+    // only as CredentialVault ciphertext; SSH passwords stay per-server
+    // vault entries. No sample servers are ever seeded.
+    var servers by remember {
+        mutableStateOf(ServerProfileCodec.decode(vault.get(PROFILE_STORE_ID)))
+    }
     var selected by remember { mutableStateOf<ServerProfile?>(null) }
+    fun persist(updated: List<ServerProfile>) {
+        servers = updated
+        vault.put(PROFILE_STORE_ID, ServerProfileCodec.encode(updated))
+    }
+    fun upsert(profile: ServerProfile) {
+        persist(if (servers.any { it.id == profile.id }) {
+            servers.map { if (it.id == profile.id) profile else it }
+        } else servers + profile)
+        selected = profile
+    }
 
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF1B0B3B), DeepPurple, Color(0xFF070313))))) {
         CosmicBackground()
@@ -87,21 +100,31 @@ fun MrmServerApp(vault: CredentialVault) {
                     Screen.ADD -> AddServerScreen(
                         vault = vault,
                         onBack = { screen = Screen.SERVERS }
-                    ) { profile ->
-                        servers = servers + profile; selected = profile; screen = Screen.DETAIL
-                    }
+                    ) { profile -> upsert(profile); screen = Screen.DETAIL }
+                    Screen.EDIT -> selected?.let { current ->
+                        AddServerScreen(
+                            vault = vault,
+                            initial = current,
+                            onBack = { screen = Screen.DETAIL }
+                        ) { profile -> upsert(profile); screen = Screen.DETAIL }
+                    } ?: EmptyServersScreen { screen = Screen.ADD }
                     Screen.DETAIL -> selected?.let { current ->
                         ServerDetailScreen(
                             server = current,
                             vault = vault,
-                            onUpdated = { updated ->
-                                selected = updated
-                                servers = servers.map { if (it.id == updated.id) updated else it }
+                            onUpdated = { updated -> upsert(updated) },
+                            onBack = { screen = Screen.SERVERS },
+                            onEdit = { screen = Screen.EDIT },
+                            onDelete = {
+                                vault.remove(current.id)
+                                persist(servers.filterNot { it.id == current.id })
+                                selected = null
+                                screen = Screen.SERVERS
                             },
                             onTerminal = { screen = Screen.TERMINAL }
                         )
                     } ?: EmptyServersScreen { screen = Screen.ADD }
-                    Screen.TERMINAL -> selected?.let { TerminalScreen(it) }
+                    Screen.TERMINAL -> selected?.let { TerminalScreen(it, vault) { screen = Screen.DETAIL } }
                         ?: EmptyServersScreen { screen = Screen.ADD }
                     Screen.PANELS -> PlaceholderScreen("نصب پنل‌ها", "PasarGuard، 3x-ui، S-UI، Rebecca و Hiddify در مرحلهٔ پنل‌ها می‌آیند.")
                     Screen.TUNNELS -> PlaceholderScreen("تانل‌ها", "Backhaul، Rathole، FRP و GOST در مرحلهٔ تانل‌ها می‌آیند.")
@@ -112,7 +135,7 @@ fun MrmServerApp(vault: CredentialVault) {
             // on the add-server form and whenever the keyboard is open, so
             // it never covers fields or the submit button.
             val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-            if (screen != Screen.ADD && !imeVisible) {
+            if (screen != Screen.ADD && screen != Screen.EDIT && !imeVisible) {
                 HorizontalDock(screen) { screen = it }
             }
         }
@@ -152,7 +175,7 @@ private fun HorizontalDock(current: Screen, onSelect: (Screen) -> Unit) {
     ) {
         items.forEach { (screen, icon, label) ->
             val active = current == screen ||
-                (screen == Screen.SERVERS && (current == Screen.ADD || current == Screen.DETAIL))
+                (screen == Screen.SERVERS && current in listOf(Screen.ADD, Screen.EDIT, Screen.DETAIL))
             Column(
                 Modifier.weight(1f).clip(RoundedCornerShape(24.dp))
                     .background(if (active) Color.White else Color.Transparent)
@@ -230,14 +253,31 @@ private fun ServersScreen(servers: List<ServerProfile>, onAdd: () -> Unit, onOpe
                                 Text(server.lastCheckedLabel, color = Color(0xFFA5B4FC), fontSize = 11.sp)
                             }
                         }
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            MiniMetric("پردازنده", PersianFormat.percent(server.cpuPercent), Modifier.weight(1f))
+                            MiniMetric("رم", PersianFormat.percent(server.ramPercent), Modifier.weight(1f))
+                            MiniMetric("دیسک", PersianFormat.percent(server.diskPercent), Modifier.weight(1f))
+                        }
                         if (server.diskPercent != null) {
-                            Spacer(Modifier.height(8.dp))
-                            ResourceBar("دیسک", server.diskPercent)
+                            Spacer(Modifier.height(6.dp))
+                            ResourceBar("", server.diskPercent)
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun MiniMetric(label: String, value: String, modifier: Modifier) {
+    Column(
+        modifier.clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = .07f))
+            .padding(horizontal = 8.dp, vertical = 6.dp)
+    ) {
+        Text(label, color = Color(0xFFC4B5FD), fontSize = 10.sp)
+        Text(value, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -317,20 +357,25 @@ private fun ResourceBar(label: String, percent: Int) {
 @Composable
 private fun AddServerScreen(
     vault: CredentialVault,
+    initial: ServerProfile? = null,
     onBack: () -> Unit,
     onSaved: (ServerProfile) -> Unit
 ) {
-    var name by remember { mutableStateOf("") }
-    var host by remember { mutableStateOf("") }
-    var port by remember { mutableStateOf("22") }
-    var username by remember { mutableStateOf("root") }
-    var password by remember { mutableStateOf("") }
-    var useProxy by remember { mutableStateOf(false) }
-    var proxyType by remember { mutableStateOf(ProxyType.SOCKS5) }
-    var proxyHost by remember { mutableStateOf("") }
-    var proxyPort by remember { mutableStateOf("1080") }
-    var proxyUsername by remember { mutableStateOf("") }
-    var proxyPassword by remember { mutableStateOf("") }
+    var name by remember(initial?.id) { mutableStateOf(initial?.name ?: "") }
+    var host by remember(initial?.id) { mutableStateOf(initial?.host ?: "") }
+    var port by remember(initial?.id) { mutableStateOf((initial?.port ?: 22).toString()) }
+    var username by remember(initial?.id) { mutableStateOf(initial?.username ?: "root") }
+    var password by remember(initial?.id) {
+        mutableStateOf(initial?.let { vault.get(it.id) } ?: "")
+    }
+    var useProxy by remember(initial?.id) { mutableStateOf(initial?.proxy?.enabled == true) }
+    var proxyType by remember(initial?.id) {
+        mutableStateOf(initial?.proxy?.type?.takeIf { it != ProxyType.NONE } ?: ProxyType.SOCKS5)
+    }
+    var proxyHost by remember(initial?.id) { mutableStateOf(initial?.proxy?.host ?: "") }
+    var proxyPort by remember(initial?.id) { mutableStateOf((initial?.proxy?.port ?: 1080).toString()) }
+    var proxyUsername by remember(initial?.id) { mutableStateOf(initial?.proxy?.username ?: "") }
+    var proxyPassword by remember(initial?.id) { mutableStateOf(initial?.proxy?.password ?: "") }
     var submitted by remember { mutableStateOf(false) }
     var testing by remember { mutableStateOf(false) }
     var connectionError by remember { mutableStateOf<String?>(null) }
@@ -349,10 +394,19 @@ private fun AddServerScreen(
     fun error(key: String) = if (submitted) errors[key] else null
 
     fun save(status: ServerStatus, label: String, stats: ServerStats? = null) {
+        val identityChanged = initial != null &&
+            (initial.host != host.trim() || initial.port != port.trim().toInt() ||
+                initial.username != username.trim() || initial.proxy != currentProxy())
         val base = ServerProfile(
-            UUID.randomUUID().toString(), name.trim(), host.trim(),
+            initial?.id ?: UUID.randomUUID().toString(), name.trim(), host.trim(),
             port.trim().toInt(), username.trim(), currentProxy(),
-            status = status, lastCheckedLabel = label
+            status = status, lastCheckedLabel = label,
+            // Editing only the display name keeps known stats; changing the
+            // connection identity must not carry another server's stats.
+            panel = if (identityChanged) null else initial?.panel,
+            panelChecked = if (identityChanged) false else initial?.panelChecked == true,
+            osName = if (identityChanged) null else initial?.osName,
+            kernel = if (identityChanged) null else initial?.kernel
         )
         val profile = stats?.let { base.withStats(it, label) } ?: base
         vault.put(profile.id, password)
@@ -378,9 +432,9 @@ private fun AddServerScreen(
             }
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Text("افزودن سرور", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Text(if (initial == null) "افزودن سرور" else "ویرایش سرور", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                 Text(
-                    "IP و رمز را بده؛ اتصال را همان‌جا تست می‌کنیم.",
+                    if (initial == null) "IP و رمز را بده؛ اتصال را همان‌جا تست می‌کنیم." else "تغییرها بعد از تست اتصال ذخیره می‌شوند.",
                     color = Color(0xFFC4B5FD), fontSize = 12.sp
                 )
             }
@@ -649,8 +703,13 @@ private fun ServerDetailScreen(
     server: ServerProfile,
     vault: CredentialVault,
     onUpdated: (ServerProfile) -> Unit,
+    onBack: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
     onTerminal: () -> Unit
 ) {
+    var confirmDelete by remember(server.id) { mutableStateOf(false) }
+    BackHandler { onBack() }
     var refreshing by remember(server.id) { mutableStateOf(false) }
     var refreshError by remember(server.id) { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -689,7 +748,13 @@ private fun ServerDetailScreen(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            StatusDot(server.status); Spacer(Modifier.width(10.dp))
+            IconButton(
+                onClick = onBack,
+                modifier = Modifier.size(44.dp).clip(CircleShape).background(Glass)
+                    .border(1.dp, GlassBorder, CircleShape)
+            ) { Icon(Icons.Default.ArrowForward, "برگشت به سرورها", tint = Color.White) }
+            Spacer(Modifier.width(8.dp))
+            StatusDot(server.status); Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
                 Text(server.name, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
                 Text(
@@ -757,6 +822,32 @@ private fun ServerDetailScreen(
             DetailRow("SSH", if (server.status == ServerStatus.ONLINE) "متصل" else server.lastCheckedLabel)
         }
 
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = onEdit, modifier = Modifier.weight(1f).height(46.dp)) {
+                Icon(Icons.Default.Edit, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("ویرایش", color = Color.White, fontWeight = FontWeight.Bold)
+            }
+            OutlinedButton(onClick = { confirmDelete = true }, modifier = Modifier.weight(1f).height(46.dp)) {
+                Icon(Icons.Default.Delete, null, tint = Color(0xFFFCA5A5), modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("حذف سرور", color = Color(0xFFFCA5A5), fontWeight = FontWeight.Bold)
+            }
+        }
+        if (confirmDelete) {
+            AlertDialog(
+                onDismissRequest = { confirmDelete = false },
+                title = { Text("سرور حذف شود؟") },
+                text = { Text("«${server.name}» و رمز ذخیره‌شده‌اش از این گوشی حذف می‌شوند. خود سرور و پنلش دست نمی‌خورند.") },
+                confirmButton = {
+                    TextButton(onClick = onDelete) { Text("حذف", color = Color(0xFFF87171)) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { confirmDelete = false }) { Text("انصراف") }
+                }
+            )
+        }
+
         // Only actions that actually work are shown; update / optimize /
         // backup / install return when they are implemented, not as
         // as coming-soon clutter.
@@ -781,7 +872,14 @@ private fun DetailRow(label: String, value: String) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(label, color = Color(0xFFC4B5FD), fontSize = 12.sp, modifier = Modifier.width(92.dp))
-        Text(value, color = Color.White, fontSize = 13.sp, modifier = Modifier.weight(1f))
+        // Kernel/OS/host strings are Latin: force LTR so bidi cannot turn
+        // 6.8.0-147-generic into generic-6.8.0-147, and let long values wrap.
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Text(
+                value, color = Color.White, fontSize = 13.sp,
+                softWrap = true, modifier = Modifier.weight(1f)
+            )
+        }
     }
 }
 
@@ -802,22 +900,96 @@ private fun StatTile(label: String, percent: Int?, detail: String?, modifier: Mo
 }
 
 @Composable
-private fun TerminalScreen(server: ServerProfile) {
-    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("ترمینال ${server.name}", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+private fun TerminalScreen(server: ServerProfile, vault: CredentialVault, onBack: () -> Unit) {
+    var command by remember(server.id) { mutableStateOf("") }
+    var output by remember(server.id) {
+        mutableStateOf("دستور را بنویس و اجرا کن. هر دستور یک اتصال SSH جدا می‌گیرد؛ برنامه‌های تعاملی و دستورهای طولانی اینجا پشتیبانی نمی‌شوند.")
+    }
+    var running by remember(server.id) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    BackHandler(enabled = !running) { onBack() }
+
+    fun run(raw: String) {
+        val cmd = raw.trim()
+        if (cmd.isEmpty() || running) return
+        val password = vault.get(server.id)
+        if (password == null) {
+            output = "رمز این سرور روی گوشی پیدا نشد؛ سرور را ویرایش و رمز را دوباره وارد کن."
+            return
+        }
+        running = true
+        output = "$ $cmd\nدر حال اجرا…"
+        scope.launch {
+            val result = JschSshClient().exec(server, password, cmd)
+            running = false
+            output = result.fold(
+                { r ->
+                    buildString {
+                        append("$ ").append(cmd).append('\n')
+                        if (r.stdout.isNotBlank()) append(r.stdout.trimEnd()).append('\n')
+                        if (r.stderr.isNotBlank()) append(r.stderr.trimEnd()).append('\n')
+                        append("[کد خروج: ").append(PersianFormat.digits(r.exitCode)).append(']')
+                    }.take(12_000)
+                },
+                { e -> "$ $cmd\nاجرا نشد: ${e.message ?: e.javaClass.simpleName}" }
+            )
+        }
+    }
+
+    Column(
+        Modifier.fillMaxSize().imePadding().padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(
+                onClick = onBack, enabled = !running,
+                modifier = Modifier.size(44.dp).clip(CircleShape).background(Glass)
+                    .border(1.dp, GlassBorder, CircleShape)
+            ) { Icon(Icons.Default.ArrowForward, "برگشت به سرور", tint = Color.White) }
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text("ترمینال ${server.name}", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                Text("اجرای واقعی دستور با SSH؛ با احتیاط، مخصوصاً با کاربر root", color = Color(0xFFFCA5A5), fontSize = 11.sp)
+            }
+        }
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-            GlassCard(Modifier.fillMaxWidth().weight(1f)) {
+            GlassCard(Modifier.fillMaxWidth().weight(1f), contentPadding = 10) {
                 Text(
-                    "\$ —",
-                    color = Color(0xFFA7F3D0), fontSize = 13.sp
+                    output,
+                    color = Color(0xFFA7F3D0), fontSize = 12.sp,
+                    modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                 )
             }
         }
-        Text("هنوز به SSH زنده وصل نشده؛ خروجی نمونه نمایش داده نمی‌شود. ترمینال کامل در ادامهٔ مرحلهٔ ۱ می‌آید.", color = Color(0xFFA5B4FC), fontSize = 12.sp)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("Ctrl", "Tab", "↑", "↓", "Esc").forEach {
-                Box(Modifier.clip(RoundedCornerShape(10.dp)).background(Glass).border(1.dp, GlassBorder, RoundedCornerShape(10.dp)).padding(horizontal = 14.dp, vertical = 8.dp)) {
-                    Text(it, color = Color.White)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("uptime", "df -h /", "free -h", "systemctl --failed").forEach { preset ->
+                FilterChip(
+                    selected = false, enabled = !running,
+                    onClick = { command = preset; run(preset) },
+                    label = { Text(preset, fontSize = 11.sp) }
+                )
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                OutlinedTextField(
+                    value = command, onValueChange = { command = it },
+                    label = { Text("دستور") }, placeholder = { Text("uname -a") },
+                    modifier = Modifier.weight(1f), colors = fieldColors(), singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Done
+                    )
+                )
+            }
+            Button(
+                onClick = { run(command) }, enabled = !running && command.isNotBlank(),
+                modifier = Modifier.height(52.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Violet, contentColor = Color.White)
+            ) {
+                if (running) {
+                    CircularProgressIndicator(Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
+                } else {
+                    Text("اجرا", color = Color.White, fontWeight = FontWeight.Bold)
                 }
             }
         }

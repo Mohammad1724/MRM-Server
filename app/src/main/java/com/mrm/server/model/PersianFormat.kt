@@ -31,11 +31,11 @@ object PersianFormat {
         }
     }
 
-    /** KiB from /proc and df, shown as GiB with one Persian decimal. */
+    /** KiB from /proc and df, shown as GiB with one decimal with a middle dot (the Persian decimal glyph renders like a comma in this font). */
     fun gib(kb: Long?): String {
         if (kb == null || kb < 0) return "—"
         val tenths = (kb * 10 + 524_288) / 1_048_576
-        return "${digits(tenths / 10)}٫${digits((tenths % 10).toInt())} گیگ"
+        return "${digits(tenths / 10)}·${digits((tenths % 10).toInt())} گیگ"
     }
 
     fun usedOfTotal(usedKb: Long?, totalKb: Long?): String =
