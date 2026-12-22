@@ -1194,15 +1194,10 @@ private fun PanelsScreen(
                         modifier = Modifier.weight(1f)
                     )
                     if (detected) {
-                        Text(
-                            "نصب است", color = Accent,
-                            fontSize = 12.sp, fontWeight = FontWeight.Bold
-                        )
+                        PanelBadge("نصب است", Accent)
                         Spacer(Modifier.width(8.dp))
                     } else if (!open) {
-                        Text(
-                            panel.availabilityLabel, color = Faint, fontSize = 11.sp
-                        )
+                        PanelBadge(panel.availabilityLabel, Faint)
                         Spacer(Modifier.width(8.dp))
                     }
                     Icon(
@@ -1230,6 +1225,23 @@ private fun PanelsScreen(
             }
         }
     }
+}
+
+/** Small status pill in a panel row: «نصب است» or the availability label. */
+@Composable
+private fun PanelBadge(label: String, color: Color) {
+    Text(
+        label,
+        color = color,
+        fontSize = 11.sp,
+        fontWeight = FontWeight.Bold,
+        maxLines = 1,
+        modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(Raised)
+            .border(1.dp, LineSoft, RoundedCornerShape(999.dp))
+            .padding(horizontal = 8.dp, vertical = 4.dp)
+    )
 }
 
 @Composable
