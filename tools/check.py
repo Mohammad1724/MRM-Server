@@ -288,5 +288,30 @@ for banned in ("apt-get update", "systemctl restart", "ufw enable", "sysctl -w")
     if banned in probe:
         errors.append(f"maintenance probe must stay read-only: {banned}")
 
+
+# Backup / restore stage (2026-12-22): probe first, confirm destructive
+# restore, pre-restore safety backup, archive path validation, encrypted
+# archives, scheduled backups with retention. Passphrase never inline.
+backup_src = (root/"app/src/main/java/com/mrm/server/model/Backup.kt").read_text()
+for required in ("BackupSection", "BackupProbe.command", "BackupRun.launchCommand",
+                 "BackupRun.pollCommand", "BackupRun.createBody",
+                 "BackupRun.restoreBody", "BackupRun.scheduleBody",
+                 "بکاپ و ریستور", "بررسی بکاپ‌ها", "می‌دانم دادهٔ فعلی جایگزین می‌شود"):
+    if required not in main:
+        errors.append(f"backup UI missing: {required}")
+for required in ("openssl enc -aes-256-cbc -pbkdf2 -iter 200000",
+                 "mrm-backup-prerestore-", "entry outside allowed paths",
+                 "sha256sum -c", "mrm-backup.timer", "Persistent=true",
+                 "/var/backups/mrm", "trap cleanup_pass EXIT",
+                 "Docker volumes were not restored"):
+    if required not in backup_src:
+        errors.append(f"backup safety rule broken: {required}")
+if backup_src.index("mrm-backup-prerestore-") > backup_src.index("tar -xzf"):
+    errors.append("restore must take the safety backup before extracting")
+probe = backup_src.split("object BackupProbe")[1].split("object BackupNames")[0]
+for banned in ("mkdir", "rm -", "tar -c", "systemctl enable", "openssl enc", "chmod"):
+    if banned in probe:
+        errors.append(f"backup probe must stay read-only: {banned}")
+
 print("\n".join(errors) if errors else "gates OK")
 sys.exit(1 if errors else 0)

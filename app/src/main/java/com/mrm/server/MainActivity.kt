@@ -3,6 +3,8 @@ package com.mrm.server
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -25,6 +27,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.foundation.text.KeyboardOptions
@@ -153,7 +156,7 @@ fun MrmServerApp(vault: CredentialVault) {
                         onSelectServer = { selected = it },
                         onAddServer = { screen = Screen.ADD }
                     )
-                    Screen.SETTINGS -> PlaceholderScreen("تنظیمات", "قفل اثر انگشت، بکاپ رمزگذاری‌شده و هشدارها.")
+                    Screen.SETTINGS -> PlaceholderScreen("تنظیمات", "قفل اثر انگشت و هشدارها.")
                 }
             }
             // Horizontal bottom dock ONLY (flat bar, hairline top border). It hides
@@ -899,6 +902,8 @@ private fun ServerDetailScreen(
         }
 
         MaintenanceSection(server, vault)
+
+        BackupSection(server, vault)
     }
 }
 
@@ -1123,6 +1128,821 @@ private fun MaintenanceSection(server: ServerProfile, vault: CredentialVault) {
             },
             dismissButton = {
                 OutlinedButton(onClick = { confirm = null }) {
+                    Text("لغو", color = TextPrimary)
+                }
+            }
+        )
+    }
+}
+
+/**
+ * Backup / restore stage: read-only probe of present panels/tunnels,
+ * existing archives and the schedule timer; create (optionally
+ * AES-256 encrypted), chunked download/upload over SSH, destructive
+ * restore behind an explicit acknowledgement (the script itself takes
+ * a pre-restore safety backup and validates archive paths), delete,
+ * and scheduled backups with retention. Limits (Docker volumes, live
+ * DB, forgotten passphrase) are stated in the UI, not hidden.
+ */
+@Composable
+private fun BackupSection(server: ServerProfile, vault: CredentialVault) {
+    var state by remember(server.id) { mutableStateOf<BackupState?>(null) }
+    var probing by remember(server.id) { mutableStateOf(false) }
+    var busyOp by remember(server.id) { mutableStateOf<BackupOp?>(null) }
+    var transferring by remember(server.id) { mutableStateOf(false) }
+    var status by remember(server.id) { mutableStateOf<String?>(null) }
+    var log by remember(server.id) { mutableStateOf("") }
+    var failed by remember(server.id) { mutableStateOf(false) }
+    var scopeTargetId by remember(server.id) { mutableStateOf<String?>(null) }
+    var encrypt by remember(server.id) { mutableStateOf(true) }
+    var passphrase by remember(server.id) {
+        mutableStateOf(vault.get("backup_pass_${server.id}") ?: "")
+    }
+    var passphraseConfirm by remember(server.id) { mutableStateOf("") }
+    var savePassphrase by remember(server.id) { mutableStateOf(true) }
+    var confirmCreate by remember(server.id) { mutableStateOf(false) }
+    var confirmSchedule by remember(server.id) { mutableStateOf(false) }
+    var restoreFile by remember(server.id) { mutableStateOf<BackupFile?>(null) }
+    var restorePassphrase by remember(server.id) { mutableStateOf("") }
+    var restoreAck by remember(server.id) { mutableStateOf(false) }
+    var deleteFile by remember(server.id) { mutableStateOf<BackupFile?>(null) }
+    var scheduleChoice by remember(server.id) { mutableStateOf<BackupSchedule?>(null) }
+    var keepChoice by remember(server.id) { mutableStateOf<Int?>(null) }
+    var scheduleEncryptChoice by remember(server.id) { mutableStateOf<Boolean?>(null) }
+    var pendingDownload by remember(server.id) { mutableStateOf<BackupFile?>(null) }
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val busy = busyOp != null || transferring || probing
+
+    fun sshPassword(): String? = vault.get(server.id).also {
+        if (it == null) {
+            failed = true
+            status = "رمز این سرور روی گوشی پیدا نشد؛ سرور را ویرایش و رمز را دوباره وارد کن."
+        }
+    }
+
+    fun probe(afterOp: Boolean = false) {
+        val password = sshPassword() ?: return
+        probing = true
+        if (!afterOp) {
+            failed = false
+            status = PersianFormat.loading("در حال بررسی بکاپ‌ها…")
+        }
+        scope.launch {
+            val result = JschSshClient().exec(server, password, BackupProbe.command)
+            probing = false
+            result.fold(
+                { r ->
+                    state = BackupProbe.parse(r.stdout)
+                    if (!afterOp) status = null
+                },
+                { e ->
+                    failed = true
+                    status = "بررسی انجام نشد: ${PersianFormat.isolate(e.message ?: e.javaClass.simpleName)}"
+                }
+            )
+        }
+    }
+
+    fun runOp(op: BackupOp, body: String, pass: String?, successMessage: String) {
+        val password = sshPassword() ?: return
+        busyOp = op
+        failed = false
+        log = ""
+        status = PersianFormat.loading("${op.label} در پس‌زمینهٔ سرور شروع شد…")
+        scope.launch {
+            val launched = JschSshClient().exec(
+                server, password, BackupRun.launchCommand(op, body, pass)
+            )
+            if (launched.isFailure) {
+                busyOp = null
+                failed = true
+                status = "شروع نشد: ${PersianFormat.isolate(launched.exceptionOrNull()?.message ?: "خطای SSH")}"
+                return@launch
+            }
+            var polls = 0
+            while (polls < 200) {
+                delay(3_000)
+                polls++
+                val poll = JschSshClient().exec(server, password, BackupRun.pollCommand(op))
+                val progress = poll.getOrNull()
+                    ?.let { BackupRun.parseProgress(it.stdout) } ?: continue
+                log = progress.logTail.takeLast(8_000)
+                when (progress.state) {
+                    PasarGuardInstall.InstallState.DONE -> {
+                        busyOp = null
+                        failed = false
+                        status = successMessage
+                        probe(afterOp = true)
+                        return@launch
+                    }
+                    PasarGuardInstall.InstallState.FAILED -> {
+                        busyOp = null
+                        failed = true
+                        status = "${op.label} ناموفق بود (کد خروج ${PersianFormat.isolate(PersianFormat.digits(progress.exitCode ?: -1))})؛ لاگ پایین را ببین."
+                        probe(afterOp = true)
+                        return@launch
+                    }
+                    else -> status = PersianFormat.loading("${op.label} در حال انجام است…")
+                }
+            }
+            busyOp = null
+            failed = true
+            status = "هنوز تمام نشده؛ کار روی سرور ادامه دارد و لاگش در ${PersianFormat.isolate(BackupRun.logPath(op))} است."
+        }
+    }
+
+    fun rememberPassphrase() {
+        if (savePassphrase && passphrase.isNotEmpty()) {
+            vault.put("backup_pass_${server.id}", passphrase)
+        } else if (!savePassphrase) {
+            vault.remove("backup_pass_${server.id}")
+        }
+    }
+
+    fun download(file: BackupFile, uri: android.net.Uri) {
+        val password = sshPassword() ?: return
+        transferring = true
+        failed = false
+        scope.launch {
+            var written = 0L
+            val chunks = BackupRun.chunkCount(file.sizeBytes)
+            val error = runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    for (index in 0 until chunks) {
+                        status = PersianFormat.loading(
+                            "دانلود بکاپ… بخش ${PersianFormat.digits(index + 1)} از ${PersianFormat.digits(chunks)}"
+                        )
+                        val result = JschSshClient().exec(
+                            server, password, BackupRun.downloadChunkCommand(file.name, index)
+                        ).getOrThrow()
+                        val bytes = android.util.Base64.decode(
+                            result.stdout.trim(), android.util.Base64.DEFAULT
+                        )
+                        out.write(bytes)
+                        written += bytes.size
+                    }
+                } ?: error("فایل مقصد باز نشد")
+                check(written == file.sizeBytes) {
+                    "حجم دانلود کامل نیست: $written از ${file.sizeBytes}"
+                }
+            }.exceptionOrNull()
+            transferring = false
+            if (error == null) {
+                failed = false
+                status = "بکاپ دانلود شد (${file.sizeLabel}). جایی امن نگهش دار؛ کانفیگ‌ها رمز و کلید دارند."
+            } else {
+                failed = true
+                status = "دانلود کامل نشد: ${PersianFormat.isolate(error.message ?: error.javaClass.simpleName)}"
+            }
+        }
+    }
+
+    val downloadLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
+        val file = pendingDownload
+        pendingDownload = null
+        if (uri != null && file != null) download(file, uri)
+    }
+
+    fun upload(uri: android.net.Uri) {
+        val password = sshPassword() ?: return
+        transferring = true
+        failed = false
+        scope.launch {
+            val error = runCatching {
+                val displayName = context.contentResolver.query(
+                    uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
+                    null, null, null
+                )?.use { cursor ->
+                    if (cursor.moveToFirst()) cursor.getString(0) else null
+                } ?: "backup.tar.gz"
+                val cal = java.util.Calendar.getInstance()
+                val stamp = "%04d%02d%02d-%02d%02d%02d".format(
+                    cal.get(java.util.Calendar.YEAR), cal.get(java.util.Calendar.MONTH) + 1,
+                    cal.get(java.util.Calendar.DAY_OF_MONTH), cal.get(java.util.Calendar.HOUR_OF_DAY),
+                    cal.get(java.util.Calendar.MINUTE), cal.get(java.util.Calendar.SECOND)
+                )
+                val name = BackupNames.uploadName(displayName, stamp)
+                    ?: error("فقط آرشیو tar.gz یا tar.gz.enc قبول می‌شود")
+                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    ?: error("فایل خوانده نشد")
+                check(bytes.isNotEmpty()) { "فایل خالی است" }
+                check(bytes.size <= BackupRun.MAX_UPLOAD_BYTES) {
+                    "آرشیو بزرگ‌تر از ۱۰۰ مگابایت با این روش آپلود نمی‌شود"
+                }
+                var offset = 0
+                var first = true
+                while (offset < bytes.size) {
+                    val end = minOf(offset + BackupRun.UPLOAD_CHUNK_BYTES, bytes.size)
+                    status = PersianFormat.loading(
+                        "آپلود بکاپ… ${PersianFormat.digits(end * 100 / bytes.size)}٪"
+                    )
+                    val chunk = android.util.Base64.encodeToString(
+                        bytes.copyOfRange(offset, end), android.util.Base64.NO_WRAP
+                    )
+                    JschSshClient().exec(
+                        server, password, BackupRun.uploadChunkCommand(name, chunk, first)
+                    ).getOrThrow()
+                    first = false
+                    offset = end
+                }
+                val finalized = JschSshClient().exec(
+                    server, password, BackupRun.finalizeUploadCommand(name)
+                ).getOrThrow()
+                check(finalized.stdout.contains("done")) { "انتقال آرشیو به پوشهٔ بکاپ ناموفق بود" }
+                name
+            }
+            transferring = false
+            error.fold(
+                { name ->
+                    failed = false
+                    status = "آرشیو آپلود شد: ${PersianFormat.isolate(name)}؛ حالا در فهرست بکاپ‌هاست."
+                    probe(afterOp = true)
+                },
+                { e ->
+                    failed = true
+                    status = "آپلود کامل نشد: ${PersianFormat.isolate(e.message ?: e.javaClass.simpleName)}"
+                }
+            )
+        }
+    }
+
+    val uploadLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri -> if (uri != null) upload(uri) }
+
+    SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 12) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("بکاپ و ریستور", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text(
+                PersianFormat.mixed(
+                    "از کانفیگ و دادهٔ پنل‌ها و تانل‌های روی همین سرور آرشیو گرفته می‌شود و روی خود سرور در ${BackupRun.BACKUP_DIR} می‌ماند؛ دانلودش کن تا بیرون سرور هم نسخه داشته باشی."
+                ),
+                color = Muted, fontSize = 12.sp
+            )
+            OutlinedButton(
+                onClick = { probe() },
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth().height(48.dp)
+            ) {
+                if (probing) {
+                    CircularProgressIndicator(Modifier.size(16.dp), color = TextPrimary, strokeWidth = 2.dp)
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text(
+                    if (state == null) "بررسی بکاپ‌ها" else "بررسی دوباره",
+                    color = TextPrimary, fontWeight = FontWeight.Bold
+                )
+            }
+
+            state?.let { current ->
+                val present = current.presentTargets
+                if (present.isEmpty()) {
+                    Text(
+                        "پنل یا تانل شناخته‌شده‌ای روی این سرور پیدا نشد؛ چیزی برای بکاپ نیست.",
+                        color = Warn, fontSize = 12.sp
+                    )
+                } else {
+                    Text("از چه چیزی بکاپ گرفته شود؟", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilterChip(
+                            selected = scopeTargetId == null,
+                            onClick = { scopeTargetId = null },
+                            label = { Text("همهٔ موارد موجود", fontSize = 11.sp) },
+                            colors = chipColors()
+                        )
+                        for (target in present) {
+                            FilterChip(
+                                selected = scopeTargetId == target.id,
+                                onClick = { scopeTargetId = target.id },
+                                label = { Text(PersianFormat.isolate(target.label), fontSize = 11.sp) },
+                                colors = chipColors()
+                            )
+                        }
+                    }
+                    val scoped = scopeTargetId?.let { BackupCatalog.byId(it) }
+                    if (scoped != null) {
+                        Text(PersianFormat.mixed(scoped.note), color = Faint, fontSize = 11.sp)
+                    } else {
+                        for (target in present) {
+                            Text(
+                                PersianFormat.mixed("${target.label}: ${target.note}"),
+                                color = Faint, fontSize = 11.sp
+                            )
+                        }
+                    }
+
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("رمزگذاری آرشیو", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                "AES-256؛ رمز را گم کنی آرشیو برنمی‌گردد و راه بازیابی ندارد.",
+                                color = Muted, fontSize = 11.sp
+                            )
+                        }
+                        Switch(
+                            encrypt, { encrypt = it },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = AccentInk, checkedTrackColor = Accent,
+                                uncheckedThumbColor = Muted, uncheckedTrackColor = Raised,
+                                uncheckedBorderColor = Line
+                            )
+                        )
+                    }
+                    if (encrypt) {
+                        PasswordField(
+                            "رمز بکاپ", passphrase,
+                            supporting = "حداقل ۸ حرف؛ برای ریستور همین رمز لازم است."
+                        ) { passphrase = it }
+                        PasswordField("تکرار رمز بکاپ", passphraseConfirm) { passphraseConfirm = it }
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                "ذخیرهٔ رمز در خزانهٔ رمزگذاری‌شدهٔ گوشی",
+                                color = Muted, fontSize = 12.sp, modifier = Modifier.weight(1f)
+                            )
+                            Switch(
+                                savePassphrase, { savePassphrase = it },
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = AccentInk, checkedTrackColor = Accent,
+                                    uncheckedThumbColor = Muted, uncheckedTrackColor = Raised,
+                                    uncheckedBorderColor = Line
+                                )
+                            )
+                        }
+                    }
+                    val createBlocker = BackupRun.blocker(current, encrypt)
+                    if (createBlocker != null) {
+                        Text(PersianFormat.mixed(createBlocker), color = Danger, fontSize = 12.sp)
+                    }
+                    Button(
+                        onClick = {
+                            if (encrypt) {
+                                val error = BackupRun.passphraseError(passphrase, passphraseConfirm)
+                                if (error != null) {
+                                    failed = true
+                                    status = error
+                                    return@Button
+                                }
+                            }
+                            confirmCreate = true
+                        },
+                        enabled = !busy && createBlocker == null,
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Accent, contentColor = AccentInk,
+                            disabledContainerColor = Raised, disabledContentColor = Muted
+                        )
+                    ) {
+                        if (busyOp == BackupOp.CREATE) {
+                            CircularProgressIndicator(Modifier.size(16.dp), color = AccentInk, strokeWidth = 2.dp)
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        Icon(Icons.Default.Backup, null, tint = AccentInk, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("ساخت بکاپ", color = AccentInk, fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                Text(
+                    "بکاپ‌های روی سرور (${PersianFormat.digits(current.files.size)})",
+                    color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold
+                )
+                if (current.files.isEmpty()) {
+                    Text("هنوز بکاپی روی این سرور نیست.", color = Muted, fontSize = 12.sp)
+                }
+                for (file in current.files) {
+                    Column(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                            .background(Raised).border(1.dp, LineSoft, RoundedCornerShape(12.dp))
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                PersianFormat.isolate(file.name),
+                                color = TextPrimary, fontSize = 12.sp, fontFamily = Mono,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1, overflow = TextOverflow.Ellipsis
+                            )
+                            if (file.encrypted) PanelBadge("رمزگذاری‌شده", Accent)
+                        }
+                        val dateLabel = if (file.modifiedEpochSeconds > 0) {
+                            val format = java.text.SimpleDateFormat(
+                                "yyyy/MM/dd HH:mm", java.util.Locale.US
+                            )
+                            PersianFormat.isolate(
+                                PersianFormat.digits(
+                                    format.format(java.util.Date(file.modifiedEpochSeconds * 1000))
+                                )
+                            )
+                        } else "نامعلوم"
+                        Text(
+                            "$dateLabel · ${file.sizeLabel}",
+                            color = Muted, fontSize = 11.sp
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = {
+                                    pendingDownload = file
+                                    downloadLauncher.launch(file.name)
+                                },
+                                enabled = !busy,
+                                modifier = Modifier.weight(1f).height(44.dp)
+                            ) {
+                                Icon(Icons.Default.Download, null, tint = TextPrimary, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("دانلود", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    restoreFile = file
+                                    restoreAck = false
+                                    restorePassphrase = passphrase
+                                },
+                                enabled = !busy && current.canElevate,
+                                modifier = Modifier.weight(1f).height(44.dp)
+                            ) {
+                                Icon(Icons.Default.Restore, null, tint = Warn, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("ریستور", color = Warn, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                            OutlinedButton(
+                                onClick = { deleteFile = file },
+                                enabled = !busy,
+                                modifier = Modifier.weight(1f).height(44.dp)
+                            ) {
+                                Icon(Icons.Default.Delete, null, tint = Danger, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("حذف", color = Danger, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+                OutlinedButton(
+                    onClick = { uploadLauncher.launch(arrayOf("*/*")) },
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth().height(44.dp)
+                ) {
+                    Icon(Icons.Default.Upload, null, tint = TextPrimary, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("آپلود آرشیو از گوشی", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                }
+                Text(
+                    "آپلود و دانلود تکه‌تکه از SSH انجام می‌شود؛ آرشیو بزرگ طول می‌کشد و آپلود سقف ۱۰۰ مگابایت دارد.",
+                    color = Faint, fontSize = 11.sp
+                )
+
+                val effectiveSchedule = scheduleChoice ?: current.schedule
+                val effectiveKeep = keepChoice ?: current.keepCount
+                val effectiveScheduleEncrypt = scheduleEncryptChoice ?: current.scheduledEncrypted
+                Text("بکاپ خودکار", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    PersianFormat.mixed(
+                        "وضعیت فعلی: ${current.schedule.label}" +
+                            if (current.schedule != BackupSchedule.OFF) {
+                                "، نگه‌داری ${PersianFormat.digits(current.keepCount)} نسخهٔ آخر" +
+                                    if (current.scheduledEncrypted) "، رمزگذاری‌شده" else "، بدون رمز"
+                            } else ""
+                    ),
+                    color = Muted, fontSize = 12.sp
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (option in BackupSchedule.entries) {
+                        FilterChip(
+                            selected = effectiveSchedule == option,
+                            onClick = { scheduleChoice = option },
+                            label = { Text(option.label, fontSize = 11.sp) },
+                            colors = chipColors()
+                        )
+                    }
+                }
+                if (effectiveSchedule != BackupSchedule.OFF) {
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("نگه‌داری:", color = Muted, fontSize = 12.sp)
+                        for (keep in listOf(3, 7, 14, 30)) {
+                            FilterChip(
+                                selected = effectiveKeep == keep,
+                                onClick = { keepChoice = keep },
+                                label = { Text("${PersianFormat.digits(keep)} نسخه", fontSize = 11.sp) },
+                                colors = chipColors()
+                            )
+                        }
+                    }
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("رمزگذاری بکاپ خودکار", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                PersianFormat.mixed(
+                                    "رمز روی خود سرور در /etc/mrm-backup.pass با دسترسی فقط root ذخیره می‌شود؛ هرکس root این سرور شود می‌تواند بخواندش."
+                                ),
+                                color = Warn, fontSize = 11.sp
+                            )
+                        }
+                        Switch(
+                            effectiveScheduleEncrypt, { scheduleEncryptChoice = it },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = AccentInk, checkedTrackColor = Accent,
+                                uncheckedThumbColor = Muted, uncheckedTrackColor = Raised,
+                                uncheckedBorderColor = Line
+                            )
+                        )
+                    }
+                    Text(
+                        "بکاپ خودکار از همهٔ پنل‌ها و تانل‌های موجود گرفته می‌شود و نسخه‌های قدیمی‌تر از سقف نگه‌داری خودکار پاک می‌شوند.",
+                        color = Faint, fontSize = 11.sp
+                    )
+                }
+                val scheduleBlocker = BackupRun.blocker(
+                    current, effectiveSchedule != BackupSchedule.OFF && effectiveScheduleEncrypt
+                )
+                if (scheduleBlocker != null) {
+                    Text(PersianFormat.mixed(scheduleBlocker), color = Danger, fontSize = 12.sp)
+                }
+                OutlinedButton(
+                    onClick = {
+                        if (effectiveSchedule != BackupSchedule.OFF && effectiveScheduleEncrypt) {
+                            val error = BackupRun.passphraseError(passphrase, passphraseConfirm)
+                            if (error != null) {
+                                failed = true
+                                status = "برای بکاپ خودکار رمزگذاری‌شده اول رمز بکاپ بالا را کامل کن: $error"
+                                return@OutlinedButton
+                            }
+                        }
+                        confirmSchedule = true
+                    },
+                    enabled = !busy && scheduleBlocker == null,
+                    modifier = Modifier.fillMaxWidth().height(44.dp)
+                ) {
+                    if (busyOp == BackupOp.SCHEDULE) {
+                        CircularProgressIndicator(Modifier.size(16.dp), color = TextPrimary, strokeWidth = 2.dp)
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Icon(Icons.Default.Schedule, null, tint = TextPrimary, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("اعمال بکاپ خودکار", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                }
+
+                Text(
+                    PersianFormat.mixed(
+                        "محدودیت صادقانه: دیتابیس داخل Volume داکر (مثل TimescaleDB پاسارگارد و Remnawave) در این آرشیو نیست. بکاپ از دیتابیس زنده ممکن است ناهماهنگ شود؛ لحظهٔ خلوت بهترین وقت است. ریستور دادهٔ فعلی را جایگزین می‌کند و قبلش خودکار یک بکاپ ایمنی از وضعیت فعلی می‌گیرد."
+                    ),
+                    color = Warn, fontSize = 11.sp
+                )
+            }
+
+            status?.let {
+                Text(it, color = if (failed) Danger else TermText, fontSize = 12.sp)
+            }
+            if (log.isNotBlank()) {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    Text(
+                        log,
+                        color = TermText, fontSize = 10.sp, fontFamily = Mono,
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 190.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFF0A0B0D)).border(1.dp, LineSoft, RoundedCornerShape(12.dp))
+                            .verticalScroll(rememberScrollState())
+                            .padding(12.dp)
+                    )
+                }
+            }
+        }
+    }
+
+    if (confirmCreate) {
+        val current = state
+        val targets = if (scopeTargetId == null) {
+            current?.presentTargets.orEmpty()
+        } else {
+            listOfNotNull(BackupCatalog.byId(scopeTargetId!!))
+        }
+        AlertDialog(
+            containerColor = Surface, titleContentColor = TextPrimary, textContentColor = Muted,
+            onDismissRequest = { confirmCreate = false },
+            title = { Text("ساخت بکاپ", fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    PersianFormat.mixed(
+                        "از ${targets.joinToString("، ") { it.label }} آرشیو گرفته می‌شود" +
+                            (if (encrypt) " و با رمز تو رمزگذاری می‌شود" else " و بدون رمز ذخیره می‌شود") +
+                            ". آرشیو روی خود سرور می‌ماند؛ برای امنیت واقعی دانلودش کن. دیتابیس داخل Volume داکر در آرشیو نیست."
+                    )
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        confirmCreate = false
+                        if (encrypt) rememberPassphrase()
+                        runOp(
+                            BackupOp.CREATE,
+                            BackupRun.createBody(targets, encrypt),
+                            if (encrypt) passphrase else null,
+                            "بکاپ ساخته شد و در فهرست پایین آمد."
+                        )
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Accent, contentColor = AccentInk
+                    )
+                ) { Text("بگیر", color = AccentInk, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { confirmCreate = false }) {
+                    Text("لغو", color = TextPrimary)
+                }
+            }
+        )
+    }
+
+    if (confirmSchedule) {
+        val current = state
+        val effectiveSchedule = scheduleChoice ?: current?.schedule ?: BackupSchedule.OFF
+        val effectiveKeep = keepChoice ?: current?.keepCount ?: 7
+        val effectiveScheduleEncrypt = scheduleEncryptChoice ?: current?.scheduledEncrypted ?: false
+        AlertDialog(
+            containerColor = Surface, titleContentColor = TextPrimary, textContentColor = Muted,
+            onDismissRequest = { confirmSchedule = false },
+            title = { Text("بکاپ خودکار", fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    PersianFormat.mixed(
+                        if (effectiveSchedule == BackupSchedule.OFF) {
+                            "بکاپ خودکار خاموش و رمز ذخیره‌شده روی سرور پاک می‌شود؛ آرشیوهای موجود می‌مانند."
+                        } else {
+                            "بکاپ ${effectiveSchedule.label} ساعت ۰۳:۳۰ سرور از همهٔ پنل‌ها و تانل‌های موجود گرفته می‌شود و فقط ${PersianFormat.digits(effectiveKeep)} نسخهٔ آخر می‌ماند؛ قدیمی‌ترها خودکار پاک می‌شوند." +
+                                if (effectiveScheduleEncrypt) {
+                                    " رمز روی سرور با دسترسی فقط root ذخیره می‌شود."
+                                } else {
+                                    " آرشیوها بدون رمز روی سرور می‌مانند."
+                                }
+                        }
+                    )
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        confirmSchedule = false
+                        if (effectiveScheduleEncrypt) rememberPassphrase()
+                        runOp(
+                            BackupOp.SCHEDULE,
+                            BackupRun.scheduleBody(
+                                effectiveSchedule, effectiveKeep, effectiveScheduleEncrypt
+                            ),
+                            if (effectiveSchedule != BackupSchedule.OFF && effectiveScheduleEncrypt) {
+                                passphrase
+                            } else null,
+                            "تنظیم بکاپ خودکار اعمال شد."
+                        )
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Accent, contentColor = AccentInk
+                    )
+                ) { Text("اعمال کن", color = AccentInk, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { confirmSchedule = false }) {
+                    Text("لغو", color = TextPrimary)
+                }
+            }
+        )
+    }
+
+    restoreFile?.let { file ->
+        AlertDialog(
+            containerColor = Surface, titleContentColor = TextPrimary, textContentColor = Muted,
+            onDismissRequest = { restoreFile = null },
+            title = { Text("ریستور بکاپ؟", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        PersianFormat.mixed(
+                            "«${file.name}» روی کانفیگ و دادهٔ فعلی سرور نوشته می‌شود و وضعیت فعلی جایگزین می‌شود. قبل از ریستور خودکار یک بکاپ ایمنی از وضعیت فعلی گرفته می‌شود. پنل و تانل لحظه‌ای قطع و دوباره روشن می‌شوند. دیتابیس داخل Volume داکر ریستور نمی‌شود."
+                        ),
+                        color = Warn
+                    )
+                    if (file.encrypted) {
+                        PasswordField("رمز این بکاپ", restorePassphrase) { restorePassphrase = it }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(
+                            checked = restoreAck,
+                            onCheckedChange = { restoreAck = it },
+                            colors = CheckboxDefaults.colors(
+                                checkedColor = Accent, checkmarkColor = AccentInk,
+                                uncheckedColor = Muted
+                            )
+                        )
+                        Text(
+                            "می‌دانم دادهٔ فعلی جایگزین می‌شود.",
+                            color = TextPrimary, fontSize = 12.sp
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (file.encrypted) {
+                            val error = BackupRun.passphraseError(restorePassphrase)
+                            if (error != null) {
+                                failed = true
+                                status = error
+                                return@Button
+                            }
+                        }
+                        restoreFile = null
+                        runOp(
+                            BackupOp.RESTORE,
+                            BackupRun.restoreBody(file),
+                            if (file.encrypted) restorePassphrase else null,
+                            "ریستور تمام شد؛ پنل و تانل‌ها را خودت بررسی کن."
+                        )
+                    },
+                    enabled = restoreAck,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Danger, contentColor = Color.White,
+                        disabledContainerColor = Raised, disabledContentColor = Muted
+                    )
+                ) { Text("ریستور کن", fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { restoreFile = null }) {
+                    Text("لغو", color = TextPrimary)
+                }
+            }
+        )
+    }
+
+    deleteFile?.let { file ->
+        AlertDialog(
+            containerColor = Surface, titleContentColor = TextPrimary, textContentColor = Muted,
+            onDismissRequest = { deleteFile = null },
+            title = { Text("بکاپ حذف شود؟", fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    PersianFormat.mixed(
+                        "«${file.name}» از روی سرور پاک می‌شود و برنمی‌گردد. اگر نسخهٔ دانلودشده نداری، اول دانلودش کن."
+                    )
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        deleteFile = null
+                        val password = sshPassword() ?: return@Button
+                        transferring = true
+                        scope.launch {
+                            val result = JschSshClient().exec(
+                                server, password, BackupRun.deleteCommand(file.name)
+                            )
+                            transferring = false
+                            result.fold(
+                                {
+                                    failed = false
+                                    status = "بکاپ حذف شد."
+                                    probe(afterOp = true)
+                                },
+                                { e ->
+                                    failed = true
+                                    status = "حذف انجام نشد: ${PersianFormat.isolate(e.message ?: e.javaClass.simpleName)}"
+                                }
+                            )
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Danger, contentColor = Color.White
+                    )
+                ) { Text("حذف", fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { deleteFile = null }) {
                     Text("لغو", color = TextPrimary)
                 }
             }
