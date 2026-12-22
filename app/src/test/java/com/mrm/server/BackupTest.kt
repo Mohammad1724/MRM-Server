@@ -184,7 +184,7 @@ class BackupTest {
         assertTrue(body.contains("/usr/local/lib/mrm/backup.sh"))
         assertTrue(body.contains("KEEP=%s"))
         assertTrue(body.contains("'7'"))
-        assertTrue(body.contains("install -m 600 /tmp/.mrm-backup-pass /etc/mrm-backup.pass"))
+        assertTrue(body.contains("install -m 600 \"/tmp/.mrm-backup-pass\" /etc/mrm-backup.pass"))
         assertTrue(body.contains("OnCalendar=*-*-* 03:30:00"))
         assertTrue(body.contains("Persistent=true"))
         assertTrue(body.contains("systemctl enable --now mrm-backup.timer"))
