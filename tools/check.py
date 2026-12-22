@@ -363,5 +363,40 @@ for required in ("servers.resolveSelected(null)",
 if "mutableStateOf<ServerProfile?>(null)" in main:
     errors.append("selection must not start null when servers are persisted")
 
+
+# Security stage (0.9.0): TOFU host-key pinning, app lock, FLAG_SECURE.
+ssh_src = (root/"app/src/main/java/com/mrm/server/ssh/SshClient.kt").read_text()
+if 'StrictHostKeyChecking", "no"' in ssh_src:
+    errors.append("blind host-key trust must stay removed")
+for required in ('StrictHostKeyChecking", "yes"', "HostKeyRepository",
+                 "HostKeyVerdict.CHANGED", "HostKeyChangedException",
+                 "HostKeyPins.learner"):
+    if required not in ssh_src:
+        errors.append(f"host-key pinning missing: {required}")
+security_src = (root/"app/src/main/java/com/mrm/server/model/Security.kt").read_text()
+for required in ("PBKDF2WithHmacSHA256", "lockoutSeconds", "shouldAutoLock",
+                 "effectiveLockEnabled"):
+    if required not in security_src:
+        errors.append(f"security model missing: {required}")
+for required in ("LockScreen", "SecuritySection", "FLAG_SECURE",
+                 "BiometricUnlock.prompt", "پاک کردن پین کلید",
+                 "HostKeys.vaultId(current.id)"):
+    if required not in main:
+        errors.append(f"security UI missing: {required}")
+if "USE_BIOMETRIC" not in manifest:
+    errors.append("biometric permission missing from manifest")
+if "androidx.biometric:biometric" not in gradle:
+    errors.append("biometric dependency missing")
+if 'allowBackup="false"' not in manifest:
+    errors.append("allowBackup must stay false")
+# Secrets audit: the vault is the only SharedPreferences in the app.
+import glob as _glob
+for _f in _glob.glob(str(root/"app/src/main/java/**/*.kt"), recursive=True):
+    _src = pathlib.Path(_f).read_text()
+    if "getSharedPreferences" in _src and "CredentialVault" not in _f:
+        errors.append(f"plaintext preferences outside vault: {_f}")
+    if "MODE_WORLD" in _src:
+        errors.append(f"world-readable storage: {_f}")
+
 print("\n".join(errors) if errors else "gates OK")
 sys.exit(1 if errors else 0)

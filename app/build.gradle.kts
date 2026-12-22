@@ -12,7 +12,7 @@ val stableStorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
 
 android {
  namespace="com.mrm.server"; compileSdk=35
- defaultConfig { applicationId="com.mrm.server"; minSdk=26; targetSdk=35; versionCode=20; versionName="0.8.1" }
+ defaultConfig { applicationId="com.mrm.server"; minSdk=26; targetSdk=35; versionCode=21; versionName="0.9.0" }
  signingConfigs {
   if (hasStableSigning) {
    create("stable") {
@@ -42,6 +42,7 @@ dependencies {
  implementation("androidx.compose.material:material-icons-extended")
  implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
  implementation("androidx.work:work-runtime-ktx:2.9.0")
+ implementation("androidx.biometric:biometric:1.1.0")
  // Maintained JSch fork: SOCKS5 + HTTP CONNECT proxy support for SSH.
  implementation("com.github.mwiede:jsch:0.2.21")
  testImplementation("junit:junit:4.13.2")

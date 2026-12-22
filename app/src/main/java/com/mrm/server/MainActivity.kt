@@ -1,7 +1,11 @@
 package com.mrm.server
 
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import android.os.SystemClock
+import android.view.WindowManager
+import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -43,7 +47,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mrm.server.model.*
 import com.mrm.server.health.HealthScheduler
+import com.mrm.server.security.BiometricUnlock
 import com.mrm.server.security.CredentialVault
+import com.mrm.server.ssh.HostKeyPins
 import com.mrm.server.ssh.JschSshClient
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -70,10 +76,26 @@ private const val PROFILE_STORE_ID = "server_profiles_v1"
 
 enum class Screen { SERVERS, ADD, EDIT, DETAIL, TERMINAL, PANELS, TUNNELS, SETTINGS }
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val vault = CredentialVault(this)
+        // Host-key pins live in the vault; register before any SSH use so
+        // first connections record (TOFU) and later ones enforce the pin.
+        HostKeyPins.register(
+            provider = { serverId -> vault.get(HostKeys.vaultId(serverId)) },
+            learner = { serverId, fingerprint, _ ->
+                vault.put(HostKeys.vaultId(serverId), fingerprint)
+            }
+        )
+        // Screenshot/recents protection applies from the first frame.
+        val security = SecuritySettingsCodec.decode(vault.get(SecuritySettings.VAULT_ID))
+        if (security.flagSecure) {
+            window.setFlags(
+                WindowManager.LayoutParams.FLAG_SECURE,
+                WindowManager.LayoutParams.FLAG_SECURE
+            )
+        }
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Accent, onPrimary = AccentInk, background = Bg, surface = Surface, onSurface = TextPrimary, outline = Line, error = Danger)) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
@@ -98,6 +120,37 @@ fun MrmServerApp(vault: CredentialVault) {
     // claim no server exists while the saved server was right there.
     var selected by remember { mutableStateOf(servers.resolveSelected(null)) }
     val appContext = LocalContext.current
+    var security by remember {
+        mutableStateOf(SecuritySettingsCodec.decode(vault.get(SecuritySettings.VAULT_ID)))
+    }
+    var locked by remember { mutableStateOf(security.effectiveLockEnabled) }
+    fun saveSecurity(updated: SecuritySettings) {
+        security = updated.sanitized()
+        vault.put(SecuritySettings.VAULT_ID, SecuritySettingsCodec.encode(security))
+    }
+    // Auto-lock: remember when the app left the foreground; on return,
+    // re-lock if the chosen timeout passed (0 = immediately).
+    var backgroundedAt by remember { mutableStateOf<Long?>(null) }
+    val activity = appContext as? FragmentActivity
+    DisposableEffect(activity, security.autoLockMinutes, security.effectiveLockEnabled) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_STOP ->
+                    backgroundedAt = SystemClock.elapsedRealtime()
+                Lifecycle.Event.ON_START -> {
+                    if (security.effectiveLockEnabled && PinLock.shouldAutoLock(
+                            backgroundedAt, SystemClock.elapsedRealtime(),
+                            security.autoLockMinutes
+                        )
+                    ) locked = true
+                    backgroundedAt = null
+                }
+                else -> Unit
+            }
+        }
+        activity?.lifecycle?.addObserver(observer)
+        onDispose { activity?.lifecycle?.removeObserver(observer) }
+    }
     LaunchedEffect(Unit) {
         HealthScheduler.apply(
             appContext, HealthSettingsCodec.decode(vault.get(HealthKeys.SETTINGS))
@@ -115,6 +168,15 @@ fun MrmServerApp(vault: CredentialVault) {
             servers.map { if (it.id == profile.id) profile else it }
         } else servers + profile)
         selected = profile
+    }
+
+    if (locked && security.effectiveLockEnabled) {
+        LockScreen(
+            security = security,
+            onSecurityChange = { saveSecurity(it) },
+            onUnlocked = { locked = false }
+        )
+        return
     }
 
     Box(Modifier.fillMaxSize().background(Bg)) {
@@ -145,6 +207,9 @@ fun MrmServerApp(vault: CredentialVault) {
                             onEdit = { screen = Screen.EDIT },
                             onDelete = {
                                 vault.remove(current.id)
+                                vault.remove(HostKeys.vaultId(current.id))
+                                vault.remove("panel_admin_${current.id}")
+                                vault.remove("backup_pass_${current.id}")
                                 vault.remove(HealthKeys.history(current.id))
                                 vault.remove(HealthKeys.latest(current.id))
                                 vault.remove(HealthKeys.alerts(current.id))
@@ -174,7 +239,7 @@ fun MrmServerApp(vault: CredentialVault) {
                         onSelectServer = { selected = it },
                         onAddServer = { screen = Screen.ADD }
                     )
-                    Screen.SETTINGS -> SettingsScreen(servers, vault)
+                    Screen.SETTINGS -> SettingsScreen(servers, vault, security) { saveSecurity(it) }
                 }
             }
             // Horizontal bottom dock ONLY (flat bar, hairline top border). It hides
@@ -433,6 +498,13 @@ private fun AddServerScreen(
     var proxyPort by remember(initial?.id) { mutableStateOf((initial?.proxy?.port ?: 1080).toString()) }
     var proxyUsername by remember(initial?.id) { mutableStateOf(initial?.proxy?.username ?: "") }
     var proxyPassword by remember(initial?.id) { mutableStateOf(initial?.proxy?.password ?: "") }
+    // One stable id for test + save, so the host-key pin learned while
+    // testing is the pin the saved server keeps enforcing.
+    val profileId = remember(initial?.id) { initial?.id ?: UUID.randomUUID().toString() }
+    var pinnedFingerprint by remember(initial?.id) {
+        mutableStateOf(initial?.let { vault.get(HostKeys.vaultId(it.id)) })
+    }
+    var confirmPinReset by remember { mutableStateOf(false) }
     var submitted by remember { mutableStateOf(false) }
     var testing by remember { mutableStateOf(false) }
     var connectionError by remember { mutableStateOf<String?>(null) }
@@ -454,8 +526,16 @@ private fun AddServerScreen(
         val identityChanged = initial != null &&
             (initial.host != host.trim() || initial.port != port.trim().toInt() ||
                 initial.username != username.trim() || initial.proxy != currentProxy())
+        // A different host/port is a different endpoint: drop the old pin
+        // so the new server is learned fresh instead of false-alarming.
+        if (initial != null &&
+            (initial.host != host.trim() || initial.port != port.trim().toInt())
+        ) {
+            vault.remove(HostKeys.vaultId(profileId))
+            pinnedFingerprint = null
+        }
         val base = ServerProfile(
-            initial?.id ?: UUID.randomUUID().toString(), name.trim(), host.trim(),
+            profileId, name.trim(), host.trim(),
             port.trim().toInt(), username.trim(), currentProxy(),
             status = status, lastCheckedLabel = label,
             // Editing only the display name keeps known stats; changing the
@@ -584,6 +664,55 @@ private fun AddServerScreen(
             }
         }
 
+        if (initial != null) {
+            SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 12) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("کلید SSH سرور", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    if (pinnedFingerprint != null) {
+                        Text(
+                            "اثر انگشت کلید ثبت شده و در هر اتصال بررسی می‌شود؛ اگر کلید سرور عوض شود اتصال قطع و هشدار داده می‌شود.",
+                            color = Muted, fontSize = 12.sp
+                        )
+                        Text(
+                            pinnedFingerprint!!, color = TermText, fontSize = 11.sp,
+                            fontFamily = Mono
+                        )
+                        OutlinedButton(
+                            onClick = { confirmPinReset = true },
+                            modifier = Modifier.fillMaxWidth().height(48.dp),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text("پاک کردن پین کلید", color = Danger, fontWeight = FontWeight.Bold)
+                        }
+                    } else {
+                        Text(
+                            "هنوز کلیدی ثبت نشده؛ در اولین اتصال بعدی اثر انگشت کلید سرور ثبت و از آن به بعد بررسی می‌شود.",
+                            color = Muted, fontSize = 12.sp
+                        )
+                    }
+                }
+            }
+        }
+        if (confirmPinReset) {
+            AlertDialog(
+                onDismissRequest = { confirmPinReset = false },
+                title = { Text("پین کلید پاک شود؟") },
+                text = {
+                    Text("فقط وقتی پاکش کن که خودت سرور را عوض یا سیستم‌عاملش را تازه نصب کرده‌ای. در اتصال بعدی کلید تازه بدون هشدار ثبت می‌شود.")
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        vault.remove(HostKeys.vaultId(profileId))
+                        pinnedFingerprint = null
+                        confirmPinReset = false
+                    }) { Text("پاک کن", color = Danger) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { confirmPinReset = false }) { Text("انصراف") }
+                }
+            )
+        }
+
         if (submitted && errors.isNotEmpty()) {
             Text(
                 "چند فیلد ناقص یا اشتباه است؛ زیر هر فیلد نوشتم چه چیزی را اصلاح کنی.",
@@ -608,7 +737,7 @@ private fun AddServerScreen(
                 if (errors.isEmpty() && !testing) {
                     testing = true
                     val profile = ServerProfile(
-                        "test", name.trim(), host.trim(), port.trim().toInt(),
+                        profileId, name.trim(), host.trim(), port.trim().toInt(),
                         username.trim(), currentProxy()
                     )
                     scope.launch {
@@ -4256,7 +4385,7 @@ private fun TunnelWizard(
     var handover by remember(server.id, tunnel.id) { mutableStateOf<String?>(null) }
     var copied by remember(server.id, tunnel.id) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
 
     val options = TunnelOptions(
         role = role,
@@ -4787,7 +4916,7 @@ private fun TunnelWizard(
                             }
                             OutlinedButton(
                                 onClick = {
-                                    clipboard.setText(AnnotatedString(text))
+                                    copySensitive(context, text)
                                     copied = true
                                 },
                                 modifier = Modifier.fillMaxWidth().height(44.dp)
@@ -5091,7 +5220,12 @@ private fun HealthSection(
 }
 
 @Composable
-private fun SettingsScreen(servers: List<ServerProfile>, vault: CredentialVault) {
+private fun SettingsScreen(
+    servers: List<ServerProfile>,
+    vault: CredentialVault,
+    security: SecuritySettings,
+    onSecurityChange: (SecuritySettings) -> Unit
+) {
     val context = LocalContext.current
     var settings by remember {
         mutableStateOf(HealthSettingsCodec.decode(vault.get(HealthKeys.SETTINGS)))
@@ -5116,6 +5250,8 @@ private fun SettingsScreen(servers: List<ServerProfile>, vault: CredentialVault)
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text("تنظیمات", color = TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+
+        SecuritySection(security, onSecurityChange)
 
         SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 12) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -5272,4 +5408,434 @@ private fun ThresholdRow(label: String, value: String, onDelta: (Int) -> Unit) {
             modifier = Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(Raised)
         ) { Icon(Icons.Default.Add, "زیاد کردن $label", tint = TextPrimary) }
     }
+}
+
+
+/**
+ * Copy secrets (tunnel handover keys/tokens) marked sensitive so Android
+ * 13+ hides them from the clipboard preview; user-initiated copy only.
+ */
+private fun copySensitive(context: android.content.Context, text: String) {
+    val manager = context.getSystemService(
+        android.content.ClipboardManager::class.java
+    )
+    val clip = android.content.ClipData.newPlainText("mrm-handover", text)
+    if (android.os.Build.VERSION.SDK_INT >= 33) {
+        clip.description.extras = android.os.PersistableBundle().apply {
+            putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true)
+        }
+    }
+    manager.setPrimaryClip(clip)
+}
+
+// ------------------------------------------------------------ app lock
+
+@Composable
+private fun LockScreen(
+    security: SecuritySettings,
+    onSecurityChange: (SecuritySettings) -> Unit,
+    onUnlocked: () -> Unit
+) {
+    val context = LocalContext.current
+    val activity = context as? FragmentActivity
+    var pin by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var nowSeconds by remember { mutableStateOf(System.currentTimeMillis() / 1000) }
+    val lockedOut = PinLock.isLockedOut(security, nowSeconds)
+    LaunchedEffect(security.lockedUntilEpochSeconds) {
+        while (System.currentTimeMillis() / 1000 < security.lockedUntilEpochSeconds) {
+            delay(1000)
+            nowSeconds = System.currentTimeMillis() / 1000
+        }
+    }
+    fun unlock() {
+        onSecurityChange(
+            security.copy(failedAttempts = 0, lockedUntilEpochSeconds = 0)
+        )
+        onUnlocked()
+    }
+    fun tryPin() {
+        if (lockedOut) return
+        if (PinLock.verify(pin, security.pinSalt, security.pinHash)) {
+            unlock()
+        } else {
+            val failed = security.failedAttempts + 1
+            val wait = PinLock.lockoutSeconds(failed)
+            onSecurityChange(
+                security.copy(
+                    failedAttempts = failed,
+                    lockedUntilEpochSeconds =
+                        System.currentTimeMillis() / 1000 + wait
+                )
+            )
+            pin = ""
+            error = if (wait > 0) {
+                "PIN اشتباه بود؛ ${PersianFormat.digits(wait.toInt())} ثانیه صبر کن و دوباره تلاش کن."
+            } else "PIN اشتباه است؛ دوباره تلاش کن."
+        }
+    }
+    // Offer biometrics immediately when enabled; PIN always remains.
+    LaunchedEffect(Unit) {
+        if (security.biometricEnabled && activity != null &&
+            BiometricUnlock.isAvailable(activity)
+        ) {
+            BiometricUnlock.prompt(activity, onSuccess = { unlock() },
+                onError = { error = it })
+        }
+    }
+    Column(
+        Modifier.fillMaxSize().background(Bg).statusBarsPadding()
+            .imePadding().padding(24.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Icon(
+            Icons.Default.Lock, "قفل", tint = Accent,
+            modifier = Modifier.size(48.dp)
+        )
+        Spacer(Modifier.height(16.dp))
+        Text("MRM Server قفل است", color = TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Text(
+            "برای دیدن سرورها و رمزها PIN را وارد کن.",
+            color = Muted, fontSize = 13.sp
+        )
+        Spacer(Modifier.height(24.dp))
+        OutlinedTextField(
+            value = pin,
+            onValueChange = {
+                pin = it.filter(Char::isDigit).take(PinLock.MAX_LENGTH)
+                error = null
+            },
+            label = { Text("PIN") },
+            singleLine = true,
+            enabled = !lockedOut,
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.NumberPassword,
+                imeAction = ImeAction.Done
+            ),
+            colors = fieldColors(),
+            modifier = Modifier.fillMaxWidth()
+        )
+        error?.let {
+            Spacer(Modifier.height(8.dp))
+            Text(it, color = Danger, fontSize = 13.sp)
+        }
+        if (lockedOut) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "به‌خاطر تلاش‌های اشتباه، ورود موقتاً بسته است؛ " +
+                    "${PersianFormat.digits((security.lockedUntilEpochSeconds - nowSeconds).toInt())} ثانیه دیگر تلاش کن.",
+                color = Warn, fontSize = 13.sp
+            )
+        }
+        Spacer(Modifier.height(16.dp))
+        Button(
+            onClick = { tryPin() },
+            enabled = !lockedOut && pin.length >= PinLock.MIN_LENGTH,
+            modifier = Modifier.fillMaxWidth().height(52.dp),
+            shape = RoundedCornerShape(10.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = Accent, contentColor = AccentInk,
+                disabledContainerColor = Raised, disabledContentColor = Faint
+            )
+        ) {
+            Text("باز کردن", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        }
+        if (security.biometricEnabled && activity != null &&
+            BiometricUnlock.isAvailable(activity)
+        ) {
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = {
+                    BiometricUnlock.prompt(activity, onSuccess = { unlock() },
+                        onError = { error = it })
+                },
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+                shape = RoundedCornerShape(10.dp)
+            ) {
+                Icon(Icons.Default.Fingerprint, null, tint = TextPrimary)
+                Spacer(Modifier.width(8.dp))
+                Text("باز کردن با اثر انگشت", color = TextPrimary, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SecuritySection(
+    security: SecuritySettings,
+    onSecurityChange: (SecuritySettings) -> Unit
+) {
+    val context = LocalContext.current
+    val activity = context as? FragmentActivity
+    var status by remember { mutableStateOf<String?>(null) }
+    // Dialog mode: set / change / disable, all PIN-gated where a PIN exists.
+    var dialog by remember { mutableStateOf<String?>(null) }
+    var currentPin by remember { mutableStateOf("") }
+    var newPin by remember { mutableStateOf("") }
+    var repeatPin by remember { mutableStateOf("") }
+    var dialogError by remember { mutableStateOf<String?>(null) }
+
+    fun closeDialog() {
+        dialog = null; currentPin = ""; newPin = ""; repeatPin = ""
+        dialogError = null
+    }
+    fun applyFlagSecure(enabled: Boolean) {
+        val window = activity?.window ?: return
+        if (enabled) {
+            window.setFlags(
+                WindowManager.LayoutParams.FLAG_SECURE,
+                WindowManager.LayoutParams.FLAG_SECURE
+            )
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
+
+    SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 12) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("امنیت", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text(
+                "کلید SSH هر سرور در اولین اتصال ثبت و بعد از آن بررسی می‌شود؛ اگر کلید عوض شود اتصال قطع و هشدار داده می‌شود. رمزها فقط رمزگذاری‌شده با کلید سخت‌افزاری گوشی ذخیره می‌شوند و پشتیبان اندروید برای اپ بسته است.",
+                color = Muted, fontSize = 12.sp
+            )
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("قفل اپ با PIN", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        if (security.effectiveLockEnabled) {
+                            "روشن است؛ هنگام باز شدن و بعد از مهلت قفل خودکار PIN می‌خواهد."
+                        } else {
+                            "خاموش است؛ هر کس گوشی را باز کند سرورها را می‌بیند."
+                        },
+                        color = Muted, fontSize = 12.sp
+                    )
+                }
+                Switch(
+                    checked = security.effectiveLockEnabled,
+                    onCheckedChange = { enabled ->
+                        dialog = if (enabled) "set" else "disable"
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = AccentInk, checkedTrackColor = Accent,
+                        uncheckedThumbColor = Muted, uncheckedTrackColor = Raised
+                    )
+                )
+            }
+            if (security.effectiveLockEnabled) {
+                val biometricAvailable =
+                    activity != null && BiometricUnlock.isAvailable(activity)
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("باز کردن با اثر انگشت", color = TextPrimary, fontSize = 14.sp)
+                        Text(
+                            if (biometricAvailable) {
+                                "کنار PIN، اثر انگشت یا چهره هم اپ را باز می‌کند."
+                            } else {
+                                "روی این گوشی اثر انگشت ثبت‌شده‌ای پیدا نشد؛ اول در تنظیمات گوشی ثبتش کن."
+                            },
+                            color = Muted, fontSize = 12.sp
+                        )
+                    }
+                    Switch(
+                        checked = security.biometricEnabled && biometricAvailable,
+                        enabled = biometricAvailable,
+                        onCheckedChange = { enabled ->
+                            onSecurityChange(security.copy(biometricEnabled = enabled))
+                            status = if (enabled) {
+                                "باز کردن با اثر انگشت روشن شد."
+                            } else "باز کردن با اثر انگشت خاموش شد؛ فقط PIN می‌ماند."
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = AccentInk, checkedTrackColor = Accent,
+                            uncheckedThumbColor = Muted, uncheckedTrackColor = Raised
+                        )
+                    )
+                }
+                Text("قفل خودکار بعد از خروج از اپ", color = Muted, fontSize = 12.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (minutes in SecuritySettings.AUTO_LOCK_CHOICES) {
+                        FilterChip(
+                            selected = security.autoLockMinutes == minutes,
+                            onClick = {
+                                onSecurityChange(security.copy(autoLockMinutes = minutes))
+                            },
+                            label = {
+                                Text(
+                                    if (minutes == 0) "بلافاصله"
+                                    else "${PersianFormat.digits(minutes)} دقیقه"
+                                )
+                            },
+                            colors = chipColors()
+                        )
+                    }
+                }
+                OutlinedButton(
+                    onClick = { dialog = "change" },
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text("تغییر PIN", color = TextPrimary, fontWeight = FontWeight.Bold)
+                }
+                Text(
+                    "صادقانه: قفل، درِ ورودی اپ است؛ کلید رمزگذاری خزانه به اثر انگشت بسته نشده تا بررسی پس‌زمینهٔ سلامت وقتی گوشی قفل است هم بتواند به سرورها وصل شود.",
+                    color = Warn, fontSize = 11.sp
+                )
+            }
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("جلوگیری از اسکرین‌شات", color = TextPrimary, fontSize = 14.sp)
+                    Text(
+                        "اسکرین‌شات و پیش‌نمایش اپ در فهرست برنامه‌های اخیر بسته می‌شود.",
+                        color = Muted, fontSize = 12.sp
+                    )
+                }
+                Switch(
+                    checked = security.flagSecure,
+                    onCheckedChange = { enabled ->
+                        onSecurityChange(security.copy(flagSecure = enabled))
+                        applyFlagSecure(enabled)
+                        status = if (enabled) {
+                            "جلوگیری از اسکرین‌شات روشن شد."
+                        } else "جلوگیری از اسکرین‌شات خاموش شد."
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = AccentInk, checkedTrackColor = Accent,
+                        uncheckedThumbColor = Muted, uncheckedTrackColor = Raised
+                    )
+                )
+            }
+            status?.let { Text(it, color = TermText, fontSize = 12.sp) }
+        }
+    }
+
+    if (dialog != null) {
+        val mode = dialog!!
+        AlertDialog(
+            onDismissRequest = { closeDialog() },
+            title = {
+                Text(
+                    when (mode) {
+                        "set" -> "ساختن PIN قفل"
+                        "change" -> "تغییر PIN"
+                        else -> "خاموش کردن قفل"
+                    }
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        when (mode) {
+                            "set" -> "PIN چهار تا هشت رقمی انتخاب کن؛ اگر یادت برود راه بازیابی نیست و باید اپ را پاک و سرورها را دوباره اضافه کنی."
+                            "change" -> "اول PIN فعلی، بعد PIN تازه را وارد کن."
+                            else -> "برای خاموش کردن قفل، PIN فعلی را وارد کن."
+                        },
+                        color = Muted, fontSize = 13.sp
+                    )
+                    if (mode != "set") {
+                        PinField("PIN فعلی", currentPin) { currentPin = it }
+                    }
+                    if (mode != "disable") {
+                        PinField("PIN تازه", newPin) { newPin = it }
+                        PinField("تکرار PIN تازه", repeatPin) { repeatPin = it }
+                    }
+                    dialogError?.let { Text(it, color = Danger, fontSize = 13.sp) }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    when (mode) {
+                        "set", "change" -> {
+                            when {
+                                mode == "change" && !PinLock.verify(
+                                    currentPin, security.pinSalt, security.pinHash
+                                ) -> dialogError = "PIN فعلی اشتباه است."
+                                !PinLock.isValidPin(newPin) ->
+                                    dialogError = "PIN باید چهار تا هشت رقم باشد."
+                                newPin != repeatPin ->
+                                    dialogError = "تکرار PIN با PIN تازه یکی نیست."
+                                else -> {
+                                    val (salt, hash) = PinLock.hash(newPin)
+                                    onSecurityChange(
+                                        security.copy(
+                                            lockEnabled = true,
+                                            pinSalt = salt, pinHash = hash,
+                                            failedAttempts = 0,
+                                            lockedUntilEpochSeconds = 0
+                                        )
+                                    )
+                                    status = if (mode == "set") {
+                                        "قفل اپ روشن شد."
+                                    } else "PIN عوض شد."
+                                    closeDialog()
+                                }
+                            }
+                        }
+                        else -> {
+                            if (PinLock.verify(
+                                    currentPin, security.pinSalt, security.pinHash
+                                )
+                            ) {
+                                onSecurityChange(
+                                    security.copy(
+                                        lockEnabled = false,
+                                        biometricEnabled = false,
+                                        pinSalt = null, pinHash = null,
+                                        failedAttempts = 0,
+                                        lockedUntilEpochSeconds = 0
+                                    )
+                                )
+                                status = "قفل اپ خاموش شد."
+                                closeDialog()
+                            } else {
+                                dialogError = "PIN اشتباه است."
+                            }
+                        }
+                    }
+                }) {
+                    Text(
+                        when (mode) {
+                            "set" -> "روشن کن"
+                            "change" -> "تغییر بده"
+                            else -> "خاموش کن"
+                        },
+                        color = if (mode == "disable") Danger else Accent
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { closeDialog() }) { Text("انصراف") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun PinField(label: String, value: String, onChange: (String) -> Unit) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = { onChange(it.filter(Char::isDigit).take(PinLock.MAX_LENGTH)) },
+        label = { Text(label) },
+        singleLine = true,
+        visualTransformation = PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(
+            keyboardType = KeyboardType.NumberPassword,
+            imeAction = ImeAction.Next
+        ),
+        colors = fieldColors(),
+        modifier = Modifier.fillMaxWidth()
+    )
 }

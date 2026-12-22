@@ -33,6 +33,8 @@ import com.mrm.server.model.ServerProfile
 import com.mrm.server.model.ServerProfileCodec
 import com.mrm.server.model.ServerStatus
 import com.mrm.server.security.CredentialVault
+import com.mrm.server.model.HostKeys
+import com.mrm.server.ssh.HostKeyPins
 import com.mrm.server.ssh.JschSshClient
 import java.util.Calendar
 import java.util.concurrent.TimeUnit
@@ -82,6 +84,14 @@ class HealthCheckWorker(
 
     override suspend fun doWork(): Result {
         val vault = CredentialVault(applicationContext)
+        // Background checks enforce the same host-key pins as the UI;
+        // a changed key reports unreachable with the full warning.
+        HostKeyPins.register(
+            provider = { serverId -> vault.get(HostKeys.vaultId(serverId)) },
+            learner = { serverId, fingerprint, _ ->
+                vault.put(HostKeys.vaultId(serverId), fingerprint)
+            }
+        )
         val settings = HealthSettingsCodec.decode(vault.get(HealthKeys.SETTINGS))
         val servers = ServerProfileCodec.decode(vault.get(PROFILE_STORE_ID))
         if (servers.isEmpty()) return Result.success()

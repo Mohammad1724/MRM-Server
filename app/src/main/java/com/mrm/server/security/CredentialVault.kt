@@ -13,8 +13,9 @@ import javax.crypto.spec.GCMParameterSpec
 /**
  * Field-level AES-256-GCM encryption with a non-exportable Android Keystore
  * key. Only ciphertext+IV is stored in private SharedPreferences; plaintext
- * passwords/keys never touch disk. Biometric gating (CryptoObject) is the
- * stage-2 hardening step. allowBackup=false in the manifest.
+ * passwords/keys never touch disk. The app lock (PIN/biometric) gates
+ * the UI; this key is deliberately not auth-bound so background health
+ * checks keep working while the phone is locked. allowBackup=false.
  */
 class CredentialVault(context: Context) {
  private val prefs = context.getSharedPreferences("credential_vault", Context.MODE_PRIVATE)

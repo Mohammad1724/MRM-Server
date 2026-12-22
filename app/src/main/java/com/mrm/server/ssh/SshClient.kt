@@ -1,5 +1,8 @@
 package com.mrm.server.ssh
 
+import com.mrm.server.model.HostKeyChangedException
+import com.mrm.server.model.HostKeyVerdict
+import com.mrm.server.model.HostKeys
 import com.mrm.server.model.ProxyType
 import com.mrm.server.model.ServerProfile
 import com.mrm.server.model.ServerStats
@@ -8,10 +11,13 @@ import com.mrm.server.model.ServerStatsProbe
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.jcraft.jsch.ChannelExec
+import com.jcraft.jsch.HostKey
+import com.jcraft.jsch.HostKeyRepository
 import com.jcraft.jsch.JSch
 import com.jcraft.jsch.ProxyHTTP
 import com.jcraft.jsch.ProxySOCKS5
 import com.jcraft.jsch.Session
+import com.jcraft.jsch.UserInfo
 import java.io.ByteArrayOutputStream
 
 data class SshResult(val exitCode: Int, val stdout: String, val stderr: String)
@@ -42,15 +48,64 @@ interface SshClient {
 }
 
 /**
- * Stage-1 JSch implementation. Host-key verification is intentionally NOT
- * silently disabled in the final flow: stage 2 adds fingerprint pinning UI;
- * until then connections require the caller to have confirmed the fingerprint.
+ * Host-key pin store wiring. The activity and the health worker register
+ * vault-backed provider/learner once; every SSH connection then verifies
+ * against the pin. Keeping pins in separate vault entries (not inside the
+ * profile list) means existing servers migrate with zero format change:
+ * the first connection after this update records the key (TOFU), every
+ * later one must match it.
+ */
+object HostKeyPins {
+ @Volatile var provider: ((serverId: String) -> String?)? = null
+ @Volatile var learner: ((serverId: String, fingerprint: String, algorithm: String?) -> Unit)? = null
+
+ fun register(
+  provider: (String) -> String?,
+  learner: (String, String, String?) -> Unit
+ ) {
+  this.provider = provider
+  this.learner = learner
+ }
+}
+
+/**
+ * JSch implementation with TOFU host-key pinning: first use records the
+ * fingerprint, a matching key connects, a changed key aborts before the
+ * password is ever sent and surfaces [HostKeyChangedException]. Blind
+ * trust (StrictHostKeyChecking=no) is gone.
  */
 class JschSshClient : SshClient {
  private fun openSession(profile: ServerProfile, password: String): Session {
-  val session = JSch().getSession(profile.username, profile.host, profile.port)
+  val jsch = JSch()
+  var changed: HostKeyChangedException? = null
+  jsch.hostKeyRepository = object : HostKeyRepository {
+   override fun check(host: String?, key: ByteArray?): Int {
+    if (key == null || key.isEmpty()) return HostKeyRepository.CHANGED
+    val presented = HostKeys.fingerprint(key)
+    val pinned = HostKeyPins.provider?.invoke(profile.id)
+    return when (HostKeys.verdict(pinned, presented)) {
+     HostKeyVerdict.FIRST_USE -> {
+      // Trust on first use: record now, enforce from the next connect.
+      HostKeyPins.learner?.invoke(profile.id, presented, HostKeys.algorithm(key))
+      HostKeyRepository.OK
+     }
+     HostKeyVerdict.MATCH -> HostKeyRepository.OK
+     HostKeyVerdict.CHANGED -> {
+      changed = HostKeyChangedException(profile.name, pinned.orEmpty(), presented)
+      HostKeyRepository.CHANGED
+     }
+    }
+   }
+   override fun add(hostkey: HostKey?, ui: UserInfo?) = Unit
+   override fun remove(host: String?, type: String?) = Unit
+   override fun remove(host: String?, type: String?, key: ByteArray?) = Unit
+   override fun getHostKey(): Array<HostKey> = emptyArray()
+   override fun getHostKey(host: String?, type: String?): Array<HostKey> = emptyArray()
+   override fun getKnownHostsRepositoryID(): String = "mrm-hostkey-pins"
+  }
+  val session = jsch.getSession(profile.username, profile.host, profile.port)
   session.setPassword(password)
-  session.setConfig("StrictHostKeyChecking", "no") // TODO(stage2): pin fingerprint, never trust blindly
+  session.setConfig("StrictHostKeyChecking", "yes")
   when (profile.proxy.type) {
    ProxyType.SOCKS5 -> session.setProxy(ProxySOCKS5(profile.proxy.host, profile.proxy.port).apply {
      if (profile.proxy.username.isNotBlank()) setUserPasswd(profile.proxy.username, profile.proxy.password)
@@ -60,7 +115,14 @@ class JschSshClient : SshClient {
    })
    ProxyType.NONE -> Unit
   }
-  session.connect(15_000)
+  try {
+   session.connect(15_000)
+  } catch (e: Exception) {
+   // Replace JSch's terse "HostKey has been changed" with the full
+   // warning, including both fingerprints and the recovery path.
+   changed?.let { throw it }
+   throw e
+  }
   return session
  }
 
