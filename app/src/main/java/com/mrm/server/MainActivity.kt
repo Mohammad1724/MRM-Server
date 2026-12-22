@@ -12,6 +12,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,9 +31,20 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -75,9 +88,9 @@ import kotlinx.coroutines.launch
 import java.security.SecureRandom
 import java.util.UUID
 
-// Approved redesign (2026-12-22): neutral dark, one green accent,
-// flat surfaces with hairline borders. No purple, glass, gradients,
-// stars or orbs anywhere in the UI.
+// Design 1 «هستهٔ زنده» (approved 2026-12-22): deep-green living core,
+// orbiting app nodes, pulse and graphical file manager. The rest of the
+// app keeps the neutral-dark/green system; no purple glass returns.
 private val Bg = Color(0xFF0E0F12)
 private val Surface = Color(0xFF141519)
 private val Raised = Color(0xFF1A1B20)
@@ -94,6 +107,12 @@ private val Danger = Color(0xFFF26D6D)
 private val TermText = Color(0xFFC9D1D9)
 private val TermBg = Color(0xFF0A0B0D)
 private val Mono = FontFamily.Monospace
+private val LivingBg = Color(0xFF060A08)
+private val LivingSurface = Color(0xFF0E1A13)
+private val LivingRaised = Color(0xFF122019)
+private val LivingLine = Color(0xFF263B2F)
+private val LivingMuted = Color(0xFF9DB8A9)
+private val LivingBright = Color(0xFF65E6A8)
 private const val PROFILE_STORE_ID = "server_profiles_v1"
 
 /**
@@ -163,7 +182,7 @@ private fun secureRandomPath(length: Int = 14): String {
     }
 }
 
-enum class Screen { SERVERS, ADD, EDIT, DETAIL, TERMINAL, PANELS, TUNNELS, SETTINGS }
+enum class Screen { HOME, SERVERS, ADD, EDIT, DETAIL, FILES, TERMINAL, PANELS, TUNNELS, SETTINGS }
 
 class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -268,10 +287,10 @@ class MainActivity : FragmentActivity() {
 fun MrmServerApp(vault: CredentialVault) {
     // Screen + selection survive process death (saved as plain name/id
     // strings); the live objects are re-resolved from persisted data.
-    var savedScreenName by rememberSaveable { mutableStateOf(Screen.SERVERS.name) }
+    var savedScreenName by rememberSaveable { mutableStateOf(Screen.HOME.name) }
     var screen by remember {
         mutableStateOf(
-            runCatching { Screen.valueOf(savedScreenName) }.getOrDefault(Screen.SERVERS)
+            runCatching { Screen.valueOf(savedScreenName) }.getOrDefault(Screen.HOME)
         )
     }
     LaunchedEffect(screen) { savedScreenName = screen.name }
@@ -368,27 +387,34 @@ fun MrmServerApp(vault: CredentialVault) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when (screen) {
-                    Screen.SERVERS -> ServersScreen(servers, onAdd = { screen = Screen.ADD }) {
-                        selected = it; screen = Screen.DETAIL
+                    Screen.SERVERS -> ServersScreen(
+                        servers,
+                        onAdd = { screen = Screen.ADD },
+                        onBack = if (servers.isEmpty()) null else ({ screen = Screen.HOME })
+                    ) {
+                        selected = it; screen = Screen.HOME
                     }
                     Screen.ADD -> AddServerScreen(
                         vault = vault,
                         onBack = { screen = Screen.SERVERS }
-                    ) { profile -> upsert(profile); screen = Screen.DETAIL }
+                    ) { profile -> upsert(profile); screen = Screen.HOME }
                     Screen.EDIT -> selected?.let { current ->
                         AddServerScreen(
                             vault = vault,
                             initial = current,
-                            onBack = { screen = Screen.DETAIL }
-                        ) { profile -> upsert(profile); screen = Screen.DETAIL }
+                            onBack = { screen = Screen.HOME }
+                        ) { profile -> upsert(profile); screen = Screen.HOME }
                     } ?: EmptyServersScreen { screen = Screen.ADD }
-                    Screen.DETAIL -> selected?.let { current ->
+                    Screen.HOME, Screen.DETAIL -> servers.resolveSelected(selected?.id)?.let { current ->
                         ServerDetailScreen(
                             server = current,
                             vault = vault,
                             onUpdated = { updated -> upsert(updated) },
                             onBack = { screen = Screen.SERVERS },
                             onEdit = { screen = Screen.EDIT },
+                            onFiles = { selected = current; screen = Screen.FILES },
+                            onPanels = { selected = current; screen = Screen.PANELS },
+                            onTunnels = { selected = current; screen = Screen.TUNNELS },
                             onDelete = {
                                 vault.remove(current.id)
                                 vault.remove(HostKeys.vaultId(current.id))
@@ -403,13 +429,16 @@ fun MrmServerApp(vault: CredentialVault) {
                                 // persist() re-resolves the selection to a
                                 // remaining server (or null if none remain).
                                 persist(servers.filterNot { it.id == current.id })
-                                screen = Screen.SERVERS
+                                screen = if (servers.size > 1) Screen.HOME else Screen.SERVERS
                             },
                             onTerminal = { screen = Screen.TERMINAL }
                         )
-                    } ?: EmptyServersScreen { screen = Screen.ADD }
+                    } ?: EmptyServersScreen("خانه") { screen = Screen.ADD }
+                    Screen.FILES -> servers.resolveSelected(selected?.id)?.let {
+                        FileManagerScreen(it, vault) { screen = Screen.HOME }
+                    } ?: EmptyServersScreen("فایل‌ها") { screen = Screen.ADD }
                     Screen.TERMINAL -> servers.resolveSelected(selected?.id)?.let {
-                        TerminalScreen(it, vault) { screen = Screen.DETAIL }
+                        TerminalScreen(it, vault) { screen = Screen.HOME }
                     } ?: EmptyServersScreen("ترمینال") { screen = Screen.ADD }
                     Screen.PANELS -> PanelsScreen(
                         servers = servers,
@@ -435,7 +464,7 @@ fun MrmServerApp(vault: CredentialVault) {
             val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
             if (screen != Screen.ADD && screen != Screen.EDIT && !imeVisible) {
                 HorizontalDock(screen) { destination ->
-                    if (destination == Screen.TERMINAL) {
+                    if (destination == Screen.HOME || destination == Screen.FILES) {
                         selected = servers.resolveSelected(selected?.id)
                     }
                     screen = destination
@@ -447,47 +476,52 @@ fun MrmServerApp(vault: CredentialVault) {
 
 @Composable
 private fun HorizontalDock(current: Screen, onSelect: (Screen) -> Unit) {
-    // One destination per job: the server list is the home screen, so a
-    // separate «خانه» item would only duplicate «سرورها».
+    // Design 1 dock: home and files replace the old server-list and
+    // terminal destinations. Terminal stays advanced-only inside home.
     val items = listOf(
-        Triple(Screen.SERVERS, Icons.Default.Storage, "سرورها"),
+        Triple(Screen.HOME, Icons.Default.Home, "خانه"),
+        Triple(Screen.FILES, Icons.Default.Folder, "فایل‌ها"),
         Triple(Screen.PANELS, Icons.Default.Dashboard, "پنل‌ها"),
         Triple(Screen.TUNNELS, Icons.Default.Hub, "تانل‌ها"),
-        Triple(Screen.TERMINAL, Icons.Default.Terminal, "ترمینال"),
         Triple(Screen.SETTINGS, Icons.Default.Settings, "تنظیمات")
     )
-    Column(Modifier.fillMaxWidth().background(Surface)) {
-        // Hairline on the top edge only; a full border also drew side
-        // and bottom rules against the screen edges.
-        Box(Modifier.fillMaxWidth().height(1.dp).background(LineSoft))
+    Box(
+        Modifier.fillMaxWidth().background(Bg)
+            .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 12.dp)
+    ) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
+                .background(Color(0xE60C1510))
+                .border(1.dp, Color(0xFF2A4034), RoundedCornerShape(28.dp))
+                .padding(horizontal = 8.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             items.forEach { (screen, icon, label) ->
                 val active = current == screen ||
-                    (screen == Screen.SERVERS && current in listOf(Screen.ADD, Screen.EDIT, Screen.DETAIL))
+                    (screen == Screen.HOME && current in listOf(
+                        Screen.SERVERS, Screen.ADD, Screen.EDIT, Screen.DETAIL, Screen.TERMINAL
+                    ))
                 Column(
                     Modifier.weight(1f).heightIn(min = 56.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(20.dp))
                         .background(if (active) AccentSoft else Color.Transparent)
                         .semantics { selected = active }
                         .clickable(onClickLabel = label, role = Role.Tab) {
                             onSelect(screen)
                         }
-                        .padding(vertical = 7.dp),
+                        .padding(vertical = 6.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     Icon(
                         icon, label,
-                        tint = if (active) Accent else Faint,
-                        modifier = Modifier.size(22.dp)
+                        tint = if (active) LivingBright else LivingMuted,
+                        modifier = Modifier.size(23.dp)
                     )
                     Text(
                         label,
-                        color = if (active) Accent else Faint,
+                        color = if (active) LivingBright else LivingMuted,
                         fontSize = 11.sp,
                         lineHeight = 15.sp,
                         fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
@@ -514,12 +548,25 @@ private fun SurfaceCard(
 }
 
 @Composable
-private fun ServersScreen(servers: List<ServerProfile>, onAdd: () -> Unit, onOpen: (ServerProfile) -> Unit) {
+private fun ServersScreen(
+    servers: List<ServerProfile>,
+    onAdd: () -> Unit,
+    onBack: (() -> Unit)? = null,
+    onOpen: (ServerProfile) -> Unit
+) {
     Column(
         Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            if (onBack != null) {
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).background(Surface)
+                        .border(1.dp, Line, RoundedCornerShape(10.dp))
+                ) { Icon(Icons.Default.ArrowForward, "برگشت به خانه", tint = TextPrimary) }
+                Spacer(Modifier.width(8.dp))
+            }
             Text(
                 "سرورها",
                 color = TextPrimary,
@@ -1146,14 +1193,28 @@ private fun ServerDetailScreen(
     onUpdated: (ServerProfile) -> Unit,
     onBack: () -> Unit,
     onEdit: () -> Unit,
+    onFiles: () -> Unit,
+    onPanels: () -> Unit,
+    onTunnels: () -> Unit,
     onDelete: () -> Unit,
     onTerminal: () -> Unit
 ) {
     var confirmDelete by remember(server.id) { mutableStateOf(false) }
     var refreshing by remember(server.id) { mutableStateOf(false) }
-    BackHandler(enabled = true) { if (!refreshing) onBack() }
     var refreshError by remember(server.id) { mutableStateOf<String?>(null) }
+    var maintenanceState by remember(server.id) { mutableStateOf<MaintenanceState?>(null) }
+    var maintenanceChecking by remember(server.id) { mutableStateOf(false) }
+    val latestHealth = remember(server.id) {
+        HealthLatestCodec.decode(vault.get(HealthKeys.latest(server.id)))
+    }
+    val scrollState = rememberScrollState()
+    val sectionOffsets = remember(server.id) { mutableStateMapOf<String, Int>() }
     val scope = rememberCoroutineScope()
+
+    fun scrollToSection(name: String) {
+        val offset = sectionOffsets[name] ?: return
+        scope.launch { scrollState.animateScrollTo(offset) }
+    }
 
     fun refresh() {
         if (refreshing) return
@@ -1177,101 +1238,515 @@ private fun ServerDetailScreen(
         }
     }
 
-    // A server saved without the connection test has no stats yet; fetch
-    // them once when its page opens instead of showing «—» forever.
+    // Real update count for the orange card: one read-only maintenance
+    // probe when home opens. Failure stays honest («بررسی نشده») and
+    // never invents a number like the mockup's sample.
     LaunchedEffect(server.id) {
         if (server.cpuPercent == null && server.osName == null) refresh()
+        val password = vault.get(server.id) ?: return@LaunchedEffect
+        maintenanceChecking = true
+        val result = JschSshClient().exec(server, password, MaintenanceProbe.command)
+        maintenanceChecking = false
+        result.getOrNull()?.let { maintenanceState = MaintenanceProbe.parse(it.stdout) }
     }
 
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+    Box(
+        Modifier.fillMaxSize().background(
+            Brush.radialGradient(
+                colors = listOf(Color(0xFF174C35), Color(0xFF0A1712), LivingBg),
+                center = Offset(540f, 420f),
+                radius = 900f
+            )
+        )
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(
-                onClick = onBack,
-                modifier = Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).background(Surface)
-                    .border(1.dp, Line, RoundedCornerShape(10.dp))
-            ) { Icon(Icons.Default.ArrowForward, "برگشت به سرورها", tint = TextPrimary) }
-            Spacer(Modifier.width(8.dp))
-            StatusDot(server.status); Spacer(Modifier.width(8.dp))
-            Column(Modifier.weight(1f)) {
-                Text(server.name, color = TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    "\u200F${PersianFormat.isolate(server.host)} · ${server.panelLabel}",
-                    color = Muted, fontSize = 12.sp,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis
-                )
-                Text(server.lastCheckedLabel, color = Faint, fontSize = 11.sp)
-            }
-            IconButton(
-                onClick = { refresh() },
-                enabled = !refreshing,
-                modifier = Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).background(Surface)
-                    .border(1.dp, Line, RoundedCornerShape(10.dp))
-            ) {
-                if (refreshing) {
-                    CircularProgressIndicator(
-                        Modifier.size(20.dp), color = TextPrimary, strokeWidth = 2.dp
+        Column(
+            Modifier.fillMaxSize().verticalScroll(scrollState)
+                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        server.name, color = TextPrimary, fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
-                } else {
-                    Icon(Icons.Default.Refresh, "تازه‌سازی آمار", tint = TextPrimary)
+                    Text(
+                        PersianFormat.mixed(
+                            listOfNotNull(
+                                server.osName,
+                                if (server.status == ServerStatus.ONLINE) "آنلاین" else server.lastCheckedLabel,
+                                server.uptimeSeconds?.let { PersianFormat.uptime(it) + " روشن" }
+                            ).joinToString(" · ")
+                        ),
+                        color = LivingMuted, fontSize = 12.sp,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                }
+                val healthScore = latestHealth?.score
+                Box(
+                    Modifier.clip(RoundedCornerShape(999.dp))
+                        .background(Color(0xFF123324))
+                        .border(1.dp, Color(0xFF2B6B4B), RoundedCornerShape(999.dp))
+                        .clickable { scrollToSection("health") }
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                ) {
+                    Text(
+                        when {
+                            healthScore == null -> "● سلامت بررسی نشده"
+                            healthScore >= 85 -> "● سالم ${PersianFormat.digits(healthScore)}"
+                            healthScore >= 60 -> "● نیاز به توجه ${PersianFormat.digits(healthScore)}"
+                            else -> "● بحرانی ${PersianFormat.digits(healthScore)}"
+                        },
+                        color = when {
+                            healthScore == null -> LivingMuted
+                            healthScore >= 85 -> LivingBright
+                            healthScore >= 60 -> Warn
+                            else -> Danger
+                        },
+                        fontSize = 12.sp, fontWeight = FontWeight.Bold
+                    )
+                }
+                Spacer(Modifier.width(6.dp))
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier.size(48.dp).clip(RoundedCornerShape(16.dp))
+                        .background(LivingRaised)
+                        .border(1.dp, LivingLine, RoundedCornerShape(16.dp))
+                ) {
+                    Icon(Icons.Default.Storage, "انتخاب سرور", tint = TextPrimary)
+                }
+                IconButton(
+                    onClick = { refresh() },
+                    enabled = !refreshing,
+                    modifier = Modifier.size(48.dp).clip(RoundedCornerShape(16.dp))
+                        .background(LivingRaised)
+                        .border(1.dp, LivingLine, RoundedCornerShape(16.dp))
+                ) {
+                    if (refreshing) {
+                        CircularProgressIndicator(
+                            Modifier.size(20.dp), color = LivingBright, strokeWidth = 2.dp
+                        )
+                    } else {
+                        Icon(Icons.Default.Refresh, "تازه‌سازی آمار", tint = TextPrimary)
+                    }
                 }
             }
-        }
 
-        refreshError?.let {
+            refreshError?.let {
+                SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 12) {
+                    Text(it, color = Danger, fontSize = 12.sp)
+                }
+            }
+
+            LivingCore(
+                server = server,
+                onFiles = onFiles,
+                onPanels = onPanels,
+                onTunnels = onTunnels,
+                onBackup = { scrollToSection("backup") },
+                onServices = { scrollToSection("services") },
+                onHealth = { scrollToSection("health") }
+            )
+
+            ServerPulse(server)
+
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                LivingStat(
+                    "پردازنده", server.cpuPercent,
+                    PersianFormat.cores(server.cpuCores), Modifier.weight(1f)
+                )
+                LivingStat(
+                    "رم", server.ramPercent,
+                    PersianFormat.usedOfTotal(server.ramUsedKb, server.ramTotalKb),
+                    Modifier.weight(1f)
+                )
+                LivingStat(
+                    "دیسک", server.diskPercent,
+                    PersianFormat.usedOfTotal(server.diskUsedKb, server.diskTotalKb),
+                    Modifier.weight(1f)
+                )
+            }
+
             SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 12) {
-                Text(it, color = Danger, fontSize = 12.sp)
+                DetailRow("سیستم‌عامل", server.osName ?: "بررسی نشده", ltr = true)
+                DetailRow("کرنل", server.kernel ?: "بررسی نشده", ltr = true)
+                DetailRow("پنل", server.panelLabel.removePrefix("پنل "), ltr = true)
+                DetailRow("تأخیر اتصال", PersianFormat.latency(server.latencyMs))
+                DetailRow("آخرین بررسی", server.lastCheckedLabel)
             }
-        }
 
-        GraphicalStatus(server)
-
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = onEdit, modifier = Modifier.weight(1f).height(48.dp)) {
-                Icon(Icons.Default.Edit, null, tint = TextPrimary, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("ویرایش", color = TextPrimary, fontWeight = FontWeight.Bold)
-            }
-            OutlinedButton(onClick = { confirmDelete = true }, modifier = Modifier.weight(1f).height(48.dp)) {
-                Icon(Icons.Default.Delete, null, tint = Danger, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("حذف سرور", color = Danger, fontWeight = FontWeight.Bold)
-            }
-        }
-        if (confirmDelete) {
-            AlertDialog(
-                containerColor = Surface, titleContentColor = TextPrimary, textContentColor = Muted,
-                onDismissRequest = { confirmDelete = false },
-                title = { Text("سرور حذف شود؟") },
-                text = { Text("«${PersianFormat.isolate(server.name)}» و رمز ذخیره‌شده‌اش از این گوشی حذف می‌شوند. خود سرور و پنلش دست نمی‌خورند.") },
-                confirmButton = {
-                    TextButton(onClick = onDelete) { Text("حذف", color = Danger) }
-                },
-                dismissButton = {
-                    TextButton(onClick = { confirmDelete = false }) { Text("انصراف") }
+            val updates = maintenanceState?.updatesAvailable
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
+                    .background(
+                        Brush.linearGradient(
+                            when {
+                                updates != null && updates > 0 ->
+                                    listOf(Color(0xFFF5B544), Color(0xFFE07F2E))
+                                updates == 0 ->
+                                    listOf(Color(0xFF2B6B4B), Color(0xFF174C35))
+                                else ->
+                                    listOf(Color(0xFF243A2E), Color(0xFF15231B))
+                            }
+                        )
+                    )
+                    .padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        when {
+                            maintenanceChecking -> "در حال بررسی آپدیت‌ها…"
+                            updates == null -> "آپدیت سرور بررسی نشده"
+                            updates == 0 -> "سرور به‌روز است"
+                            else -> "${PersianFormat.digits(updates)} آپدیت آماده است"
+                        },
+                        color = if (updates != null && updates > 0) {
+                            Color(0xFF2B1802)
+                        } else TextPrimary, fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        if (maintenanceState?.rebootRequired == true) {
+                            "ری‌استارت لازم است؛ آپدیت یا آپگرید با یک دکمه"
+                        } else {
+                            "آپدیت یا آپگرید، با یک دکمه"
+                        },
+                        color = if (updates != null && updates > 0) {
+                            Color(0xFF5A3A12)
+                        } else LivingMuted, fontSize = 12.sp
+                    )
                 }
+                Button(
+                    onClick = { scrollToSection("maintenance") },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF201304),
+                        contentColor = Color(0xFFFFD88A)
+                    )
+                ) {
+                    Text(
+                        if (updates != null && updates > 0) "آپگرید" else "بررسی",
+                        color = Color(0xFFFFD88A), fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = onEdit, modifier = Modifier.weight(1f).height(48.dp)) {
+                    Icon(Icons.Default.Edit, null, tint = TextPrimary, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("ویرایش سرور", color = TextPrimary, fontWeight = FontWeight.Bold)
+                }
+                OutlinedButton(
+                    onClick = { confirmDelete = true },
+                    modifier = Modifier.weight(1f).height(48.dp)
+                ) {
+                    Icon(Icons.Default.Delete, null, tint = Danger, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("حذف سرور", color = Danger, fontWeight = FontWeight.Bold)
+                }
+            }
+            if (confirmDelete) {
+                AlertDialog(
+                    containerColor = Surface, titleContentColor = TextPrimary,
+                    textContentColor = Muted,
+                    onDismissRequest = { confirmDelete = false },
+                    title = { Text("سرور حذف شود؟") },
+                    text = {
+                        Text(
+                            "«${PersianFormat.isolate(server.name)}» و رمز ذخیره‌شده‌اش از این گوشی حذف می‌شوند. خود سرور و پنلش دست نمی‌خورند."
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(onClick = onDelete) { Text("حذف", color = Danger) }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { confirmDelete = false }) { Text("انصراف") }
+                    }
+                )
+            }
+
+            Box(
+                Modifier.fillMaxWidth().onGloballyPositioned {
+                    sectionOffsets["health"] = it.positionInParent().y.toInt()
+                }
+            ) {
+                HealthSection(server, vault, onUpdated) { latestHealth = it }
+            }
+
+            Box(
+                Modifier.fillMaxWidth().onGloballyPositioned {
+                    sectionOffsets["services"] = it.positionInParent().y.toInt()
+                }
+            ) { ServicesLogsSection(server, vault) }
+
+            Box(
+                Modifier.fillMaxWidth().onGloballyPositioned {
+                    sectionOffsets["maintenance"] = it.positionInParent().y.toInt()
+                }
+            ) {
+                MaintenanceSection(
+                    server, vault,
+                    initialState = maintenanceState,
+                    onStateChange = { maintenanceState = it }
+                )
+            }
+
+            Box(
+                Modifier.fillMaxWidth().onGloballyPositioned {
+                    sectionOffsets["backup"] = it.positionInParent().y.toInt()
+                }
+            ) { BackupSection(server, vault) }
+
+            OutlinedButton(
+                onClick = onTerminal,
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Icon(Icons.Default.Terminal, null, tint = Muted, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("ترمینال پیشرفته", color = Muted, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun LivingCore(
+    server: ServerProfile,
+    onFiles: () -> Unit,
+    onPanels: () -> Unit,
+    onTunnels: () -> Unit,
+    onBackup: () -> Unit,
+    onServices: () -> Unit,
+    onHealth: () -> Unit
+) {
+    val transition = rememberInfiniteTransition(label = "living-core")
+    val orbit by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(36_000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "orbit"
+    )
+    val pulse by transition.animateFloat(
+        initialValue = 0.96f,
+        targetValue = 1.04f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1_800, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "core-pulse"
+    )
+    val (primary, secondary) = PersianFormat.uptimeParts(server.uptimeSeconds)
+
+    BoxWithConstraints(Modifier.fillMaxWidth().height(330.dp)) {
+        val orbOuter = minOf(196.dp, (maxWidth - 132.dp).coerceAtLeast(150.dp))
+        val orbInner = orbOuter - 24.dp
+        Canvas(
+            Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 8.dp)
+                .graphicsLayer { rotationZ = orbit }
+        ) {
+            drawCircle(
+                color = Accent.copy(alpha = 0.28f),
+                radius = size.minDimension / 2f,
+                style = Stroke(
+                    width = 1.5.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 10f))
+                )
+            )
+        }
+        Canvas(
+            Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 38.dp)
+                .graphicsLayer { rotationZ = -orbit * 0.7f }
+        ) {
+            drawCircle(
+                color = Color.White.copy(alpha = 0.10f),
+                radius = size.minDimension / 2f,
+                style = Stroke(
+                    width = 1.5.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 12f))
+                )
             )
         }
 
-        HealthSection(server, vault, onUpdated)
-
-        ServicesLogsSection(server, vault)
-
-        MaintenanceSection(server, vault)
-
-        BackupSection(server, vault)
-
-        OutlinedButton(
-            onClick = onTerminal,
-            modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(10.dp)
+        Box(
+            Modifier.align(Alignment.Center).size(orbOuter)
+                .graphicsLayer { scaleX = pulse; scaleY = pulse }
+                .clip(CircleShape)
+                .background(Accent.copy(alpha = 0.16f)),
+            contentAlignment = Alignment.Center
         ) {
-            Icon(Icons.Default.Terminal, null, tint = Muted, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("ترمینال پیشرفته", color = Muted, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            Column(
+                Modifier.size(orbInner).clip(CircleShape)
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(
+                                Color(0xFF9FF5C7), Accent, Color(0xFF147A4E)
+                            ),
+                            center = Offset(150f, 130f),
+                            radius = 360f
+                        )
+                    )
+                    .padding(18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Text(
+                    primary, color = AccentInk, fontSize = 31.sp, lineHeight = 38.sp,
+                    fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+                    maxLines = 2
+                )
+                Text(
+                    secondary, color = AccentInk, fontSize = 12.sp, lineHeight = 18.sp,
+                    fontWeight = FontWeight.Bold, textAlign = TextAlign.Center
+                )
+            }
         }
+
+        CoreNode(
+            Icons.Default.Folder, "فایل‌ها", onFiles,
+            Modifier.align(Alignment.TopStart).padding(start = 28.dp, top = 4.dp)
+        )
+        CoreNode(
+            Icons.Default.Dashboard, "پنل‌ها", onPanels,
+            Modifier.align(Alignment.CenterStart)
+        )
+        CoreNode(
+            Icons.Default.Hub, "تانل‌ها", onTunnels,
+            Modifier.align(Alignment.BottomStart).padding(start = 42.dp, bottom = 2.dp)
+        )
+        CoreNode(
+            Icons.Default.Backup, "بکاپ", onBackup,
+            Modifier.align(Alignment.BottomEnd).padding(end = 42.dp, bottom = 2.dp)
+        )
+        CoreNode(
+            Icons.Default.Apps, "سرویس‌ها", onServices,
+            Modifier.align(Alignment.CenterEnd)
+        )
+        CoreNode(
+            Icons.Default.Favorite, "سلامت", onHealth,
+            Modifier.align(Alignment.TopEnd).padding(end = 28.dp, top = 4.dp)
+        )
+    }
+}
+
+@Composable
+private fun CoreNode(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier.width(64.dp).clickable(onClickLabel = label, role = Role.Button) { onClick() },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Box(
+            Modifier.size(58.dp).clip(RoundedCornerShape(19.dp))
+                .background(Color(0xE8122019))
+                .border(1.dp, Color(0xFF315543), RoundedCornerShape(19.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, label, tint = LivingBright, modifier = Modifier.size(27.dp))
+        }
+        Text(
+            label, color = Color(0xFFC8DCD0), fontSize = 11.sp, lineHeight = 15.sp,
+            fontWeight = FontWeight.SemiBold, maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun ServerPulse(server: ServerProfile) {
+    val transition = rememberInfiniteTransition(label = "server-pulse")
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(2_400, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "pulse-phase"
+    )
+    Row(
+        Modifier.fillMaxWidth().height(58.dp).clip(RoundedCornerShape(20.dp))
+            .background(Color(0xCC0D1812))
+            .border(1.dp, Color(0xFF243A2E), RoundedCornerShape(20.dp))
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text("نبض سرور", color = LivingBright, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+        Canvas(Modifier.weight(1f).height(36.dp)) {
+            val load = server.loadAverage?.toFloat()
+            val amplitude = if (load == null) 0f else
+                (8f + load.coerceIn(0f, 4f) * 5f).dp.toPx()
+                .coerceAtMost(size.height / 2f - 2.dp.toPx())
+            val mid = size.height / 2f
+            val points = listOf(
+                0f to 0f, 0.16f to 0f, 0.22f to -1f, 0.28f to 1f,
+                0.35f to 0f, 0.52f to 0f, 0.58f to -1.15f,
+                0.65f to 1.1f, 0.72f to 0f, 1f to 0f
+            )
+            val shifted = points.map { (x, y) ->
+                val wrapped = (x + phase) % 1f
+                Offset(wrapped * size.width, mid + y * amplitude)
+            }
+            for (index in 0 until shifted.lastIndex) {
+                // Skip the wrap segment instead of drawing a spurious
+                // line back across the card.
+                if (shifted[index + 1].x < shifted[index].x) continue
+                drawLine(
+                    color = Accent,
+                    start = shifted[index],
+                    end = shifted[index + 1],
+                    strokeWidth = 3.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
+            }
+        }
+        Text(
+            server.loadAverage?.let {
+                PersianFormat.isolate(
+                    PersianFormat.digits(String.format(java.util.Locale.US, "%.2f", it))
+                )
+            } ?: "بررسی نشده",
+            color = LivingMuted, fontSize = 12.sp, fontFamily = Mono
+        )
+    }
+}
+
+@Composable
+private fun LivingStat(
+    label: String,
+    percent: Int?,
+    detail: String?,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier.clip(RoundedCornerShape(20.dp)).background(Color(0xD90E1A13))
+            .border(1.dp, LivingLine, RoundedCornerShape(20.dp))
+            .padding(13.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Text(label, color = LivingMuted, fontSize = 12.sp, maxLines = 1)
+        Text(
+            PersianFormat.percent(percent), color = TextPrimary,
+            fontSize = 23.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold,
+            fontFamily = Mono, maxLines = 1
+        )
+        if (percent != null) ResourceBar("", percent)
+        Text(
+            detail ?: "بررسی نشده", color = Faint, fontSize = 10.sp,
+            lineHeight = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -1282,8 +1757,13 @@ private fun ServerDetailScreen(
  * explicit «انجام بده» tap.
  */
 @Composable
-private fun MaintenanceSection(server: ServerProfile, vault: CredentialVault) {
-    var state by remember(server.id) { mutableStateOf<MaintenanceState?>(null) }
+private fun MaintenanceSection(
+    server: ServerProfile,
+    vault: CredentialVault,
+    initialState: MaintenanceState? = null,
+    onStateChange: (MaintenanceState?) -> Unit = {}
+) {
+    var state by remember(server.id, initialState) { mutableStateOf(initialState) }
     var probing by remember(server.id) { mutableStateOf(false) }
     var confirm by remember(server.id) { mutableStateOf<MaintenanceTask?>(null) }
     var running by remember(server.id) { mutableStateOf<MaintenanceTask?>(null) }
@@ -1313,6 +1793,7 @@ private fun MaintenanceSection(server: ServerProfile, vault: CredentialVault) {
             result.fold(
                 { r ->
                     state = MaintenanceProbe.parse(r.stdout)
+                    onStateChange(state)
                     if (!afterTask) status = null
                 },
                 { e ->
@@ -2377,104 +2858,6 @@ private fun DetailRow(
     }
 }
 
-@Composable
-private fun StatTile(label: String, percent: Int?, detail: String?, modifier: Modifier) {
-    SurfaceCard(modifier, contentPadding = 8) {
-        Text(label, color = Muted, fontSize = 11.sp)
-        Text(
-            PersianFormat.percent(percent),
-            color = TextPrimary, fontSize = 22.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold, fontFamily = Mono
-        )
-        if (percent != null) ResourceBar("", percent)
-        Text(
-            detail ?: "بررسی نشده",
-            color = Faint, fontSize = 11.sp
-        )
-    }
-}
-
-@Composable
-private fun GaugeTile(label: String, percent: Int?, detail: String?, icon: ImageVector, modifier: Modifier) {
-    val color = when {
-        percent == null -> Faint
-        percent >= 90 -> Danger
-        percent >= 75 -> Warn
-        else -> Accent
-    }
-    SurfaceCard(modifier, contentPadding = 10) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Box(Modifier.size(76.dp), contentAlignment = Alignment.Center) {
-                Canvas(Modifier.fillMaxSize()) {
-                    val stroke = 8.dp.toPx()
-                    val inset = stroke / 2
-                    drawArc(
-                        color = Line, startAngle = 135f, sweepAngle = 270f, useCenter = false,
-                        topLeft = Offset(inset, inset),
-                        size = Size(size.width - stroke, size.height - stroke),
-                        style = Stroke(width = stroke, cap = StrokeCap.Round)
-                    )
-                    if (percent != null) {
-                        drawArc(
-                            color = color, startAngle = 135f,
-                            sweepAngle = 270f * percent.coerceIn(0, 100) / 100f, useCenter = false,
-                            topLeft = Offset(inset, inset),
-                            size = Size(size.width - stroke, size.height - stroke),
-                            style = Stroke(width = stroke, cap = StrokeCap.Round)
-                        )
-                    }
-                }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(icon, label, tint = color, modifier = Modifier.size(18.dp))
-                    Text(PersianFormat.percent(percent), color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold, fontFamily = Mono)
-                }
-            }
-            Text(label, color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-            Text(detail ?: "بررسی نشده", color = Faint, fontSize = 10.sp, maxLines = 2, textAlign = TextAlign.Center)
-        }
-    }
-}
-
-/** Persian graphical status: uptime hero + CPU/RAM/disk gauges, no commands. */
-@Composable
-private fun GraphicalStatus(server: ServerProfile) {
-    SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 14) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(
-                Modifier.size(52.dp).clip(RoundedCornerShape(14.dp)).background(AccentSoft),
-                contentAlignment = Alignment.Center
-            ) { Icon(Icons.Default.Schedule, "زمان روشن بودن سرور", tint = Accent, modifier = Modifier.size(28.dp)) }
-            Column(Modifier.weight(1f)) {
-                Text("سرور از این مدت روشن است", color = Muted, fontSize = 12.sp)
-                Text(
-                    PersianFormat.uptime(server.uptimeSeconds),
-                    color = TextPrimary, fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold
-                )
-                Text(
-                    PersianFormat.mixed(
-                        listOfNotNull(
-                            server.osName,
-                            server.loadAverage?.let { "بار سیستم ${PersianFormat.digits(String.format(java.util.Locale.US, "%.2f", it))}" },
-                            server.latencyMs?.let { "تأخیر ${PersianFormat.digits(it)} میلی‌ثانیه" }
-                        ).joinToString(" · ").ifBlank { "وضعیت هنوز بررسی نشده" }
-                    ),
-                    color = Faint, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-    }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        GaugeTile("پردازنده", server.cpuPercent, PersianFormat.cores(server.cpuCores), Icons.Default.Memory, Modifier.weight(1f))
-        GaugeTile("رم", server.ramPercent, PersianFormat.usedOfTotal(server.ramUsedKb, server.ramTotalKb), Icons.Default.Storage, Modifier.weight(1f))
-        GaugeTile("دیسک", server.diskPercent, PersianFormat.usedOfTotal(server.diskUsedKb, server.diskTotalKb), Icons.Default.PieChart, Modifier.weight(1f))
-    }
-    SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 12) {
-        DetailRow("سیستم‌عامل", server.osName ?: "بررسی نشده", ltr = true)
-        DetailRow("کرنل", server.kernel ?: "بررسی نشده", ltr = true)
-        DetailRow("پنل", server.panelLabel.removePrefix("پنل "), ltr = true)
-        DetailRow("اتصال", if (server.status == ServerStatus.ONLINE) "متصل" else server.lastCheckedLabel)
-    }
-}
-
 private fun taskIcon(task: MaintenanceTask): ImageVector = when (task) {
     MaintenanceTask.PACKAGE_REFRESH -> Icons.Default.Sync
     MaintenanceTask.UPDATE -> Icons.Default.SystemUpdate
@@ -2772,6 +3155,1399 @@ private fun ServicesLogsSection(server: ServerProfile, vault: CredentialVault) {
             }
         )
     }
+}
+
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
+@Composable
+private fun FileManagerScreen(
+    server: ServerProfile,
+    vault: CredentialVault,
+    onBackHome: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var path by rememberSaveable(server.id) { mutableStateOf("~") }
+    var listing by remember(server.id) { mutableStateOf<RemoteListing?>(null) }
+    var loading by remember(server.id) { mutableStateOf(false) }
+    var busyLabel by remember(server.id) { mutableStateOf<String?>(null) }
+    var status by remember(server.id) { mutableStateOf<String?>(null) }
+    var failed by remember(server.id) { mutableStateOf(false) }
+    var selected by remember(server.id) { mutableStateOf<RemoteEntry?>(null) }
+    var clipboardPath by remember(server.id) { mutableStateOf<String?>(null) }
+    var clipboardName by remember(server.id) { mutableStateOf<String?>(null) }
+    var clipboardMove by remember(server.id) { mutableStateOf(false) }
+    var search by remember(server.id) { mutableStateOf("") }
+    var sortMode by remember(server.id) { mutableStateOf("name") }
+    var showHidden by remember(server.id) { mutableStateOf(true) }
+    var renderLimit by remember(server.id, path, search, sortMode, showHidden) {
+        mutableStateOf(200)
+    }
+    var showMkdir by remember(server.id) { mutableStateOf(false) }
+    var newFolderName by remember(server.id) { mutableStateOf("") }
+    var renameEntry by remember(server.id) { mutableStateOf<RemoteEntry?>(null) }
+    var renameText by remember(server.id) { mutableStateOf("") }
+    var deleteEntry by remember(server.id) { mutableStateOf<RemoteEntry?>(null) }
+    var properties by remember(server.id) { mutableStateOf<RemoteProperties?>(null) }
+    var propertiesLoading by remember(server.id) { mutableStateOf(false) }
+    var pasteConflict by remember(server.id) { mutableStateOf(false) }
+    var pendingDownload by remember(server.id) { mutableStateOf<RemoteEntry?>(null) }
+    var pendingUploadUri by remember(server.id) { mutableStateOf<android.net.Uri?>(null) }
+    var pendingUploadName by remember(server.id) { mutableStateOf<String?>(null) }
+    var pendingUploadSize by remember(server.id) { mutableStateOf<Long?>(null) }
+    var uploadConflict by remember(server.id) { mutableStateOf(false) }
+    var transferLabel by remember(server.id) { mutableStateOf<String?>(null) }
+    var transferDone by remember(server.id) { mutableStateOf(0L) }
+    var transferTotal by remember(server.id) { mutableStateOf<Long?>(null) }
+    var cancelTransfer by remember(server.id) { mutableStateOf(false) }
+    val busy = loading || busyLabel != null || transferLabel != null || propertiesLoading
+
+    fun password(): String? = vault.get(server.id).also {
+        if (it == null) {
+            failed = true
+            status = "رمز این سرور روی گوشی پیدا نشد؛ سرور را ویرایش و رمز را دوباره وارد کن."
+        }
+    }
+
+    fun load(target: String, preserveStatus: Boolean = false) {
+        val pass = password() ?: return
+        loading = true
+        selected = null
+        if (!preserveStatus) {
+            failed = false
+            status = null
+        }
+        scope.launch {
+            val direct = JschSshClient().exec(
+                server, pass, FileManager.listCommand(target, useSudo = false)
+            )
+            var parsed = direct.getOrNull()
+                ?.takeIf { it.exitCode == 0 }
+                ?.let { FileManager.parseListing(it.stdout, privileged = false) }
+            var lastError = direct.exceptionOrNull()?.message
+                ?: direct.getOrNull()?.stderr?.trim()
+            if (parsed == null) {
+                val privileged = JschSshClient().exec(
+                    server, pass, FileManager.listCommand(target, useSudo = true)
+                )
+                parsed = privileged.getOrNull()
+                    ?.takeIf { it.exitCode == 0 }
+                    ?.let { FileManager.parseListing(it.stdout, privileged = true) }
+                if (parsed == null) {
+                    lastError = privileged.exceptionOrNull()?.message
+                        ?: privileged.getOrNull()?.stderr?.trim()
+                        ?: lastError
+                }
+            }
+            loading = false
+            if (parsed != null) {
+                listing = parsed
+                path = parsed.path
+                if (!preserveStatus) status = null
+            } else {
+                failed = true
+                status = "پوشه باز نشد؛ شاید وجود ندارد یا اجازهٔ خواندنش را نداری." +
+                    (lastError?.takeIf { it.isNotBlank() }
+                        ?.let { " جزئیات: ${PersianFormat.isolate(it.take(240))}" } ?: "")
+            }
+        }
+    }
+
+    LaunchedEffect(server.id) { load(path) }
+
+    fun entryPath(entry: RemoteEntry): String =
+        FileManager.joinExistingPath(listing?.path ?: path, entry.name)
+            ?: ((listing?.path ?: path).trimEnd('/') + "/" + entry.name)
+
+    fun useSudoForWrite(): Boolean {
+        val current = listing ?: return false
+        return current.privileged ||
+            (!current.currentWritable && current.sudoAvailable)
+    }
+
+    fun runOperation(
+        label: String,
+        command: String,
+        success: String,
+        timeoutMs: Long = 30_000,
+        onSuccess: () -> Unit = {}
+    ) {
+        val pass = password() ?: return
+        busyLabel = label
+        failed = false
+        status = PersianFormat.loading("$label…")
+        scope.launch {
+            val result = JschSshClient().exec(server, pass, command, timeoutMs)
+            busyLabel = null
+            result.fold(
+                { r ->
+                    if (r.exitCode == 0) {
+                        failed = false
+                        status = success
+                        onSuccess()
+                        load(listing?.path ?: path, preserveStatus = true)
+                    } else {
+                        failed = true
+                        status = when (r.exitCode) {
+                            17 -> "انجام نشد؛ فایل یا پوشه‌ای با همین نام از قبل هست."
+                            18 -> "انجام نشد؛ پوشه را نمی‌شود داخل خودش کپی یا جابه‌جا کرد."
+                            19 -> "انجام نشد؛ مقصد همان جای فعلی است."
+                            20 -> "انجام نشد؛ فایل یا پوشه پیدا نشد."
+                            else -> "انجام نشد (کد خروج ${PersianFormat.digits(r.exitCode)}): " +
+                                PersianFormat.isolate(
+                                    r.stderr.trim().take(300)
+                                        .ifBlank { r.stdout.trim().take(300) }
+                                )
+                        }
+                    }
+                },
+                { e ->
+                    failed = true
+                    status = "انجام نشد: ${PersianFormat.isolate(e.message ?: e.javaClass.simpleName)}"
+                }
+            )
+        }
+    }
+
+    fun paste(conflict: FileConflictMode) {
+        val source = clipboardPath ?: return
+        val name = clipboardName ?: return
+        val destination = listing?.path ?: path
+        val sameDirectory = FileManager.parentPath(source) == destination
+        if (clipboardMove && sameDirectory) {
+            status = "این مورد همین‌جاست؛ جابه‌جایی لازم نیست."
+            clipboardPath = null
+            clipboardName = null
+            return
+        }
+        val mode = if (!clipboardMove && sameDirectory) {
+            FileConflictMode.KEEP_BOTH
+        } else conflict
+        runOperation(
+            if (clipboardMove) "جابه‌جایی $name" else "کپی $name",
+            FileManager.copyMoveCommand(
+                source, destination, clipboardMove, mode, useSudoForWrite()
+            ),
+            if (clipboardMove) "«$name» جابه‌جا شد." else "«$name» کپی شد.",
+            timeoutMs = 15 * 60_000,
+            onSuccess = {
+                if (clipboardMove) {
+                    clipboardPath = null
+                    clipboardName = null
+                }
+            }
+        )
+    }
+
+    fun requestPaste() {
+        val name = clipboardName ?: return
+        val source = clipboardPath ?: return
+        val destination = listing?.path ?: path
+        val sameDirectory = FileManager.parentPath(source) == destination
+        if (!sameDirectory && listing?.entries?.any { it.name == name } == true) {
+            pasteConflict = true
+        } else {
+            paste(FileConflictMode.FAIL)
+        }
+    }
+
+    fun showProperties(entry: RemoteEntry) {
+        val pass = password() ?: return
+        selected = null
+        propertiesLoading = true
+        failed = false
+        scope.launch {
+            val target = entryPath(entry)
+            var result = JschSshClient().exec(
+                server, pass, FileManager.propertiesCommand(target, useSudo = false)
+            )
+            var parsed = result.getOrNull()
+                ?.takeIf { it.exitCode == 0 }
+                ?.let { FileManager.parseProperties(it.stdout) }
+            if (parsed == null && listing?.sudoAvailable == true) {
+                result = JschSshClient().exec(
+                    server, pass, FileManager.propertiesCommand(target, useSudo = true)
+                )
+                parsed = result.getOrNull()
+                    ?.takeIf { it.exitCode == 0 }
+                    ?.let { FileManager.parseProperties(it.stdout) }
+            }
+            propertiesLoading = false
+            if (parsed != null) {
+                properties = parsed
+            } else {
+                failed = true
+                status = "مشخصات گرفته نشد؛ فایل شاید حذف شده یا اجازه‌اش را نداری."
+            }
+        }
+    }
+
+    fun download(entry: RemoteEntry, uri: android.net.Uri) {
+        val pass = password() ?: return
+        val source = entryPath(entry)
+        val useChunk = listing?.privileged == true ||
+            (!entry.readable && listing?.sudoAvailable == true)
+        cancelTransfer = false
+        transferLabel = "دانلود ${entry.name}"
+        transferDone = 0L
+        transferTotal = entry.sizeBytes
+        failed = false
+        status = null
+        scope.launch {
+            val error = runCatching {
+                val written = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri)?.use { output ->
+                        if (useChunk) {
+                            var written = 0L
+                            val chunks = if (entry.sizeBytes == 0L) 0 else
+                                ((entry.sizeBytes + FileManager.DOWNLOAD_CHUNK_BYTES - 1) /
+                                    FileManager.DOWNLOAD_CHUNK_BYTES).toInt()
+                            for (index in 0 until chunks) {
+                                check(!cancelTransfer) { "انتقال لغو شد" }
+                                val result = JschSshClient().exec(
+                                    server, pass,
+                                    FileManager.downloadChunkCommand(source, index, useSudo = true)
+                                ).getOrThrow()
+                                check(result.exitCode == 0) { "خواندن فایل از سرور ناموفق بود" }
+                                val bytes = android.util.Base64.decode(
+                                    result.stdout.trim(), android.util.Base64.DEFAULT
+                                )
+                                output.write(bytes)
+                                written += bytes.size
+                                transferDone = written
+                            }
+                            written
+                        } else {
+                            JschSshClient().downloadFile(
+                                server, pass, source, output,
+                                onProgress = { transferDone = it },
+                                isCancelled = { cancelTransfer }
+                            ).getOrThrow()
+                        }
+                    } ?: error("فایل مقصد روی گوشی باز نشد")
+                }
+                if (entry.kind != RemoteEntryKind.SYMLINK &&
+                    written != entry.sizeBytes
+                ) {
+                    error("حجم دانلود کامل نیست؛ فایل روی سرور شاید هم‌زمان تغییر کرده باشد")
+                }
+            }.exceptionOrNull()
+            transferLabel = null
+            if (error == null) {
+                failed = false
+                status = "«${entry.name}» دانلود شد (${PersianFormat.bytes(entry.sizeBytes)})."
+            } else {
+                failed = true
+                status = if (cancelTransfer) {
+                    "دانلود لغو شد؛ فایل ناقص روی گوشی ممکن است مانده باشد."
+                } else {
+                    "دانلود کامل نشد: ${PersianFormat.isolate(error.message ?: error.javaClass.simpleName)}"
+                }
+            }
+        }
+    }
+
+    val downloadLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("*/*")
+    ) { uri ->
+        val entry = pendingDownload
+        pendingDownload = null
+        if (uri != null && entry != null) download(entry, uri)
+    }
+
+    fun upload(uri: android.net.Uri, name: String, size: Long?, conflict: FileConflictMode) {
+        val pass = password() ?: return
+        val destination = listing?.path ?: path
+        val useSudo = useSudoForWrite()
+        if (useSudo && size != null && size > FileManager.MAX_PRIVILEGED_UPLOAD_BYTES) {
+            failed = true
+            status = "این پوشه فقط با sudo قابل نوشتن است و آپلود چنین فایل بزرگی از این مسیر امن نیست؛ اول پوشهٔ قابل نوشتن انتخاب کن."
+            return
+        }
+        val tempName = ".mrm-upload-${UUID.randomUUID()}"
+        val tempPath = FileManager.joinPath(destination, tempName) ?: return
+        cancelTransfer = false
+        transferLabel = "آپلود $name"
+        transferDone = 0L
+        transferTotal = size
+        failed = false
+        status = null
+        scope.launch {
+            val error = runCatching {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        if (useSudo) {
+                            var total = 0L
+                            var first = true
+                            val readBuffer = ByteArray(FileManager.UPLOAD_CHUNK_BYTES)
+                            var reading = true
+                            while (reading) {
+                                check(!cancelTransfer) { "انتقال لغو شد" }
+                                var filled = 0
+                                while (filled < readBuffer.size) {
+                                    val read = input.read(
+                                        readBuffer, filled, readBuffer.size - filled
+                                    )
+                                    if (read < 0) break
+                                    filled += read
+                                }
+                                if (filled == 0) {
+                                    if (first) {
+                                        val result = JschSshClient().exec(
+                                            server, pass,
+                                            FileManager.uploadChunkCommand(
+                                                tempPath, "", true, true
+                                            )
+                                        ).getOrThrow()
+                                        check(result.exitCode == 0) {
+                                            "ساخت فایل موقت روی سرور ناموفق بود"
+                                        }
+                                    }
+                                    reading = false
+                                    break
+                                }
+                                check(
+                                    total + filled <=
+                                        FileManager.MAX_PRIVILEGED_UPLOAD_BYTES
+                                ) {
+                                    "فایل برای آپلود با sudo بیش از حد بزرگ است"
+                                }
+                                val chunk = android.util.Base64.encodeToString(
+                                    readBuffer.copyOf(filled),
+                                    android.util.Base64.NO_WRAP
+                                )
+                                val result = JschSshClient().exec(
+                                    server, pass,
+                                    FileManager.uploadChunkCommand(
+                                        tempPath, chunk, first, true
+                                    )
+                                ).getOrThrow()
+                                check(result.exitCode == 0) {
+                                    "نوشتن فایل روی سرور ناموفق بود"
+                                }
+                                first = false
+                                total += filled
+                                transferDone = total
+                                if (filled < readBuffer.size) reading = false
+                            }
+                        } else {
+                            JschSshClient().uploadFile(
+                                server, pass, tempPath, input,
+                                onProgress = { transferDone = it },
+                                isCancelled = { cancelTransfer }
+                            ).getOrThrow()
+                        }
+                    } ?: error("فایل روی گوشی خوانده نشد")
+                }
+                check(!cancelTransfer) { "انتقال لغو شد" }
+                val finalized = JschSshClient().exec(
+                    server, pass,
+                    FileManager.finalizeUploadCommand(
+                        tempPath, destination, name, conflict, useSudo
+                    )
+                ).getOrThrow()
+                check(finalized.exitCode == 0) {
+                    if (finalized.exitCode == 17) {
+                        "فایلی با همین نام از قبل هست"
+                    } else {
+                        "قرار دادن فایل در پوشهٔ مقصد ناموفق بود"
+                    }
+                }
+            }.exceptionOrNull()
+            var tempRemoved = true
+            if (error != null) {
+                tempRemoved = JschSshClient().exec(
+                    server, pass, FileManager.removeTempCommand(tempPath, useSudo)
+                ).getOrNull()?.exitCode == 0
+            }
+            transferLabel = null
+            if (error == null) {
+                failed = false
+                status = "«$name» آپلود شد."
+                load(destination, preserveStatus = true)
+            } else {
+                failed = true
+                status = if (cancelTransfer) {
+                    if (tempRemoved) {
+                        "آپلود لغو شد و فایل موقت از سرور پاک شد."
+                    } else {
+                        "آپلود لغو شد؛ فایل موقت روی سرور ماند و باید دستی پاک شود."
+                    }
+                } else {
+                    "آپلود کامل نشد: ${PersianFormat.isolate(error.message ?: error.javaClass.simpleName)}"
+                }
+            }
+        }
+    }
+
+    val uploadLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        var displayName: String? = null
+        var displaySize: Long? = null
+        context.contentResolver.query(
+            uri,
+            arrayOf(
+                android.provider.OpenableColumns.DISPLAY_NAME,
+                android.provider.OpenableColumns.SIZE
+            ),
+            null, null, null
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                displayName = cursor.getString(0)
+                if (!cursor.isNull(1)) displaySize = cursor.getLong(1)
+            }
+        }
+        val name = displayName?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
+            ?: "uploaded-file"
+        val validation = FileManager.validateName(name)
+        if (validation != null) {
+            failed = true
+            status = "نام فایل برای سرور معتبر نیست: $validation"
+            return@rememberLauncherForActivityResult
+        }
+        pendingUploadUri = uri
+        pendingUploadName = name
+        pendingUploadSize = displaySize
+        if (listing?.entries?.any { it.name == name } == true) {
+            uploadConflict = true
+        } else {
+            upload(uri, name, displaySize, FileConflictMode.FAIL)
+            pendingUploadUri = null
+            pendingUploadName = null
+            pendingUploadSize = null
+        }
+    }
+
+    BackHandler(enabled = selected != null || busy) {
+        if (selected != null && !busy) selected = null
+    }
+    val parentForBack = listing?.path?.let { FileManager.parentPath(it) }
+    BackHandler(enabled = selected == null && !busy && listing != null) {
+        if (parentForBack != null) load(parentForBack) else onBackHome()
+    }
+
+    val currentListing = listing
+    val visibleEntries = remember(currentListing, search, sortMode, showHidden) {
+        val filtered = currentListing?.entries.orEmpty().filter { entry ->
+            (showHidden || !entry.name.startsWith(".")) &&
+                (search.isBlank() || entry.name.contains(search, ignoreCase = true))
+        }
+        when (sortMode) {
+            "size" -> filtered.sortedWith(
+                compareBy<RemoteEntry> { if (it.isDirectory) 0 else 1 }
+                    .thenByDescending { it.sizeBytes }
+            )
+            "date" -> filtered.sortedWith(
+                compareBy<RemoteEntry> { if (it.isDirectory) 0 else 1 }
+                    .thenByDescending { it.modifiedEpochSeconds }
+            )
+            else -> filtered
+        }
+    }
+    val renderedEntries = visibleEntries.take(renderLimit)
+    val folders = renderedEntries.filter { it.isDirectory }
+    val files = renderedEntries.filterNot { it.isDirectory }
+
+    Box(
+        Modifier.fillMaxSize().background(
+            Brush.verticalGradient(listOf(Color(0xFF0B120E), LivingBg))
+        )
+    ) {
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "فایل‌های سرور", color = TextPrimary, fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        PersianFormat.mixed("${server.name} · فضای ذخیره‌سازی"),
+                        color = LivingMuted, fontSize = 12.sp,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Button(
+                    onClick = { uploadLauncher.launch(arrayOf("*/*")) },
+                    enabled = !busy && currentListing != null,
+                    shape = RoundedCornerShape(999.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Accent, contentColor = AccentInk,
+                        disabledContainerColor = Raised, disabledContentColor = Muted
+                    )
+                ) {
+                    Icon(Icons.Default.Upload, null, tint = AccentInk, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("آپلود", color = AccentInk, fontWeight = FontWeight.Bold)
+                }
+            }
+
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val crumbs = FileManager.breadcrumbs(
+                    currentListing?.path ?: path,
+                    currentListing?.homePath ?: "~"
+                )
+                crumbs.forEachIndexed { index, (label, target) ->
+                    val isCurrent = index == crumbs.lastIndex
+                    Box(
+                        Modifier.clip(RoundedCornerShape(999.dp))
+                            .background(if (isCurrent) Accent else Color(0xFF15231B))
+                            .border(
+                                1.dp,
+                                if (isCurrent) Accent else Color(0xFF294234),
+                                RoundedCornerShape(999.dp)
+                            )
+                            .clickable(enabled = !busy && !isCurrent) { load(target) }
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        Text(
+                            PersianFormat.isolate(label),
+                            color = if (isCurrent) AccentInk else TextPrimary,
+                            fontSize = 12.sp,
+                            fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                    }
+                    if (!isCurrent) {
+                        Text("‹", color = LivingMuted, fontSize = 16.sp)
+                    }
+                }
+                if (crumbs.none { it.second == "/" }) {
+                    Box(
+                        Modifier.clip(RoundedCornerShape(999.dp))
+                            .background(Color(0xFF15231B))
+                            .border(1.dp, Color(0xFF294234), RoundedCornerShape(999.dp))
+                            .clickable(enabled = !busy) { load("/") }
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        Text("ریشه", color = TextPrimary, fontSize = 12.sp)
+                    }
+                }
+            }
+
+            currentListing?.let { current ->
+                Column(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp))
+                        .background(
+                            Brush.linearGradient(
+                                listOf(Color(0xFF173D2A), Color(0xFF10231A))
+                            )
+                        )
+                        .border(1.dp, Color(0xFF2B5A40), RoundedCornerShape(26.dp))
+                        .padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    Text(
+                        current.diskPercent?.let {
+                            "${PersianFormat.percent(it)} دیسک پر است"
+                        } ?: "فضای دیسک بررسی نشده",
+                        color = TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        if (current.diskAvailableKb != null && current.diskTotalKb != null) {
+                            "${PersianFormat.kibibytes(current.diskAvailableKb)} از " +
+                                "${PersianFormat.kibibytes(current.diskTotalKb)} آزاد مانده"
+                        } else {
+                            "حجم آزاد از سرور گرفته نشد."
+                        },
+                        color = Color(0xFFA9C6B5), fontSize = 12.sp
+                    )
+                    current.diskPercent?.let { ResourceBar("", it) }
+                    Text(
+                        PersianFormat.isolate(current.path),
+                        color = LivingMuted, fontSize = 11.sp, fontFamily = Mono,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = { newFolderName = ""; showMkdir = true },
+                    enabled = !busy && currentListing != null,
+                    modifier = Modifier.weight(1f).height(48.dp)
+                ) {
+                    Icon(Icons.Default.CreateNewFolder, null, tint = Accent, modifier = Modifier.size(19.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("پوشهٔ تازه", color = TextPrimary, fontWeight = FontWeight.Bold)
+                }
+                OutlinedButton(
+                    onClick = { load(currentListing?.path ?: path) },
+                    enabled = !busy,
+                    modifier = Modifier.weight(1f).height(48.dp)
+                ) {
+                    if (loading) {
+                        CircularProgressIndicator(
+                            Modifier.size(16.dp), color = LivingBright, strokeWidth = 2.dp
+                        )
+                    } else {
+                        Icon(Icons.Default.Refresh, null, tint = TextPrimary, modifier = Modifier.size(19.dp))
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    Text("تازه‌سازی", color = TextPrimary, fontWeight = FontWeight.Bold)
+                }
+            }
+
+            if (clipboardPath != null) {
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+                        .background(Color(0xFF18251D))
+                        .border(1.dp, Color(0xFF355743), RoundedCornerShape(20.dp))
+                        .padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        if (clipboardMove) Icons.Default.ContentCut else Icons.Default.ContentCopy,
+                        null, tint = LivingBright
+                    )
+                    Text(
+                        PersianFormat.mixed(
+                            "${if (clipboardMove) "برای جابه‌جایی" else "برای کپی"}: ${clipboardName.orEmpty()}"
+                        ),
+                        color = TextPrimary, fontSize = 12.sp,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 2, overflow = TextOverflow.Ellipsis
+                    )
+                    Button(
+                        onClick = { requestPaste() },
+                        enabled = !busy,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Accent, contentColor = AccentInk
+                        )
+                    ) { Text("چسباندن", color = AccentInk, fontWeight = FontWeight.Bold) }
+                    IconButton(
+                        onClick = {
+                            clipboardPath = null
+                            clipboardName = null
+                        },
+                        modifier = Modifier.size(48.dp)
+                    ) { Icon(Icons.Default.Close, "لغو انتخاب", tint = Muted) }
+                }
+            }
+
+            OutlinedTextField(
+                value = search,
+                onValueChange = { search = it },
+                label = { Text("جستجو در این پوشه") },
+                leadingIcon = { Icon(Icons.Default.Search, null, tint = Muted) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                colors = fieldColors(),
+                shape = RoundedCornerShape(16.dp)
+            )
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(
+                    "name" to "نام",
+                    "size" to "حجم",
+                    "date" to "تاریخ"
+                ).forEach { (id, label) ->
+                    FilterChip(
+                        selected = sortMode == id,
+                        onClick = { sortMode = id },
+                        label = { Text("مرتب‌سازی: $label", fontSize = 11.sp) },
+                        colors = chipColors()
+                    )
+                }
+                FilterChip(
+                    selected = showHidden,
+                    onClick = { showHidden = !showHidden },
+                    label = { Text("فایل‌های مخفی", fontSize = 11.sp) },
+                    colors = chipColors()
+                )
+            }
+
+            transferLabel?.let { label ->
+                Column(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+                        .background(Color(0xFF18251D))
+                        .border(1.dp, Color(0xFF355743), RoundedCornerShape(20.dp))
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(
+                            Modifier.size(18.dp), color = LivingBright, strokeWidth = 2.dp
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            PersianFormat.mixed(label), color = TextPrimary,
+                            fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f),
+                            maxLines = 1, overflow = TextOverflow.Ellipsis
+                        )
+                        TextButton(onClick = { cancelTransfer = true }) {
+                            Text("لغو", color = Danger, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    val total = transferTotal
+                    if (total != null && total > 0) {
+                        ResourceBar(
+                            "",
+                            (transferDone * 100 / total).toInt().coerceIn(0, 100)
+                        )
+                        Text(
+                            "${PersianFormat.bytes(transferDone)} از ${PersianFormat.bytes(total)}",
+                            color = LivingMuted, fontSize = 11.sp
+                        )
+                    } else {
+                        Text(
+                            PersianFormat.bytes(transferDone),
+                            color = LivingMuted, fontSize = 11.sp
+                        )
+                    }
+                }
+            }
+
+            status?.let {
+                Text(
+                    it,
+                    color = if (failed) Danger else LivingBright,
+                    fontSize = 12.sp, lineHeight = 19.sp
+                )
+            }
+            if (propertiesLoading) {
+                Text(
+                    PersianFormat.loading("در حال گرفتن مشخصات…"),
+                    color = LivingMuted, fontSize = 12.sp
+                )
+            }
+
+            when {
+                loading && currentListing == null -> {
+                    Box(
+                        Modifier.fillMaxWidth().height(220.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            CircularProgressIndicator(color = LivingBright)
+                            Spacer(Modifier.height(10.dp))
+                            Text(
+                                PersianFormat.loading("در حال باز کردن پوشه…"),
+                                color = LivingMuted, fontSize = 12.sp
+                            )
+                        }
+                    }
+                }
+                currentListing == null -> {
+                    SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 16) {
+                        Text(
+                            "فایل‌ها هنوز باز نشده‌اند.",
+                            color = TextPrimary, fontWeight = FontWeight.Bold
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Button(
+                            onClick = { load("~") },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Accent, contentColor = AccentInk
+                            )
+                        ) { Text("باز کردن پوشهٔ خانه", color = AccentInk, fontWeight = FontWeight.Bold) }
+                    }
+                }
+                visibleEntries.isEmpty() -> {
+                    SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 18) {
+                        Icon(
+                            Icons.Default.FolderOpen, null,
+                            tint = LivingMuted, modifier = Modifier.size(36.dp)
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            if (search.isBlank()) "این پوشه خالی است." else "چیزی با این جستجو پیدا نشد.",
+                            color = TextPrimary, fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+                else -> {
+                    if (folders.isNotEmpty()) {
+                        folders.chunked(2).forEach { rowFolders ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                rowFolders.forEach { entry ->
+                                    Column(
+                                        Modifier.weight(1f).heightIn(min = 128.dp)
+                                            .clip(RoundedCornerShape(24.dp))
+                                            .background(Color(0xFF101A14))
+                                            .border(1.dp, LivingLine, RoundedCornerShape(24.dp))
+                                            .combinedClickable(
+                                                enabled = !busy,
+                                                onClick = { load(entryPath(entry)) },
+                                                onLongClick = { selected = entry }
+                                            )
+                                            .padding(16.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Row(
+                                            Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                Icons.Default.Folder, entry.name,
+                                                tint = Warn, modifier = Modifier.size(38.dp)
+                                            )
+                                            IconButton(
+                                                onClick = { selected = entry },
+                                                modifier = Modifier.size(48.dp)
+                                            ) {
+                                                Icon(
+                                                    Icons.Default.MoreVert,
+                                                    "کارهای پوشهٔ ${entry.name}",
+                                                    tint = LivingMuted
+                                                )
+                                            }
+                                        }
+                                        Text(
+                                            PersianFormat.isolate(entry.name),
+                                            color = TextPrimary, fontWeight = FontWeight.Bold,
+                                            fontSize = 14.sp, maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            PersianFormat.mixed(
+                                                "${PersianFormat.fileDate(entry.modifiedEpochSeconds)} · ${entry.owner} · ${entry.modeOctal}"
+                                            ),
+                                            color = LivingMuted, fontSize = 11.sp,
+                                            maxLines = 2, overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                if (rowFolders.size == 1) Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                    if (files.isNotEmpty()) {
+                        Column(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
+                                .background(Color(0xFF0E1712))
+                                .border(1.dp, LivingLine, RoundedCornerShape(24.dp))
+                        ) {
+                            files.forEachIndexed { index, entry ->
+                                Row(
+                                    Modifier.fillMaxWidth()
+                                        .combinedClickable(
+                                            enabled = !busy,
+                                            onClick = {
+                                                if (entry.kind == RemoteEntryKind.SYMLINK) {
+                                                    load(entryPath(entry))
+                                                } else {
+                                                    selected = entry
+                                                }
+                                            },
+                                            onLongClick = { selected = entry }
+                                        )
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Icon(
+                                        fileEntryIcon(entry), entry.name,
+                                        tint = if (entry.kind == RemoteEntryKind.SYMLINK) {
+                                            Warn
+                                        } else LivingBright,
+                                        modifier = Modifier.size(28.dp)
+                                    )
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            PersianFormat.isolate(entry.name),
+                                            color = TextPrimary, fontWeight = FontWeight.Bold,
+                                            fontSize = 13.sp, maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            PersianFormat.mixed(
+                                                "${PersianFormat.fileDate(entry.modifiedEpochSeconds)} · ${entry.owner} · ${entry.modeOctal}"
+                                            ),
+                                            color = LivingMuted, fontSize = 11.sp,
+                                            maxLines = 1, overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Text(
+                                        if (entry.kind == RemoteEntryKind.SYMLINK) {
+                                            "پیوند"
+                                        } else {
+                                            PersianFormat.bytes(entry.sizeBytes)
+                                        },
+                                        color = LivingMuted, fontSize = 11.sp
+                                    )
+                                    IconButton(
+                                        onClick = { selected = entry },
+                                        modifier = Modifier.size(48.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Default.MoreVert,
+                                            "کارهای فایل ${entry.name}",
+                                            tint = LivingMuted
+                                        )
+                                    }
+                                }
+                                if (index != files.lastIndex) {
+                                    Box(
+                                        Modifier.fillMaxWidth().height(1.dp)
+                                            .background(Color(0xFF1D2C23))
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (visibleEntries.size > renderedEntries.size) {
+                        OutlinedButton(
+                            onClick = { renderLimit += 200 },
+                            modifier = Modifier.fillMaxWidth().height(48.dp)
+                        ) {
+                            Text(
+                                "نمایش بیشتر (${PersianFormat.digits(renderedEntries.size)} از ${PersianFormat.digits(visibleEntries.size)})",
+                                color = TextPrimary, fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                    if (currentListing.truncated) {
+                        Text(
+                            "فقط ${PersianFormat.digits(FileManager.MAX_ENTRIES)} مورد اول گرفته شد؛ جستجو هم فقط روی همین‌هاست. برای بقیه وارد زیرپوشه شو.",
+                            color = Warn, fontSize = 11.sp
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    selected?.let { entry ->
+        ModalBottomSheet(
+            onDismissRequest = { if (!busy) selected = null },
+            containerColor = Color(0xFF18251D),
+            contentColor = TextPrimary
+        ) {
+            Column(
+                Modifier.fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        fileEntryIcon(entry), null,
+                        tint = if (entry.isDirectory) Warn else LivingBright,
+                        modifier = Modifier.size(34.dp)
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            PersianFormat.mixed("${entry.name} انتخاب شد"),
+                            color = TextPrimary, fontWeight = FontWeight.Bold,
+                            fontSize = 16.sp, maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            PersianFormat.isolate(entryPath(entry)),
+                            color = LivingMuted, fontSize = 11.sp, fontFamily = Mono,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                val actions = buildList {
+                    add(Triple(Icons.Default.ContentCopy, "کپی") {
+                        clipboardPath = entryPath(entry)
+                        clipboardName = entry.name
+                        clipboardMove = false
+                        selected = null
+                        status = "«${entry.name}» برای کپی انتخاب شد؛ به پوشهٔ مقصد برو و چسباندن را بزن."
+                        failed = false
+                    })
+                    add(Triple(Icons.Default.ContentCut, "جابه‌جایی") {
+                        clipboardPath = entryPath(entry)
+                        clipboardName = entry.name
+                        clipboardMove = true
+                        selected = null
+                        status = "«${entry.name}» برای جابه‌جایی انتخاب شد؛ به پوشهٔ مقصد برو و چسباندن را بزن."
+                        failed = false
+                    })
+                    add(Triple(Icons.Default.DriveFileRenameOutline, "تغییر نام") {
+                        renameEntry = entry
+                        renameText = entry.name
+                        selected = null
+                    })
+                    if (entry.kind == RemoteEntryKind.FILE ||
+                        entry.kind == RemoteEntryKind.SYMLINK
+                    ) {
+                        add(Triple(Icons.Default.Download, "دانلود") {
+                            pendingDownload = entry
+                            selected = null
+                            downloadLauncher.launch(entry.name)
+                        })
+                    }
+                    add(Triple(Icons.Default.Info, "مشخصات") {
+                        showProperties(entry)
+                    })
+                    add(Triple(Icons.Default.Delete, "حذف") {
+                        deleteEntry = entry
+                        selected = null
+                    })
+                }
+                actions.chunked(3).forEach { rowActions ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        rowActions.forEach { (icon, label, action) ->
+                            OutlinedButton(
+                                onClick = action,
+                                enabled = !busy,
+                                modifier = Modifier.weight(1f).heightIn(min = 58.dp),
+                                shape = RoundedCornerShape(15.dp)
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Icon(
+                                        icon, label,
+                                        tint = if (label == "حذف") Danger else LivingBright,
+                                        modifier = Modifier.size(21.dp)
+                                    )
+                                    Text(
+                                        label,
+                                        color = if (label == "حذف") Danger else TextPrimary,
+                                        fontSize = 11.sp, fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                        repeat(3 - rowActions.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showMkdir) {
+        val validation = FileManager.validateName(newFolderName)
+        AlertDialog(
+            containerColor = Surface, titleContentColor = TextPrimary,
+            textContentColor = Muted,
+            onDismissRequest = { showMkdir = false },
+            title = { Text("پوشهٔ تازه", fontWeight = FontWeight.Bold) },
+            text = {
+                Field(
+                    label = "نام پوشه",
+                    value = newFolderName,
+                    error = if (newFolderName.isEmpty()) null else validation,
+                    imeAction = ImeAction.Done,
+                    onChange = { newFolderName = it }
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val name = newFolderName
+                        showMkdir = false
+                        runOperation(
+                            "ساخت پوشهٔ $name",
+                            FileManager.mkdirCommand(
+                                listing?.path ?: path, name, useSudoForWrite()
+                            ),
+                            "پوشهٔ «$name» ساخته شد."
+                        )
+                    },
+                    enabled = validation == null && !busy,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Accent, contentColor = AccentInk
+                    )
+                ) { Text("بساز", color = AccentInk, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { showMkdir = false }) {
+                    Text("لغو", color = TextPrimary)
+                }
+            }
+        )
+    }
+
+    renameEntry?.let { entry ->
+        val validation = FileManager.validateName(renameText)
+        AlertDialog(
+            containerColor = Surface, titleContentColor = TextPrimary,
+            textContentColor = Muted,
+            onDismissRequest = { renameEntry = null },
+            title = { Text("تغییر نام", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(PersianFormat.mixed("نام تازه برای ${entry.name}"))
+                    Field(
+                        label = "نام تازه",
+                        value = renameText,
+                        error = if (renameText.isEmpty()) null else validation,
+                        imeAction = ImeAction.Done,
+                        onChange = { renameText = it }
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val newName = renameText
+                        renameEntry = null
+                        runOperation(
+                            "تغییر نام ${entry.name}",
+                            FileManager.renameCommand(
+                                entryPath(entry), newName, useSudoForWrite()
+                            ),
+                            "نام به «$newName» تغییر کرد."
+                        )
+                    },
+                    enabled = validation == null && renameText != entry.name && !busy,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Accent, contentColor = AccentInk
+                    )
+                ) { Text("تغییر بده", color = AccentInk, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { renameEntry = null }) {
+                    Text("لغو", color = TextPrimary)
+                }
+            }
+        )
+    }
+
+    deleteEntry?.let { entry ->
+        AlertDialog(
+            containerColor = Surface, titleContentColor = TextPrimary,
+            textContentColor = Muted,
+            onDismissRequest = { deleteEntry = null },
+            title = { Text("حذف شود؟", fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    PersianFormat.mixed(
+                        "«${entry.name}» از ${entryPath(entry)} حذف می‌شود." +
+                            if (entry.isDirectory) {
+                                "\n\nاین پوشه و همهٔ داخلش پاک می‌شود و برگشتی ندارد."
+                            } else {
+                                "\n\nاین کار برگشتی ندارد."
+                            }
+                    )
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        deleteEntry = null
+                        runOperation(
+                            "حذف ${entry.name}",
+                            FileManager.deleteCommand(entryPath(entry), useSudoForWrite()),
+                            "«${entry.name}» حذف شد.",
+                            timeoutMs = 15 * 60_000
+                        )
+                    },
+                    enabled = !busy,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Danger, contentColor = Bg
+                    )
+                ) { Text("حذف کن", fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { deleteEntry = null }) {
+                    Text("لغو", color = TextPrimary)
+                }
+            }
+        )
+    }
+
+    if (pasteConflict) {
+        AlertDialog(
+            containerColor = Surface, titleContentColor = TextPrimary,
+            textContentColor = Muted,
+            onDismissRequest = { pasteConflict = false },
+            title = { Text("هم‌نام وجود دارد", fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    PersianFormat.mixed(
+                        "در این پوشه موردی با نام ${clipboardName.orEmpty()} هست. جایگزینی آن را کامل و برگشت‌ناپذیر پاک می‌کند. چه کار کنم؟"
+                    )
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        pasteConflict = false
+                        paste(FileConflictMode.KEEP_BOTH)
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Accent, contentColor = AccentInk
+                    )
+                ) { Text("هر دو را نگه دار", color = AccentInk, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(onClick = { pasteConflict = false }) {
+                        Text("لغو", color = TextPrimary)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            pasteConflict = false
+                            paste(FileConflictMode.REPLACE)
+                        }
+                    ) { Text("جایگزین کن", color = Danger) }
+                }
+            }
+        )
+    }
+
+    if (uploadConflict) {
+        AlertDialog(
+            containerColor = Surface, titleContentColor = TextPrimary,
+            textContentColor = Muted,
+            onDismissRequest = {
+                uploadConflict = false
+                pendingUploadUri = null
+                pendingUploadName = null
+                pendingUploadSize = null
+            },
+            title = { Text("هم‌نام وجود دارد", fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    PersianFormat.mixed(
+                        "در این پوشه فایلی با نام ${pendingUploadName.orEmpty()} هست. جایگزینی آن را برگشت‌ناپذیر پاک می‌کند و مجوزش را نگه می‌دارد. چه کار کنم؟"
+                    )
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val uri = pendingUploadUri
+                        val name = pendingUploadName
+                        val size = pendingUploadSize
+                        uploadConflict = false
+                        pendingUploadUri = null
+                        pendingUploadName = null
+                        pendingUploadSize = null
+                        if (uri != null && name != null) {
+                            upload(uri, name, size, FileConflictMode.KEEP_BOTH)
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Accent, contentColor = AccentInk
+                    )
+                ) { Text("هر دو را نگه دار", color = AccentInk, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            uploadConflict = false
+                            pendingUploadUri = null
+                            pendingUploadName = null
+                            pendingUploadSize = null
+                        }
+                    ) { Text("لغو", color = TextPrimary) }
+                    OutlinedButton(
+                        onClick = {
+                            val uri = pendingUploadUri
+                            val name = pendingUploadName
+                            val size = pendingUploadSize
+                            uploadConflict = false
+                            pendingUploadUri = null
+                            pendingUploadName = null
+                            pendingUploadSize = null
+                            if (uri != null && name != null) {
+                                upload(uri, name, size, FileConflictMode.REPLACE)
+                            }
+                        }
+                    ) { Text("جایگزین کن", color = Danger) }
+                }
+            }
+        )
+    }
+
+    properties?.let { item ->
+        AlertDialog(
+            containerColor = Surface, titleContentColor = TextPrimary,
+            textContentColor = Muted,
+            onDismissRequest = { properties = null },
+            title = {
+                Text(
+                    PersianFormat.mixed("مشخصات ${FileManager.baseName(item.path)}"),
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(
+                    Modifier.heightIn(max = 520.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    DetailRow("مسیر", item.path, ltr = true, copyable = true)
+                    DetailRow("نوع", item.kindLabel)
+                    DetailRow(
+                        "حجم",
+                        PersianFormat.bytes(item.directorySizeBytes ?: item.sizeBytes)
+                    )
+                    if (item.directorySizeBytes != null && item.sizeBytes != null) {
+                        DetailRow("حجم خود پوشه", PersianFormat.bytes(item.sizeBytes))
+                    }
+                    DetailRow("مجوز", "${item.modeOctal} · ${item.modeSymbolic}", ltr = true)
+                    DetailRow("مالک", item.owner, ltr = true)
+                    DetailRow("گروه", item.group, ltr = true)
+                    DetailRow(
+                        "تغییر (میلادی)",
+                        PersianFormat.fileDate(item.modifiedEpochSeconds)
+                    )
+                    DetailRow(
+                        "دسترسی (میلادی)",
+                        PersianFormat.fileDate(item.accessedEpochSeconds)
+                    )
+                    DetailRow(
+                        "تغییر وضعیت (میلادی)",
+                        PersianFormat.fileDate(item.changedEpochSeconds)
+                    )
+                    item.symlinkTarget?.let {
+                        DetailRow("هدف پیوند", it, ltr = true, copyable = true)
+                    }
+                    DetailRow("inode", item.inode, ltr = true)
+                    DetailRow(
+                        "پیوندها",
+                        item.links?.let { PersianFormat.digits(it) } ?: "نامشخص"
+                    )
+                    item.filesystem?.let { DetailRow("فایل‌سیستم", it, ltr = true) }
+                    if (item.diskTotalKb != null && item.diskAvailableKb != null) {
+                        DetailRow(
+                            "فضای آزاد دیسک",
+                            "${PersianFormat.kibibytes(item.diskAvailableKb)} از " +
+                                PersianFormat.kibibytes(item.diskTotalKb)
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = { properties = null },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Accent, contentColor = AccentInk
+                    )
+                ) { Text("بستن", color = AccentInk, fontWeight = FontWeight.Bold) }
+            }
+        )
+    }
+}
+
+private fun fileEntryIcon(entry: RemoteEntry): ImageVector = when {
+    entry.isDirectory -> Icons.Default.Folder
+    entry.kind == RemoteEntryKind.SYMLINK -> Icons.Default.Link
+    entry.extension in setOf("jpg", "jpeg", "png", "gif", "webp", "svg") ->
+        Icons.Default.Image
+    entry.extension in setOf("mp4", "mkv", "mov", "avi", "webm") ->
+        Icons.Default.Movie
+    entry.extension in setOf("mp3", "wav", "ogg", "flac") ->
+        Icons.Default.AudioFile
+    entry.extension in setOf("zip", "tar", "gz", "xz", "bz2", "7z", "rar") ->
+        Icons.Default.Archive
+    entry.extension in setOf("json", "yml", "yaml", "toml", "ini", "conf", "env") ->
+        Icons.Default.Settings
+    entry.extension in setOf("sh", "py", "kt", "js", "ts", "php", "rb", "go") ->
+        Icons.Default.Code
+    entry.extension in setOf("log", "txt", "md") -> Icons.Default.Article
+    entry.extension == "pdf" -> Icons.Default.PictureAsPdf
+    entry.extension in setOf("db", "sqlite", "sqlite3") -> Icons.Default.Storage
+    else -> Icons.Default.InsertDriveFile
 }
 
 @Composable
@@ -5781,7 +7557,8 @@ private fun TunnelWizard(
 private fun HealthSection(
     server: ServerProfile,
     vault: CredentialVault,
-    onUpdated: (ServerProfile) -> Unit
+    onUpdated: (ServerProfile) -> Unit,
+    onReportChange: (HealthReport?) -> Unit = {}
 ) {
     var report by remember(server.id) {
         mutableStateOf(HealthLatestCodec.decode(vault.get(HealthKeys.latest(server.id))))
@@ -5823,6 +7600,7 @@ private fun HealthSection(
             )
             snapshot = snap
             report = rep
+            onReportChange(rep)
             history = HealthHistoryCodec.append(
                 history, HealthHistoryCodec.recordOf(rep, snap)
             )

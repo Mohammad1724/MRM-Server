@@ -102,4 +102,58 @@ object PersianFormat {
     fun usedOfTotal(usedKb: Long?, totalKb: Long?): String =
         if (usedKb == null || totalKb == null) "بررسی نشده"
         else "${gib(usedKb)} از ${gib(totalKb)}"
+
+    /** Living-core orb text: big primary duration + smaller remainder. */
+    fun uptimeParts(totalSeconds: Long?): Pair<String, String> {
+        if (totalSeconds == null || totalSeconds < 0) {
+            return "بررسی نشده" to "آمار سرور هنوز گرفته نشده"
+        }
+        val days = totalSeconds / 86_400
+        val hours = (totalSeconds % 86_400) / 3_600
+        val minutes = (totalSeconds % 3_600) / 60
+        return when {
+            days > 0 -> "$RLM${isolate(digits(days))} روز" to
+                "${RLM}و ${isolate(digits(hours))} ساعت و ${isolate(digits(minutes))} دقیقه روشن است"
+            hours > 0 -> "$RLM${isolate(digits(hours))} ساعت" to
+                "${RLM}و ${isolate(digits(minutes))} دقیقه روشن است"
+            else -> "$RLM${isolate(digits(minutes))} دقیقه" to "روشن است"
+        }
+    }
+
+    /** File sizes in Persian units; the numeric token stays isolated. */
+    fun bytes(value: Long?): String {
+        if (value == null || value < 0) return "—"
+        if (value < 1024) return "$RLM${isolate(digits(value))} بایت"
+        val units = listOf("کیلوبایت", "مگابایت", "گیگابایت", "ترابایت")
+        var scaled = value.toDouble()
+        var unit = -1
+        while (scaled >= 1024 && unit < units.lastIndex) {
+            scaled /= 1024
+            unit++
+        }
+        val rounded = if (scaled >= 100) {
+            digits(scaled.toLong())
+        } else {
+            val tenths = kotlin.math.round(scaled * 10).toLong()
+            if (tenths % 10L == 0L) digits(tenths / 10)
+            else "${digits(tenths / 10)}·${digits((tenths % 10).toInt())}"
+        }
+        return "$RLM${isolate(rounded)} ${units[unit]}"
+    }
+
+    fun kibibytes(valueKb: Long?): String =
+        if (valueKb == null || valueKb < 0) "—" else bytes(valueKb * 1024)
+
+    /** Gregorian file date, labelled as such by callers where needed. */
+    fun fileDate(epochSeconds: Long?): String {
+        if (epochSeconds == null || epochSeconds <= 0) return "نامشخص"
+        val dateTime = java.time.Instant.ofEpochSecond(epochSeconds)
+            .atZone(java.time.ZoneId.systemDefault())
+        val text = "%04d/%02d/%02d %02d:%02d".format(
+            java.util.Locale.US,
+            dateTime.year, dateTime.monthValue, dateTime.dayOfMonth,
+            dateTime.hour, dateTime.minute
+        )
+        return isolate(digits(text))
+    }
 }

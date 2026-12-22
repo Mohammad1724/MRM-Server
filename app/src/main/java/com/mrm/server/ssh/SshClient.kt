@@ -11,15 +11,18 @@ import com.mrm.server.model.ServerStatsProbe
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.jcraft.jsch.ChannelExec
+import com.jcraft.jsch.ChannelSftp
 import com.jcraft.jsch.HostKey
 import com.jcraft.jsch.HostKeyRepository
 import com.jcraft.jsch.JSch
 import com.jcraft.jsch.ProxyHTTP
 import com.jcraft.jsch.ProxySOCKS5
 import com.jcraft.jsch.Session
+import com.jcraft.jsch.SftpProgressMonitor
 import com.jcraft.jsch.UserInfo
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.io.OutputStream
 
 data class SshResult(val exitCode: Int, val stdout: String, val stderr: String)
@@ -27,7 +30,12 @@ data class SshResult(val exitCode: Int, val stdout: String, val stderr: String)
 /** SSH boundary: UI/recipes depend only on this, never on a concrete library. */
 interface SshClient {
  suspend fun testConnection(profile: ServerProfile, password: String): Result<String>
- suspend fun exec(profile: ServerProfile, password: String, command: String): Result<SshResult>
+ suspend fun exec(
+  profile: ServerProfile,
+  password: String,
+  command: String,
+  timeoutMs: Long = 30_000
+ ): Result<SshResult>
 
  /**
   * Exec with bytes delivered on the channel's stdin instead of inside
@@ -43,6 +51,37 @@ interface SshClient {
   else Result.failure(
    UnsupportedOperationException("execWithStdin is not supported by this SSH client")
   )
+
+ /**
+  * Stream one remote file to [output] over SFTP (one session, real
+  * progress, cancellable). The caller owns and closes [output].
+  * Returns the transferred byte count.
+  */
+ suspend fun downloadFile(
+  profile: ServerProfile,
+  password: String,
+  remotePath: String,
+  output: OutputStream,
+  onProgress: (Long) -> Unit = {},
+  isCancelled: () -> Boolean = { false }
+ ): Result<Long> = Result.failure(
+  UnsupportedOperationException("downloadFile is not supported by this SSH client")
+ )
+
+ /**
+  * Stream [input] to [remotePath] over SFTP. The caller owns and closes
+  * [input]. Returns the transferred byte count.
+  */
+ suspend fun uploadFile(
+  profile: ServerProfile,
+  password: String,
+  remotePath: String,
+  input: InputStream,
+  onProgress: (Long) -> Unit = {},
+  isCancelled: () -> Boolean = { false }
+ ): Result<Long> = Result.failure(
+  UnsupportedOperationException("uploadFile is not supported by this SSH client")
+ )
 
  /**
   * Log in once and collect the read-only stats snapshot. Latency is the
@@ -165,15 +204,89 @@ class JschSshClient : SshClient {
  override suspend fun testConnection(profile: ServerProfile, password: String): Result<String> =
   exec(profile, password, "uname -srm").map { it.stdout.trim() }
 
- override suspend fun exec(profile: ServerProfile, password: String, command: String): Result<SshResult> =
-  execInternal(profile, password, command, stdin = null)
+ override suspend fun exec(
+  profile: ServerProfile,
+  password: String,
+  command: String,
+  timeoutMs: Long
+ ): Result<SshResult> =
+  execInternal(profile, password, command, stdin = null, timeoutMs = timeoutMs)
 
  override suspend fun execWithStdin(
   profile: ServerProfile, password: String, command: String, stdin: ByteArray
- ): Result<SshResult> = execInternal(profile, password, command, stdin)
+ ): Result<SshResult> = execInternal(profile, password, command, stdin, timeoutMs = 30_000)
+
+ override suspend fun downloadFile(
+  profile: ServerProfile,
+  password: String,
+  remotePath: String,
+  output: OutputStream,
+  onProgress: (Long) -> Unit,
+  isCancelled: () -> Boolean
+ ): Result<Long> = withContext(Dispatchers.IO) {
+  runCatching {
+   val session = openSession(profile, password)
+   session.timeout = 60_000
+   try {
+    val channel = session.openChannel("sftp") as ChannelSftp
+    channel.connect(15_000)
+    try {
+     var transferred = 0L
+     channel.get(remotePath, output, object : SftpProgressMonitor {
+      override fun init(op: Int, src: String?, dest: String?, max: Long) = Unit
+      override fun count(count: Long): Boolean {
+       transferred += count
+       onProgress(transferred)
+       return !isCancelled()
+      }
+      override fun end() = Unit
+     })
+     output.flush()
+     if (isCancelled()) error("انتقال لغو شد")
+     transferred
+    } finally { channel.disconnect() }
+   } finally { session.disconnect() }
+  }
+ }
+
+ override suspend fun uploadFile(
+  profile: ServerProfile,
+  password: String,
+  remotePath: String,
+  input: InputStream,
+  onProgress: (Long) -> Unit,
+  isCancelled: () -> Boolean
+ ): Result<Long> = withContext(Dispatchers.IO) {
+  runCatching {
+   val session = openSession(profile, password)
+   session.timeout = 60_000
+   try {
+    val channel = session.openChannel("sftp") as ChannelSftp
+    channel.connect(15_000)
+    try {
+     var transferred = 0L
+     channel.put(input, remotePath, object : SftpProgressMonitor {
+      override fun init(op: Int, src: String?, dest: String?, max: Long) = Unit
+      override fun count(count: Long): Boolean {
+       transferred += count
+       onProgress(transferred)
+       return !isCancelled()
+      }
+      override fun end() = Unit
+     }, ChannelSftp.OVERWRITE)
+     if (isCancelled()) error("انتقال لغو شد")
+     transferred
+    } finally { channel.disconnect() }
+   } finally { session.disconnect() }
+  }
+ }
 
  private suspend fun execInternal(
-  profile: ServerProfile, password: String, command: String, stdin: ByteArray?
+  profile: ServerProfile,
+  password: String,
+  command: String,
+  stdin: ByteArray?,
+  timeoutMs: Long
  ): Result<SshResult> =
   withContext(Dispatchers.IO) {
    runCatching {
@@ -187,7 +300,7 @@ class JschSshClient : SshClient {
      channel.outputStream = out; channel.setErrStream(err)
      channel.connect(15_000)
      try {
-      val deadline = System.currentTimeMillis() + 30_000
+      val deadline = System.currentTimeMillis() + timeoutMs.coerceAtLeast(1_000)
       while (!channel.isClosed) {
        check(System.currentTimeMillis() < deadline) { "پاسخ سرور بیش از حد طول کشید" }
        Thread.sleep(50)

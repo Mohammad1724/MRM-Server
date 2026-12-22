@@ -29,15 +29,18 @@ if "LinearProgressIndicator(" in main:
 # Home/servers defects fixed 2026-12-21 from the on-phone screenshot:
 # title must clear the status bar, no duplicate add or disabled quick
 # actions on the servers screen, white text on violet buttons, and the
-# dock must not duplicate the server list with a separate home item.
+# Design 1 (2026-12-22): home is the living core and files replace
+# terminal in the dock; the server list is only a picker from home.
 if "statusBarsPadding()" not in main:
     errors.append("root content must apply statusBarsPadding() so titles clear the status bar")
-if "Screen.HOME" in main or "Icons.Default.Home" in main:
-    errors.append("duplicate home destination in dock; servers is the home screen")
+if "Screen.HOME" not in main or "Icons.Default.Home" not in main:
+    errors.append("living-core home destination missing from dock")
 dock = main.split("private fun HorizontalDock", 1)[1].split("private fun SurfaceCard", 1)[0]
 dock_labels = re.findall(r'Triple\(Screen\.\w+, Icons\.Default\.\w+, "([^"]+)"\)', dock)
-if dock_labels != ["سرورها", "پنل‌ها", "تانل‌ها", "ترمینال", "تنظیمات"]:
-    errors.append(f"dock must be servers/panels/tunnels/terminal/settings only, got {dock_labels}")
+if dock_labels != ["خانه", "فایل‌ها", "پنل‌ها", "تانل‌ها", "تنظیمات"]:
+    errors.append(f"dock must be home/files/panels/tunnels/settings only, got {dock_labels}")
+if "Triple(Screen.TERMINAL" in dock:
+    errors.append("terminal must stay out of the dock (advanced-only inside home)")
 servers_screen = main.split("private fun ServersScreen", 1)[1].split("private fun EmptyServersCard", 1)[0]
 for banned in ("QuickAction", "سرور تازه", "به‌زودی"):
     if banned in servers_screen:
@@ -72,7 +75,7 @@ if "screen != Screen.ADD && screen != Screen.EDIT && !imeVisible" not in main:
 if "به‌زودی" in main:
     errors.append("coming-soon clutter must stay removed until implemented")
 detail = main.split("private fun ServerDetailScreen", 1)[1].split("private fun TerminalScreen", 1)[0]
-for required in ("fetchStats", "تازه‌سازی آمار", "سرور از این مدت روشن است", "سیستم‌عامل", "panelLabel"):
+for required in ("fetchStats", "تازه‌سازی آمار", "LivingCore", "سیستم‌عامل", "panelLabel"):
     if required not in detail and required not in main:
         errors.append(f"server detail missing real-stats element: {required}")
 for banned in ("QuickAction", "نصب پنل تازه"):
@@ -119,8 +122,8 @@ if "·" not in fmt or "٫" in fmt:
 for required in (r"\u2066", r"\u2069", r"\u200F", "fun isolate", "fun usedOfTotal"):
     if required not in fmt:
         errors.append(f"PersianFormat bidi isolate missing: {required}")
-if "PersianFormat.uptime(server.uptimeSeconds)" not in main:
-    errors.append("graphical uptime must use PersianFormat.uptime")
+if "PersianFormat.uptimeParts(server.uptimeSeconds)" not in main:
+    errors.append("living-core uptime must use PersianFormat.uptimeParts")
 if 'DetailRow("کرنل", server.kernel ?: "بررسی نشده", ltr = true)' not in main:
     errors.append("kernel DetailRow must force LTR")
 if "PersianFormat.cores" not in main or "تأخیر" not in main:
@@ -201,11 +204,11 @@ threex = panels_src.split("object ThreeXUiInstall")[1].split("object PasarGuardM
 if "adminPassword" in threex.split("fun installScript")[1].split("fun launchSpec")[0]:
     errors.append("3x-ui admin password must never enter the install script")
 
-# Approved redesign 2026-12-22: neutral dark + one green accent.
-# No purple, glass, gradients, stars or orbs may return.
+# Design 1 superseded the flat redesign for home/files on 2026-12-22:
+# deep-green gradients and the living orb are approved there, but the
+# rejected purple/glass language must not return.
 for banned in ("0xFF7C3AED", "0xFFA78BFA", "0xFF38BDF8", "GlassCard",
-               "CosmicBackground", "Brush.", "verticalGradient",
-               "radialGradient", "DeepPurple", "Violet"):
+               "CosmicBackground", "DeepPurple", "Violet"):
     if banned in main:
         errors.append(f"pre-redesign purple/glass element returned: {banned}")
 for required in ("Color(0xFF0E0F12)", "Color(0xFF141519)", "Color(0xFF24262E)",
@@ -489,8 +492,8 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=24" not in gradle or 'versionName="1.1.0"' not in gradle:
-    errors.append("1.1.0 version (versionCode 24, versionName 1.1.0) missing")
+if "versionCode=25" not in gradle or 'versionName="1.2.0"' not in gradle:
+    errors.append("1.2.0 version (versionCode 25, versionName 1.2.0) missing")
 for required in ("isDebuggable = false", "isMinifyEnabled = false",
                  "isShrinkResources = false"):
     if required not in gradle:
@@ -560,8 +563,8 @@ for required in ("fun parseServices", "fun actionCommand", "fun logCommand",
                  "isHardBlocked", "ssh.service", "list-units", "journalctl -u"):
     if required not in graphical:
         errors.append(f"graphical actions model missing: {required}")
-for required in ("fun GraphicalStatus", "fun GaugeTile", "fun ServicesLogsSection",
-                 "سرور از این مدت روشن است", "سرویس‌ها و لاگ‌ها",
+for required in ("fun LivingCore", "fun ServerPulse", "fun ServicesLogsSection",
+                 "نبض سرور", "سرویس‌ها و لاگ‌ها",
                  "کارهای گرافیکی سرور", "ترمینال پیشرفته",
                  "زمان روشن بودن", "فضای دیسک", "وضعیت رم"):
     if required not in main:
@@ -573,6 +576,41 @@ for required in ("PACKAGE_REFRESH", "آپدیت فهرست بسته‌ها", "آ
         errors.append(f"update/upgrade split missing: {required}")
 if 'listOf("uptime", "df -h /", "free -h"' in main:
     errors.append("terminal presets must be Persian-labelled, not raw commands")
+
+# 1.2.0 design 1 living core + graphical file manager: orbiting nodes,
+# real pulse/update count, full file operations, SFTP streaming with
+# progress/cancel and sudo chunk fallback for system files.
+for required in ("fun LivingCore", "fun CoreNode", "fun ServerPulse",
+                 "fun LivingStat", "rememberInfiniteTransition",
+                 "Brush.radialGradient", "PathEffect.dashPathEffect",
+                 "updatesAvailable", "آپدیت آماده است",
+                 "fun FileManagerScreen", "فایل‌های سرور", "فضای ذخیره‌سازی",
+                 "چسباندن", "پوشهٔ تازه", "فایل‌های مخفی",
+                 "ModalBottomSheet", "combinedClickable",
+                 "CreateDocument", "OpenDocument",
+                 "downloadFile", "uploadFile", "cancelTransfer"):
+    if required not in main:
+        errors.append(f"living-core/file-manager UI missing: {required}")
+for label in ("فایل‌ها", "پنل‌ها", "تانل‌ها", "بکاپ", "سرویس‌ها", "سلامت"):
+    if f'"{label}"' not in main:
+        errors.append(f"living-core node missing: {label}")
+files_src = (root/"app/src/main/java/com/mrm/server/model/FileManager.kt").read_text()
+for required in ("object FileManager", "fun listCommand", "fun parseListing",
+                 "fun propertiesCommand", "fun parseProperties",
+                 "fun mkdirCommand", "fun renameCommand", "fun deleteCommand",
+                 "fun copyMoveCommand", "fun finalizeUploadCommand",
+                 "fun downloadChunkCommand", "fun uploadChunkCommand",
+                 "MAX_ENTRIES = 2_000", "protected path cannot be deleted",
+                 "shellQuote", "sudo -n /bin/bash -c", "joinExistingPath", "isProtectedPath"):
+    if required not in files_src:
+        errors.append(f"file-manager model missing: {required}")
+ssh_src3 = (root/"app/src/main/java/com/mrm/server/ssh/SshClient.kt").read_text()
+for required in ("ChannelSftp", "SftpProgressMonitor", "downloadFile",
+                 "uploadFile", "ChannelSftp.OVERWRITE"):
+    if required not in ssh_src3:
+        errors.append(f"SFTP streaming missing: {required}")
+if "fun uptimeParts" not in fmt or "fun bytes" not in fmt:
+    errors.append("PersianFormat living-core/file helpers missing")
 
 # Warn-only: signing/keystore.enc is bot-committed on remote main and
 # may be absent in a local checkout; that must not fail local gates.
