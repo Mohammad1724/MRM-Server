@@ -542,6 +542,15 @@ for required in ("fun vazirmatnFamily", "FontFamily.SansSerif",
         errors.append(f"Vazirmatn/polish UI missing: {required}")
 if "FontFamily.Monospace" not in main:
     errors.append("terminal/numbers must stay monospace")
+# LocalTextStyle/ProvideTextStyle live in material3, not ui.platform;
+# the wrong explicit import is unresolved and breaks compilation even
+# though the material3 wildcard already provides both symbols.
+if "androidx.compose.ui.platform.LocalTextStyle" in main:
+    errors.append("LocalTextStyle is in androidx.compose.material3, "
+                  "not androidx.compose.ui.platform")
+if "import androidx.compose.material3.*" not in main:
+    errors.append("material3 wildcard import missing "
+                  "(provides LocalTextStyle/ProvideTextStyle)")
 
 # 1.1.0 graphical OS-like actions: Persian gauges/uptime, separate
 # package-refresh vs upgrade buttons, services/logs controls with SSH
