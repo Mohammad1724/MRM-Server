@@ -3120,7 +3120,9 @@ private fun TunnelWizard(
     var portText by remember(server.id, tunnel.id) {
         mutableStateOf(tunnel.defaultPort.toString())
     }
-    var secondaryPortText by remember(server.id, tunnel.id) { mutableStateOf("443") }
+    var secondaryPortText by remember(server.id, tunnel.id) {
+        mutableStateOf(TunnelSetup.defaultSecondaryPort(tunnel).toString())
+    }
     var localPortText by remember(server.id, tunnel.id) { mutableStateOf("443") }
     var remoteHost by remember(server.id, tunnel.id) { mutableStateOf("") }
     var remotePortText by remember(server.id, tunnel.id) {

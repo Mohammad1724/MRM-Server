@@ -21,7 +21,7 @@ class TunnelsTest {
         return TunnelOptions(
             role = role,
             port = if (t.defaultPort == 0) 443 else t.defaultPort,
-            secondaryPort = 443,
+            secondaryPort = TunnelSetup.defaultSecondaryPort(t),
             remoteHost = "exit.example.com",
             remotePort = if (t.defaultPort == 0) 443 else t.defaultPort,
             localPort = 443,

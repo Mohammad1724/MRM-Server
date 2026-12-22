@@ -174,6 +174,14 @@ object TunnelSetup {
 
     fun defaultRole(tunnel: TunnelInfo): TunnelRole = roles(tunnel).first().first
 
+    /**
+     * Public service port offered by default. It must never equal the
+     * control port: wstunnel listens on 443 itself, so its public port
+     * defaults to 8443 instead of colliding with the usual 443.
+     */
+    fun defaultSecondaryPort(tunnel: TunnelInfo): Int =
+        if (tunnel.defaultPort == 443) 8443 else 443
+
     fun needsPort(tunnel: TunnelInfo, role: TunnelRole): Boolean = when (tunnel.id) {
         "cloudflare", "tailscale" -> false
         "zerotier" -> false
