@@ -1,0 +1,138 @@
+package com.mrm.server
+
+import com.mrm.server.model.PanelAvailability
+import com.mrm.server.model.PanelCatalog
+import com.mrm.server.model.PanelPrecheckProbe
+import com.mrm.server.model.PasarGuardDatabase
+import com.mrm.server.model.PasarGuardInstall
+import com.mrm.server.model.PasarGuardInstallOptions
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PanelsTest {
+    @Test
+    fun catalogHasAllPanelsWithHonestAvailability() {
+        assertEquals(
+            listOf("PasarGuard", "3x-ui", "S-UI", "Rebecca", "Marzban", "Hiddify", "Remnawave"),
+            PanelCatalog.all.map { it.name }
+        )
+        val full = PanelCatalog.all.filter { it.availability == PanelAvailability.FULL_INSTALL }
+        assertEquals(listOf("PasarGuard"), full.map { it.name })
+        val marzban = PanelCatalog.byId("marzban")!!
+        assertEquals(PanelAvailability.MANAGE_ONLY, marzban.availability)
+        assertEquals(null, marzban.officialCommand)
+        PanelCatalog.all
+            .filter { it.availability == PanelAvailability.PREVIEW_ONLY }
+            .forEach { assertTrue(it.name, !it.officialCommand.isNullOrBlank()) }
+        assertEquals("3x-ui", PanelCatalog.byDetectedName("3x-ui")?.name)
+        assertEquals(null, PanelCatalog.byDetectedName("nope"))
+    }
+
+    @Test
+    fun precheckParsesAndBlocksHonestly() {
+        val parsed = PanelPrecheckProbe.parse(
+            """
+            os=Ubuntu 24.04.5 LTS
+            arch=x86_64
+            uid=0
+            sudo=1
+            docker=Docker version 27.0.3
+            compose=1
+            curl=1
+            mem_total_kb=8075264
+            disk_free_kb=62914560
+            ports=22,8000,443,
+            panels= Marzban
+            """.trimIndent()
+        )
+        assertEquals(true, parsed.isRoot)
+        assertEquals(setOf(22, 8000, 443), parsed.listeningPorts)
+        assertEquals(listOf("Marzban"), parsed.existingPanels)
+        val pg = PanelCatalog.byId("pasarguard")!!
+        // Port 8000 busy + another panel present: blocked, with a warning.
+        assertTrue(parsed.blockers(pg).any { it.contains("اشغال") })
+        assertTrue(parsed.warnings(pg).any { it.contains("Marzban") })
+
+        val clean = PanelPrecheckProbe.parse(
+            "os=Ubuntu\nuid=0\nsudo=0\ndocker=\ncompose=0\ncurl=1\n" +
+                "mem_total_kb=8075264\ndisk_free_kb=62914560\nports=22,\npanels=\n"
+        )
+        assertTrue(clean.blockers(pg).isEmpty())
+        assertTrue(clean.warnings(pg).any { it.contains("داکر") })
+
+        val installed = PanelPrecheckProbe.parse(
+            "uid=1000\nsudo=0\ncurl=0\nports=22,8000,\npanels= PasarGuard\n"
+        )
+        val blockers = installed.blockers(pg)
+        assertTrue(blockers.any { it.contains("نصب است") })
+        assertTrue(blockers.any { it.contains("sudo") })
+        assertTrue(blockers.any { it.contains("curl") })
+    }
+
+    @Test
+    fun installValidation() {
+        val ok = PasarGuardInstallOptions("panel.example.com", PasarGuardDatabase.TIMESCALEDB, "admin", "secret123")
+        assertTrue(PasarGuardInstall.validate(ok, "secret123").isEmpty())
+        val noDomain = ok.copy(domain = "")
+        assertTrue(PasarGuardInstall.validate(noDomain, "secret123").isEmpty())
+        val bad = PasarGuardInstallOptions("https://panel.example.com/x", PasarGuardDatabase.SQLITE, "a b", "short")
+        val errors = PasarGuardInstall.validate(bad, "different")
+        assertTrue(errors.containsKey("domain"))
+        assertTrue(errors.containsKey("adminUsername"))
+        assertTrue(errors.containsKey("adminPassword"))
+        val mismatch = PasarGuardInstall.validate(ok, "other1234")
+        assertTrue(mismatch.containsKey("confirmPassword"))
+    }
+
+    @Test
+    fun installScriptIsOfficialBackgroundAndPasswordFree() {
+        val options = PasarGuardInstallOptions(
+            "panel.example.com", PasarGuardDatabase.TIMESCALEDB, "admin", "secret123"
+        )
+        val script = PasarGuardInstall.installScript(options)
+        assertTrue(script.contains(PasarGuardInstall.OFFICIAL_SCRIPT_URL))
+        assertTrue(script.contains("install --database timescaledb"))
+        assertTrue(script.contains(PasarGuardInstall.STATUS_PATH))
+        assertTrue(script.contains(PasarGuardInstall.LOG_PATH))
+        // The admin password must never reach the server script.
+        assertFalse(script.contains("secret123"))
+        assertEquals(listOf("1", "panel.example.com", "n"), PasarGuardInstall.promptAnswers(options))
+        assertEquals(
+            listOf("4", "n"),
+            PasarGuardInstall.promptAnswers(options.copy(domain = ""))
+        )
+        val launch = PasarGuardInstall.launchCommand(options)
+        assertTrue(launch.contains("nohup"))
+        assertFalse(launch.contains("secret123"))
+        val sqlite = PasarGuardInstall.installScript(
+            options.copy(database = PasarGuardDatabase.SQLITE)
+        )
+        assertFalse(sqlite.contains("--database"))
+    }
+
+    @Test
+    fun progressAndHealthParsing() {
+        val running = PasarGuardInstall.parseProgress("running\n---LOG---\ninstalling docker")
+        assertEquals(PasarGuardInstall.InstallState.RUNNING, running.state)
+        val done = PasarGuardInstall.parseProgress("done\n---LOG---\nok")
+        assertEquals(PasarGuardInstall.InstallState.DONE, done.state)
+        val failed = PasarGuardInstall.parseProgress("failed:10\n---LOG---\nboom")
+        assertEquals(PasarGuardInstall.InstallState.FAILED, failed.state)
+        assertEquals(10, failed.exitCode)
+        assertEquals(
+            PasarGuardInstall.InstallState.NOT_STARTED,
+            PasarGuardInstall.parseProgress("").state
+        )
+
+        val health = PasarGuardInstall.parseHealth(
+            "files=1\ncontainers=pasarguard,pasarguard-db,\nhttp=200\nhttp_plain=000\n"
+        )
+        assertTrue(health.filesPresent)
+        assertTrue(health.dashboardReachable)
+        assertEquals(listOf("pasarguard", "pasarguard-db"), health.containers)
+        val down = PasarGuardInstall.parseHealth("files=0\ncontainers=\nhttp=000\nhttp_plain=000\n")
+        assertFalse(down.dashboardReachable)
+    }
+}

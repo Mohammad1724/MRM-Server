@@ -132,5 +132,27 @@ for required in ("PersianFormat.exitCode", "PersianFormat.isolate(preset)", "var
         errors.append(f"terminal bidi fix missing: {required}")
 if "[کد خروج:" in main:
     errors.append("exit code must not use neutral brackets inside LTR output")
+
+# Panels stage (2026-12-22): real catalog + PasarGuard wizard, honest
+# availability for the rest, admin password never in the install script.
+panels_src = (root/"app/src/main/java/com/mrm/server/model/Panels.kt").read_text()
+for name in ("PasarGuard", "3x-ui", "S-UI", "Rebecca", "Marzban", "Hiddify", "Remnawave"):
+    if name not in panels_src:
+        errors.append(f"panel catalog missing: {name}")
+for required in ("FULL_INSTALL", "PREVIEW_ONLY", "MANAGE_ONLY",
+                 "https://github.com/PasarGuard/scripts/raw/main/pasarguard.sh",
+                 "nohup", "pasarguard-install.log", "generate-temp-key"):
+    if required not in panels_src and required not in main:
+        errors.append(f"panels stage missing: {required}")
+if "adminPassword" in panels_src.split("fun installScript")[1].split("fun launchCommand")[0]:
+    errors.append("admin password must never enter the server install script")
+for required in ("PanelsScreen", "PasarGuardWizard", "PanelPrecheckProbe.command",
+                 "panel_admin_", "PasarGuardInstall.launchCommand",
+                 "PasarGuardInstall.pollCommand", "دستور رسمی نصب"):
+    if required not in main:
+        errors.append(f"panels UI missing: {required}")
+if 'PlaceholderScreen("نصب پنل‌ها"' in main:
+    errors.append("panels placeholder must be replaced by the real tab")
+
 print("\n".join(errors) if errors else "gates OK")
 sys.exit(1 if errors else 0)

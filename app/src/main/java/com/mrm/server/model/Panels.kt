@@ -1,0 +1,350 @@
+package com.mrm.server.model
+
+import java.util.Base64
+
+enum class PanelAvailability { FULL_INSTALL, PREVIEW_ONLY, MANAGE_ONLY }
+
+data class PanelInfo(
+    val id: String,
+    val name: String,
+    val description: String,
+    val availability: PanelAvailability,
+    /** Official install command, shown verbatim for preview-only panels. */
+    val officialCommand: String?,
+    val panelPort: Int?,
+    val minRamGb: Int,
+    val minDiskGb: Int
+) {
+    val availabilityLabel: String
+        get() = when (availability) {
+            PanelAvailability.FULL_INSTALL -> "نصب کامل داخل اپ"
+            PanelAvailability.PREVIEW_ONLY -> "پیش‌بررسی و دستور رسمی"
+            PanelAvailability.MANAGE_ONLY -> "فقط مدیریت؛ نصب تازه پیشنهاد نمی‌شود"
+        }
+}
+
+/**
+ * Panel catalog. Only PasarGuard has a full in-app install wizard in this
+ * stage; the others honestly offer a read-only precheck plus their official
+ * install command preview instead of a dead install button. Marzban is
+ * manage-only (unmaintained upstream; migration target is PasarGuard).
+ * Commands verified against official docs/repos on 2026-12-22.
+ */
+object PanelCatalog {
+    val all: List<PanelInfo> = listOf(
+        PanelInfo(
+            "pasarguard", "PasarGuard",
+            "پنل اصلی فروش؛ نود جدا، گروه و اینباند، چند هسته. داشبورد روی پورت ۸۰۰۰ با SSL.",
+            PanelAvailability.FULL_INSTALL,
+            "curl -fsSL https://github.com/PasarGuard/scripts/raw/main/pasarguard.sh -o /tmp/pg.sh && sudo bash /tmp/pg.sh install --database timescaledb",
+            8000, 1, 10
+        ),
+        PanelInfo(
+            "3x-ui", "3x-ui",
+            "پنل سبک Xray روی همان سرور؛ برای یک سرور تکی ساده است.",
+            PanelAvailability.PREVIEW_ONLY,
+            "bash <(curl -Ls https://raw.githubusercontent.com/MHSanaei/3x-ui/master/install.sh)",
+            null, 1, 5
+        ),
+        PanelInfo(
+            "s-ui", "S-UI",
+            "پنل sing-box؛ پورت پیش‌فرض پنل ۲۰۹۵ و مسیر /app/ است.",
+            PanelAvailability.PREVIEW_ONLY,
+            "bash <(curl -Ls https://raw.githubusercontent.com/alireza0/s-ui/master/install.sh)",
+            2095, 1, 5
+        ),
+        PanelInfo(
+            "rebecca", "Rebecca",
+            "پنل هم‌خانوادهٔ PasarGuard با نصب باینری و سرویس systemd؛ داشبورد روی ۸۰۰۰ با SSL.",
+            PanelAvailability.PREVIEW_ONLY,
+            "curl -sL https://raw.githubusercontent.com/rebeccapanel/Rebecca/master/scripts/rebecca/rebecca-binary.sh | sudo bash -s -- install --database sqlite",
+            8000, 1, 10
+        ),
+        PanelInfo(
+            "marzban", "Marzban",
+            "پروژهٔ قدیمی و بدون نگهداری؛ اگر روی سرور هست فقط وضعیتش را نشان می‌دهیم و مسیر درست، مهاجرت به PasarGuard است.",
+            PanelAvailability.MANAGE_ONLY,
+            null,
+            8000, 1, 10
+        ),
+        PanelInfo(
+            "hiddify", "Hiddify",
+            "مدیر ضدسانسور همه‌کاره؛ اوبونتو ۲۲٫۰۴ تا ۲۶٫۰۴، حداقل ۱ گیگ رم.",
+            PanelAvailability.PREVIEW_ONLY,
+            "bash <(curl https://i.hiddify.com/release)",
+            null, 1, 10
+        ),
+        PanelInfo(
+            "remnawave", "Remnawave",
+            "پنل داکری با ریورس‌پروکسی جدا؛ حداقل ۲ گیگ رم و دامنه لازم دارد.",
+            PanelAvailability.PREVIEW_ONLY,
+            "mkdir /opt/remnawave && cd /opt/remnawave && curl -o docker-compose.yml https://raw.githubusercontent.com/remnawave/backend/refs/heads/main/docker-compose-prod.yml && curl -o .env https://raw.githubusercontent.com/remnawave/backend/refs/heads/main/.env.sample",
+            3000, 2, 20
+        )
+    )
+
+    fun byId(id: String): PanelInfo? = all.firstOrNull { it.id == id }
+
+    /** Match a detected panel display name (from the stats probe) to catalog. */
+    fun byDetectedName(name: String?): PanelInfo? =
+        name?.let { detected -> all.firstOrNull { it.name.equals(detected, ignoreCase = true) } }
+}
+
+/** Read-only precheck snapshot; null = the server did not report it. */
+data class PanelPrecheck(
+    val osName: String? = null,
+    val arch: String? = null,
+    val isRoot: Boolean? = null,
+    val passwordlessSudo: Boolean? = null,
+    val dockerVersion: String? = null,
+    val composeAvailable: Boolean? = null,
+    val curlAvailable: Boolean? = null,
+    val ramTotalKb: Long? = null,
+    val diskFreeKb: Long? = null,
+    val listeningPorts: Set<Int> = emptySet(),
+    val existingPanels: List<String> = emptyList()
+) {
+    val canElevate: Boolean get() = isRoot == true || passwordlessSudo == true
+
+    /**
+     * Hard blockers for an in-app PasarGuard install. Warnings are separate
+     * so the UI can show both honestly instead of one vague failure.
+     */
+    fun blockers(panel: PanelInfo): List<String> {
+        val out = mutableListOf<String>()
+        if (existingPanels.any { it.equals(panel.name, ignoreCase = true) }) {
+            out += "${panel.name} همین حالا روی این سرور نصب است؛ نصب دوباره انجام نمی‌شود."
+        }
+        if (!canElevate) {
+            out += "کاربر SSH نه root است و نه sudo بدون رمز دارد؛ نصب ممکن نیست."
+        }
+        if (curlAvailable == false) out += "curl روی سرور نیست و نصب‌کننده به آن نیاز دارد."
+        panel.panelPort?.let { port ->
+            if (port in listeningPorts && existingPanels.none { it.equals(panel.name, true) }) {
+                out += "پورت پنل (${PersianFormat.isolate(port.toString())}) همین حالا اشغال است."
+            }
+        }
+        diskFreeKb?.let { free ->
+            if (free < panel.minDiskGb * 1024L * 1024L) {
+                out += "فضای آزاد دیسک کمتر از حداقل ${PersianFormat.isolate(panel.minDiskGb.toString())} گیگ است."
+            }
+        }
+        return out
+    }
+
+    fun warnings(panel: PanelInfo): List<String> {
+        val out = mutableListOf<String>()
+        val others = existingPanels.filterNot { it.equals(panel.name, ignoreCase = true) }
+        if (others.isNotEmpty()) {
+            out += "پنل دیگری روی سرور هست: ${others.joinToString("، ")}؛ ممکن است پورت‌ها تداخل پیدا کنند."
+        }
+        ramTotalKb?.let { ram ->
+            if (ram < panel.minRamGb * 1024L * 1024L) {
+                out += "رم سرور کمتر از حداقل پیشنهادی ${PersianFormat.isolate(panel.minRamGb.toString())} گیگ است؛ نصب کند یا ناپایدار می‌شود."
+            }
+        }
+        if (dockerVersion == null) {
+            out += "داکر نصب نیست؛ نصب‌کنندهٔ رسمی خودش آن را نصب می‌کند و نصب طولانی‌تر می‌شود."
+        }
+        return out
+    }
+}
+
+object PanelPrecheckProbe {
+    // Read-only: reads os-release, df, meminfo, listening sockets and the
+    // same install paths the stats probe checks. Writes nothing.
+    val command: String = """
+        LC_ALL=C; export LC_ALL
+        os_name=""
+        if [ -r /etc/os-release ]; then
+          os_name=${'$'}(sed -n 's/^PRETTY_NAME=//p' /etc/os-release | head -n 1 | tr -d '"')
+        fi
+        printf 'os=%s\n' "${'$'}os_name"
+        printf 'arch=%s\n' "${'$'}(uname -m 2>/dev/null)"
+        printf 'uid=%s\n' "${'$'}(id -u 2>/dev/null)"
+        if sudo -n true 2>/dev/null; then echo 'sudo=1'; else echo 'sudo=0'; fi
+        printf 'docker=%s\n' "${'$'}(docker --version 2>/dev/null | head -n 1)"
+        if docker compose version >/dev/null 2>&1; then echo 'compose=1'; else echo 'compose=0'; fi
+        if command -v curl >/dev/null 2>&1; then echo 'curl=1'; else echo 'curl=0'; fi
+        printf 'mem_total_kb=%s\n' "${'$'}(awk '/^MemTotal:/{print ${'$'}2}' /proc/meminfo 2>/dev/null)"
+        df -Pk / 2>/dev/null | awk 'NR==2{printf "disk_free_kb=%s\n", ${'$'}4}'
+        printf 'ports=%s\n' "${'$'}(ss -tlnH 2>/dev/null | awk '{print ${'$'}4}' | sed 's/.*://' | sort -un | tr '\n' ',' )"
+        containers=${'$'}(docker ps --format '{{.Names}}' 2>/dev/null)
+        has_container() { printf '%s\n' "${'$'}containers" | grep -qi "${'$'}1"; }
+        panels=""
+        if [ -d /opt/pasarguard ] || [ -d /var/lib/pasarguard ] || has_container 'pasarguard'; then panels="${'$'}panels PasarGuard"; fi
+        if [ -d /opt/marzban ] || [ -d /var/lib/marzban ] || has_container 'marzban'; then panels="${'$'}panels Marzban"; fi
+        if [ -d /usr/local/x-ui ] || [ -d /etc/x-ui ] || has_container 'x-ui'; then panels="${'$'}panels 3x-ui"; fi
+        if [ -d /usr/local/s-ui ] || [ -d /etc/s-ui ] || has_container 's-ui'; then panels="${'$'}panels S-UI"; fi
+        if [ -d /opt/hiddify-manager ] || [ -d /opt/hiddify ] || has_container 'hiddify'; then panels="${'$'}panels Hiddify"; fi
+        if [ -d /opt/remnawave ] || has_container 'remnawave'; then panels="${'$'}panels Remnawave"; fi
+        if [ -d /opt/rebecca ] || [ -d /var/lib/rebecca ] || has_container 'rebecca'; then panels="${'$'}panels Rebecca"; fi
+        printf 'panels=%s\n' "${'$'}panels"
+    """.trimIndent()
+
+    fun parse(output: String): PanelPrecheck {
+        val values = linkedMapOf<String, String>()
+        output.lineSequence().forEach { line ->
+            val sep = line.indexOf('=')
+            if (sep > 0) values[line.substring(0, sep).trim()] = line.substring(sep + 1).trim()
+        }
+        fun bool(key: String) = when (values[key]) { "1" -> true; "0" -> false; else -> null }
+        return PanelPrecheck(
+            osName = values["os"]?.takeIf { it.isNotBlank() },
+            arch = values["arch"]?.takeIf { it.isNotBlank() },
+            isRoot = values["uid"]?.toIntOrNull()?.let { it == 0 },
+            passwordlessSudo = bool("sudo"),
+            dockerVersion = values["docker"]?.takeIf { it.isNotBlank() },
+            composeAvailable = bool("compose"),
+            curlAvailable = bool("curl"),
+            ramTotalKb = values["mem_total_kb"]?.toLongOrNull()?.takeIf { it > 0 },
+            diskFreeKb = values["disk_free_kb"]?.toLongOrNull()?.takeIf { it >= 0 },
+            listeningPorts = values["ports"].orEmpty().split(',')
+                .mapNotNull { it.trim().toIntOrNull() }.toSet(),
+            existingPanels = values["panels"].orEmpty().split(' ')
+                .map { it.trim() }.filter { it.isNotBlank() }
+        )
+    }
+}
+
+enum class PasarGuardDatabase(val flag: String?, val label: String) {
+    TIMESCALEDB("timescaledb", "TimescaleDB (پیشنهاد رسمی)"),
+    SQLITE(null, "SQLite (سبک، برای شروع)")
+}
+
+data class PasarGuardInstallOptions(
+    val domain: String = "",
+    val database: PasarGuardDatabase = PasarGuardDatabase.TIMESCALEDB,
+    val adminUsername: String = "",
+    val adminPassword: String = ""
+)
+
+object PasarGuardInstall {
+    const val LOG_PATH = "/root/.mrm/pasarguard-install.log"
+    const val STATUS_PATH = "/root/.mrm/pasarguard-install.status"
+    const val OFFICIAL_SCRIPT_URL =
+        "https://github.com/PasarGuard/scripts/raw/main/pasarguard.sh"
+
+    fun validate(options: PasarGuardInstallOptions, confirmPassword: String): Map<String, String> {
+        val errors = linkedMapOf<String, String>()
+        val domain = options.domain.trim()
+        if (domain.isNotEmpty()) {
+            val ok = domain.contains('.') && !domain.contains("://") &&
+                !domain.contains('/') && domain.none { it.isWhitespace() } &&
+                domain.all { it.isLetterOrDigit() || it == '.' || it == '-' }
+            if (!ok) errors["domain"] = "دامنه را مثل panel.example.com بنویس؛ بدون https و بدون مسیر. خالی هم می‌شود."
+        }
+        val user = options.adminUsername.trim()
+        when {
+            user.isBlank() -> errors["adminUsername"] = "نام کاربری مدیر پنل را وارد کن."
+            user.any { it.isWhitespace() } -> errors["adminUsername"] = "نام کاربری مدیر نباید فاصله داشته باشد."
+        }
+        when {
+            options.adminPassword.length < 8 ->
+                errors["adminPassword"] = "رمز مدیر پنل حداقل ۸ حرف باشد."
+            options.adminPassword != confirmPassword ->
+                errors["confirmPassword"] = "تکرار رمز با رمز مدیر یکی نیست."
+        }
+        return errors
+    }
+
+    /**
+     * Answers fed to the official installer's interactive prompts:
+     * SSL choice (1 = Let's Encrypt for the domain, 4 = no SSL yet),
+     * the domain when asked, then "n" for installing a node on this same
+     * server (node install is its own later step, never a surprise).
+     */
+    fun promptAnswers(options: PasarGuardInstallOptions): List<String> {
+        val domain = options.domain.trim()
+        return if (domain.isEmpty()) listOf("4", "n")
+        else listOf("1", domain, "n")
+    }
+
+    /**
+     * Background install script. The admin password is deliberately NOT in
+     * here: it stays in the phone vault and the owner account is created
+     * with the one-time temp key after the health check. The script only
+     * runs the official installer and records its exit code.
+     */
+    fun installScript(options: PasarGuardInstallOptions): String {
+        val dbArg = options.database.flag?.let { " --database $it" } ?: ""
+        val answers = promptAnswers(options).joinToString("\n")
+        return """
+            #!/bin/bash
+            mkdir -p /root/.mrm
+            echo running > $STATUS_PATH
+            {
+              echo "[mrm] downloading official PasarGuard installer"
+              curl -fsSL $OFFICIAL_SCRIPT_URL -o /tmp/pg.sh || exit 10
+              echo "[mrm] running installer (database=${options.database.name.lowercase()})"
+              printf '%s\n' ${answers.split("\n").joinToString(" ") { "'$it'" }} | sudo bash /tmp/pg.sh install$dbArg
+              code=${'$'}?
+              echo "[mrm] installer exit code: ${'$'}code"
+              if [ "${'$'}code" -eq 0 ]; then echo done > $STATUS_PATH; else echo "failed:${'$'}code" > $STATUS_PATH; fi
+              exit ${'$'}code
+            } >> $LOG_PATH 2>&1
+        """.trimIndent()
+    }
+
+    /** One SSH command that uploads (base64) and launches the script detached. */
+    fun launchCommand(options: PasarGuardInstallOptions): String {
+        val encoded = Base64.getEncoder()
+            .encodeToString(installScript(options).toByteArray(Charsets.UTF_8))
+        return "mkdir -p /root/.mrm && printf '%s' '$encoded' | base64 -d > /root/.mrm/pasarguard-install.sh" +
+            " && chmod +x /root/.mrm/pasarguard-install.sh" +
+            " && : > $LOG_PATH" +
+            " && nohup bash /root/.mrm/pasarguard-install.sh >/dev/null 2>&1 & echo launched"
+    }
+
+    /** Poll: status line first, then the log tail. */
+    val pollCommand: String =
+        "cat $STATUS_PATH 2>/dev/null; echo ---LOG---; tail -n 60 $LOG_PATH 2>/dev/null"
+
+    enum class InstallState { NOT_STARTED, RUNNING, DONE, FAILED }
+
+    data class InstallProgress(val state: InstallState, val exitCode: Int?, val logTail: String)
+
+    fun parseProgress(output: String): InstallProgress {
+        val parts = output.split("---LOG---", limit = 2)
+        val status = parts.firstOrNull()?.trim().orEmpty()
+        val log = parts.getOrNull(1)?.trim().orEmpty()
+        return when {
+            status == "done" -> InstallProgress(InstallState.DONE, 0, log)
+            status.startsWith("failed:") ->
+                InstallProgress(InstallState.FAILED, status.removePrefix("failed:").toIntOrNull(), log)
+            status == "running" -> InstallProgress(InstallState.RUNNING, null, log)
+            else -> InstallProgress(InstallState.NOT_STARTED, null, log)
+        }
+    }
+
+    /** Read-only health check after install: files, containers, dashboard. */
+    val healthCommand: String = """
+        if [ -d /opt/pasarguard ]; then echo 'files=1'; else echo 'files=0'; fi
+        printf 'containers=%s\n' "${'$'}(docker ps --format '{{.Names}}' 2>/dev/null | tr '\n' ',')"
+        printf 'http=%s\n' "${'$'}(curl -sk -o /dev/null -w '%{http_code}' --max-time 8 https://127.0.0.1:8000/dashboard/ 2>/dev/null)"
+        printf 'http_plain=%s\n' "${'$'}(curl -s -o /dev/null -w '%{http_code}' --max-time 8 http://127.0.0.1:8000/dashboard/ 2>/dev/null)"
+    """.trimIndent()
+
+    data class Health(val filesPresent: Boolean, val containers: List<String>, val dashboardReachable: Boolean)
+
+    fun parseHealth(output: String): Health {
+        val values = linkedMapOf<String, String>()
+        output.lineSequence().forEach { line ->
+            val sep = line.indexOf('=')
+            if (sep > 0) values[line.substring(0, sep).trim()] = line.substring(sep + 1).trim()
+        }
+        val codes = listOfNotNull(values["http"], values["http_plain"])
+        return Health(
+            filesPresent = values["files"] == "1",
+            containers = values["containers"].orEmpty().split(',')
+                .map { it.trim() }.filter { it.isNotBlank() },
+            dashboardReachable = codes.any { it.isNotBlank() && it != "000" }
+        )
+    }
+
+    fun dashboardUrl(options: PasarGuardInstallOptions, serverHost: String): String {
+        val domain = options.domain.trim()
+        return if (domain.isNotEmpty()) "https://$domain:8000/dashboard/"
+        else "http://127.0.0.1:8000/dashboard/ (با تونل SSH: ssh -L 8000:localhost:8000 root@$serverHost)"
+    }
+}
