@@ -103,13 +103,29 @@ class BackupTest {
         assertTrue(body.contains("chmod 600"))
         assertTrue(body.contains("mrm-backup-manifest.txt"))
 
-        val launch = BackupRun.launchCommand(BackupOp.CREATE, body, "correct horse battery")
-        assertTrue(launch.contains("nohup bash"))
-        assertTrue(launch.contains("chmod 600 /tmp/.mrm-backup-pass"))
-        // The passphrase itself never appears in the launch command or script.
-        assertFalse(launch.contains("correct horse"))
+        val launch = BackupRun.launchSpec(BackupOp.CREATE, body, "correct horse battery")
+        assertTrue(launch.command.contains("nohup bash"))
+        assertTrue(
+            launch.command.contains("install -m 600 /dev/stdin /tmp/.mrm-backup-pass")
+        )
+        // The passphrase travels only on stdin: never in the launch
+        // command (plaintext or base64; remote ps argv) or the script.
+        assertFalse(launch.command.contains("correct horse"))
+        assertFalse(
+            launch.command.contains(
+                java.util.Base64.getEncoder().encodeToString(
+                    "correct horse battery".toByteArray(Charsets.UTF_8)
+                )
+            )
+        )
+        assertEquals("correct horse battery", launch.stdinText)
         assertFalse(BackupRun.script(BackupOp.CREATE, body).contains("correct horse"))
-        assertTrue(BackupRun.script(BackupOp.CREATE, body).contains("trap cleanup_pass EXIT"))
+        // No passphrase: stdin empty and any stale pass file removed.
+        val plain = BackupRun.launchSpec(BackupOp.CREATE, body, null)
+        assertTrue(plain.stdin.isEmpty())
+        assertTrue(plain.command.contains("rm -f /tmp/.mrm-backup-pass"))
+        assertFalse(plain.command.contains("/dev/stdin"))
+        assertTrue(BackupRun.script(BackupOp.CREATE, body).contains("trap finish EXIT"))
         assertTrue(BackupRun.script(BackupOp.CREATE, body).contains("sudo -n bash"))
     }
 
@@ -253,9 +269,12 @@ class BackupTest {
 
     @Test
     fun passphraseAndBlockerRules() {
-        assertNotNull(BackupRun.passphraseError("short"))
-        assertNotNull(BackupRun.passphraseError("longenough", "different1"))
-        assertNull(BackupRun.passphraseError("longenough", "longenough"))
+        assertNotNull(BackupRun.passphraseError("short", "short"))
+        // New archives need 12+; old 8-char passphrases still restore.
+        assertNotNull(BackupRun.passphraseError("longenough", "longenough"))
+        assertNull(BackupRun.passphraseError("longenough12", "longenough12"))
+        assertNull(BackupRun.passphraseError("oldpass8"))
+        assertNotNull(BackupRun.passphraseError(""))
         val noElevate = BackupState(isRoot = false, passwordlessSudo = false)
         assertNotNull(BackupRun.blocker(noElevate, encrypted = false))
         val noOpenssl = BackupState(isRoot = true, opensslAvailable = false)
@@ -264,10 +283,61 @@ class BackupTest {
     }
 
     @Test
+    fun pruneExclusionsKeepClampAndPublishAtomicity() {
+        val body = BackupRun.createBody(
+            BackupCatalog.targets, encrypted = true,
+            passFile = "/etc/mrm-backup.pass", pruneFromConf = true
+        )
+        assertTrue(body.contains("grep -v 'mrm-backup-prerestore-'"))
+        assertTrue(body.contains("grep -v 'mrm-backup-upload-'"))
+        // Encrypted archive publishes via temp + rename.
+        assertTrue(body.contains(".${'$'}NAME.part"))
+        assertTrue(body.contains("mv \"${'$'}BDIR/.${'$'}NAME.part\""))
+        // Unique names beyond the second.
+        assertTrue(body.contains("/dev/urandom"))
+        // keepCount clamped in the schedule body itself.
+        val clamped = BackupRun.scheduleBody(BackupSchedule.DAILY, 500, false)
+        assertTrue(clamped.contains("'90'"))
+        assertFalse(clamped.contains("'500'"))
+        val clampedLow = BackupRun.scheduleBody(BackupSchedule.DAILY, 0, false)
+        assertTrue(clampedLow.contains("'1'"))
+        // chunkCount cannot overflow.
+        assertEquals(
+            Int.MAX_VALUE, BackupRun.chunkCount(Long.MAX_VALUE)
+        )
+        // Restore rejects link/device/setuid entries, safe extract,
+        // fuller service set; tunnels target covers overlay state.
+        val restore = BackupRun.restoreBody(
+            BackupFile("mrm-backup-a.tar.gz", 10, 1)
+        )
+        assertTrue(restore.contains("unsafe entry type"))
+        assertTrue(restore.contains("--no-same-owner"))
+        assertTrue(restore.contains("--no-same-permissions"))
+        assertTrue(restore.contains("cloudflared tailscaled zerotier-one"))
+        assertTrue(restore.contains("etc/cloudflared"))
+        val tunnels = BackupCatalog.byId("tunnels")!!
+        assertTrue("etc/cloudflared" in tunnels.paths)
+        assertTrue("var/lib/tailscale" in tunnels.paths)
+        assertTrue("var/lib/zerotier-one" in tunnels.paths)
+        // Launch: synchronous, symlink-refusing, status cleared.
+        val launch = BackupRun.launchSpec(
+            BackupOp.CREATE, body, "longenough12"
+        )
+        assertTrue(launch.command.contains("[ ! -L /tmp/.mrm-backup-pass ]"))
+        assertTrue(launch.command.contains(": > /tmp/.mrm-backup-create.status"))
+        assertFalse(launch.command.contains("2>&1 & echo launched"))
+    }
+
+    @Test
     fun sizeLabelsUsePersianDigits() {
         assertTrue(BackupFormat.bytes(512).contains("بایت"))
         assertTrue(BackupFormat.bytes(5L * 1024 * 1024).contains("مگابایت"))
         assertTrue(BackupFormat.bytes(5L * 1024 * 1024).contains("۵"))
         assertTrue(BackupFormat.bytes(3L * 1024 * 1024 * 1024).contains("گیگابایت"))
+        assertTrue(
+            BackupFormat.bytes(3L * 1024 * 1024 * 1024 * 1024).contains("ترابایت")
+        )
+        // Half-up: 1.25 MiB shows ۱·۳, not truncated ۱·۲.
+        assertTrue(BackupFormat.bytes(1310720).contains("۱·۳"))
     }
 }

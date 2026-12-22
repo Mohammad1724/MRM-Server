@@ -12,9 +12,10 @@ import java.util.Base64
  * What a backup is: one tar.gz archive in /var/backups/mrm (mode 700
  * dir, 600 files) holding the known config/data directories of the
  * panels and tunnels this app installs, plus a manifest. Optional
- * AES-256 encryption via openssl (PBKDF2); the passphrase travels only
- * in a 0600 temp file that the script deletes by trap, never in the
- * script text or the log.
+ * AES-256 encryption via openssl (PBKDF2); the passphrase travels
+ * only on the SSH channel's stdin (never inside the exec command,
+ * where it would show in remote ps argv) into a 0600 temp file that
+ * the script deletes by trap, never in the script text or the log.
  *
  * Honest limits, also stated in the UI:
  *  - Database data that lives in a Docker named volume (PasarGuard
@@ -108,9 +109,10 @@ object BackupCatalog {
             "tunnels", "تانل‌ها", BackupKind.TUNNEL,
             listOf(
                 "etc/mrm-tunnels", "etc/wireguard", "etc/amnezia/amneziawg",
-                "etc/hysteria", "etc/sysctl.d/99-mrm-tunnel.conf"
+                "etc/hysteria", "etc/cloudflared", "var/lib/tailscale",
+                "var/lib/zerotier-one", "etc/sysctl.d/99-mrm-tunnel.conf"
             ),
-            "کانفیگ همهٔ تانل‌های MRM و یونیت‌های systemd آن‌ها گرفته می‌شود؛ کانفیگ‌ها رمز و کلید دارند، پس آرشیو را مثل رمز نگه دار."
+            "کانفیگ همهٔ تانل‌های MRM و یونیت‌های systemd آن‌ها، به‌همراه وضعیت Cloudflare و Tailscale و ZeroTier گرفته می‌شود؛ کانفیگ‌ها رمز و کلید و توکن دارند، پس آرشیو را مثل رمز نگه دار."
         )
     )
 
@@ -143,17 +145,25 @@ data class BackupFile(
 object BackupFormat {
     fun bytes(value: Long): String {
         if (value < 0) return "—"
-        val units = listOf("بایت", "کیلوبایت", "مگابایت", "گیگابایت")
-        var amount = value.toDouble()
+        val units = listOf("بایت", "کیلوبایت", "مگابایت", "گیگابایت", "ترابایت")
         var unit = 0
-        while (amount >= 1024 && unit < units.lastIndex) {
-            amount /= 1024
+        var divisor = 1L
+        while (unit < units.lastIndex && value >= divisor * 1024) {
+            divisor *= 1024
             unit++
         }
-        val number = if (unit == 0 || amount >= 100) {
-            PersianFormat.digits(amount.toLong())
+        // One decimal, rounded half-up, in integer arithmetic so a
+        // value like 1.25 MiB shows ۱·۳ (not truncated ۱·۲) and huge
+        // archives cannot overflow a Double-to-Long cast.
+        val tenths = if (unit == 0) {
+            value * 10
         } else {
-            val tenths = (amount * 10).toLong()
+            (value / divisor) * 10 +
+                ((value % divisor) * 10 + divisor / 2) / divisor
+        }
+        val number = if (unit == 0 || tenths >= 1000) {
+            PersianFormat.digits((tenths + 5) / 10)
+        } else {
             "${PersianFormat.digits(tenths / 10)}·${PersianFormat.digits((tenths % 10).toInt())}"
         }
         return "\u200F${PersianFormat.isolate(number)} ${units[unit]}"
@@ -287,9 +297,20 @@ object BackupRun {
     fun statusPath(op: BackupOp) = "/tmp/.mrm-backup-${op.id}.status"
     private fun scriptPath(op: BackupOp) = "/tmp/.mrm-backup-${op.id}.sh"
 
-    /** Passphrase rules shared by create / restore / schedule. */
+    /** Minimum for a NEW archive passphrase (create/schedule). */
+    const val MIN_PASSPHRASE_LENGTH = 12
+
+    /**
+     * Passphrase rules shared by create / restore / schedule. A new
+     * passphrase (confirm given) must be at least
+     * [MIN_PASSPHRASE_LENGTH] chars; restoring an old archive only
+     * requires a non-empty passphrase, so archives made under the old
+     * 8-char rule stay restorable.
+     */
     fun passphraseError(passphrase: String, confirm: String? = null): String? = when {
-        passphrase.length < 8 -> "رمز بکاپ حداقل ۸ حرف باشد."
+        confirm != null && passphrase.length < MIN_PASSPHRASE_LENGTH ->
+            "رمز بکاپ حداقل ۱۲ حرف باشد."
+        confirm == null && passphrase.isEmpty() -> "رمز بکاپ را وارد کن."
         passphrase.any { it == '\n' || it == '\r' } -> "رمز بکاپ نباید خط تازه داشته باشد."
         confirm != null && passphrase != confirm -> "رمز و تکرارش یکی نیستند."
         else -> null
@@ -310,6 +331,7 @@ object BackupRun {
             for (path in target.paths) appendLine("add_path $path")
             if (target.id == "tunnels") {
                 appendLine("for f in /etc/systemd/system/mrm-tunnel-*.service; do [ -e \"\$f\" ] && PATHS+=(\"\${f#/}\"); done")
+                appendLine("for u in hysteria-server cloudflared tailscaled zerotier-one; do [ -e \"/etc/systemd/system/\$u.service\" ] && PATHS+=(\"etc/systemd/system/\$u.service\"); done")
             }
         }
     }.trimEnd()
@@ -337,7 +359,9 @@ object BackupRun {
             TMP=${'$'}(mktemp -d /tmp/.mrm-backup.XXXXXX) || exit 13
             trap 'rm -rf "${'$'}TMP"' EXIT
             STAMP=${'$'}(date +%Y%m%d-%H%M%S)
-            NAME="mrm-backup-${'$'}STAMP.tar.gz"
+            # Unique even for two creates in the same second.
+            RAND=${'$'}(head -c 3 /dev/urandom | od -An -tx1 | tr -d ' \n')
+            NAME="mrm-backup-${'$'}STAMP-${'$'}${'$'}-${'$'}RAND.tar.gz"
             {
               echo "created=${'$'}(date -Is)"
               echo "hostname=${'$'}(hostname)"
@@ -353,21 +377,32 @@ object BackupRun {
             command -v openssl >/dev/null 2>&1 || { echo "[mrm] openssl missing"; exit 15; }
             [ -s "$passFile" ] || { echo "[mrm] passphrase file missing"; exit 16; }
             NAME="${'$'}NAME.enc"
+            # Encrypt to a hidden temp name and rename into place, so a
+            # half-written .enc is never listed as a valid archive.
             openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt \
-              -in "${'$'}TMP/archive.tar.gz" -out "${'$'}BDIR/${'$'}NAME" \
-              -pass "file:$passFile" || exit 17
+              -in "${'$'}TMP/archive.tar.gz" -out "${'$'}BDIR/.${'$'}NAME.part" \
+              -pass "file:$passFile" || { rm -f "${'$'}BDIR/.${'$'}NAME.part"; exit 17; }
+            chmod 600 "${'$'}BDIR/.${'$'}NAME.part"
+            mv "${'$'}BDIR/.${'$'}NAME.part" "${'$'}BDIR/${'$'}NAME" || exit 17
             """.trimIndent() else """
-            mv "${'$'}TMP/archive.tar.gz" "${'$'}BDIR/${'$'}NAME" || exit 17
+            mv "${'$'}TMP/archive.tar.gz" "${'$'}BDIR/.${'$'}NAME.part" || exit 17
+            chmod 600 "${'$'}BDIR/.${'$'}NAME.part"
+            mv "${'$'}BDIR/.${'$'}NAME.part" "${'$'}BDIR/${'$'}NAME" || exit 17
             """.trimIndent()}
             chmod 600 "${'$'}BDIR/${'$'}NAME"
-            (cd "${'$'}BDIR" && sha256sum "${'$'}NAME" > "${'$'}NAME.sha256") || exit 18
+            (cd "${'$'}BDIR" && sha256sum "${'$'}NAME" > ".${'$'}NAME.sha256.part" && mv ".${'$'}NAME.sha256.part" "${'$'}NAME.sha256") || exit 18
             chmod 600 "${'$'}BDIR/${'$'}NAME.sha256"
             echo "[mrm] created ${'$'}BDIR/${'$'}NAME"
             ls -lh "${'$'}BDIR/${'$'}NAME"
             ${if (pruneFromConf) """
             KEEP=${'$'}(sed -n 's/^KEEP=//p' /etc/mrm-backup.conf 2>/dev/null | head -n 1)
             case "${'$'}KEEP" in ''|*[!0-9]*) KEEP=7;; esac
+            if [ "${'$'}KEEP" -lt 1 ]; then KEEP=1; fi
+            if [ "${'$'}KEEP" -gt 90 ]; then KEEP=90; fi
+            # Retention never touches pre-restore safety archives or
+            # uploaded archives; only scheduled/manual creates prune.
             ls -t "${'$'}BDIR"/mrm-backup-*.tar.gz "${'$'}BDIR"/mrm-backup-*.tar.gz.enc 2>/dev/null \
+              | grep -v 'mrm-backup-prerestore-' | grep -v 'mrm-backup-upload-' \
               | tail -n +${'$'}((KEEP + 1)) | while IFS= read -r old; do
                   echo "[mrm] prune ${'$'}old"
                   rm -f "${'$'}old" "${'$'}old.sha256"
@@ -386,7 +421,12 @@ object BackupRun {
     fun restoreBody(file: BackupFile): String {
         val allowedPatterns = BackupCatalog.allowedPaths
             .joinToString("|") { "$it|$it/*" } +
-            "|etc/systemd/system/mrm-tunnel-*.service|mrm-backup-manifest.txt"
+            "|etc/systemd/system/mrm-tunnel-*.service" +
+            "|etc/systemd/system/hysteria-server.service" +
+            "|etc/systemd/system/cloudflared.service" +
+            "|etc/systemd/system/tailscaled.service" +
+            "|etc/systemd/system/zerotier-one.service" +
+            "|mrm-backup-manifest.txt"
         return """
             BDIR=$BACKUP_DIR
             NAME='${file.name}'
@@ -419,30 +459,44 @@ object BackupRun {
                 *) echo "[mrm] entry outside allowed paths: ${'$'}entry"; exit 18;;
               esac
             done < "${'$'}TMP/list.txt"
+            # Entry types: only regular files and directories. Symlinks,
+            # hardlinks, devices, fifos and setuid/setgid files are
+            # refused even under an allowed path.
+            tar -tvzf "${'$'}ARCH" > "${'$'}TMP/types.txt" || { echo "[mrm] archive listing failed"; exit 17; }
+            if ! awk '{ t=substr(${'$'}1,1,1); u=substr(${'$'}1,4,1); g=substr(${'$'}1,7,1);
+                        if (t != "-" && t != "d") exit 1;
+                        if (u == "s" || u == "S" || g == "s" || g == "S") exit 1 }' "${'$'}TMP/types.txt"; then
+              echo "[mrm] unsafe entry type in archive (link/device/setuid)"; exit 18
+            fi
             echo "[mrm] archive entries validated"
             ${collectPaths(BackupCatalog.targets)}
             if [ "${'$'}{#PATHS[@]}" -gt 0 ]; then
               STAMP=${'$'}(date +%Y%m%d-%H%M%S)
+              RAND=${'$'}(head -c 3 /dev/urandom | od -An -tx1 | tr -d ' \n')
+              PRE="mrm-backup-prerestore-${'$'}STAMP-${'$'}${'$'}-${'$'}RAND.tar.gz"
               tar --exclude='var/lib/pasarguard/backups' --exclude='var/backups/mrm' \
-                -czf "${'$'}BDIR/mrm-backup-prerestore-${'$'}STAMP.tar.gz" -C / "${'$'}{PATHS[@]}"
+                -czf "${'$'}BDIR/.${'$'}PRE.part" -C / "${'$'}{PATHS[@]}"
               pre_code=${'$'}?
-              if [ "${'$'}pre_code" -gt 1 ]; then echo "[mrm] pre-restore safety backup failed"; exit 19; fi
-              chmod 600 "${'$'}BDIR/mrm-backup-prerestore-${'$'}STAMP.tar.gz"
-              (cd "${'$'}BDIR" && sha256sum "mrm-backup-prerestore-${'$'}STAMP.tar.gz" > "mrm-backup-prerestore-${'$'}STAMP.tar.gz.sha256") || true
-              echo "[mrm] safety backup: mrm-backup-prerestore-${'$'}STAMP.tar.gz"
+              if [ "${'$'}pre_code" -gt 1 ]; then rm -f "${'$'}BDIR/.${'$'}PRE.part"; echo "[mrm] pre-restore safety backup failed"; exit 19; fi
+              chmod 600 "${'$'}BDIR/.${'$'}PRE.part"
+              mv "${'$'}BDIR/.${'$'}PRE.part" "${'$'}BDIR/${'$'}PRE" || exit 19
+              (cd "${'$'}BDIR" && sha256sum "${'$'}PRE" > "${'$'}PRE.sha256") || true
+              chmod 600 "${'$'}BDIR/${'$'}PRE.sha256" 2>/dev/null || true
+              echo "[mrm] safety backup: ${'$'}PRE"
             fi
             for unit in /etc/systemd/system/mrm-tunnel-*.service; do
               [ -e "${'$'}unit" ] && systemctl stop "${'$'}(basename "${'$'}unit")" 2>/dev/null || true
             done
-            systemctl stop x-ui s-ui rebecca hysteria-server 2>/dev/null || true
-            tar -xzf "${'$'}ARCH" -C /
+            systemctl stop x-ui s-ui rebecca hysteria-server cloudflared tailscaled zerotier-one 'wg-quick@*' 'awg-quick@*' 2>/dev/null || true
+            tar -xzf "${'$'}ARCH" --no-same-owner --no-same-permissions -C /
             tar_code=${'$'}?
             if [ "${'$'}tar_code" -gt 1 ]; then echo "[mrm] extract failed: ${'$'}tar_code"; exit 20; fi
             rm -f /mrm-backup-manifest.txt
             systemctl daemon-reload 2>/dev/null || true
-            for svc in x-ui s-ui rebecca hysteria-server wg-quick@mrmwg0 awg-quick@mrmag0; do
+            for svc in x-ui s-ui rebecca hysteria-server cloudflared tailscaled zerotier-one wg-quick@mrmwg0 awg-quick@mrmag0; do
               systemctl try-restart "${'$'}svc" 2>/dev/null || true
             done
+            systemctl try-restart 'wg-quick@*' 'awg-quick@*' 2>/dev/null || true
             for unit in /etc/systemd/system/mrm-tunnel-*.service; do
               [ -e "${'$'}unit" ] && systemctl try-restart "${'$'}(basename "${'$'}unit")" 2>/dev/null || true
             done
@@ -463,6 +517,7 @@ object BackupRun {
      * OFF removes the timer and the stored passphrase.
      */
     fun scheduleBody(schedule: BackupSchedule, keepCount: Int, encrypted: Boolean): String {
+        val keep = keepCount.coerceIn(1, 90)
         if (schedule == BackupSchedule.OFF) {
             return """
                 systemctl disable --now mrm-backup.timer 2>/dev/null || true
@@ -484,7 +539,7 @@ object BackupRun {
             mkdir -p /usr/local/lib/mrm || exit 11
             printf '%s' '$encoded' | base64 -d > /usr/local/lib/mrm/backup.sh || exit 12
             chmod 700 /usr/local/lib/mrm/backup.sh
-            printf 'KEEP=%s\n' '$keepCount' > /etc/mrm-backup.conf
+            printf 'KEEP=%s\n' '$keep' > /etc/mrm-backup.conf
             chmod 600 /etc/mrm-backup.conf
             ${if (encrypted) """
             [ -s "$PASS_PATH" ] || { echo "[mrm] passphrase file missing"; exit 13; }
@@ -514,7 +569,7 @@ object BackupRun {
             systemctl daemon-reload || exit 15
             systemctl enable --now mrm-backup.timer || exit 16
             systemctl list-timers mrm-backup.timer --no-pager 2>/dev/null | head -n 4 || true
-            echo "[mrm] scheduled backup ${schedule.id}, keep $keepCount"
+            echo "[mrm] scheduled backup ${schedule.id}, keep $keep"
         """.trimIndent()
     }
 
@@ -523,10 +578,19 @@ object BackupRun {
     fun script(op: BackupOp, body: String): String = """
         #!/bin/bash
         umask 077
-        if [ "${'$'}(id -u)" != "0" ]; then exec sudo -n bash "${'$'}0" "${'$'}@"; fi
+        if [ "${'$'}(id -u)" != "0" ]; then
+          sudo -n bash "${'$'}0" "${'$'}@"
+          code=${'$'}?
+          if [ "${'$'}code" -ne 0 ]; then echo "failed:${'$'}code" > ${statusPath(op)} 2>/dev/null; rm -f $PASS_PATH; fi
+          exit ${'$'}code
+        fi
         echo running > ${statusPath(op)}
-        cleanup_pass() { rm -f $PASS_PATH; }
-        trap cleanup_pass EXIT
+        finish() {
+          code=${'$'}?
+          rm -f $PASS_PATH
+          if [ "${'$'}code" -eq 0 ]; then echo done > ${statusPath(op)}; else echo "failed:${'$'}code" > ${statusPath(op)}; fi
+        }
+        trap finish EXIT
         {
           echo "[mrm] backup ${op.id} started"
           (
@@ -534,29 +598,38 @@ object BackupRun {
           )
           code=${'$'}?
           echo "[mrm] exit code: ${'$'}code"
-          if [ "${'$'}code" -eq 0 ]; then echo done > ${statusPath(op)}; else echo "failed:${'$'}code" > ${statusPath(op)}; fi
           exit ${'$'}code
         } >> ${logPath(op)} 2>&1
     """.trimIndent()
 
-    /** One SSH command that uploads (base64) script + optional
-     *  passphrase file and launches detached. The passphrase itself is
-     *  base64 in the command, never plaintext, and lands 0600. */
-    fun launchCommand(op: BackupOp, body: String, passphrase: String? = null): String {
+    /**
+     * Uploads the (secret-free) script base64 in the command and
+     * launches detached. The passphrase, when present, travels only
+     * on stdin and lands in the 0600 temp file; without one any stale
+     * passphrase file is removed and stdin stays empty.
+     */
+    fun launchSpec(op: BackupOp, body: String, passphrase: String? = null): LaunchSpec {
         val encoded = Base64.getEncoder()
             .encodeToString(script(op, body).toByteArray(Charsets.UTF_8))
         val passPart = if (passphrase.isNullOrEmpty()) {
             " && rm -f $PASS_PATH"
         } else {
-            val pass = Base64.getEncoder()
-                .encodeToString(passphrase.toByteArray(Charsets.UTF_8))
-            " && printf '%s' '$pass' | base64 -d > $PASS_PATH && chmod 600 $PASS_PATH"
+            " && ${stdinSecretFile(PASS_PATH)}"
         }
-        return "printf '%s' '$encoded' | base64 -d > ${scriptPath(op)}" +
+        // Synchronous setup under umask 077: refuse pre-planted
+        // symlinks at the fixed /tmp paths, clear any stale status,
+        // and only echo launched after the background start succeeds.
+        val setup = "${noSymlink(scriptPath(op))} && ${noSymlink(logPath(op))}" +
+            " && ${noSymlink(statusPath(op))} && ${noSymlink(PASS_PATH)}" +
+            " && printf '%s' '$encoded' | base64 -d > ${scriptPath(op)}" +
             " && chmod 700 ${scriptPath(op)}" +
             passPart +
-            " && : > ${logPath(op)}" +
-            " && nohup bash ${scriptPath(op)} >/dev/null 2>&1 & echo launched"
+            " && : > ${logPath(op)} && chmod 600 ${logPath(op)}" +
+            " && : > ${statusPath(op)} && chmod 600 ${statusPath(op)}"
+        return LaunchSpec(
+            detachedLaunch(setup, scriptPath(op)),
+            passphrase.orEmpty().toByteArray(Charsets.UTF_8)
+        )
     }
 
     fun pollCommand(op: BackupOp): String =
@@ -574,7 +647,10 @@ object BackupRun {
 
     fun chunkCount(sizeBytes: Long): Int =
         if (sizeBytes <= 0) 0
-        else ((sizeBytes + DOWNLOAD_CHUNK_BYTES - 1) / DOWNLOAD_CHUNK_BYTES).toInt()
+        else minOf(
+            (sizeBytes - 1) / DOWNLOAD_CHUNK_BYTES + 1,
+            Int.MAX_VALUE.toLong()
+        ).toInt()
 
     /** One base64 chunk of a backup file; the app reassembles chunks
      *  in order. Chunked because one SSH exec is capped at 30s. */
@@ -593,13 +669,16 @@ object BackupRun {
             "invalid base64 chunk"
         }
         val redirect = if (first) ">" else ">>"
-        return "printf '%s' '$base64Chunk' | base64 -d $redirect /tmp/$name.part && echo ok"
+        val guard = if (first) "umask 077 && [ ! -L /tmp/$name.part ] && " else ""
+        return guard +
+            "printf '%s' '$base64Chunk' | base64 -d $redirect /tmp/$name.part && echo ok"
     }
 
     /** Move a fully uploaded archive into the backup dir, root-owned. */
     fun finalizeUploadCommand(name: String): String {
         require(BackupNames.isValid(name)) { "invalid backup name" }
-        return "if [ ! -s /tmp/$name.part ]; then echo empty; exit 11; fi; " +
+        return "if [ -L /tmp/$name.part ]; then echo symlink; exit 12; fi; " +
+            "if [ ! -s /tmp/$name.part ]; then echo empty; exit 11; fi; " +
             "mkdir -p $BACKUP_DIR 2>/dev/null; " +
             "if install -m 600 /tmp/$name.part $BACKUP_DIR/$name 2>/dev/null; then rm -f /tmp/$name.part; echo done;" +
             " else sudo -n mkdir -p $BACKUP_DIR && sudo -n chmod 700 $BACKUP_DIR" +

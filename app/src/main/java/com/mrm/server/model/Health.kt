@@ -39,8 +39,12 @@ object HealthSettingsCodec {
     ).joinToString("|")
 
     fun decode(text: String?): HealthSettings {
-        val f = text?.split("|") ?: return HealthSettings()
-        if (f.size != 8) return HealthSettings()
+        val raw = text?.split("|") ?: return HealthSettings()
+        if (raw.isEmpty() || raw.size > 8) return HealthSettings()
+        // Tolerant decode: missing trailing fields (older record)
+        // pad with defaults instead of resetting every threshold.
+        val defaults = listOf("false", "30", "85", "85", "85", "7", "20", "true")
+        val f = List(8) { i -> raw.getOrElse(i) { defaults[i] } }
         return HealthSettings(
             enabled = f[0].toBooleanStrictOrNull() ?: false,
             intervalMinutes = f[1].toIntOrNull() ?: 30,
@@ -61,9 +65,15 @@ data class HealthIssue(
     val severity: HealthSeverity,
     val title: String,
     val detail: String,
-    val recommendation: String
+    val recommendation: String,
+    /** Names the issue is about (down units/services), sorted. Part of
+     *  the fingerprint so a second panel going down re-notifies
+     *  instead of being deduped as "the same" panel-down issue. */
+    val subject: String = ""
 ) {
-    val fingerprint: String get() = "$id:${severity.name}"
+    val fingerprint: String
+        get() = if (subject.isBlank()) "$id:${severity.name}"
+        else "$id:${severity.name}:$subject"
 }
 
 data class ServiceState(val name: String, val state: String, val kind: String)
@@ -78,6 +88,7 @@ data class HealthSnapshot(
     val backupChecked: Boolean = false,
     val panelServices: List<ServiceState> = emptyList(),
     val tunnelServices: List<ServiceState> = emptyList(),
+    val tunnelChecked: Boolean = false,
     val containers: List<ServiceState> = emptyList(),
     val timeSyncActive: Boolean? = null,
     val swapTotalKb: Long? = null
@@ -105,8 +116,9 @@ object HealthProbe {
     // nothing; apt list reads the existing cache only.
     val command: String = ServerStatsProbe.command + "\n" + """
         printf 'now=%s\n' "${'$'}(date +%s 2>/dev/null)"
-        printf 'failed=%s\n' "${'$'}(systemctl --failed --no-legend --plain 2>/dev/null | awk '{print ${'$'}1}' | tr '\n' ',' | sed 's/,$//')"
-        echo 'failed_checked=1'
+        failed_list=${'$'}(systemctl --failed --no-legend --plain 2>/dev/null | awk '{print ${'$'}1}' | tr '\n' ',' | sed 's/,$//')
+        if systemctl --failed --no-legend --plain >/dev/null 2>&1; then echo 'failed_checked=1'; else echo 'failed_checked=0'; fi
+        printf 'failed=%s\n' "${'$'}failed_list"
         updates=""
         if [ -x /usr/lib/update-notifier/apt-check ]; then
           updates=${'$'}(/usr/lib/update-notifier/apt-check 2>&1 | cut -d';' -f1)
@@ -117,13 +129,31 @@ object HealthProbe {
         fi
         printf 'updates=%s\n' "${'$'}updates"
         if [ -f /var/run/reboot-required ]; then echo 'reboot=1'; else echo 'reboot=0'; fi
-        printf 'backup_epoch=%s\n' "${'$'}(find /var/backups/mrm /var/lib/pasarguard/backups -maxdepth 1 -type f -printf '%T@\n' 2>/dev/null | sort -n | tail -n 1 | cut -d. -f1)"
-        echo 'backup_checked=1'
+        # Freshness counts only real MRM archives, not any stray
+        # file that happens to sit in a backup directory.
+        backup_epoch=""
+        backup_checked=1
+        for bdir in /var/backups/mrm /var/lib/pasarguard/backups; do
+          [ -d "${'$'}bdir" ] || continue
+          found_raw=${'$'}(find "${'$'}bdir" -maxdepth 1 -type f \( -name 'mrm-backup-*.tar.gz' -o -name 'mrm-backup-*.tar.gz.enc' \) -printf '%T@\n' 2>/dev/null)
+          find_code=${'$'}?
+          found=${'$'}(printf '%s\n' "${'$'}found_raw" | sort -n | tail -n 1 | cut -d. -f1)
+          if [ "${'$'}find_code" -ne 0 ]; then backup_checked=0; fi
+          if [ -n "${'$'}found" ] && { [ -z "${'$'}backup_epoch" ] || [ "${'$'}found" -gt "${'$'}backup_epoch" ]; }; then backup_epoch=${'$'}found; fi
+        done
+        printf 'backup_epoch=%s\n' "${'$'}backup_epoch"
+        printf 'backup_checked=%s\n' "${'$'}backup_checked"
         printf 'swap_kb=%s\n' "${'$'}(awk '/^SwapTotal:/{print ${'$'}2}' /proc/meminfo 2>/dev/null)"
         printf 'ntp=%s\n' "${'$'}(timedatectl show -p NTPSynchronized --value 2>/dev/null)"
         for unit in pasarguard x-ui s-ui rebecca hiddify-panel marzban marzneshin; do
           if systemctl cat "${'$'}unit" >/dev/null 2>&1; then
             printf 'panel_unit=%s:%s\n' "${'$'}unit" "${'$'}(systemctl is-active "${'$'}unit" 2>/dev/null)"
+          fi
+        done
+        if systemctl list-unit-files >/dev/null 2>&1; then echo 'tunnel_checked=1'; else echo 'tunnel_checked=0'; fi
+        for unit in wg-quick@mrmwg0 awg-quick@mrmag0 hysteria-server cloudflared tailscaled zerotier-one; do
+          if systemctl cat "${'$'}unit" >/dev/null 2>&1; then
+            printf 'tunnel_unit=%s:%s\n' "${'$'}unit" "${'$'}(systemctl is-active "${'$'}unit" 2>/dev/null)"
           fi
         done
         for f in /etc/systemd/system/mrm-tunnel-*.service; do
@@ -166,6 +196,7 @@ object HealthProbe {
             backupChecked = values["backup_checked"] == "1",
             panelServices = panelServices,
             tunnelServices = tunnelServices,
+            tunnelChecked = values["tunnel_checked"] == "1",
             containers = containers,
             timeSyncActive = when (values["ntp"]?.lowercase()) {
                 "yes" -> true; "no" -> false; else -> null
@@ -246,12 +277,12 @@ object HealthDiagnosis {
             when {
                 load >= cores.toDouble() * 2.0 -> issues += HealthIssue(
                     "load", HealthSeverity.CRITICAL, "بار سیستم خیلی بالاست",
-                    "Load روی ${PersianFormat.isolate(PersianFormat.digits(load.toString()))} با ${PersianFormat.cores(cores)} است.",
+                    "Load روی ${PersianFormat.isolate(PersianFormat.digits(load.toString().replace('.', '·')))} با ${PersianFormat.cores(cores)} است.",
                     "صف پردازش‌ها شلوغ است؛ در ترمینال top و لاگ سرویس‌ها را ببین."
                 )
                 load >= cores.toDouble() -> issues += HealthIssue(
                     "load", HealthSeverity.WARNING, "بار سیستم بالاست",
-                    "Load روی ${PersianFormat.isolate(PersianFormat.digits(load.toString()))} با ${PersianFormat.cores(cores)} است.",
+                    "Load روی ${PersianFormat.isolate(PersianFormat.digits(load.toString().replace('.', '·')))} با ${PersianFormat.cores(cores)} است.",
                     "اگر ادامه‌دار شد، فرایند پرمصرف را در ترمینال با top پیدا کن."
                 )
             }
@@ -263,7 +294,8 @@ object HealthDiagnosis {
                 "failed-services", HealthSeverity.CRITICAL,
                 "${PersianFormat.digits(failed.size)} سرویس خراب شده",
                 "سرویس‌های failed: ${failed.joinToString("، ")}",
-                "در ترمینال journalctl -u <نام سرویس> -n 50 لاگش را ببین؛ بعد از رفع علت ری‌استارتش کن."
+                "در ترمینال journalctl -u <نام سرویس> -n 50 لاگش را ببین؛ بعد از رفع علت ری‌استارتش کن.",
+                subject = failed.sorted().joinToString(",")
             )
         }
 
@@ -274,7 +306,8 @@ object HealthDiagnosis {
                     id, HealthSeverity.CRITICAL,
                     "$kind پایین است",
                     down.joinToString("، ") { "${it.name} (${it.state})" },
-                    recommendation
+                    recommendation,
+                    subject = down.map { it.name }.sorted().joinToString(",")
                 )
             }
         }
@@ -283,7 +316,7 @@ object HealthDiagnosis {
             snapshot.panelServices, "panel-down", "پنل",
             "از تب پنل‌ها لاگ پنل را ببین و اگر لازم بود ری‌استارتش کن."
         )
-        check(true) // tunnel units are listed exhaustively by the probe
+        check(snapshot.tunnelChecked)
         downServices(
             snapshot.tunnelServices, "tunnel-down", "تانل",
             "از تب تانل‌ها لاگ همان تانل را ببین و ری‌استارتش کن؛ سمت مقابل را هم چک کن."
@@ -297,7 +330,8 @@ object HealthDiagnosis {
                 "containers-down", HealthSeverity.WARNING,
                 "کانتینر متوقف یا ناسالم هست",
                 stoppedContainers.joinToString("، ") { "${it.name} (${it.state})" },
-                "اگر پنل داکری است از تب پنل‌ها لاگ بگیر؛ کانتینر عمداً متوقف را می‌شود نادیده گرفت."
+                "اگر پنل داکری است از تب پنل‌ها لاگ بگیر؛ کانتینر عمداً متوقف را می‌شود نادیده گرفت.",
+                subject = stoppedContainers.map { it.name }.sorted().joinToString(",")
             )
         }
 
@@ -338,7 +372,7 @@ object HealthDiagnosis {
                 newest == null -> issues += HealthIssue(
                     "backup-missing", HealthSeverity.WARNING,
                     "بکاپی روی سرور پیدا نشد",
-                    "در پوشه‌های بکاپ MRM و پاسارگارد آرشیوی نیست.",
+                    "در پوشهٔ بکاپ MRM آرشیو mrm-backup پیدا نشد.",
                     "از بخش بکاپ و ریستور یک بکاپ بساز، دانلودش کن و بکاپ خودکار را روشن کن."
                 )
                 serverNow - newest > s.backupMaxAgeDays.toLong() * DAY -> issues += HealthIssue(
@@ -430,20 +464,30 @@ object HealthHistoryCodec {
         }
 
     fun decode(text: String?): List<HealthHistoryRecord> =
-        text?.lineSequence()?.filter { it.isNotBlank() }?.mapNotNull { line ->
-            runCatching {
-                val f = line.split("|").map { URLDecoder.decode(it, "UTF-8") }
-                require(f.size == 7)
-                HealthHistoryRecord(
-                    epochSeconds = f[0].toLong(), score = f[1].toInt().coerceIn(0, 100),
-                    issueCount = f[2].toInt().coerceAtLeast(0),
-                    cpuPercent = f[3].toIntOrNull()?.coerceIn(0, 100),
-                    ramPercent = f[4].toIntOrNull()?.coerceIn(0, 100),
-                    diskPercent = f[5].toIntOrNull()?.coerceIn(0, 100),
-                    worstSeverity = f[6]
-                )
-            }.getOrNull()
-        }?.toList() ?: emptyList()
+        text?.lineSequence()?.filter { it.isNotBlank() }
+            // Bound the work and the result: a corrupt/huge stored
+            // history can never balloon memory or the chart.
+            ?.toList()?.takeLast(MAX_RECORDS * 4)
+            ?.mapNotNull { line ->
+                runCatching {
+                    val f = line.split("|").map { URLDecoder.decode(it, "UTF-8") }
+                    require(f.size == 7)
+                    HealthHistoryRecord(
+                        epochSeconds = f[0].toLong().coerceAtLeast(0),
+                        score = f[1].toInt().coerceIn(0, 100),
+                        issueCount = f[2].toInt().coerceIn(0, 10_000),
+                        cpuPercent = f[3].toIntOrNull()?.coerceIn(0, 100),
+                        ramPercent = f[4].toIntOrNull()?.coerceIn(0, 100),
+                        diskPercent = f[5].toIntOrNull()?.coerceIn(0, 100),
+                        worstSeverity = f[6].takeIf {
+                            it in setOf("CRITICAL", "WARNING", "INFO", "OK")
+                        } ?: "OK"
+                    )
+                }.getOrNull()
+            }
+            ?.sortedBy { it.epochSeconds }
+            ?.takeLast(MAX_RECORDS)
+            ?: emptyList()
 
     fun recordOf(report: HealthReport, snapshot: HealthSnapshot?): HealthHistoryRecord =
         HealthHistoryRecord(
@@ -461,26 +505,48 @@ object HealthHistoryCodec {
 object HealthLatestCodec {
     fun encode(report: HealthReport): String =
         (listOf(
-            report.checkedAtEpochSeconds.toString(), report.score.toString(),
+            "v2", report.checkedAtEpochSeconds.toString(), report.score.toString(),
             report.coveragePercent.toString()
         ) + report.issues.flatMap {
-            listOf(it.id, it.severity.name, it.title, it.detail, it.recommendation)
+            listOf(it.id, it.severity.name, it.title, it.detail, it.recommendation, it.subject)
         }).joinToString("|") { URLEncoder.encode(it, "UTF-8") }
 
     fun decode(text: String?): HealthReport? {
-        val f = text?.split("|")?.map { URLDecoder.decode(it, "UTF-8") } ?: return null
-        if (f.size < 3 || (f.size - 3) % 5 != 0) return null
+        if (text.isNullOrBlank()) return null
+        // URLDecoder throws on a malformed % escape; a corrupt stored
+        // value must decode to null, never crash the detail screen.
+        val f = runCatching {
+            text.split("|").map { URLDecoder.decode(it, "UTF-8") }
+        }.getOrNull() ?: return null
         return runCatching {
-            HealthReport(
-                score = f[1].toInt().coerceIn(0, 100),
-                coveragePercent = f[2].toInt().coerceIn(0, 100),
-                issues = (3 until f.size step 5).map { i ->
-                    HealthIssue(
-                        f[i], HealthSeverity.valueOf(f[i + 1]), f[i + 2], f[i + 3], f[i + 4]
-                    )
-                },
-                checkedAtEpochSeconds = f[0].toLong()
-            )
+            if (f.firstOrNull() == "v2") {
+                require(f.size >= 4 && (f.size - 4) % 6 == 0)
+                HealthReport(
+                    score = f[2].toInt().coerceIn(0, 100),
+                    coveragePercent = f[3].toInt().coerceIn(0, 100),
+                    issues = (4 until f.size step 6).map { i ->
+                        HealthIssue(
+                            f[i], HealthSeverity.valueOf(f[i + 1]),
+                            f[i + 2], f[i + 3], f[i + 4], f[i + 5]
+                        )
+                    },
+                    checkedAtEpochSeconds = f[1].toLong().coerceAtLeast(0)
+                )
+            } else {
+                // v1 records (no subject) still decode.
+                require(f.size >= 3 && (f.size - 3) % 5 == 0)
+                HealthReport(
+                    score = f[1].toInt().coerceIn(0, 100),
+                    coveragePercent = f[2].toInt().coerceIn(0, 100),
+                    issues = (3 until f.size step 5).map { i ->
+                        HealthIssue(
+                            f[i], HealthSeverity.valueOf(f[i + 1]),
+                            f[i + 2], f[i + 3], f[i + 4]
+                        )
+                    },
+                    checkedAtEpochSeconds = f[0].toLong().coerceAtLeast(0)
+                )
+            }
         }.getOrNull()
     }
 }

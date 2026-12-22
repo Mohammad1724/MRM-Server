@@ -62,7 +62,7 @@ object ServerStatsProbe {
         panel=""
         if [ -d /opt/pasarguard ] || [ -d /var/lib/pasarguard ] || [ -e /etc/systemd/system/pasarguard.service ] || has_container 'pasarguard'; then panel="PasarGuard";
         elif [ -d /opt/marzban ] || [ -d /var/lib/marzban ] || [ -e /etc/systemd/system/marzban.service ] || has_container 'marzban'; then panel="Marzban";
-        elif [ -d /usr/local/x-ui ] || [ -d /etc/x-ui ] || [ -e /etc/systemd/system/x-ui.service ] || has_container 'x-ui'; then panel="3x-ui";
+        elif [ -d /usr/local/x-ui ] || [ -d /etc/x-ui ] || [ -e /etc/systemd/system/x-ui.service ] || has_container 'x-ui'; then panel="3x-ui/TX-UI";
         elif [ -d /usr/local/s-ui ] || [ -d /etc/s-ui ] || [ -e /etc/systemd/system/s-ui.service ] || has_container 's-ui'; then panel="S-UI";
         elif [ -d /opt/hiddify-manager ] || [ -d /opt/hiddify ] || has_container 'hiddify'; then panel="Hiddify";
         elif [ -d /opt/remnawave ] || has_container 'remnawave'; then panel="Remnawave";
@@ -86,7 +86,7 @@ object ServerStatsParser {
         }
         fun long(key: String) = values[key]?.toLongOrNull()
         fun percent(key: String) = values[key]?.removeSuffix("%")?.toDoubleOrNull()
-            ?.roundToInt()?.coerceIn(0, 100)
+            ?.takeIf { it.isFinite() }?.roundToInt()?.coerceIn(0, 100)
 
         val memTotal = long("mem_total_kb")?.takeIf { it > 0 }
         val memAvailable = long("mem_available_kb")?.takeIf { it >= 0 }
@@ -97,20 +97,28 @@ object ServerStatsParser {
             (ramUsed * 100.0 / memTotal).roundToInt().coerceIn(0, 100)
         } else null
 
+        val diskTotal = long("disk_total_kb")?.takeIf { it > 0 }
+        // Used can never exceed total; a corrupt df line must not
+        // render as e.g. 900 GiB used of 80 GiB.
+        val diskUsed = long("disk_used_kb")?.takeIf { it >= 0 }
+            ?.let { used -> if (diskTotal != null) minOf(used, diskTotal) else used }
+
         return ServerStats(
             cpuPercent = percent("cpu"),
             ramPercent = ramPercent,
             ramUsedKb = ramUsed,
             ramTotalKb = memTotal,
             diskPercent = percent("disk_percent"),
-            diskUsedKb = long("disk_used_kb")?.takeIf { it >= 0 },
-            diskTotalKb = long("disk_total_kb")?.takeIf { it > 0 },
-            latencyMs = latencyMs?.takeIf { it >= 0 },
+            diskUsedKb = diskUsed,
+            diskTotalKb = diskTotal,
+            latencyMs = latencyMs?.coerceIn(0, 600_000),
             uptimeSeconds = long("uptime")?.takeIf { it >= 0 },
             osName = values["os"]?.takeIf { it.isNotBlank() },
             kernel = values["kernel"]?.takeIf { it.isNotBlank() },
-            cpuCores = values["cores"]?.toIntOrNull()?.takeIf { it > 0 },
-            loadAverage = values["load"]?.toDoubleOrNull()?.takeIf { it >= 0 },
+            cpuCores = values["cores"]?.toIntOrNull()?.takeIf { it > 0 }
+                ?.coerceAtMost(4096),
+            loadAverage = values["load"]?.toDoubleOrNull()
+                ?.takeIf { it.isFinite() && it >= 0.0 },
             panel = values["panel"]?.takeIf { it.isNotBlank() },
             panelChecked = values["panel_checked"] == "1"
         )

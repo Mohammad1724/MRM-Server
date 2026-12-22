@@ -32,7 +32,8 @@ class HealthTest {
         panelServices = listOf(ServiceState("pasarguard", "active", "پنل")),
         tunnelServices = listOf(ServiceState("mrm-tunnel-frp", "active", "تانل")),
         timeSyncActive = true,
-        swapTotalKb = 2_000_000
+        swapTotalKb = 2_000_000,
+        tunnelChecked = true
     )
 
     @Test
@@ -208,6 +209,52 @@ class HealthTest {
         assertEquals("inactive", snapshot.tunnelServices.single().state)
         assertEquals(2, snapshot.containers.size)
         assertEquals(true, snapshot.timeSyncActive)
+    }
+
+    @Test
+    fun fingerprintIncludesSubjectsAndCodecsAreTolerant() {
+        val one = HealthDiagnosis.evaluate(
+            healthy().copy(
+                panelServices = listOf(
+                    ServiceState("pasarguard", "failed", "پنل")
+                )
+            ), HealthSettings(), now
+        )
+        val two = HealthDiagnosis.evaluate(
+            healthy().copy(
+                panelServices = listOf(
+                    ServiceState("pasarguard", "failed", "پنل"),
+                    ServiceState("x-ui", "inactive", "پنل")
+                )
+            ), HealthSettings(), now
+        )
+        val fpOne = one.issues.map { it.fingerprint }.toSet()
+        // Second panel down re-notifies instead of deduping away.
+        assertTrue(HealthDiagnosis.newIssues(fpOne, two).isNotEmpty())
+        assertTrue(one.issues.single { it.id == "panel-down" }
+            .fingerprint.contains("pasarguard"))
+        // Malformed % in stored latest must not crash.
+        assertEquals(null, HealthLatestCodec.decode("100%zz|50|50"))
+        assertEquals(null, HealthLatestCodec.decode("%"))
+        // v1 latest records still decode.
+        val v1 = HealthLatestCodec.decode("$now|90|100")
+        assertEquals(90, v1?.score)
+        // Settings pad missing trailing fields.
+        val padded = HealthSettingsCodec.decode("true|60")
+        assertEquals(true, padded.enabled)
+        assertEquals(60, padded.intervalMinutes)
+        assertEquals(85, padded.cpuWarnPercent)
+        // History decode caps and bounds.
+        val many = (1..500).joinToString("\n") { "$it|50|99999|200|||BOGUS" }
+        val decoded = HealthHistoryCodec.decode(many)
+        assertEquals(HealthHistoryCodec.MAX_RECORDS, decoded.size)
+        assertTrue(decoded.all { it.issueCount <= 10_000 })
+        assertTrue(decoded.all { it.worstSeverity == "OK" })
+        // Probe counts only real MRM archives and enumerates tunnels.
+        assertTrue(HealthProbe.command.contains("mrm-backup-*.tar.gz.enc"))
+        assertTrue(HealthProbe.command.contains("wg-quick@mrmwg0"))
+        assertTrue(HealthProbe.command.contains("zerotier-one"))
+        assertTrue(HealthProbe.command.contains("tunnel_checked"))
     }
 
     @Test

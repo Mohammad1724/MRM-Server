@@ -11,9 +11,11 @@ import java.util.Base64
  * phone vault and deletes from the server.
  *
  * Binaries live in /usr/local/lib/mrm-tunnels/<id> so a tunnel core
- * never overwrites a panel-managed Xray/sing-box. Secrets travel in a
- * root-only 0600 credentials file deleted by trap; they never appear
- * in the install script or log. No install runs in tests.
+ * never overwrites a panel-managed Xray/sing-box. Secrets travel on
+ * the SSH channel's stdin (never inside the exec command, where they
+ * would show in remote ps argv) into a root-only 0600 credentials
+ * file deleted by trap; they never appear in the install script or
+ * log. No install runs in tests.
  */
 object TunnelInstall {
     fun logPath(tunnel: TunnelInfo) = "/root/.mrm/${tunnel.id}-tunnel.log"
@@ -34,22 +36,22 @@ object TunnelInstall {
         else -> "mrm-tunnel-${tunnel.id}.service"
     }
 
-    fun credentialsFile(options: TunnelOptions, serverHost: String): String = """
-        MRM_ROLE='${options.role.name}'
-        MRM_PORT='${options.port}'
-        MRM_SECONDARY_PORT='${options.secondaryPort}'
-        MRM_REMOTE_HOST='${options.remoteHost.trim()}'
-        MRM_REMOTE_PORT='${options.remotePort}'
-        MRM_LOCAL_PORT='${options.localPort}'
-        MRM_DOMAIN='${options.domain.trim()}'
-        MRM_EMAIL='${options.email.trim()}'
-        MRM_USERNAME='${options.username.trim()}'
-        MRM_SECRET='${options.secret.trim()}'
-        MRM_EXTRA='${options.extra.trim()}'
-        MRM_PATH='${options.path.trim()}'
-        MRM_EXIT_NODE='${if (options.exitNode) "1" else "0"}'
-        MRM_HOST='$serverHost'
-    """.trimIndent() + "\n"
+    fun credentialsFile(options: TunnelOptions, serverHost: String): String = listOf(
+        "MRM_ROLE=${shellQuote(options.role.name)}",
+        "MRM_PORT=${shellQuote(options.port.toString())}",
+        "MRM_SECONDARY_PORT=${shellQuote(options.secondaryPort.toString())}",
+        "MRM_REMOTE_HOST=${shellQuote(options.remoteHost.trim())}",
+        "MRM_REMOTE_PORT=${shellQuote(options.remotePort.toString())}",
+        "MRM_LOCAL_PORT=${shellQuote(options.localPort.toString())}",
+        "MRM_DOMAIN=${shellQuote(options.domain.trim())}",
+        "MRM_EMAIL=${shellQuote(options.email.trim())}",
+        "MRM_USERNAME=${shellQuote(options.username.trim())}",
+        "MRM_SECRET=${shellQuote(options.secret.trim())}",
+        "MRM_EXTRA=${shellQuote(options.extra.trim())}",
+        "MRM_PATH=${shellQuote(options.path.trim())}",
+        "MRM_EXIT_NODE=${shellQuote(if (options.exitNode) "1" else "0")}",
+        "MRM_HOST=${shellQuote(serverHost)}"
+    ).joinToString("\n") + "\n"
 
     fun installScript(tunnel: TunnelInfo): String {
         val body = when (tunnel.id) {
@@ -78,11 +80,18 @@ object TunnelInstall {
         return """
             #!/bin/bash
             umask 077
-            mkdir -p /root/.mrm
+            mkdir -p /root/.mrm && chmod 700 /root/.mrm || exit 11
             echo running > ${statusPath(tunnel)}
-            cleanup() { rm -f ${credentialsPath(tunnel)}; }
-            trap cleanup EXIT
+            WORK=${'$'}(mktemp -d /tmp/.mrm-tunnel.XXXXXX) || { echo "failed:11" > ${statusPath(tunnel)}; rm -f ${credentialsPath(tunnel)}; exit 11; }
+            finish() {
+              code=${'$'}?
+              rm -f ${credentialsPath(tunnel)}
+              rm -rf "${'$'}WORK"
+              if [ "${'$'}code" -eq 0 ]; then echo done > ${statusPath(tunnel)}; else echo "failed:${'$'}code" > ${statusPath(tunnel)}; fi
+            }
+            trap finish EXIT
             fail() { echo "failed:${'$'}1" > ${statusPath(tunnel)}; exit "${'$'}1"; }
+            $YAML_JSON_DQ_HELPERS
             BIN=${binDir(tunnel)}
             CFG=${configDir(tunnel)}
             HAND=${handoverPath(tunnel)}
@@ -148,6 +157,7 @@ object TunnelInstall {
               fi
             }
             {
+              [ -s ${credentialsPath(tunnel)} ] || fail 9
               set -a
               . ${credentialsPath(tunnel)}
               set +a
@@ -158,27 +168,29 @@ object TunnelInstall {
             ${body.prependIndent("  ")}
               unset MRM_SECRET MRM_EXTRA
               echo "[mrm] tunnel setup finished"
-              echo done > ${statusPath(tunnel)}
               exit 0
             } >> ${logPath(tunnel)} 2>&1
         """.trimIndent()
     }
 
-    fun launchCommand(
+    /** Script base64 in the command; credentials only on stdin (0600). */
+    fun launchSpec(
         tunnel: TunnelInfo,
         options: TunnelOptions,
         serverHost: String
-    ): String {
+    ): LaunchSpec {
         val script = Base64.getEncoder()
             .encodeToString(installScript(tunnel).toByteArray(Charsets.UTF_8))
-        val credentials = Base64.getEncoder()
-            .encodeToString(credentialsFile(options, serverHost).toByteArray(Charsets.UTF_8))
-        return "mkdir -p /root/.mrm" +
+        val setup = "${noSymlink("/root/.mrm")} && mkdir -p /root/.mrm && chmod 700 /root/.mrm" +
             " && printf '%s' '$script' | base64 -d > ${scriptPath(tunnel)}" +
-            " && printf '%s' '$credentials' | base64 -d > ${credentialsPath(tunnel)}" +
-            " && chmod 700 ${scriptPath(tunnel)} && chmod 600 ${credentialsPath(tunnel)}" +
+            " && ${stdinSecretFile(credentialsPath(tunnel))}" +
+            " && chmod 700 ${scriptPath(tunnel)}" +
             " && : > ${logPath(tunnel)} && chmod 600 ${logPath(tunnel)}" +
-            " && nohup bash ${scriptPath(tunnel)} >/dev/null 2>&1 & echo launched"
+            " && : > ${statusPath(tunnel)} && chmod 600 ${statusPath(tunnel)}"
+        return LaunchSpec(
+            detachedLaunch(setup, scriptPath(tunnel)),
+            credentialsFile(options, serverHost).toByteArray(Charsets.UTF_8)
+        )
     }
 
     fun pollCommand(tunnel: TunnelInfo): String =
@@ -196,14 +208,19 @@ object TunnelInstall {
 
     fun healthCommand(tunnel: TunnelInfo, options: TunnelOptions): String {
         val listen = TunnelSetup.listenPorts(tunnel, options)
-        val listenCheck = if (listen.isEmpty()) {
-            "echo 'listening=1'"
-        } else {
-            listen.joinToString("\n") { (port, proto) ->
-                val flag = if (proto == "udp") "-ulnH" else "-tlnH"
-                "if ss $flag 2>/dev/null | awk '{print ${'$'}4}' | sed 's/.*://' | grep -qx '$port'; then echo 'listening=1'; else echo 'listening=0'; fi"
+        // One key per port+protocol: a multi-port tunnel (control +
+        // public, or TCP+UDP) is only "listening" when every socket
+        // is up, never when just the last checked one is.
+        val checks = listen.flatMap { (port, proto) ->
+            val protos = if (proto == "both") listOf("tcp", "udp") else listOf(proto)
+            protos.map { p ->
+                val flag = if (p == "udp") "-ulnH" else "-tlnH"
+                "if ss $flag 2>/dev/null | awk '{print ${'$'}4}' | sed 's/.*://' | grep -qx '$port'; " +
+                    "then echo 'listening_${port}_$p=1'; else echo 'listening_${port}_$p=0'; fi"
             }
         }
+        val listenCheck = if (checks.isEmpty()) "echo 'listening=1'"
+        else checks.joinToString("\n")
         return """
             printf 'service=%s\n' "${'$'}(systemctl is-active ${unitName(tunnel)} 2>/dev/null)"
             $listenCheck
@@ -224,9 +241,14 @@ object TunnelInstall {
             if (sep > 0) values[line.substring(0, sep).trim()] =
                 line.substring(sep + 1).trim()
         }
+        val perSocket = values.filterKeys { it.startsWith("listening_") }.values
         return Health(
             serviceActive = values["service"] == "active",
-            listening = values["listening"] == "1",
+            listening = if (perSocket.isNotEmpty()) {
+                perSocket.all { it == "1" }
+            } else {
+                values["listening"] == "1"
+            },
             unit = values["unit"].orEmpty()
         )
     }
@@ -251,13 +273,13 @@ object TunnelInstall {
 
     private fun frpBody(tunnel: TunnelInfo): String = """
         [ -n "${'$'}ARCH" ] || fail 11
-        download "https://github.com/fatedier/frp/releases/download/v0.72.1/frp_0.72.1_linux_${'$'}ARCH.tar.gz" /tmp/frp.tar.gz
-        download "https://github.com/fatedier/frp/releases/download/v0.72.1/frp_sha256_checksums.txt" /tmp/frp-checksums.txt
-        (cd /tmp && grep "frp_0.72.1_linux_${'$'}ARCH.tar.gz" frp-checksums.txt | sha256sum -c -) || fail 12
-        rm -rf /tmp/frp-extract && mkdir -p /tmp/frp-extract
-        tar -xzf /tmp/frp.tar.gz -C /tmp/frp-extract --strip-components=1 || fail 12
+        download "https://github.com/fatedier/frp/releases/download/v0.72.1/frp_0.72.1_linux_${'$'}ARCH.tar.gz" ${'$'}WORK/frp.tar.gz
+        download "https://github.com/fatedier/frp/releases/download/v0.72.1/frp_sha256_checksums.txt" ${'$'}WORK/frp-checksums.txt
+        (cd "${'$'}WORK" && grep "frp_0.72.1_linux_${'$'}ARCH.tar.gz" frp-checksums.txt | sed 's| .*|  frp.tar.gz|' | sha256sum -c -) || fail 12
+        rm -rf ${'$'}WORK/frp-extract && mkdir -p ${'$'}WORK/frp-extract
+        tar -xzf ${'$'}WORK/frp.tar.gz -C ${'$'}WORK/frp-extract --strip-components=1 || fail 12
         if [ "${'$'}MRM_ROLE" = "SERVER" ]; then
-          sudo install -m 0755 /tmp/frp-extract/frps "${'$'}BIN/frps" || fail 12
+          sudo install -m 0755 ${'$'}WORK/frp-extract/frps "${'$'}BIN/frps" || fail 12
           backup_file "${'$'}CFG/frps.toml"
           sudo tee "${'$'}CFG/frps.toml" >/dev/null <<EOF
         bindPort = ${'$'}MRM_PORT
@@ -286,7 +308,7 @@ object TunnelInstall {
         remotePort = ${'$'}MRM_SECONDARY_PORT
         EOF
         else
-          sudo install -m 0755 /tmp/frp-extract/frpc "${'$'}BIN/frpc" || fail 12
+          sudo install -m 0755 ${'$'}WORK/frp-extract/frpc "${'$'}BIN/frpc" || fail 12
           backup_file "${'$'}CFG/frpc.toml"
           sudo tee "${'$'}CFG/frpc.toml" >/dev/null <<EOF
         serverAddr = "${'$'}MRM_REMOTE_HOST"
@@ -312,12 +334,12 @@ object TunnelInstall {
 
     private fun backpackBody(tunnel: TunnelInfo): String = """
         [ -n "${'$'}ARCH" ] || fail 11
-        download "https://github.com/AminMGMT/BackPack/releases/download/v2.1.0/backpack_linux_${'$'}ARCH.tar.gz" /tmp/backpack.tar.gz
-        download "https://github.com/AminMGMT/BackPack/releases/download/v2.1.0/SHA256SUMS" /tmp/backpack-sums.txt
-        (cd /tmp && grep -E "backpack_linux_${'$'}ARCH.tar.gz" backpack-sums.txt | sed 's| .*|  backpack.tar.gz|' | sha256sum -c -) || fail 12
-        rm -rf /tmp/backpack-extract && mkdir -p /tmp/backpack-extract
-        tar -xzf /tmp/backpack.tar.gz -C /tmp/backpack-extract || fail 12
-        bp_bin=${'$'}(find /tmp/backpack-extract -maxdepth 2 -name backpack -type f | head -n 1)
+        download "https://github.com/AminMGMT/BackPack/releases/download/v2.1.0/backpack_linux_${'$'}ARCH.tar.gz" ${'$'}WORK/backpack.tar.gz
+        download "https://github.com/AminMGMT/BackPack/releases/download/v2.1.0/SHA256SUMS" ${'$'}WORK/backpack-sums.txt
+        (cd "${'$'}WORK" && grep -E "backpack_linux_${'$'}ARCH.tar.gz" backpack-sums.txt | sed 's| .*|  backpack.tar.gz|' | sha256sum -c -) || fail 12
+        rm -rf ${'$'}WORK/backpack-extract && mkdir -p ${'$'}WORK/backpack-extract
+        tar -xzf ${'$'}WORK/backpack.tar.gz -C ${'$'}WORK/backpack-extract || fail 12
+        bp_bin=${'$'}(find ${'$'}WORK/backpack-extract -maxdepth 2 -name backpack -type f | head -n 1)
         [ -n "${'$'}bp_bin" ] || fail 12
         sudo install -m 0755 "${'$'}bp_bin" "${'$'}BIN/backpack" || fail 12
         backup_file "${'$'}CFG/config.toml"
@@ -372,8 +394,8 @@ object TunnelInstall {
 
     private fun karizBody(tunnel: TunnelInfo): String = """
         [ -n "${'$'}ARCH" ] || fail 11
-        download "https://raw.githubusercontent.com/Erfan-XRay/Kariz/v2.9.1/scripts/kariz.sh" /tmp/kariz.sh
-        sudo bash /tmp/kariz.sh install --version v2.9.1 || fail 12
+        download "https://raw.githubusercontent.com/Erfan-XRay/Kariz/v2.9.1/scripts/kariz.sh" ${'$'}WORK/kariz.sh
+        sudo bash ${'$'}WORK/kariz.sh install --version v2.9.1 || fail 12
         [ -x /usr/local/bin/kariz ] || fail 12
         backup_file "${'$'}CFG/config.toml"
         if [ "${'$'}MRM_ROLE" = "SERVER" ]; then
@@ -430,10 +452,10 @@ object TunnelInstall {
 
     private fun backhaulBody(tunnel: TunnelInfo): String = """
         [ -n "${'$'}ARCH" ] || fail 11
-        download "https://github.com/Musixal/Backhaul/releases/download/v0.7.2/backhaul_linux_${'$'}ARCH.tar.gz" /tmp/backhaul.tar.gz
-        rm -rf /tmp/backhaul-extract && mkdir -p /tmp/backhaul-extract
-        tar -xzf /tmp/backhaul.tar.gz -C /tmp/backhaul-extract || fail 12
-        sudo install -m 0755 /tmp/backhaul-extract/backhaul "${'$'}BIN/backhaul" || fail 12
+        download "https://github.com/Musixal/Backhaul/releases/download/v0.7.2/backhaul_linux_${'$'}ARCH.tar.gz" ${'$'}WORK/backhaul.tar.gz
+        rm -rf ${'$'}WORK/backhaul-extract && mkdir -p ${'$'}WORK/backhaul-extract
+        tar -xzf ${'$'}WORK/backhaul.tar.gz -C ${'$'}WORK/backhaul-extract || fail 12
+        sudo install -m 0755 ${'$'}WORK/backhaul-extract/backhaul "${'$'}BIN/backhaul" || fail 12
         backup_file "${'$'}CFG/config.toml"
         if [ "${'$'}MRM_ROLE" = "SERVER" ]; then
           sudo tee "${'$'}CFG/config.toml" >/dev/null <<EOF
@@ -484,13 +506,13 @@ object TunnelInstall {
         [ -n "${'$'}ARCH" ] || fail 11
         ensure_pkg unzip unzip
         if [ "${'$'}ARCH" = "amd64" ]; then
-          github_asset rathole-org/rathole v0.5.0 'x86_64-unknown-linux-gnu\.zip' /tmp/rathole.zip
+          github_asset rathole-org/rathole v0.5.0 'x86_64-unknown-linux-gnu\.zip' ${'$'}WORK/rathole.zip
         else
-          github_asset rathole-org/rathole v0.5.0 'aarch64.*linux.*\.zip' /tmp/rathole.zip
+          github_asset rathole-org/rathole v0.5.0 'aarch64.*linux.*\.zip' ${'$'}WORK/rathole.zip
         fi
-        rm -rf /tmp/rathole-extract && mkdir -p /tmp/rathole-extract
-        unzip -o -q /tmp/rathole.zip -d /tmp/rathole-extract || fail 12
-        sudo install -m 0755 /tmp/rathole-extract/rathole "${'$'}BIN/rathole" || fail 12
+        rm -rf ${'$'}WORK/rathole-extract && mkdir -p ${'$'}WORK/rathole-extract
+        unzip -o -q ${'$'}WORK/rathole.zip -d ${'$'}WORK/rathole-extract || fail 12
+        sudo install -m 0755 ${'$'}WORK/rathole-extract/rathole "${'$'}BIN/rathole" || fail 12
         backup_file "${'$'}CFG/config.toml"
         if [ "${'$'}MRM_ROLE" = "SERVER" ]; then
           keys=${'$'}("${'$'}BIN/rathole" --genkey 2>/dev/null) || fail 13
@@ -544,10 +566,10 @@ object TunnelInstall {
 
     private fun gostBody(tunnel: TunnelInfo): String = """
         [ -n "${'$'}ARCH" ] || fail 11
-        download "https://github.com/go-gost/gost/releases/download/v3.3.3/gost_3.3.3_linux_${'$'}ARCH.tar.gz" /tmp/gost.tar.gz
-        rm -rf /tmp/gost-extract && mkdir -p /tmp/gost-extract
-        tar -xzf /tmp/gost.tar.gz -C /tmp/gost-extract || fail 12
-        sudo install -m 0755 /tmp/gost-extract/gost "${'$'}BIN/gost" || fail 12
+        download "https://github.com/go-gost/gost/releases/download/v3.3.3/gost_3.3.3_linux_${'$'}ARCH.tar.gz" ${'$'}WORK/gost.tar.gz
+        rm -rf ${'$'}WORK/gost-extract && mkdir -p ${'$'}WORK/gost-extract
+        tar -xzf ${'$'}WORK/gost.tar.gz -C ${'$'}WORK/gost-extract || fail 12
+        sudo install -m 0755 ${'$'}WORK/gost-extract/gost "${'$'}BIN/gost" || fail 12
         backup_file "${'$'}CFG/gost.yml"
         case "${'$'}MRM_ROLE" in
           FORWARD)
@@ -560,7 +582,7 @@ object TunnelInstall {
           forwarder:
             nodes:
             - name: target-0
-              addr: ${'$'}MRM_REMOTE_HOST:${'$'}MRM_REMOTE_PORT
+              addr: ${'$'}(yaml_dq "${'$'}MRM_REMOTE_HOST:${'$'}MRM_REMOTE_PORT")
         - name: relay-udp
           addr: ":${'$'}MRM_PORT"
           handler: { type: udp }
@@ -568,7 +590,7 @@ object TunnelInstall {
           forwarder:
             nodes:
             - name: target-0
-              addr: ${'$'}MRM_REMOTE_HOST:${'$'}MRM_REMOTE_PORT
+              addr: ${'$'}(yaml_dq "${'$'}MRM_REMOTE_HOST:${'$'}MRM_REMOTE_PORT")
         EOF
             open_firewall "${'$'}MRM_PORT" tcp
             open_firewall "${'$'}MRM_PORT" udp
@@ -582,8 +604,8 @@ object TunnelInstall {
           handler:
             type: socks5
             auth:
-              username: ${'$'}MRM_USERNAME
-              password: ${'$'}MRM_SECRET
+              username: ${'$'}(yaml_dq "${'$'}MRM_USERNAME")
+              password: ${'$'}(yaml_dq "${'$'}MRM_SECRET")
           listener: { type: tcp }
         EOF
             open_firewall "${'$'}MRM_PORT" tcp
@@ -597,8 +619,8 @@ object TunnelInstall {
           handler:
             type: relay
             auth:
-              username: ${'$'}MRM_USERNAME
-              password: ${'$'}MRM_SECRET
+              username: ${'$'}(yaml_dq "${'$'}MRM_USERNAME")
+              password: ${'$'}(yaml_dq "${'$'}MRM_SECRET")
           listener: { type: tcp }
         EOF
             open_firewall "${'$'}MRM_PORT" tcp
@@ -625,12 +647,12 @@ object TunnelInstall {
           - name: hop-0
             nodes:
             - name: exit-0
-              addr: ${'$'}MRM_REMOTE_HOST:${'$'}MRM_REMOTE_PORT
+              addr: ${'$'}(yaml_dq "${'$'}MRM_REMOTE_HOST:${'$'}MRM_REMOTE_PORT")
               connector:
                 type: relay
                 auth:
-                  username: ${'$'}MRM_USERNAME
-                  password: ${'$'}MRM_SECRET
+                  username: ${'$'}(yaml_dq "${'$'}MRM_USERNAME")
+                  password: ${'$'}(yaml_dq "${'$'}MRM_SECRET")
               dialer: { type: tcp }
         EOF
             open_firewall "${'$'}MRM_PORT" tcp
@@ -644,9 +666,9 @@ object TunnelInstall {
 
     private fun chiselBody(tunnel: TunnelInfo): String = """
         [ -n "${'$'}ARCH" ] || fail 11
-        download "https://github.com/jpillora/chisel/releases/download/v1.13.1/chisel_1.13.1_linux_${'$'}ARCH.gz" /tmp/chisel.gz
-        gunzip -c /tmp/chisel.gz > /tmp/chisel-bin || fail 12
-        sudo install -m 0755 /tmp/chisel-bin "${'$'}BIN/chisel" || fail 12
+        download "https://github.com/jpillora/chisel/releases/download/v1.13.1/chisel_1.13.1_linux_${'$'}ARCH.gz" ${'$'}WORK/chisel.gz
+        gunzip -c ${'$'}WORK/chisel.gz > ${'$'}WORK/chisel-bin || fail 12
+        sudo install -m 0755 ${'$'}WORK/chisel-bin "${'$'}BIN/chisel" || fail 12
         printf 'AUTH=%s:%s\n' "${'$'}MRM_USERNAME" "${'$'}MRM_SECRET" | sudo tee "${'$'}CFG/env" >/dev/null
         sudo chmod 600 "${'$'}CFG/env"
         if [ "${'$'}MRM_ROLE" = "SERVER" ]; then
@@ -681,10 +703,10 @@ object TunnelInstall {
 
     private fun wstunnelBody(tunnel: TunnelInfo): String = """
         [ -n "${'$'}ARCH" ] || fail 11
-        download "https://github.com/erebe/wstunnel/releases/download/v11.1.0/wstunnel_11.1.0_linux_${'$'}ARCH.tar.gz" /tmp/wstunnel.tar.gz
-        rm -rf /tmp/wstunnel-extract && mkdir -p /tmp/wstunnel-extract
-        tar -xzf /tmp/wstunnel.tar.gz -C /tmp/wstunnel-extract || fail 12
-        sudo install -m 0755 /tmp/wstunnel-extract/wstunnel "${'$'}BIN/wstunnel" || fail 12
+        download "https://github.com/erebe/wstunnel/releases/download/v11.1.0/wstunnel_11.1.0_linux_${'$'}ARCH.tar.gz" ${'$'}WORK/wstunnel.tar.gz
+        rm -rf ${'$'}WORK/wstunnel-extract && mkdir -p ${'$'}WORK/wstunnel-extract
+        tar -xzf ${'$'}WORK/wstunnel.tar.gz -C ${'$'}WORK/wstunnel-extract || fail 12
+        sudo install -m 0755 ${'$'}WORK/wstunnel-extract/wstunnel "${'$'}BIN/wstunnel" || fail 12
         if [ "${'$'}MRM_ROLE" = "SERVER" ]; then
           printf 'WSTUNNEL_RESTRICT_HTTP_UPGRADE_PATH_PREFIX=%s\n' "${'$'}MRM_SECRET" | sudo tee "${'$'}CFG/env" >/dev/null
           sudo chmod 600 "${'$'}CFG/env"
@@ -708,13 +730,13 @@ object TunnelInstall {
     private fun boreBody(tunnel: TunnelInfo): String = """
         [ -n "${'$'}ARCH" ] || fail 11
         if [ "${'$'}ARCH" = "amd64" ]; then
-          github_asset ekzhang/bore v0.6.0 'x86_64-unknown-linux-musl\.tar\.gz' /tmp/bore.tar.gz
+          github_asset ekzhang/bore v0.6.0 'x86_64-unknown-linux-musl\.tar\.gz' ${'$'}WORK/bore.tar.gz
         else
-          github_asset ekzhang/bore v0.6.0 'aarch64-unknown-linux-musl\.tar\.gz' /tmp/bore.tar.gz
+          github_asset ekzhang/bore v0.6.0 'aarch64-unknown-linux-musl\.tar\.gz' ${'$'}WORK/bore.tar.gz
         fi
-        rm -rf /tmp/bore-extract && mkdir -p /tmp/bore-extract
-        tar -xzf /tmp/bore.tar.gz -C /tmp/bore-extract || fail 12
-        sudo install -m 0755 /tmp/bore-extract/bore "${'$'}BIN/bore" || fail 12
+        rm -rf ${'$'}WORK/bore-extract && mkdir -p ${'$'}WORK/bore-extract
+        tar -xzf ${'$'}WORK/bore.tar.gz -C ${'$'}WORK/bore-extract || fail 12
+        sudo install -m 0755 ${'$'}WORK/bore-extract/bore "${'$'}BIN/bore" || fail 12
         printf 'BORE_SECRET=%s\n' "${'$'}MRM_SECRET" | sudo tee "${'$'}CFG/env" >/dev/null
         sudo chmod 600 "${'$'}CFG/env"
         if [ "${'$'}MRM_ROLE" = "SERVER" ]; then
@@ -756,21 +778,40 @@ object TunnelInstall {
               fail 14
             fi
         """.trimIndent()
+        // Obfuscation parameters are randomised per install (same
+        // values in server config and client handover) so every MRM
+        // AmneziaWG server does not share one DPI fingerprint. H
+        // ranges sit in disjoint bands so they can never overlap.
+        val obfuscationSetup = if (amnezia) """
+            rand_range() { r=${'$'}(od -An -N4 -tu4 /dev/urandom | tr -d ' '); echo ${'$'}((${'$'}1 + r % (${'$'}2 - ${'$'}1 + 1))); }
+            awg_jc=${'$'}(rand_range 4 10)
+            awg_jmin=${'$'}(rand_range 40 70)
+            awg_jmax=${'$'}((${'$'}awg_jmin + 30 + ${'$'}(rand_range 0 20)))
+            awg_s1=${'$'}(rand_range 30 80)
+            awg_s2=${'$'}(rand_range 60 120)
+            awg_s3=${'$'}(rand_range 15 45)
+            awg_s4=${'$'}(rand_range 8 25)
+            awg_h1=${'$'}(rand_range 100000000 400000000)
+            awg_h2=${'$'}(rand_range 500000000 800000000)
+            awg_h3=${'$'}(rand_range 900000000 1200000000)
+            awg_h4=${'$'}(rand_range 1300000000 1600000000)
+        """.trimIndent() else ""
         val obfuscation = if (amnezia) """
-            Jc = 6
-            Jmin = 40
-            Jmax = 90
-            S1 = 52
-            S2 = 93
-            S3 = 28
-            S4 = 12
-            H1 = 1123456789-1123456899
-            H2 = 1987654321-1987654399
-            H3 = 1456789012-1456789099
-            H4 = 1765432109-1765432199
+            Jc = ${'$'}awg_jc
+            Jmin = ${'$'}awg_jmin
+            Jmax = ${'$'}awg_jmax
+            S1 = ${'$'}awg_s1
+            S2 = ${'$'}awg_s2
+            S3 = ${'$'}awg_s3
+            S4 = ${'$'}awg_s4
+            H1 = ${'$'}awg_h1-${'$'}((${'$'}awg_h1 + 100))
+            H2 = ${'$'}awg_h2-${'$'}((${'$'}awg_h2 + 100))
+            H3 = ${'$'}awg_h3-${'$'}((${'$'}awg_h3 + 100))
+            H4 = ${'$'}awg_h4-${'$'}((${'$'}awg_h4 + 100))
         """.trimIndent() else ""
         return """
             $install
+            $obfuscationSetup
             ensure_pkg iptables iptables
             sudo mkdir -p $confDir
             sudo chmod 700 $confDir
@@ -822,8 +863,8 @@ object TunnelInstall {
     }
 
     private fun hysteriaBody(tunnel: TunnelInfo): String = """
-        download "https://get.hy2.sh/" /tmp/hy2-install.sh
-        sudo bash /tmp/hy2-install.sh --version v2.14.1 || fail 12
+        download "https://get.hy2.sh/" ${'$'}WORK/hy2-install.sh
+        sudo bash ${'$'}WORK/hy2-install.sh --version v2.14.1 || fail 12
         [ -x /usr/local/bin/hysteria ] || fail 12
         sudo mkdir -p /etc/hysteria
         backup_file /etc/hysteria/config.yaml
@@ -832,12 +873,12 @@ object TunnelInstall {
         listen: :${'$'}MRM_PORT
         acme:
           domains:
-            - ${'$'}MRM_DOMAIN
-          email: ${'$'}MRM_EMAIL
+            - ${'$'}(yaml_dq "${'$'}MRM_DOMAIN")
+          email: ${'$'}(yaml_dq "${'$'}MRM_EMAIL")
           type: http
         auth:
           type: password
-          password: ${'$'}MRM_SECRET
+          password: ${'$'}(yaml_dq "${'$'}MRM_SECRET")
         masquerade:
           type: proxy
           proxy:
@@ -859,7 +900,7 @@ object TunnelInstall {
           key: ${'$'}CFG/key.pem
         auth:
           type: password
-          password: ${'$'}MRM_SECRET
+          password: ${'$'}(yaml_dq "${'$'}MRM_SECRET")
         masquerade:
           type: proxy
           proxy:
@@ -876,10 +917,10 @@ object TunnelInstall {
 
     private fun singBoxBinary(tunnel: TunnelInfo): String = """
         [ -n "${'$'}ARCH" ] || fail 11
-        download "https://github.com/SagerNet/sing-box/releases/download/v1.14.10/sing-box-1.14.10-linux-${'$'}ARCH.tar.gz" /tmp/sing-box.tar.gz
-        rm -rf /tmp/sing-box-extract && mkdir -p /tmp/sing-box-extract
-        tar -xzf /tmp/sing-box.tar.gz -C /tmp/sing-box-extract --strip-components=1 || fail 12
-        sudo install -m 0755 /tmp/sing-box-extract/sing-box "${'$'}BIN/sing-box" || fail 12
+        download "https://github.com/SagerNet/sing-box/releases/download/v1.14.10/sing-box-1.14.10-linux-${'$'}ARCH.tar.gz" ${'$'}WORK/sing-box.tar.gz
+        rm -rf ${'$'}WORK/sing-box-extract && mkdir -p ${'$'}WORK/sing-box-extract
+        tar -xzf ${'$'}WORK/sing-box.tar.gz -C ${'$'}WORK/sing-box-extract --strip-components=1 || fail 12
+        sudo install -m 0755 ${'$'}WORK/sing-box-extract/sing-box "${'$'}BIN/sing-box" || fail 12
     """.trimIndent()
 
     private fun tuicBody(tunnel: TunnelInfo): String = """
@@ -899,11 +940,11 @@ object TunnelInstall {
               "tag": "tuic-in",
               "listen": "::",
               "listen_port": ${'$'}MRM_PORT,
-              "users": [{ "uuid": "${'$'}MRM_EXTRA", "password": "${'$'}MRM_SECRET" }],
+              "users": [{ "uuid": ${'$'}(json_dq "${'$'}MRM_EXTRA"), "password": ${'$'}(json_dq "${'$'}MRM_SECRET") }],
               "congestion_control": "bbr",
               "tls": {
                 "enabled": true,
-                "server_name": "${'$'}sni",
+                "server_name": ${'$'}(json_dq "${'$'}sni"),
                 "alpn": ["h3"],
                 "certificate_path": "${'$'}CFG/cert.pem",
                 "key_path": "${'$'}CFG/key.pem"
@@ -922,12 +963,12 @@ object TunnelInstall {
         {
           "type": "tuic",
           "tag": "tuic-out",
-          "server": "${'$'}MRM_HOST",
+          "server": ${'$'}(json_dq "${'$'}MRM_HOST"),
           "server_port": ${'$'}MRM_PORT,
-          "uuid": "${'$'}MRM_EXTRA",
-          "password": "${'$'}MRM_SECRET",
+          "uuid": ${'$'}(json_dq "${'$'}MRM_EXTRA"),
+          "password": ${'$'}(json_dq "${'$'}MRM_SECRET"),
           "congestion_control": "bbr",
-          "tls": { "enabled": true, "server_name": "${'$'}sni", "alpn": ["h3"], "insecure": true }
+          "tls": { "enabled": true, "server_name": ${'$'}(json_dq "${'$'}sni"), "alpn": ["h3"], "insecure": true }
         }
         EOF
         finish_service
@@ -937,12 +978,12 @@ object TunnelInstall {
         [ -n "${'$'}ARCH" ] || fail 11
         ensure_pkg unzip unzip
         if [ "${'$'}ARCH" = "amd64" ]; then asset=Xray-linux-64.zip; else asset=Xray-linux-arm64-v8a.zip; fi
-        download "https://github.com/XTLS/Xray-core/releases/download/v26.11.9/${'$'}asset" /tmp/xray.zip
-        rm -rf /tmp/xray-extract && mkdir -p /tmp/xray-extract
-        unzip -o -q /tmp/xray.zip -d /tmp/xray-extract || fail 12
-        sudo install -m 0755 /tmp/xray-extract/xray "${'$'}BIN/xray" || fail 12
+        download "https://github.com/XTLS/Xray-core/releases/download/v26.11.9/${'$'}asset" ${'$'}WORK/xray.zip
+        rm -rf ${'$'}WORK/xray-extract && mkdir -p ${'$'}WORK/xray-extract
+        unzip -o -q ${'$'}WORK/xray.zip -d ${'$'}WORK/xray-extract || fail 12
+        sudo install -m 0755 ${'$'}WORK/xray-extract/xray "${'$'}BIN/xray" || fail 12
         for f in geoip.dat geosite.dat; do
-          if [ -f "/tmp/xray-extract/${'$'}f" ]; then sudo install -m 0644 "/tmp/xray-extract/${'$'}f" "${'$'}BIN/${'$'}f"; fi
+          if [ -f "${'$'}WORK/xray-extract/${'$'}f" ]; then sudo install -m 0644 "${'$'}WORK/xray-extract/${'$'}f" "${'$'}BIN/${'$'}f"; fi
         done
         keys=${'$'}("${'$'}BIN/xray" x25519 2>/dev/null) || fail 13
         priv=${'$'}(printf '%s\n' "${'$'}keys" | grep -i 'private' | awk '{print ${'$'}NF}')
@@ -963,19 +1004,19 @@ object TunnelInstall {
               "tag": "exit",
               "settings": {
                 "vnext": [{
-                  "address": "${'$'}MRM_REMOTE_HOST",
+                  "address": ${'$'}(json_dq "${'$'}MRM_REMOTE_HOST"),
                   "port": ${'$'}MRM_REMOTE_PORT,
-                  "users": [{ "id": "${'$'}MRM_EXTRA", "encryption": "none", "flow": "xtls-rprx-vision" }]
+                  "users": [{ "id": ${'$'}(json_dq "${'$'}MRM_EXTRA"), "encryption": "none", "flow": "xtls-rprx-vision" }]
                 }]
               },
               "streamSettings": {
                 "network": "tcp",
                 "security": "reality",
                 "realitySettings": {
-                  "serverName": "${'$'}MRM_DOMAIN",
+                  "serverName": ${'$'}(json_dq "${'$'}MRM_DOMAIN"),
                   "fingerprint": "chrome",
-                  "publicKey": "${'$'}MRM_SECRET",
-                  "shortId": "${'$'}MRM_PATH"
+                  "publicKey": ${'$'}(json_dq "${'$'}MRM_SECRET"),
+                  "shortId": ${'$'}(json_dq "${'$'}MRM_PATH")
                 }
               }
             },
@@ -994,7 +1035,7 @@ object TunnelInstall {
               "port": ${'$'}MRM_PORT,
               "protocol": "vless",
               "settings": {
-                "clients": [{ "id": "${'$'}entry_uuid", "flow": "xtls-rprx-vision" }],
+                "clients": [{ "id": ${'$'}(json_dq "${'$'}entry_uuid"), "flow": "xtls-rprx-vision" }],
                 "decryption": "none"
               },
               "streamSettings": {
@@ -1002,11 +1043,11 @@ object TunnelInstall {
                 "security": "reality",
                 "realitySettings": {
                   "show": false,
-                  "dest": "${'$'}MRM_DOMAIN:443",
+                  "dest": ${'$'}(json_dq "${'$'}MRM_DOMAIN:443"),
                   "xver": 0,
-                  "serverNames": ["${'$'}MRM_DOMAIN"],
-                  "privateKey": "${'$'}priv",
-                  "shortIds": ["${'$'}entry_sid"]
+                  "serverNames": [${'$'}(json_dq "${'$'}MRM_DOMAIN")],
+                  "privateKey": ${'$'}(json_dq "${'$'}priv"),
+                  "shortIds": [${'$'}(json_dq "${'$'}entry_sid")]
                 }
               },
               "sniffing": { "enabled": true, "destOverride": ["http", "tls", "quic"] }
@@ -1043,18 +1084,18 @@ object TunnelInstall {
             {
               "type": "vless",
               "tag": "exit",
-              "server": "${'$'}MRM_REMOTE_HOST",
+              "server": ${'$'}(json_dq "${'$'}MRM_REMOTE_HOST"),
               "server_port": ${'$'}MRM_REMOTE_PORT,
-              "uuid": "${'$'}MRM_EXTRA",
+              "uuid": ${'$'}(json_dq "${'$'}MRM_EXTRA"),
               "flow": "xtls-rprx-vision",
               "tls": {
                 "enabled": true,
-                "server_name": "${'$'}MRM_DOMAIN",
+                "server_name": ${'$'}(json_dq "${'$'}MRM_DOMAIN"),
                 "utls": { "enabled": true, "fingerprint": "chrome" },
                 "reality": {
                   "enabled": true,
-                  "public_key": "${'$'}MRM_SECRET",
-                  "short_id": "${'$'}MRM_PATH"
+                  "public_key": ${'$'}(json_dq "${'$'}MRM_SECRET"),
+                  "short_id": ${'$'}(json_dq "${'$'}MRM_PATH")
                 }
               }
             },
@@ -1073,10 +1114,10 @@ object TunnelInstall {
               "tag": "vless-in",
               "listen": "::",
               "listen_port": ${'$'}MRM_PORT,
-              "users": [{ "uuid": "${'$'}entry_uuid", "flow": "xtls-rprx-vision" }],
+              "users": [{ "uuid": ${'$'}(json_dq "${'$'}entry_uuid"), "flow": "xtls-rprx-vision" }],
               "tls": {
                 "enabled": true,
-                "server_name": "${'$'}MRM_DOMAIN",
+                "server_name": ${'$'}(json_dq "${'$'}MRM_DOMAIN"),
                 "reality": {
                   "enabled": true,
                   "handshake": { "server": "${'$'}MRM_DOMAIN", "server_port": 443 },
@@ -1101,13 +1142,13 @@ object TunnelInstall {
         [ -n "${'$'}ARCH" ] || fail 11
         ensure_pkg xz xz-utils
         if [ "${'$'}ARCH" = "amd64" ]; then
-          github_asset shadowsocks/shadowsocks-rust v1.25.0 'x86_64-unknown-linux-gnu\.tar\.xz' /tmp/ss.tar.xz
+          github_asset shadowsocks/shadowsocks-rust v1.25.0 'x86_64-unknown-linux-gnu\.tar\.xz' ${'$'}WORK/ss.tar.xz
         else
-          github_asset shadowsocks/shadowsocks-rust v1.25.0 'aarch64-unknown-linux-gnu\.tar\.xz' /tmp/ss.tar.xz
+          github_asset shadowsocks/shadowsocks-rust v1.25.0 'aarch64-unknown-linux-gnu\.tar\.xz' ${'$'}WORK/ss.tar.xz
         fi
-        rm -rf /tmp/ss-extract && mkdir -p /tmp/ss-extract
-        tar -xJf /tmp/ss.tar.xz -C /tmp/ss-extract || fail 12
-        sudo install -m 0755 /tmp/ss-extract/ssserver "${'$'}BIN/ssserver" || fail 12
+        rm -rf ${'$'}WORK/ss-extract && mkdir -p ${'$'}WORK/ss-extract
+        tar -xJf ${'$'}WORK/ss.tar.xz -C ${'$'}WORK/ss-extract || fail 12
+        sudo install -m 0755 ${'$'}WORK/ss-extract/ssserver "${'$'}BIN/ssserver" || fail 12
         ensure_pkg openssl openssl
         password=${'$'}(openssl rand -base64 32) || fail 13
         backup_file "${'$'}CFG/config.json"
@@ -1115,7 +1156,7 @@ object TunnelInstall {
         {
           "server": "0.0.0.0",
           "server_port": ${'$'}MRM_PORT,
-          "password": "${'$'}password",
+          "password": ${'$'}(json_dq "${'$'}password"),
           "method": "2022-blake3-aes-256-gcm",
           "mode": "tcp_and_udp",
           "timeout": 300
@@ -1129,9 +1170,9 @@ object TunnelInstall {
         cat > "${'$'}HAND" <<EOF
         ss://2022-blake3-aes-256-gcm:${'$'}encoded@${'$'}MRM_HOST}:${'$'}MRM_PORT#MRM-Shadowsocks
         {
-          "server": "${'$'}MRM_HOST",
+          "server": ${'$'}(json_dq "${'$'}MRM_HOST"),
           "server_port": ${'$'}MRM_PORT,
-          "password": "${'$'}password",
+          "password": ${'$'}(json_dq "${'$'}password"),
           "method": "2022-blake3-aes-256-gcm",
           "mode": "tcp_and_udp"
         }
@@ -1141,8 +1182,8 @@ object TunnelInstall {
 
     private fun cloudflareBody(tunnel: TunnelInfo): String = """
         [ -n "${'$'}ARCH" ] || fail 11
-        download "https://github.com/cloudflare/cloudflared/releases/download/2026.12.2/cloudflared-linux-${'$'}ARCH" /tmp/cloudflared-bin
-        sudo install -m 0755 /tmp/cloudflared-bin "${'$'}BIN/cloudflared" || fail 12
+        download "https://github.com/cloudflare/cloudflared/releases/download/2026.12.2/cloudflared-linux-${'$'}ARCH" ${'$'}WORK/cloudflared-bin
+        sudo install -m 0755 ${'$'}WORK/cloudflared-bin "${'$'}BIN/cloudflared" || fail 12
         sudo "${'$'}BIN/cloudflared" service uninstall >/dev/null 2>&1 || true
         sudo "${'$'}BIN/cloudflared" service install "${'$'}MRM_SECRET" >/dev/null 2>&1 || fail 13
         cat > "${'$'}HAND" <<EOF
@@ -1154,8 +1195,8 @@ object TunnelInstall {
     """.trimIndent()
 
     private fun tailscaleBody(tunnel: TunnelInfo): String = """
-        download "https://tailscale.com/install.sh" /tmp/tailscale-install.sh
-        sudo sh /tmp/tailscale-install.sh || fail 12
+        download "https://tailscale.com/install.sh" ${'$'}WORK/tailscale-install.sh
+        sudo sh ${'$'}WORK/tailscale-install.sh || fail 12
         command -v tailscale >/dev/null 2>&1 || fail 12
         if [ "${'$'}MRM_EXIT_NODE" = "1" ]; then
           printf 'net.ipv4.ip_forward=1\nnet.ipv6.conf.all.forwarding=1\n' | sudo tee /etc/sysctl.d/99-mrm-tunnel.conf >/dev/null
@@ -1175,8 +1216,8 @@ object TunnelInstall {
     """.trimIndent()
 
     private fun zerotierBody(tunnel: TunnelInfo): String = """
-        download "https://install.zerotier.com" /tmp/zerotier-install.sh
-        sudo bash /tmp/zerotier-install.sh || fail 12
+        download "https://install.zerotier.com" ${'$'}WORK/zerotier-install.sh
+        sudo bash ${'$'}WORK/zerotier-install.sh || fail 12
         command -v zerotier-cli >/dev/null 2>&1 || fail 12
         finish_service
         sudo zerotier-cli join "${'$'}MRM_EXTRA" || fail 13
@@ -1201,11 +1242,11 @@ object TunnelInstall {
 
     private fun nebulaBody(tunnel: TunnelInfo): String = """
         [ -n "${'$'}ARCH" ] || fail 11
-        download "https://github.com/slackhq/nebula/releases/download/v1.12.0/nebula-linux-${'$'}ARCH.tar.gz" /tmp/nebula.tar.gz
-        rm -rf /tmp/nebula-extract && mkdir -p /tmp/nebula-extract
-        tar -xzf /tmp/nebula.tar.gz -C /tmp/nebula-extract || fail 12
-        sudo install -m 0755 /tmp/nebula-extract/nebula "${'$'}BIN/nebula" || fail 12
-        sudo install -m 0755 /tmp/nebula-extract/nebula-cert "${'$'}BIN/nebula-cert" || fail 12
+        download "https://github.com/slackhq/nebula/releases/download/v1.12.0/nebula-linux-${'$'}ARCH.tar.gz" ${'$'}WORK/nebula.tar.gz
+        rm -rf ${'$'}WORK/nebula-extract && mkdir -p ${'$'}WORK/nebula-extract
+        tar -xzf ${'$'}WORK/nebula.tar.gz -C ${'$'}WORK/nebula-extract || fail 12
+        sudo install -m 0755 ${'$'}WORK/nebula-extract/nebula "${'$'}BIN/nebula" || fail 12
+        sudo install -m 0755 ${'$'}WORK/nebula-extract/nebula-cert "${'$'}BIN/nebula-cert" || fail 12
         cd "${'$'}CFG" || fail 13
         if [ ! -f ca.crt ]; then
           sudo "${'$'}BIN/nebula-cert" ca -name "MRM Nebula" -out-crt ca.crt -out-key ca.key || fail 13
@@ -1221,7 +1262,7 @@ object TunnelInstall {
           cert: ${'$'}CFG/lighthouse.crt
           key: ${'$'}CFG/lighthouse.key
         static_host_map:
-          "10.42.0.1": ["${'$'}MRM_HOST:${'$'}MRM_PORT"]
+          "10.42.0.1": [${'$'}(yaml_dq "${'$'}MRM_HOST:${'$'}MRM_PORT")]
         lighthouse:
           am_lighthouse: true
           interval: 60
@@ -1259,7 +1300,7 @@ object TunnelInstall {
           cert: host1.crt
           key: host1.key
         static_host_map:
-          "10.42.0.1": ["${'$'}MRM_HOST:${'$'}MRM_PORT"]
+          "10.42.0.1": [${'$'}(yaml_dq "${'$'}MRM_HOST:${'$'}MRM_PORT")]
         lighthouse:
           am_lighthouse: false
           interval: 60

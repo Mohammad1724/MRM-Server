@@ -125,17 +125,35 @@ class TunnelsTest {
         TunnelCatalog.all.forEach { t ->
             val script = TunnelInstall.installScript(t)
             assertTrue("${t.id} background", script.contains("echo running >"))
-            assertTrue("${t.id} trap", script.contains("trap cleanup EXIT"))
+            assertTrue("${t.id} trap", script.contains("trap finish EXIT"))
             assertTrue("${t.id} handover", script.contains("HAND="))
             // The secret value itself never enters the script; it travels
             // in the 0600 credentials file only.
             assertFalse("${t.id} secret in script", script.contains(secret))
-            val launch = TunnelInstall.launchCommand(
-                t, validOptions(t.id, TunnelSetup.defaultRole(t)), "203.0.113.10"
+            val opts = validOptions(t.id, TunnelSetup.defaultRole(t))
+            val launch = TunnelInstall.launchSpec(t, opts, "203.0.113.10")
+            assertTrue("${t.id} detached", launch.command.contains("nohup"))
+            assertTrue(
+                "${t.id} creds via stdin 600",
+                launch.command.contains(
+                    "install -m 600 /dev/stdin ${TunnelInstall.credentialsPath(t)}"
+                )
             )
-            assertTrue("${t.id} detached", launch.contains("nohup"))
-            assertTrue("${t.id} creds 600", launch.contains("chmod 600"))
-            assertFalse("${t.id} secret in launch", launch.contains(secret))
+            // Secret only on stdin: not in the command plaintext, and
+            // not base64 either (remote ps argv must stay clean).
+            assertFalse("${t.id} secret in launch", launch.command.contains(secret))
+            assertFalse(
+                "${t.id} secret b64 in launch",
+                launch.command.contains(
+                    java.util.Base64.getEncoder()
+                        .encodeToString(secret.toByteArray(Charsets.UTF_8))
+                )
+            )
+            assertEquals(
+                "${t.id} stdin is the credentials file",
+                TunnelInstall.credentialsFile(opts, "203.0.113.10"),
+                launch.stdinText
+            )
         }
         // Pinned official sources.
         val all = TunnelCatalog.all.joinToString("\n") {
@@ -227,6 +245,87 @@ class TunnelsTest {
                 validOptions("amneziawg", TunnelRole.EXIT)
             ).any { it.contains("اوبونتو") }
         )
+    }
+
+    @Test
+    fun deadFieldsAndServerLocalPort() {
+        // GOST raw forward: no secret/username dead fields.
+        assertFalse(TunnelSetup.needsSecret(tunnel("gost"), TunnelRole.FORWARD))
+        assertFalse(TunnelSetup.needsUsername(tunnel("gost"), TunnelRole.FORWARD))
+        assertTrue(TunnelSetup.needsSecret(tunnel("gost"), TunnelRole.SOCKS))
+        assertEquals(
+            com.mrm.server.model.TunnelCategory.PROXY, tunnel("gost").category
+        )
+        // bore client: host yes, remotePort dead (fixed control port).
+        assertTrue(TunnelSetup.needsRemote(tunnel("bore"), TunnelRole.CLIENT))
+        assertFalse(TunnelSetup.needsRemotePort(tunnel("bore"), TunnelRole.CLIENT))
+        val boreClient = validOptions("bore", TunnelRole.CLIENT)
+            .copy(remotePort = -1)
+        assertTrue(
+            TunnelSetup.validate(tunnel("bore"), boreClient)
+                .keys.none { it == "remotePort" }
+        )
+        // Every reverse SERVER asks the service port for its handover.
+        for (id in listOf("frp", "rathole", "chisel", "wstunnel", "bore")) {
+            assertTrue(id, TunnelSetup.needsLocalPort(tunnel(id), TunnelRole.SERVER))
+        }
+        // Exempted secrets still get a strict charset.
+        val badToken = validOptions("cloudflare", TunnelRole.CLIENT)
+            .copy(secret = "token with spaces and ;rm")
+        assertTrue(
+            TunnelSetup.validate(tunnel("cloudflare"), badToken)
+                .containsKey("secret")
+        )
+        val badKey = validOptions("rathole", TunnelRole.CLIENT)
+            .copy(extra = "key with spaces!!!!!!")
+        assertTrue(
+            TunnelSetup.validate(tunnel("rathole"), badKey).containsKey("extra")
+        )
+        // Credentials shell-quoted; extract dirs are mktemp, not /tmp-fixed.
+        val creds = TunnelInstall.credentialsFile(
+            validOptions("frp", TunnelRole.SERVER).copy(secret = "a'b"),
+            "server.example.com"
+        )
+        assertTrue(creds.contains("MRM_SECRET='a'\\''b'"))
+        val script = TunnelInstall.installScript(tunnel("frp"))
+        assertTrue(script.contains("mktemp -d /tmp/.mrm-tunnel.XXXXXX"))
+        assertFalse(script.contains("/tmp/frp-extract"))
+        assertTrue(script.contains("yaml_dq"))
+        assertTrue(TunnelInstall.installScript(tunnel("gost")).contains("yaml_dq"))
+        assertTrue(TunnelInstall.installScript(tunnel("tuic")).contains("json_dq"))
+        assertTrue(
+            TunnelInstall.installScript(tunnel("amneziawg"))
+                .contains("rand_range")
+        )
+    }
+
+    @Test
+    fun healthMultiPortAndBothProtocols() {
+        val frp = validOptions("frp", TunnelRole.SERVER)
+        val cmd = TunnelInstall.healthCommand(tunnel("frp"), frp)
+        assertTrue(cmd.contains("listening_${frp.port}_tcp"))
+        assertTrue(cmd.contains("listening_${frp.secondaryPort}_tcp"))
+        // One socket down = not listening, even if the other is up.
+        assertFalse(
+            TunnelInstall.parseHealth(
+                "service=active\nlistening_7000_tcp=1\nlistening_443_tcp=0\n"
+            ).listening
+        )
+        assertTrue(
+            TunnelInstall.parseHealth(
+                "service=active\nlistening_7000_tcp=1\nlistening_443_tcp=1\n"
+            ).listening
+        )
+        // both = TCP and UDP checks.
+        val ss = validOptions("shadowsocks", TunnelRole.EXIT)
+        val ssCmd = TunnelInstall.healthCommand(tunnel("shadowsocks"), ss)
+        assertTrue(ssCmd.contains("listening_${ss.port}_tcp"))
+        assertTrue(ssCmd.contains("listening_${ss.port}_udp"))
+        // GOST SOCKS is TCP-only.
+        val socks = TunnelInstall.healthCommand(
+            tunnel("gost"), validOptions("gost", TunnelRole.SOCKS)
+        )
+        assertFalse(socks.contains("_udp"))
     }
 
     @Test

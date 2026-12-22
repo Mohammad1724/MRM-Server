@@ -3,16 +3,17 @@ plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
 // Stable signing: CI decrypts signing/keystore.enc (or generates and
 // commits it on first run) into a runner temp file and passes its path
 // plus ANDROID_KEYSTORE_PASSWORD. Alias defaults to mrm-server and the
-// key password defaults to the store password. Without them (local dev)
-// builds fall back to the ephemeral debug key and will not install over
-// CI builds.
+// key password defaults to the store password. Without them (local dev
+// or a fork PR, where the secret is withheld) debug builds fall back to
+// the ephemeral debug key and release builds are unsigned; neither
+// installs over the stable-signed CI release.
 val stableKeystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
 val hasStableSigning = !stableKeystorePath.isNullOrBlank() && file(stableKeystorePath).exists()
 val stableStorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
 
 android {
  namespace="com.mrm.server"; compileSdk=35
- defaultConfig { applicationId="com.mrm.server"; minSdk=26; targetSdk=35; versionCode=21; versionName="0.9.0" }
+ defaultConfig { applicationId="com.mrm.server"; minSdk=26; targetSdk=35; versionCode=22; versionName="1.0.0" }
  signingConfigs {
   if (hasStableSigning) {
    create("stable") {
@@ -25,7 +26,17 @@ android {
  }
  buildTypes {
   debug { if (hasStableSigning) signingConfig = signingConfigs.getByName("stable") }
-  release { if (hasStableSigning) signingConfig = signingConfigs.getByName("stable") }
+  release {
+   // 1.0 ships a real release build: never debuggable.
+   isDebuggable = false
+   // Minify/shrink stay OFF for 1.0 on purpose: JSch and WorkManager
+   // rely on reflection and R8 keep rules for them are untested here;
+   // a shrunken build that breaks SSH or background checks on the
+   // phone is worse than a larger APK. Revisit with on-phone testing.
+   isMinifyEnabled = false
+   isShrinkResources = false
+   if (hasStableSigning) signingConfig = signingConfigs.getByName("stable")
+  }
  }
  compileOptions { sourceCompatibility=JavaVersion.VERSION_17; targetCompatibility=JavaVersion.VERSION_17 }
  kotlinOptions { jvmTarget="17" }

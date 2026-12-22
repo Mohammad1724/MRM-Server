@@ -42,10 +42,28 @@ object HostKeys {
             .takeIf { name -> name.all { it.code in 33..126 } }
     }
 
+    /**
+     * Canonical fingerprint for comparison: whitespace removed, the
+     * SHA256: prefix case-normalised and base64 padding stripped, so a
+     * pin stored with padding or stray spaces still matches the same
+     * key instead of raising a false CHANGED alarm.
+     */
+    fun normalize(fingerprint: String): String {
+        val compact = fingerprint.filter { !it.isWhitespace() }
+        val body = if (compact.startsWith("SHA256:", ignoreCase = true)) {
+            compact.substring(7)
+        } else {
+            compact
+        }
+        return "SHA256:" + body.trimEnd('=')
+    }
+
     fun verdict(pinnedFingerprint: String?, presentedFingerprint: String): HostKeyVerdict =
         when {
             pinnedFingerprint.isNullOrBlank() -> HostKeyVerdict.FIRST_USE
-            pinnedFingerprint == presentedFingerprint -> HostKeyVerdict.MATCH
+            presentedFingerprint.isBlank() -> HostKeyVerdict.CHANGED
+            normalize(pinnedFingerprint) == normalize(presentedFingerprint) ->
+                HostKeyVerdict.MATCH
             else -> HostKeyVerdict.CHANGED
         }
 }
@@ -74,16 +92,29 @@ data class SecuritySettings(
     val failedAttempts: Int = 0,
     val lockedUntilEpochSeconds: Long = 0
 ) {
-    val hasPin: Boolean get() = !pinSalt.isNullOrBlank() && !pinHash.isNullOrBlank()
+    /** True only for real PIN material: base64 salt of 16 bytes and
+     *  hash of 32 bytes, exactly what [PinLock.hash] produces. A
+     *  corrupt/truncated value must never count as a set PIN. */
+    val hasPin: Boolean
+        get() = PinLock.isValidMaterial(pinSalt, pinHash)
 
     /** A lock without a PIN would brick the app; never honour it. */
     val effectiveLockEnabled: Boolean get() = lockEnabled && hasPin
 
-    fun sanitized(): SecuritySettings = copy(
-        autoLockMinutes = autoLockMinutes.coerceIn(AUTO_LOCK_CHOICES),
-        failedAttempts = failedAttempts.coerceIn(0, 100),
-        lockedUntilEpochSeconds = lockedUntilEpochSeconds.coerceAtLeast(0)
-    )
+    fun sanitized(): SecuritySettings {
+        val pinOk = hasPin
+        return copy(
+            // Invalid PIN material is dropped, and a lock that depended
+            // on it is disabled instead of bricking the app.
+            lockEnabled = lockEnabled && pinOk,
+            biometricEnabled = biometricEnabled && pinOk,
+            pinSalt = if (pinOk) pinSalt else null,
+            pinHash = if (pinOk) pinHash else null,
+            autoLockMinutes = autoLockMinutes.coerceIn(AUTO_LOCK_CHOICES),
+            failedAttempts = failedAttempts.coerceIn(0, 100),
+            lockedUntilEpochSeconds = lockedUntilEpochSeconds.coerceAtLeast(0)
+        )
+    }
 
     companion object {
         val AUTO_LOCK_CHOICES = listOf(0, 1, 5, 15, 30)
@@ -103,8 +134,13 @@ object SecuritySettingsCodec {
 
     fun decode(text: String?): SecuritySettings {
         if (text.isNullOrBlank()) return SecuritySettings()
-        val f = text.split("|")
-        if (f.size != 9 || f[0] != "v1") return SecuritySettings()
+        val raw = text.split("|")
+        if (raw.isEmpty() || raw[0] != "v1") return SecuritySettings()
+        // Tolerant versioned decode: an older/shorter record pads its
+        // missing trailing fields with defaults instead of resetting
+        // every setting (including the PIN) to factory state.
+        val defaults = listOf("v1", "false", "false", "5", "false", "", "", "0", "0")
+        val f = List(9) { i -> raw.getOrElse(i) { defaults[i] } }
         return SecuritySettings(
             lockEnabled = f[1].toBooleanStrictOrNull() ?: false,
             biometricEnabled = f[2].toBooleanStrictOrNull() ?: false,
@@ -127,6 +163,16 @@ object PinLock {
     fun isValidPin(pin: String): Boolean =
         pin.length in MIN_LENGTH..MAX_LENGTH && pin.all { it.isDigit() }
 
+    /** Stored material shape check: 16-byte salt, 32-byte hash, base64. */
+    fun isValidMaterial(saltBase64: String?, hashBase64: String?): Boolean {
+        if (saltBase64.isNullOrBlank() || hashBase64.isNullOrBlank()) return false
+        val salt = runCatching { Base64.getDecoder().decode(saltBase64.trim()) }
+            .getOrNull() ?: return false
+        val hash = runCatching { Base64.getDecoder().decode(hashBase64.trim()) }
+            .getOrNull() ?: return false
+        return salt.size == 16 && hash.size == KEY_BITS / 8
+    }
+
     /** Returns salt to hash, both base64; the PIN itself is never stored. */
     fun hash(pin: String, salt: ByteArray = ByteArray(16).also { SecureRandom().nextBytes(it) }):
         Pair<String, String> {
@@ -143,6 +189,7 @@ object PinLock {
             ?: return false
         val expected = runCatching { Base64.getDecoder().decode(hashBase64) }.getOrNull()
             ?: return false
+        if (salt.size != 16 || expected.size != KEY_BITS / 8) return false
         val actual = Base64.getDecoder().decode(hash(pin, salt).second)
         return MessageDigest.isEqual(expected, actual)
     }

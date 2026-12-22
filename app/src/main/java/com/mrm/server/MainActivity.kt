@@ -13,6 +13,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -25,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -34,13 +36,16 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -49,10 +54,13 @@ import com.mrm.server.model.*
 import com.mrm.server.health.HealthScheduler
 import com.mrm.server.security.BiometricUnlock
 import com.mrm.server.security.CredentialVault
+import com.mrm.server.security.VaultRead
 import com.mrm.server.ssh.HostKeyPins
 import com.mrm.server.ssh.JschSshClient
+import com.mrm.server.ssh.SshResult
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.security.SecureRandom
 import java.util.UUID
 
 // Approved redesign (2026-12-22): neutral dark, one green accent,
@@ -65,14 +73,26 @@ private val Line = Color(0xFF24262E)
 private val LineSoft = Color(0xFF1C1E24)
 private val TextPrimary = Color(0xFFF4F5F7)
 private val Muted = Color(0xFFA1A7B3)
-private val Faint = Color(0xFF6E7482)
+private val Faint = Color(0xFF828A99)
 private val Accent = Color(0xFF3ECF8E)
 private val AccentInk = Color(0xFF06281A)
 private val Warn = Color(0xFFF5B544)
 private val Danger = Color(0xFFF26D6D)
 private val TermText = Color(0xFFC9D1D9)
+private val TermBg = Color(0xFF0A0B0D)
 private val Mono = androidx.compose.ui.text.font.FontFamily.Monospace
 private const val PROFILE_STORE_ID = "server_profiles_v1"
+
+// Secret paths / panel ports must not come from the predictable
+// default Random; SecureRandom is thread-safe and shared.
+private val secureRandom = SecureRandom()
+private fun secureRandomPort(): Int = 10000 + secureRandom.nextInt(50001)
+private fun secureRandomPath(length: Int = 14): String {
+    val alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+    return buildString(length) {
+        repeat(length) { append(alphabet[secureRandom.nextInt(alphabet.length)]) }
+    }
+}
 
 enum class Screen { SERVERS, ADD, EDIT, DETAIL, TERMINAL, PANELS, TUNNELS, SETTINGS }
 
@@ -83,13 +103,28 @@ class MainActivity : FragmentActivity() {
         // Host-key pins live in the vault; register before any SSH use so
         // first connections record (TOFU) and later ones enforce the pin.
         HostKeyPins.register(
-            provider = { serverId -> vault.get(HostKeys.vaultId(serverId)) },
+            // A corrupt pin fails closed: the sentinel never matches a
+            // presented fingerprint, so the verdict is CHANGED and the
+            // connection aborts instead of re-trusting on first use.
+            provider = { serverId ->
+                when (val read = vault.readState(HostKeys.vaultId(serverId))) {
+                    is VaultRead.Ok -> read.value
+                    VaultRead.Missing -> null
+                    VaultRead.Corrupt -> "CORRUPT"
+                }
+            },
             learner = { serverId, fingerprint, _ ->
                 vault.put(HostKeys.vaultId(serverId), fingerprint)
             }
         )
         // Screenshot/recents protection applies from the first frame.
-        val security = SecuritySettingsCodec.decode(vault.get(SecuritySettings.VAULT_ID))
+        // Fresh installs (no stored settings) default it ON; a corrupt
+        // entry also fails closed. Stored settings are never rewritten.
+        val security = when (val read = vault.readState(SecuritySettings.VAULT_ID)) {
+            is VaultRead.Ok -> SecuritySettingsCodec.decode(read.value)
+            VaultRead.Missing -> SecuritySettings(flagSecure = true)
+            VaultRead.Corrupt -> SecuritySettings(flagSecure = true)
+        }
         if (security.flagSecure) {
             window.setFlags(
                 WindowManager.LayoutParams.FLAG_SECURE,
@@ -97,7 +132,14 @@ class MainActivity : FragmentActivity() {
             )
         }
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(primary = Accent, onPrimary = AccentInk, background = Bg, surface = Surface, onSurface = TextPrimary, outline = Line, error = Danger)) {
+            MaterialTheme(
+                colorScheme = darkColorScheme(primary = Accent, onPrimary = AccentInk, background = Bg, surface = Surface, onSurface = TextPrimary, outline = Line, error = Danger),
+                shapes = Shapes(
+                    small = RoundedCornerShape(10.dp),
+                    medium = RoundedCornerShape(12.dp),
+                    large = RoundedCornerShape(16.dp)
+                )
+            ) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                     MrmServerApp(vault)
                 }
@@ -108,7 +150,16 @@ class MainActivity : FragmentActivity() {
 
 @Composable
 fun MrmServerApp(vault: CredentialVault) {
-    var screen by remember { mutableStateOf(Screen.SERVERS) }
+    // Screen + selection survive process death (saved as plain name/id
+    // strings); the live objects are re-resolved from persisted data.
+    var savedScreenName by rememberSaveable { mutableStateOf(Screen.SERVERS.name) }
+    var screen by remember {
+        mutableStateOf(
+            runCatching { Screen.valueOf(savedScreenName) }.getOrDefault(Screen.SERVERS)
+        )
+    }
+    LaunchedEffect(screen) { savedScreenName = screen.name }
+    var savedSelectedId by rememberSaveable { mutableStateOf<String?>(null) }
     // Persistent list: profiles (including proxy credentials) are stored
     // only as CredentialVault ciphertext; SSH passwords stay per-server
     // vault entries. No sample servers are ever seeded.
@@ -118,12 +169,25 @@ fun MrmServerApp(vault: CredentialVault) {
     // Start on the first persisted server: panels/tunnels/settings read
     // the list directly, so a null selection made only the terminal tab
     // claim no server exists while the saved server was right there.
-    var selected by remember { mutableStateOf(servers.resolveSelected(null)) }
+    var selected by remember { mutableStateOf(servers.resolveSelected(savedSelectedId)) }
+    LaunchedEffect(selected?.id) { savedSelectedId = selected?.id }
     val appContext = LocalContext.current
+    val initialSecurityRead = remember { vault.readState(SecuritySettings.VAULT_ID) }
+    // Present-but-undecryptable security settings fail closed: the app
+    // starts locked with a recovery message, never silently unlocked
+    // with the PIN forgotten. Missing settings = fresh install, where
+    // screenshot protection defaults on.
+    val securityCorrupt = initialSecurityRead is VaultRead.Corrupt
     var security by remember {
-        mutableStateOf(SecuritySettingsCodec.decode(vault.get(SecuritySettings.VAULT_ID)))
+        mutableStateOf(
+            when (initialSecurityRead) {
+                is VaultRead.Ok -> SecuritySettingsCodec.decode(initialSecurityRead.value)
+                VaultRead.Missing -> SecuritySettings(flagSecure = true)
+                VaultRead.Corrupt -> SecuritySettings(flagSecure = true)
+            }
+        )
     }
-    var locked by remember { mutableStateOf(security.effectiveLockEnabled) }
+    var locked by remember { mutableStateOf(securityCorrupt || security.effectiveLockEnabled) }
     fun saveSecurity(updated: SecuritySettings) {
         security = updated.sanitized()
         vault.put(SecuritySettings.VAULT_ID, SecuritySettingsCodec.encode(security))
@@ -170,6 +234,10 @@ fun MrmServerApp(vault: CredentialVault) {
         selected = profile
     }
 
+    if (securityCorrupt) {
+        CorruptSecurityLockScreen()
+        return
+    }
     if (locked && security.effectiveLockEnabled) {
         LockScreen(
             security = security,
@@ -181,7 +249,7 @@ fun MrmServerApp(vault: CredentialVault) {
 
     Box(Modifier.fillMaxSize().background(Bg)) {
         // Keep every screen title below the phone status bar.
-        Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when (screen) {
                     Screen.SERVERS -> ServersScreen(servers, onAdd = { screen = Screen.ADD }) {
@@ -213,6 +281,9 @@ fun MrmServerApp(vault: CredentialVault) {
                                 vault.remove(HealthKeys.history(current.id))
                                 vault.remove(HealthKeys.latest(current.id))
                                 vault.remove(HealthKeys.alerts(current.id))
+                                // Panel/tunnel handovers whose ids embed
+                                // a panel/tunnel name must not orphan.
+                                vault.purgeServerSecrets(current.id)
                                 // persist() re-resolves the selection to a
                                 // remaining server (or null if none remain).
                                 persist(servers.filterNot { it.id == current.id })
@@ -324,7 +395,7 @@ private fun ServersScreen(servers: List<ServerProfile>, onAdd: () -> Unit, onOpe
             if (servers.isNotEmpty()) {
                 IconButton(
                     onClick = onAdd,
-                    modifier = Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(Accent)
+                    modifier = Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).background(Accent)
                 ) {
                     Icon(Icons.Default.Add, "افزودن سرور", tint = AccentInk)
                 }
@@ -365,8 +436,15 @@ private fun ServersScreen(servers: List<ServerProfile>, onAdd: () -> Unit, onOpe
                             StatusDot(server.status)
                             Spacer(Modifier.width(8.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(server.name, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                                Text(server.panelLabel, color = Muted, fontSize = 11.sp)
+                                Text(
+                                    server.name, color = TextPrimary,
+                                    fontWeight = FontWeight.Bold, fontSize = 16.sp,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    server.panelLabel, color = Muted, fontSize = 11.sp,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                                )
                             }
                             Column(horizontalAlignment = Alignment.End) {
                                 Text(PersianFormat.latency(server.latencyMs), color = Muted, fontSize = 12.sp, fontFamily = Mono)
@@ -550,7 +628,8 @@ private fun AddServerScreen(
         onSaved(profile)
     }
 
-    BackHandler(enabled = !testing) { onBack() }
+    // Consume back while testing instead of leaving mid-connection.
+    BackHandler(enabled = true) { if (!testing) onBack() }
 
     Column(
         Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState())
@@ -561,7 +640,7 @@ private fun AddServerScreen(
             IconButton(
                 onClick = onBack,
                 enabled = !testing,
-                modifier = Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(Surface)
+                modifier = Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).background(Surface)
                     .border(1.dp, Line, RoundedCornerShape(10.dp))
             ) {
                 // RTL: back points right, towards the start edge.
@@ -585,20 +664,20 @@ private fun AddServerScreen(
             label = "نشانی IP یا دامنه", value = host,
             placeholder = "مثلاً server.example.com",
             supporting = "بدون http و بدون مسیر",
-            error = error("host"), keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next
+            error = error("host"), keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next, ltr = true
         ) { host = it; connectionError = null }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Field(
                 label = "پورت SSH", value = port, placeholder = "22",
                 supporting = "معمولاً ${PersianFormat.isolate("۲۲")}", error = error("port"),
                 modifier = Modifier.weight(1f),
-                keyboardType = KeyboardType.Number, imeAction = ImeAction.Next
+                keyboardType = KeyboardType.Number, imeAction = ImeAction.Next, ltr = true
             ) { port = it.filter(Char::isDigit).take(5); connectionError = null }
             Field(
                 label = "نام کاربری", value = username, placeholder = "root",
                 supporting = "معمولاً root", error = error("username"),
                 modifier = Modifier.weight(1f),
-                keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next
+                keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next, ltr = true
             ) { username = it; connectionError = null }
         }
         PasswordField(
@@ -608,7 +687,12 @@ private fun AddServerScreen(
         ) { password = it; connectionError = null }
 
         SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 12) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.fillMaxWidth().toggleable(value = useProxy, role = Role.Switch) {
+                    useProxy = it; connectionError = null
+                },
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Column(Modifier.weight(1f)) {
                     Text("اتصال از طریق پروکسی", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                     Text(
@@ -616,7 +700,7 @@ private fun AddServerScreen(
                         color = Muted, fontSize = 12.sp
                     )
                 }
-                Switch(useProxy, { useProxy = it; connectionError = null }, colors = SwitchDefaults.colors(checkedThumbColor = AccentInk, checkedTrackColor = Accent, uncheckedThumbColor = Muted, uncheckedTrackColor = Raised, uncheckedBorderColor = Line))
+                Switch(useProxy, null, colors = SwitchDefaults.colors(checkedThumbColor = AccentInk, checkedTrackColor = Accent, uncheckedThumbColor = Muted, uncheckedTrackColor = Raised, uncheckedBorderColor = Line))
             }
             if (useProxy) {
                 Spacer(Modifier.height(8.dp))
@@ -640,12 +724,12 @@ private fun AddServerScreen(
                         label = "نشانی پروکسی", value = proxyHost,
                         placeholder = "مثلاً 127.0.0.1", error = error("proxyHost"),
                         modifier = Modifier.weight(2f),
-                        keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next
+                        keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next, ltr = true
                     ) { proxyHost = it; connectionError = null }
                     Field(
                         label = "پورت پروکسی", value = proxyPort, placeholder = "1080",
                         error = error("proxyPort"), modifier = Modifier.weight(1f),
-                        keyboardType = KeyboardType.Number, imeAction = ImeAction.Next
+                        keyboardType = KeyboardType.Number, imeAction = ImeAction.Next, ltr = true
                     ) { proxyPort = it.filter(Char::isDigit).take(5); connectionError = null }
                 }
                 Spacer(Modifier.height(8.dp))
@@ -653,7 +737,7 @@ private fun AddServerScreen(
                     Field(
                         label = "نام کاربری پروکسی (اختیاری)", value = proxyUsername,
                         modifier = Modifier.weight(1f),
-                        keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next
+                        keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next, ltr = true
                     ) { proxyUsername = it; connectionError = null }
                     PasswordField(
                         label = "رمز پروکسی (اختیاری)", value = proxyPassword,
@@ -695,6 +779,7 @@ private fun AddServerScreen(
         }
         if (confirmPinReset) {
             AlertDialog(
+                containerColor = Surface, titleContentColor = TextPrimary, textContentColor = Muted,
                 onDismissRequest = { confirmPinReset = false },
                 title = { Text("پین کلید پاک شود؟") },
                 text = {
@@ -828,6 +913,10 @@ private fun Field(
     error: String? = null,
     keyboardType: KeyboardType = KeyboardType.Text,
     imeAction: ImeAction = ImeAction.Next,
+    // Latin values (host/domain/email/username/port/path/secret) read
+    // left-to-right even inside the RTL form; the Persian label and
+    // supporting text keep their RTL paragraph.
+    ltr: Boolean = false,
     onChange: (String) -> Unit
 ) {
     OutlinedTextField(
@@ -840,6 +929,11 @@ private fun Field(
         modifier = modifier,
         colors = fieldColors(),
         singleLine = true,
+        textStyle = if (ltr) {
+            LocalTextStyle.current.copy(
+                textDirection = TextDirection.Ltr, textAlign = TextAlign.Start
+            )
+        } else LocalTextStyle.current,
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = imeAction)
     )
 }
@@ -852,6 +946,8 @@ private fun PasswordField(
     supporting: String? = null,
     error: String? = null,
     imeAction: ImeAction = ImeAction.Done,
+    // Passwords/secrets are Latin input; LTR by default.
+    ltr: Boolean = true,
     onChange: (String) -> Unit
 ) {
     var visible by remember { mutableStateOf(false) }
@@ -864,6 +960,11 @@ private fun PasswordField(
         modifier = modifier,
         colors = fieldColors(),
         singleLine = true,
+        textStyle = if (ltr) {
+            LocalTextStyle.current.copy(
+                textDirection = TextDirection.Ltr, textAlign = TextAlign.Start
+            )
+        } else LocalTextStyle.current,
         visualTransformation = if (visible) VisualTransformation.None
             else PasswordVisualTransformation(),
         keyboardOptions = KeyboardOptions(
@@ -901,8 +1002,8 @@ private fun ServerDetailScreen(
     onTerminal: () -> Unit
 ) {
     var confirmDelete by remember(server.id) { mutableStateOf(false) }
-    BackHandler { onBack() }
     var refreshing by remember(server.id) { mutableStateOf(false) }
+    BackHandler(enabled = true) { if (!refreshing) onBack() }
     var refreshError by remember(server.id) { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
@@ -942,7 +1043,7 @@ private fun ServerDetailScreen(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(
                 onClick = onBack,
-                modifier = Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(Surface)
+                modifier = Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).background(Surface)
                     .border(1.dp, Line, RoundedCornerShape(10.dp))
             ) { Icon(Icons.Default.ArrowForward, "برگشت به سرورها", tint = TextPrimary) }
             Spacer(Modifier.width(8.dp))
@@ -951,14 +1052,15 @@ private fun ServerDetailScreen(
                 Text(server.name, color = TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
                     "\u200F${PersianFormat.isolate(server.host)} · ${server.panelLabel}",
-                    color = Muted, fontSize = 12.sp
+                    color = Muted, fontSize = 12.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
                 Text(server.lastCheckedLabel, color = Faint, fontSize = 11.sp)
             }
             IconButton(
                 onClick = { refresh() },
                 enabled = !refreshing,
-                modifier = Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(Surface)
+                modifier = Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).background(Surface)
                     .border(1.dp, Line, RoundedCornerShape(10.dp))
             ) {
                 if (refreshing) {
@@ -1080,6 +1182,7 @@ private fun MaintenanceSection(server: ServerProfile, vault: CredentialVault) {
     var log by remember(server.id) { mutableStateOf("") }
     var failed by remember(server.id) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    BackHandler(enabled = running != null || probing) { /* consume while busy */ }
 
     fun sshPassword(): String? = vault.get(server.id).also {
         if (it == null) {
@@ -1119,13 +1222,13 @@ private fun MaintenanceSection(server: ServerProfile, vault: CredentialVault) {
         log = ""
         status = PersianFormat.loading("${task.actionLabel(current)} در پس‌زمینهٔ سرور شروع شد…")
         scope.launch {
-            val launched = JschSshClient().exec(
-                server, password, MaintenanceRun.launchCommand(task, current, server.port)
+            val launched = launchDetached(
+                server, password, MaintenanceRun.launchSpec(task, current, server.port)
             )
-            if (launched.isFailure) {
+            if (!launchConfirmed(launched)) {
                 running = null
                 failed = true
-                status = "شروع نشد: ${PersianFormat.isolate(launched.exceptionOrNull()?.message ?: "خطای SSH")}"
+                status = "شروع نشد: ${PersianFormat.isolate(launchFailureDetail(launched))}"
                 return@launch
             }
             var polls = 0
@@ -1225,7 +1328,7 @@ private fun MaintenanceSection(server: ServerProfile, vault: CredentialVault) {
                             OutlinedButton(
                                 onClick = { confirm = task },
                                 enabled = running == null && !probing,
-                                modifier = Modifier.fillMaxWidth().height(44.dp)
+                                modifier = Modifier.fillMaxWidth().height(48.dp)
                             ) {
                                 if (running == task) {
                                     CircularProgressIndicator(
@@ -1253,7 +1356,7 @@ private fun MaintenanceSection(server: ServerProfile, vault: CredentialVault) {
                         color = TermText, fontSize = 10.sp, fontFamily = Mono,
                         modifier = Modifier.fillMaxWidth().heightIn(max = 190.dp)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0xFF0A0B0D)).border(1.dp, LineSoft, RoundedCornerShape(12.dp))
+                            .background(TermBg).border(1.dp, LineSoft, RoundedCornerShape(12.dp))
                             .verticalScroll(rememberScrollState())
                             .padding(12.dp)
                     )
@@ -1330,6 +1433,7 @@ private fun BackupSection(server: ServerProfile, vault: CredentialVault) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val busy = busyOp != null || transferring || probing
+    BackHandler(enabled = busy) { /* consume while busy */ }
 
     fun sshPassword(): String? = vault.get(server.id).also {
         if (it == null) {
@@ -1368,13 +1472,13 @@ private fun BackupSection(server: ServerProfile, vault: CredentialVault) {
         log = ""
         status = PersianFormat.loading("${op.label} در پس‌زمینهٔ سرور شروع شد…")
         scope.launch {
-            val launched = JschSshClient().exec(
-                server, password, BackupRun.launchCommand(op, body, pass)
+            val launched = launchDetached(
+                server, password, BackupRun.launchSpec(op, body, pass)
             )
-            if (launched.isFailure) {
+            if (!launchConfirmed(launched)) {
                 busyOp = null
                 failed = true
-                status = "شروع نشد: ${PersianFormat.isolate(launched.exceptionOrNull()?.message ?: "خطای SSH")}"
+                status = "شروع نشد: ${PersianFormat.isolate(launchFailureDetail(launched))}"
                 return@launch
             }
             var polls = 0
@@ -1595,7 +1699,9 @@ private fun BackupSection(server: ServerProfile, vault: CredentialVault) {
                     }
 
                     Row(
-                        Modifier.fillMaxWidth(),
+                        Modifier.fillMaxWidth().toggleable(value = encrypt, role = Role.Switch) {
+                            encrypt = it
+                        },
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
@@ -1607,7 +1713,7 @@ private fun BackupSection(server: ServerProfile, vault: CredentialVault) {
                             )
                         }
                         Switch(
-                            encrypt, { encrypt = it },
+                            encrypt, null,
                             colors = SwitchDefaults.colors(
                                 checkedThumbColor = AccentInk, checkedTrackColor = Accent,
                                 uncheckedThumbColor = Muted, uncheckedTrackColor = Raised,
@@ -1618,11 +1724,13 @@ private fun BackupSection(server: ServerProfile, vault: CredentialVault) {
                     if (encrypt) {
                         PasswordField(
                             "رمز بکاپ", passphrase,
-                            supporting = "حداقل ۸ حرف؛ برای ریستور همین رمز لازم است."
+                            supporting = "حداقل ۱۲ حرف؛ برای ریستور همین رمز لازم است."
                         ) { passphrase = it }
                         PasswordField("تکرار رمز بکاپ", passphraseConfirm) { passphraseConfirm = it }
                         Row(
-                            Modifier.fillMaxWidth(),
+                            Modifier.fillMaxWidth().toggleable(
+                                value = savePassphrase, role = Role.Switch
+                            ) { savePassphrase = it },
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
@@ -1631,7 +1739,7 @@ private fun BackupSection(server: ServerProfile, vault: CredentialVault) {
                                 color = Muted, fontSize = 12.sp, modifier = Modifier.weight(1f)
                             )
                             Switch(
-                                savePassphrase, { savePassphrase = it },
+                                savePassphrase, null,
                                 colors = SwitchDefaults.colors(
                                     checkedThumbColor = AccentInk, checkedTrackColor = Accent,
                                     uncheckedThumbColor = Muted, uncheckedTrackColor = Raised,
@@ -1675,7 +1783,7 @@ private fun BackupSection(server: ServerProfile, vault: CredentialVault) {
                 }
 
                 Text(
-                    "بکاپ‌های روی سرور (${PersianFormat.digits(current.files.size)})",
+                    PersianFormat.mixed("بکاپ‌های روی سرور (${PersianFormat.digits(current.files.size)})"),
                     color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold
                 )
                 if (current.files.isEmpty()) {
@@ -1712,7 +1820,11 @@ private fun BackupSection(server: ServerProfile, vault: CredentialVault) {
                             )
                         } else "نامعلوم"
                         Text(
-                            "$dateLabel · ${file.sizeLabel}",
+                            // Server timestamps are Gregorian; say so
+                            // instead of letting them read as Jalali.
+                            if (file.modifiedEpochSeconds > 0) {
+                                "$dateLabel میلادی · ${file.sizeLabel}"
+                            } else "$dateLabel · ${file.sizeLabel}",
                             color = Muted, fontSize = 11.sp
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1722,7 +1834,7 @@ private fun BackupSection(server: ServerProfile, vault: CredentialVault) {
                                     downloadLauncher.launch(file.name)
                                 },
                                 enabled = !busy,
-                                modifier = Modifier.weight(1f).height(44.dp)
+                                modifier = Modifier.weight(1f).height(48.dp)
                             ) {
                                 Icon(Icons.Default.Download, null, tint = TextPrimary, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
@@ -1735,7 +1847,7 @@ private fun BackupSection(server: ServerProfile, vault: CredentialVault) {
                                     restorePassphrase = passphrase
                                 },
                                 enabled = !busy && current.canElevate,
-                                modifier = Modifier.weight(1f).height(44.dp)
+                                modifier = Modifier.weight(1f).height(48.dp)
                             ) {
                                 Icon(Icons.Default.Restore, null, tint = Warn, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
@@ -1744,7 +1856,7 @@ private fun BackupSection(server: ServerProfile, vault: CredentialVault) {
                             OutlinedButton(
                                 onClick = { deleteFile = file },
                                 enabled = !busy,
-                                modifier = Modifier.weight(1f).height(44.dp)
+                                modifier = Modifier.weight(1f).height(48.dp)
                             ) {
                                 Icon(Icons.Default.Delete, null, tint = Danger, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
@@ -1756,7 +1868,7 @@ private fun BackupSection(server: ServerProfile, vault: CredentialVault) {
                 OutlinedButton(
                     onClick = { uploadLauncher.launch(arrayOf("*/*")) },
                     enabled = !busy,
-                    modifier = Modifier.fillMaxWidth().height(44.dp)
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
                 ) {
                     Icon(Icons.Default.Upload, null, tint = TextPrimary, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(8.dp))
@@ -1802,13 +1914,15 @@ private fun BackupSection(server: ServerProfile, vault: CredentialVault) {
                             FilterChip(
                                 selected = effectiveKeep == keep,
                                 onClick = { keepChoice = keep },
-                                label = { Text("${PersianFormat.digits(keep)} نسخه", fontSize = 11.sp) },
+                                label = { Text(PersianFormat.mixed("${PersianFormat.digits(keep)} نسخه"), fontSize = 11.sp) },
                                 colors = chipColors()
                             )
                         }
                     }
                     Row(
-                        Modifier.fillMaxWidth(),
+                        Modifier.fillMaxWidth().toggleable(
+                            value = effectiveScheduleEncrypt, role = Role.Switch
+                        ) { scheduleEncryptChoice = it },
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
@@ -1822,7 +1936,7 @@ private fun BackupSection(server: ServerProfile, vault: CredentialVault) {
                             )
                         }
                         Switch(
-                            effectiveScheduleEncrypt, { scheduleEncryptChoice = it },
+                            effectiveScheduleEncrypt, null,
                             colors = SwitchDefaults.colors(
                                 checkedThumbColor = AccentInk, checkedTrackColor = Accent,
                                 uncheckedThumbColor = Muted, uncheckedTrackColor = Raised,
@@ -1854,7 +1968,7 @@ private fun BackupSection(server: ServerProfile, vault: CredentialVault) {
                         confirmSchedule = true
                     },
                     enabled = !busy && scheduleBlocker == null,
-                    modifier = Modifier.fillMaxWidth().height(44.dp)
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
                 ) {
                     if (busyOp == BackupOp.SCHEDULE) {
                         CircularProgressIndicator(Modifier.size(16.dp), color = TextPrimary, strokeWidth = 2.dp)
@@ -1883,7 +1997,7 @@ private fun BackupSection(server: ServerProfile, vault: CredentialVault) {
                         color = TermText, fontSize = 10.sp, fontFamily = Mono,
                         modifier = Modifier.fillMaxWidth().heightIn(max = 190.dp)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0xFF0A0B0D)).border(1.dp, LineSoft, RoundedCornerShape(12.dp))
+                            .background(TermBg).border(1.dp, LineSoft, RoundedCornerShape(12.dp))
                             .verticalScroll(rememberScrollState())
                             .padding(12.dp)
                     )
@@ -2044,7 +2158,7 @@ private fun BackupSection(server: ServerProfile, vault: CredentialVault) {
                     },
                     enabled = restoreAck,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = Danger, contentColor = Color.White,
+                        containerColor = Danger, contentColor = AccentInk,
                         disabledContainerColor = Raised, disabledContentColor = Muted
                     )
                 ) { Text("ریستور کن", fontWeight = FontWeight.Bold) }
@@ -2094,7 +2208,7 @@ private fun BackupSection(server: ServerProfile, vault: CredentialVault) {
                         }
                     },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = Danger, contentColor = Color.White
+                        containerColor = Danger, contentColor = AccentInk
                     )
                 ) { Text("حذف", fontWeight = FontWeight.Bold) }
             },
@@ -2108,12 +2222,24 @@ private fun BackupSection(server: ServerProfile, vault: CredentialVault) {
 }
 
 @Composable
-private fun DetailRow(label: String, value: String, ltr: Boolean = false) {
+private fun DetailRow(
+    label: String,
+    value: String,
+    ltr: Boolean = false,
+    // Credential rows (url/username/password/key) get a 48dp copy
+    // button using the sensitive-clipboard path; retyping a generated
+    // password by eye is how installs get locked out.
+    copyable: Boolean = false
+) {
+    val context = LocalContext.current
     Row(
         Modifier.fillMaxWidth().padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(label, color = Muted, fontSize = 12.sp, modifier = Modifier.width(92.dp))
+        Text(
+            label, color = Muted, fontSize = 12.sp,
+            modifier = Modifier.widthIn(min = 92.dp, max = 140.dp)
+        )
         if (ltr) {
             // Kernel/OS/panel strings are Latin: force LTR so bidi cannot
             // turn 6.8.0-147-generic into generic-6.8.0-147, and let long
@@ -2133,6 +2259,17 @@ private fun DetailRow(label: String, value: String, ltr: Boolean = false) {
                 softWrap = true, textAlign = TextAlign.End,
                 modifier = Modifier.weight(1f)
             )
+        }
+        if (copyable) {
+            IconButton(
+                onClick = { copySensitive(context, value) },
+                modifier = Modifier.size(48.dp)
+            ) {
+                Icon(
+                    Icons.Default.ContentCopy, "کپی $label",
+                    tint = Muted, modifier = Modifier.size(18.dp)
+                )
+            }
         }
     }
 }
@@ -2165,7 +2302,7 @@ private fun TerminalScreen(server: ServerProfile, vault: CredentialVault, onBack
     }
     var running by remember(server.id) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    BackHandler(enabled = !running) { onBack() }
+    BackHandler(enabled = true) { if (!running) onBack() }
 
     fun run(raw: String) {
         val cmd = raw.trim()
@@ -2205,7 +2342,7 @@ private fun TerminalScreen(server: ServerProfile, vault: CredentialVault, onBack
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(
                 onClick = onBack, enabled = !running,
-                modifier = Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(Surface)
+                modifier = Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).background(Surface)
                     .border(1.dp, Line, RoundedCornerShape(10.dp))
             ) { Icon(Icons.Default.ArrowForward, "برگشت به سرور", tint = TextPrimary) }
             Spacer(Modifier.width(8.dp))
@@ -2251,11 +2388,19 @@ private fun TerminalScreen(server: ServerProfile, vault: CredentialVault, onBack
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 OutlinedTextField(
                     value = command, onValueChange = { command = it },
-                    label = { Text("دستور") }, placeholder = { Text("uname -a") },
+                    // Persian label keeps an RTL paragraph inside the
+                    // LTR command field.
+                    label = {
+                        CompositionLocalProvider(
+                            LocalLayoutDirection provides LayoutDirection.Rtl
+                        ) { Text("دستور") }
+                    },
+                    placeholder = { Text("uname -a") },
                     modifier = Modifier.weight(1f), colors = fieldColors(), singleLine = true,
                     keyboardOptions = KeyboardOptions(
                         keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Done
-                    )
+                    ),
+                    keyboardActions = KeyboardActions(onDone = { run(command) })
                 )
             }
             Button(
@@ -2318,7 +2463,10 @@ private fun PanelsScreen(
             return@Column
         }
         if (servers.size > 1) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 servers.forEach { candidate ->
                     FilterChip(
                         selected = candidate.id == server.id,
@@ -2338,10 +2486,15 @@ private fun PanelsScreen(
                 StatusDot(server.status)
                 Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(server.name, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Text(
+                        server.name, color = TextPrimary,
+                        fontWeight = FontWeight.Bold, fontSize = 16.sp,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
                     Text(
                         "\u200F${PersianFormat.isolate(server.host)} · ${server.panelLabel}",
-                        color = Muted, fontSize = 12.sp
+                        color = Muted, fontSize = 12.sp,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
                     )
                 }
                 Text(server.lastCheckedLabel, color = Faint, fontSize = 11.sp)
@@ -2385,14 +2538,13 @@ private fun PanelsScreen(
         PanelCatalog.all.forEach { panel ->
             val detected = server.panel?.equals(panel.name, ignoreCase = true) == true
             val open = openPanelId == panel.id
-            SurfaceCard(
-                Modifier.fillMaxWidth().clickable {
-                    openPanelId = if (open) null else panel.id
-                },
-                contentPadding = 12
-            ) {
+            SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 12) {
+                // Only the header toggles the accordion; taps on the
+                // expanded body (buttons, log text) must not collapse it.
                 Row(
-                    Modifier.fillMaxWidth().heightIn(min = 40.dp),
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable {
+                        openPanelId = if (open) null else panel.id
+                    },
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
@@ -2465,6 +2617,7 @@ private fun PanelDetail(
     var copied by remember(panel.id) { mutableStateOf(false) }
     var showCommand by remember(panel.id) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    BackHandler(enabled = checking) { /* consume while busy */ }
     val clipboard = LocalClipboardManager.current
 
     fun runPrecheck() {
@@ -2532,7 +2685,7 @@ private fun PanelDetail(
             // keep it collapsed so it cannot eat half the screen, and cap
             // its height with its own scroll when shown.
             Row(
-                Modifier.fillMaxWidth().heightIn(min = 40.dp)
+                Modifier.fillMaxWidth().heightIn(min = 48.dp)
                     .clickable { showCommand = !showCommand },
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -2554,7 +2707,7 @@ private fun PanelDetail(
                         color = TermText, fontSize = 10.sp,
                         modifier = Modifier.fillMaxWidth().heightIn(max = 110.dp)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0xFF0A0B0D)).border(1.dp, LineSoft, RoundedCornerShape(12.dp))
+                            .background(TermBg).border(1.dp, LineSoft, RoundedCornerShape(12.dp))
                             .verticalScroll(rememberScrollState())
                             .padding(12.dp)
                     )
@@ -2564,7 +2717,7 @@ private fun PanelDetail(
                         clipboard.setText(AnnotatedString(command))
                         copied = true
                     },
-                    modifier = Modifier.fillMaxWidth().height(42.dp)
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
                 ) {
                     Text(
                         if (copied) "کپی شد" else "کپی دستور",
@@ -2607,6 +2760,7 @@ private fun PasarGuardManageActions(server: ServerProfile, vault: CredentialVaul
     var log by remember(server.id) { mutableStateOf("") }
     var failed by remember(server.id) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    BackHandler(enabled = running != null) { /* consume while busy */ }
 
     fun sshPassword(): String? = vault.get(server.id).also {
         if (it == null) {
@@ -2646,11 +2800,11 @@ private fun PasarGuardManageActions(server: ServerProfile, vault: CredentialVaul
         status = "${action.label} در پس‌زمینهٔ سرور شروع شد…"
         log = ""
         scope.launch {
-            val launched = JschSshClient().exec(server, password, PasarGuardManage.launchCommand(action))
-            if (launched.isFailure) {
+            val launched = launchDetached(server, password, PasarGuardManage.launchSpec(action))
+            if (!launchConfirmed(launched)) {
                 running = null
                 failed = true
-                status = "شروع نشد: ${PersianFormat.isolate(launched.exceptionOrNull()?.message ?: "خطای SSH")}"
+                status = "شروع نشد: ${PersianFormat.isolate(launchFailureDetail(launched))}"
                 return@launch
             }
             // Poll the on-server log until done/failed; closing the app
@@ -2731,7 +2885,7 @@ private fun PasarGuardManageActions(server: ServerProfile, vault: CredentialVaul
                     color = TermText, fontSize = 10.sp,
                     modifier = Modifier.fillMaxWidth().heightIn(max = 190.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(Color(0xFF0A0B0D)).border(1.dp, LineSoft, RoundedCornerShape(12.dp))
+                        .background(TermBg).border(1.dp, LineSoft, RoundedCornerShape(12.dp))
                         .verticalScroll(rememberScrollState())
                         .padding(12.dp)
                 )
@@ -2796,12 +2950,102 @@ private fun PrecheckResult(panel: PanelInfo, precheck: PanelPrecheck) {
             Text(PersianFormat.mixed("⚠ $it"), color = Warn, fontSize = 12.sp)
         }
         if (precheck.blockers(panel).isEmpty()) {
-            Text("✓ پیش‌بررسی رد شد؛ مانعی برای نصب نیست.", color = Accent, fontSize = 12.sp)
+            Text("✓ پیش‌بررسی انجام شد؛ مانعی برای نصب نیست.", color = Accent, fontSize = 12.sp)
         }
     }
 }
 
 private enum class WizardStep { PRECHECK, FORM, CONFIRM, INSTALLING, RESULT }
+
+/**
+ * A detached launch is only real when the synchronous setup chain
+ * succeeded and echoed its marker; an SSH success with a failed setup
+ * (symlink refusal, mkdir/chmod failure) must not enter polling.
+ */
+/**
+ * Run one detached launch: the command carries no secret; credentials
+ * or the backup passphrase ride on stdin (spec.stdin) so they never
+ * appear in the remote process list. Marker/exit-code confirmation and
+ * bounded polling stay with the callers, unchanged.
+ */
+private suspend fun launchDetached(
+    server: ServerProfile, password: String, spec: LaunchSpec
+): Result<SshResult> =
+    JschSshClient().execWithStdin(server, password, spec.command, spec.stdin)
+
+private fun launchConfirmed(result: Result<SshResult>): Boolean =
+    result.getOrNull()?.let { it.exitCode == 0 && it.stdout.contains("launched") } == true
+
+private fun launchFailureDetail(result: Result<SshResult>): String =
+    result.exceptionOrNull()?.message
+        ?: result.getOrNull()?.let { r ->
+            (r.stderr.ifBlank { r.stdout }).trim().take(300)
+                .ifBlank { "کد خروج ${PersianFormat.isolate(PersianFormat.digits(r.exitCode))}" }
+        }
+        ?: "خطای SSH"
+
+/**
+ * Bounded install polling: at most [maxPolls] polls (5s apart, so the
+ * default is one hour) and at most [maxFailures] consecutive failed
+ * polls. Returns the terminal progress, or null when it gave up — the
+ * install itself keeps running detached on the server either way.
+ * [pollOnce] returns null on a failed poll.
+ */
+private suspend fun pollBounded(
+    maxPolls: Int = 720,
+    maxFailures: Int = 5,
+    pollOnce: suspend () -> PasarGuardInstall.InstallProgress?,
+    onProgress: (PasarGuardInstall.InstallProgress) -> Unit
+): PasarGuardInstall.InstallProgress? {
+    var polls = 0
+    var failures = 0
+    while (polls < maxPolls) {
+        delay(5_000)
+        polls++
+        val parsed = pollOnce()
+        if (parsed == null) {
+            failures++
+            if (failures >= maxFailures) return null
+            continue
+        }
+        failures = 0
+        onProgress(parsed)
+        if (parsed.state == PasarGuardInstall.InstallState.DONE ||
+            parsed.state == PasarGuardInstall.InstallState.FAILED
+        ) return parsed
+    }
+    return null
+}
+
+/** Wizard step that survives process death (name string in the bundle). */
+@Composable
+private fun rememberWizardStep(vararg keys: Any?): MutableState<WizardStep> {
+    val saved = rememberSaveable(*keys) { mutableStateOf(WizardStep.PRECHECK.name) }
+    val state = remember(*keys) {
+        mutableStateOf(
+            runCatching { WizardStep.valueOf(saved.value) }
+                .getOrDefault(WizardStep.PRECHECK)
+                // Polling does not resume after process death; landing
+                // back on CONFIRM beats a dead INSTALLING spinner.
+                .let { if (it == WizardStep.INSTALLING) WizardStep.CONFIRM else it }
+        )
+    }
+    // Write through synchronously so resetting to PRECHECK on a normal
+    // close is saved before disposal; reopening a wizard must start at
+    // PRECHECK, only process death restores the step.
+    return remember(*keys) {
+        object : MutableState<WizardStep> {
+            override var value: WizardStep
+                get() = state.value
+                set(newValue) {
+                    state.value = newValue
+                    saved.value = newValue.name
+                }
+            override fun component1(): WizardStep = value
+            override fun component2(): (WizardStep) -> Unit = { value = it }
+        }
+    }
+}
 
 @Composable
 private fun PasarGuardWizard(
@@ -2811,7 +3055,8 @@ private fun PasarGuardWizard(
     onInstalled: (ServerProfile) -> Unit
 ) {
     val panel = PanelCatalog.byId("pasarguard")!!
-    var step by remember(server.id) { mutableStateOf(WizardStep.PRECHECK) }
+    var step by rememberWizardStep(server.id)
+    fun closeWizard() { step = WizardStep.PRECHECK; onClose() }
     var precheck by remember(server.id) { mutableStateOf<PanelPrecheck?>(null) }
     var checking by remember(server.id) { mutableStateOf(false) }
     var domain by remember(server.id) { mutableStateOf("") }
@@ -2852,12 +3097,12 @@ private fun PasarGuardWizard(
     }
 
     LaunchedEffect(server.id) { runPrecheck() }
-    BackHandler(enabled = step != WizardStep.INSTALLING) {
+    BackHandler(enabled = true) {
         when (step) {
-            WizardStep.PRECHECK -> onClose()
+            WizardStep.PRECHECK -> closeWizard()
             WizardStep.FORM -> step = WizardStep.PRECHECK
             WizardStep.CONFIRM -> step = WizardStep.FORM
-            WizardStep.RESULT -> onClose()
+            WizardStep.RESULT -> closeWizard()
             WizardStep.INSTALLING -> Unit
         }
     }
@@ -2879,6 +3124,13 @@ private fun PasarGuardWizard(
     }
 
     fun startInstall() {
+        // A step restored after process death can land on CONFIRM with
+        // empty fields; never launch with invalid options.
+        if (errors.isNotEmpty()) {
+            submitted = true
+            step = WizardStep.FORM
+            return
+        }
         val password = sshPassword() ?: return
         error = null
         // Encrypted handover: admin credentials live only in the vault.
@@ -2886,23 +3138,29 @@ private fun PasarGuardWizard(
         step = WizardStep.INSTALLING
         progress = PasarGuardInstall.InstallProgress(PasarGuardInstall.InstallState.RUNNING, null, "")
         scope.launch {
-            val launched = JschSshClient().exec(server, password, PasarGuardInstall.launchCommand(options))
-            if (launched.isFailure) {
+            val launched = launchDetached(server, password, PasarGuardInstall.launchSpec(options))
+            if (!launchConfirmed(launched)) {
                 error = "نصب شروع نشد؛ سرور پاسخ نداد. جزئیات فنی: " +
-                    (launched.exceptionOrNull()?.message ?: "")
+                    launchFailureDetail(launched)
                 step = WizardStep.CONFIRM
                 return@launch
             }
-            // Poll the background install; closing the app does not kill it.
-            while (true) {
-                delay(5_000)
-                val poll = JschSshClient().exec(server, password, PasarGuardInstall.pollCommand)
-                val parsed = poll.getOrNull()?.let { PasarGuardInstall.parseProgress(it.stdout) }
-                if (parsed != null) progress = parsed
-                when (parsed?.state) {
-                    PasarGuardInstall.InstallState.DONE -> { finishChecks(password); break }
-                    PasarGuardInstall.InstallState.FAILED -> { step = WizardStep.RESULT; break }
-                    else -> Unit
+            // Poll the background install (bounded); closing the app
+            // does not kill it.
+            val final = pollBounded(
+                pollOnce = {
+                    JschSshClient().exec(server, password, PasarGuardInstall.pollCommand)
+                        .getOrNull()?.let { PasarGuardInstall.parseProgress(it.stdout) }
+                },
+                onProgress = { progress = it }
+            )
+            when (final?.state) {
+                PasarGuardInstall.InstallState.DONE -> finishChecks(password)
+                PasarGuardInstall.InstallState.FAILED -> step = WizardStep.RESULT
+                else -> {
+                    error = "وضعیت نصب دیگر از سرور گرفته نشد یا انتظار بیش از حد طول کشید؛ نصب روی سرور ادامه دارد. لاگ کامل روی سرور در " + PersianFormat.isolate(PasarGuardInstall.LOG_PATH) + " است."
+                    progress = progress.copy(state = PasarGuardInstall.InstallState.FAILED)
+                    step = WizardStep.RESULT
                 }
             }
         }
@@ -2913,14 +3171,14 @@ private fun PasarGuardWizard(
             IconButton(
                 onClick = {
                     when (step) {
-                        WizardStep.PRECHECK, WizardStep.RESULT -> onClose()
+                        WizardStep.PRECHECK, WizardStep.RESULT -> closeWizard()
                         WizardStep.FORM -> step = WizardStep.PRECHECK
                         WizardStep.CONFIRM -> step = WizardStep.FORM
                         WizardStep.INSTALLING -> Unit
                     }
                 },
                 enabled = step != WizardStep.INSTALLING,
-                modifier = Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(Surface)
+                modifier = Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).background(Surface)
                     .border(1.dp, Line, RoundedCornerShape(10.dp))
             ) { Icon(Icons.Default.ArrowForward, "برگشت", tint = TextPrimary) }
             Spacer(Modifier.width(8.dp))
@@ -2928,9 +3186,9 @@ private fun PasarGuardWizard(
                 Text("نصب PasarGuard", color = TextPrimary, fontSize = 19.sp, fontWeight = FontWeight.Bold)
                 Text(
                     when (step) {
-                        WizardStep.PRECHECK -> "گام ۱ از ۳: پیش‌بررسی سرور"
-                        WizardStep.FORM -> "گام ۲ از ۳: دامنه و مدیر پنل"
-                        WizardStep.CONFIRM -> "گام ۳ از ۳: تأیید نهایی"
+                        WizardStep.PRECHECK -> PersianFormat.mixed("گام ۱ از ۳: پیش‌بررسی سرور")
+                        WizardStep.FORM -> PersianFormat.mixed("گام ۲ از ۳: دامنه و مدیر پنل")
+                        WizardStep.CONFIRM -> PersianFormat.mixed("گام ۳ از ۳: تأیید نهایی")
                         WizardStep.INSTALLING -> PersianFormat.loading("در حال نصب روی سرور…")
                         WizardStep.RESULT -> "نتیجهٔ نصب"
                     },
@@ -2948,7 +3206,7 @@ private fun PasarGuardWizard(
             WizardStep.PRECHECK -> {
                 if (checking) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(Modifier.size(20.dp), color = AccentInk, strokeWidth = 2.dp)
+                        CircularProgressIndicator(Modifier.size(20.dp), color = Accent, strokeWidth = 2.dp)
                         Spacer(Modifier.width(8.dp))
                         Text(PersianFormat.loading("در حال پیش‌بررسی…"), color = TextPrimary, fontSize = 13.sp)
                     }
@@ -2981,10 +3239,13 @@ private fun PasarGuardWizard(
                         placeholder = "مثلاً panel.example.com",
                         supporting = "با دامنه، گواهی SSL خودکار گرفته می‌شود. بدون دامنه، داشبورد فقط با تونل SSH باز می‌شود.",
                         error = fieldError("domain"),
-                        keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next
+                        keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next, ltr = true
                     ) { domain = it }
                     Text("پایگاه داده", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         PasarGuardDatabase.entries.forEach { db ->
                             FilterChip(
                                 selected = database == db,
@@ -2996,7 +3257,7 @@ private fun PasarGuardWizard(
                     Field(
                         label = "نام کاربری مدیر پنل", value = adminUsername,
                         placeholder = "مثلاً admin", error = fieldError("adminUsername"),
-                        keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next
+                        keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next, ltr = true
                     ) { adminUsername = it }
                     PasswordField(
                         label = "رمز مدیر پنل", value = adminPassword,
@@ -3041,7 +3302,7 @@ private fun PasarGuardWizard(
             WizardStep.INSTALLING -> {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(Modifier.size(20.dp), color = AccentInk, strokeWidth = 2.dp)
+                        CircularProgressIndicator(Modifier.size(20.dp), color = Accent, strokeWidth = 2.dp)
                         Spacer(Modifier.width(8.dp))
                         Text(
                             "نصب در پس‌زمینهٔ سرور در حال انجام است؛ هر چند ثانیه وضعیت را می‌گیریم.",
@@ -3055,7 +3316,7 @@ private fun PasarGuardWizard(
                                 color = TermText, fontSize = 11.sp,
                                 modifier = Modifier.fillMaxWidth()
                                     .clip(RoundedCornerShape(12.dp))
-                                    .background(Color(0xFF0A0B0D)).border(1.dp, LineSoft, RoundedCornerShape(12.dp))
+                                    .background(TermBg).border(1.dp, LineSoft, RoundedCornerShape(12.dp))
                                     .padding(12.dp)
                             )
                         }
@@ -3075,13 +3336,13 @@ private fun PasarGuardWizard(
                         }
                         Spacer(Modifier.height(4.dp))
                         Text("اطلاعات ورود مدیر", color = Muted, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                        DetailRow("نشانی داشبورد", PasarGuardInstall.dashboardUrl(options, server.host), ltr = true)
-                        DetailRow("نام کاربری", options.adminUsername, ltr = true)
-                        DetailRow("رمز", options.adminPassword, ltr = true)
+                        DetailRow("نشانی داشبورد", PasarGuardInstall.dashboardUrl(options, server.host), ltr = true, copyable = true)
+                        DetailRow("نام کاربری", options.adminUsername, ltr = true, copyable = true)
+                        DetailRow("رمز", options.adminPassword, ltr = true, copyable = true)
                         tempKey?.let { key ->
-                            DetailRow("کلید ساخت مالک", key, ltr = true)
+                            DetailRow("کلید ساخت مالک", key, ltr = true, copyable = true)
                             Text(
-                                "در صفحهٔ ورود داشبورد «Owner access» و بعد «Create owner» را بزن و این کلید یک‌بارمصرف را با نام کاربری و رمز بالا وارد کن. کلید فقط ۵ دقیقه اعتبار دارد.",
+                                PersianFormat.mixed("در صفحهٔ ورود داشبورد «Owner access» و بعد «Create owner» را بزن و این کلید یک‌بارمصرف را با نام کاربری و رمز بالا وارد کن. کلید فقط ۵ دقیقه اعتبار دارد."),
                                 color = Warn, fontSize = 12.sp
                             )
                         } ?: Text(
@@ -3104,7 +3365,7 @@ private fun PasarGuardWizard(
                                     color = Danger, fontSize = 11.sp,
                                     modifier = Modifier.fillMaxWidth()
                                         .clip(RoundedCornerShape(12.dp))
-                                        .background(Color(0xFF0A0B0D)).border(1.dp, LineSoft, RoundedCornerShape(12.dp))
+                                        .background(TermBg).border(1.dp, LineSoft, RoundedCornerShape(12.dp))
                                         .padding(12.dp)
                                 )
                             }
@@ -3116,7 +3377,7 @@ private fun PasarGuardWizard(
                     }
                     Spacer(Modifier.height(8.dp))
                     Button(
-                        onClick = onClose,
+                        onClick = { closeWizard() },
                         modifier = Modifier.fillMaxWidth().height(48.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = AccentInk)
                     ) { Text("بستن", color = AccentInk, fontWeight = FontWeight.Bold, fontSize = 15.sp) }
@@ -3134,15 +3395,14 @@ private fun ThreeXUiWizard(
     onInstalled: (ServerProfile) -> Unit
 ) {
     val panel = PanelCatalog.byId("3x-ui")!!
-    var step by remember(server.id) { mutableStateOf(WizardStep.PRECHECK) }
+    var step by rememberWizardStep(server.id)
+    fun closeWizard() { step = WizardStep.PRECHECK; onClose() }
     var precheck by remember(server.id) { mutableStateOf<PanelPrecheck?>(null) }
     var checking by remember(server.id) { mutableStateOf(false) }
     // Random port + secret path by default: a predictable panel address
     // is found by scanners within a day.
-    var portText by remember(server.id) { mutableStateOf((10000..60000).random().toString()) }
-    var webBasePath by remember(server.id) {
-        mutableStateOf((1..14).map { "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".random() }.joinToString(""))
-    }
+    var portText by remember(server.id) { mutableStateOf(secureRandomPort().toString()) }
+    var webBasePath by remember(server.id) { mutableStateOf(secureRandomPath()) }
     var adminUsername by remember(server.id) { mutableStateOf("") }
     var adminPassword by remember(server.id) { mutableStateOf("") }
     var confirmPassword by remember(server.id) { mutableStateOf("") }
@@ -3190,12 +3450,12 @@ private fun ThreeXUiWizard(
     }
 
     LaunchedEffect(server.id) { runPrecheck() }
-    BackHandler(enabled = step != WizardStep.INSTALLING) {
+    BackHandler(enabled = true) {
         when (step) {
-            WizardStep.PRECHECK -> onClose()
+            WizardStep.PRECHECK -> closeWizard()
             WizardStep.FORM -> step = WizardStep.PRECHECK
             WizardStep.CONFIRM -> step = WizardStep.FORM
-            WizardStep.RESULT -> onClose()
+            WizardStep.RESULT -> closeWizard()
             WizardStep.INSTALLING -> Unit
         }
     }
@@ -3210,6 +3470,13 @@ private fun ThreeXUiWizard(
     }
 
     fun startInstall() {
+        // A step restored after process death can land on CONFIRM with
+        // empty fields; never launch with invalid options.
+        if (errors.isNotEmpty()) {
+            submitted = true
+            step = WizardStep.FORM
+            return
+        }
         val password = sshPassword() ?: return
         error = null
         // Encrypted handover: chosen credentials live in the phone vault
@@ -3222,23 +3489,27 @@ private fun ThreeXUiWizard(
         step = WizardStep.INSTALLING
         progress = PasarGuardInstall.InstallProgress(PasarGuardInstall.InstallState.RUNNING, null, "")
         scope.launch {
-            val launched = JschSshClient().exec(server, password, ThreeXUiInstall.launchCommand(options))
-            if (launched.isFailure) {
+            val launched = launchDetached(server, password, ThreeXUiInstall.launchSpec(options))
+            if (!launchConfirmed(launched)) {
                 error = "نصب شروع نشد؛ سرور پاسخ نداد. جزئیات فنی: " +
-                    (launched.exceptionOrNull()?.message ?: "")
+                    launchFailureDetail(launched)
                 step = WizardStep.CONFIRM
                 return@launch
             }
-            // Poll the background install; closing the app does not kill it.
-            while (true) {
-                delay(5_000)
-                val poll = JschSshClient().exec(server, password, ThreeXUiInstall.pollCommand)
-                val parsed = poll.getOrNull()?.let { ThreeXUiInstall.parseProgress(it.stdout) }
-                if (parsed != null) progress = parsed
-                when (parsed?.state) {
-                    PasarGuardInstall.InstallState.DONE -> { finishChecks(password); break }
-                    PasarGuardInstall.InstallState.FAILED -> { step = WizardStep.RESULT; break }
-                    else -> Unit
+            val final = pollBounded(
+                pollOnce = {
+                    JschSshClient().exec(server, password, ThreeXUiInstall.pollCommand)
+                        .getOrNull()?.let { ThreeXUiInstall.parseProgress(it.stdout) }
+                },
+                onProgress = { progress = it }
+            )
+            when (final?.state) {
+                PasarGuardInstall.InstallState.DONE -> finishChecks(password)
+                PasarGuardInstall.InstallState.FAILED -> step = WizardStep.RESULT
+                else -> {
+                    error = "وضعیت نصب دیگر از سرور گرفته نشد یا انتظار بیش از حد طول کشید؛ نصب روی سرور ادامه دارد. لاگ کامل روی سرور در " + PersianFormat.isolate(ThreeXUiInstall.LOG_PATH) + " است."
+                    progress = progress.copy(state = PasarGuardInstall.InstallState.FAILED)
+                    step = WizardStep.RESULT
                 }
             }
         }
@@ -3249,14 +3520,14 @@ private fun ThreeXUiWizard(
             IconButton(
                 onClick = {
                     when (step) {
-                        WizardStep.PRECHECK, WizardStep.RESULT -> onClose()
+                        WizardStep.PRECHECK, WizardStep.RESULT -> closeWizard()
                         WizardStep.FORM -> step = WizardStep.PRECHECK
                         WizardStep.CONFIRM -> step = WizardStep.FORM
                         WizardStep.INSTALLING -> Unit
                     }
                 },
                 enabled = step != WizardStep.INSTALLING,
-                modifier = Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(Surface)
+                modifier = Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).background(Surface)
                     .border(1.dp, Line, RoundedCornerShape(10.dp))
             ) { Icon(Icons.Default.ArrowForward, "برگشت", tint = TextPrimary) }
             Spacer(Modifier.width(8.dp))
@@ -3267,9 +3538,9 @@ private fun ThreeXUiWizard(
                 )
                 Text(
                     when (step) {
-                        WizardStep.PRECHECK -> "گام ۱ از ۳: پیش‌بررسی سرور"
-                        WizardStep.FORM -> "گام ۲ از ۳: پورت، مسیر مخفی و مدیر پنل"
-                        WizardStep.CONFIRM -> "گام ۳ از ۳: تأیید نهایی"
+                        WizardStep.PRECHECK -> PersianFormat.mixed("گام ۱ از ۳: پیش‌بررسی سرور")
+                        WizardStep.FORM -> PersianFormat.mixed("گام ۲ از ۳: پورت، مسیر مخفی و مدیر پنل")
+                        WizardStep.CONFIRM -> PersianFormat.mixed("گام ۳ از ۳: تأیید نهایی")
                         WizardStep.INSTALLING -> PersianFormat.loading("در حال نصب روی سرور…")
                         WizardStep.RESULT -> "نتیجهٔ نصب"
                     },
@@ -3287,7 +3558,7 @@ private fun ThreeXUiWizard(
             WizardStep.PRECHECK -> {
                 if (checking) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(Modifier.size(20.dp), color = AccentInk, strokeWidth = 2.dp)
+                        CircularProgressIndicator(Modifier.size(20.dp), color = Accent, strokeWidth = 2.dp)
                         Spacer(Modifier.width(8.dp))
                         Text(
                             PersianFormat.loading("در حال پیش‌بررسی…"),
@@ -3323,19 +3594,19 @@ private fun ThreeXUiWizard(
                         placeholder = "مثلاً 2053",
                         supporting = "پورت تصادفی امن‌تر است؛ اگر اشغال باشد جلوتر نمی‌رویم.",
                         error = fieldError("port") ?: if (submitted) portBlocker else null,
-                        keyboardType = KeyboardType.Number, imeAction = ImeAction.Next
+                        keyboardType = KeyboardType.Number, imeAction = ImeAction.Next, ltr = true
                     ) { portText = it.filter(Char::isDigit).take(5) }
                     Field(
                         label = "مسیر مخفی پنل", value = webBasePath,
                         placeholder = "مثلاً aB3xY9kLmN2p",
                         supporting = "نشانی پنل همین مسیر را دارد؛ طولانی و تصادفی نگهش دار.",
                         error = fieldError("webBasePath"),
-                        keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next
+                        keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next, ltr = true
                     ) { webBasePath = it }
                     Field(
                         label = "نام کاربری مدیر پنل", value = adminUsername,
                         placeholder = "مثلاً admin", error = fieldError("adminUsername"),
-                        keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next
+                        keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next, ltr = true
                     ) { adminUsername = it }
                     PasswordField(
                         label = "رمز مدیر پنل", value = adminPassword,
@@ -3384,7 +3655,7 @@ private fun ThreeXUiWizard(
             WizardStep.INSTALLING -> {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(Modifier.size(20.dp), color = AccentInk, strokeWidth = 2.dp)
+                        CircularProgressIndicator(Modifier.size(20.dp), color = Accent, strokeWidth = 2.dp)
                         Spacer(Modifier.width(8.dp))
                         Text(
                             "نصب در پس‌زمینهٔ سرور در حال انجام است؛ هر چند ثانیه وضعیت را می‌گیریم.",
@@ -3398,7 +3669,7 @@ private fun ThreeXUiWizard(
                                 color = TermText, fontSize = 11.sp,
                                 modifier = Modifier.fillMaxWidth()
                                     .clip(RoundedCornerShape(12.dp))
-                                    .background(Color(0xFF0A0B0D)).border(1.dp, LineSoft, RoundedCornerShape(12.dp))
+                                    .background(TermBg).border(1.dp, LineSoft, RoundedCornerShape(12.dp))
                                     .padding(12.dp)
                             )
                         }
@@ -3421,10 +3692,11 @@ private fun ThreeXUiWizard(
                         Text("اطلاعات ورود مدیر", color = Muted, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                         DetailRow(
                             "نشانی پنل",
-                            ThreeXUiInstall.dashboardUrl(options, server.host), ltr = true
+                            ThreeXUiInstall.dashboardUrl(options, server.host),
+                            ltr = true, copyable = true
                         )
-                        DetailRow("نام کاربری", options.adminUsername, ltr = true)
-                        DetailRow("رمز", options.adminPassword, ltr = true)
+                        DetailRow("نام کاربری", options.adminUsername, ltr = true, copyable = true)
+                        DetailRow("رمز", options.adminPassword, ltr = true, copyable = true)
                         Text(
                             "نام کاربری، رمز، پورت و مسیر مخفی رمزگذاری‌شده روی گوشی ذخیره شد. پنل فعلاً روی HTTP است؛ برای امنیت، داخل پنل گواهی SSL بگیر و ورود دومرحله‌ای را روشن کن.",
                             color = Warn, fontSize = 12.sp
@@ -3441,7 +3713,7 @@ private fun ThreeXUiWizard(
                                     color = Danger, fontSize = 11.sp,
                                     modifier = Modifier.fillMaxWidth()
                                         .clip(RoundedCornerShape(12.dp))
-                                        .background(Color(0xFF0A0B0D)).border(1.dp, LineSoft, RoundedCornerShape(12.dp))
+                                        .background(TermBg).border(1.dp, LineSoft, RoundedCornerShape(12.dp))
                                         .padding(12.dp)
                                 )
                             }
@@ -3453,7 +3725,7 @@ private fun ThreeXUiWizard(
                     }
                     Spacer(Modifier.height(8.dp))
                     Button(
-                        onClick = onClose,
+                        onClick = { closeWizard() },
                         modifier = Modifier.fillMaxWidth().height(48.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = AccentInk)
                     ) { Text("بستن", color = AccentInk, fontWeight = FontWeight.Bold, fontSize = 15.sp) }
@@ -3479,7 +3751,8 @@ private fun GenericPanelWizard(
     onClose: () -> Unit,
     onInstalled: (ServerProfile) -> Unit
 ) {
-    var step by remember(server.id, panel.id) { mutableStateOf(WizardStep.PRECHECK) }
+    var step by rememberWizardStep(server.id, panel.id)
+    fun closeWizard() { step = WizardStep.PRECHECK; onClose() }
     var precheck by remember(server.id, panel.id) { mutableStateOf<PanelPrecheck?>(null) }
     var checking by remember(server.id, panel.id) { mutableStateOf(false) }
     var domain by remember(server.id, panel.id) { mutableStateOf("") }
@@ -3488,20 +3761,14 @@ private fun GenericPanelWizard(
         mutableStateOf(
             when (panel.id) {
                 "wg-easy" -> "51820"
-                else -> (10000..60000).random().toString()
+                else -> secureRandomPort().toString()
             }
         )
     }
     var secondaryPortText by remember(server.id, panel.id) {
-        mutableStateOf((10000..60000).random().toString())
+        mutableStateOf(secureRandomPort().toString())
     }
-    var path by remember(server.id, panel.id) {
-        mutableStateOf(
-            (1..14).map {
-                "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".random()
-            }.joinToString("")
-        )
-    }
+    var path by remember(server.id, panel.id) { mutableStateOf(secureRandomPath()) }
     var adminUsername by remember(server.id, panel.id) { mutableStateOf("") }
     var adminPassword by remember(server.id, panel.id) { mutableStateOf("") }
     var confirmPassword by remember(server.id, panel.id) { mutableStateOf("") }
@@ -3573,12 +3840,12 @@ private fun GenericPanelWizard(
     }
 
     LaunchedEffect(server.id, panel.id) { runPrecheck() }
-    BackHandler(enabled = step != WizardStep.INSTALLING) {
+    BackHandler(enabled = true) {
         when (step) {
-            WizardStep.PRECHECK -> onClose()
+            WizardStep.PRECHECK -> closeWizard()
             WizardStep.FORM -> step = WizardStep.PRECHECK
             WizardStep.CONFIRM -> step = WizardStep.FORM
-            WizardStep.RESULT -> onClose()
+            WizardStep.RESULT -> closeWizard()
             WizardStep.INSTALLING -> Unit
         }
     }
@@ -3611,6 +3878,13 @@ private fun GenericPanelWizard(
     }
 
     fun startInstall() {
+        // A step restored after process death can land on CONFIRM with
+        // empty fields; never launch with invalid options.
+        if (errors.isNotEmpty()) {
+            submitted = true
+            step = WizardStep.FORM
+            return
+        }
         val password = sshPassword() ?: return
         error = null
         step = WizardStep.INSTALLING
@@ -3618,32 +3892,34 @@ private fun GenericPanelWizard(
             PasarGuardInstall.InstallState.RUNNING, null, ""
         )
         scope.launch {
-            val launched = JschSshClient().exec(
+            val launched = launchDetached(
                 server, password,
-                GenericPanelInstall.launchCommand(panel, options, server.host)
+                GenericPanelInstall.launchSpec(panel, options, server.host)
             )
-            if (launched.isFailure) {
+            if (!launchConfirmed(launched)) {
                 error = "نصب شروع نشد؛ سرور پاسخ نداد. جزئیات فنی: " +
-                    (launched.exceptionOrNull()?.message ?: "")
+                    launchFailureDetail(launched)
                 step = WizardStep.CONFIRM
                 return@launch
             }
-            while (true) {
-                delay(5_000)
-                val poll = JschSshClient().exec(
-                    server, password, GenericPanelInstall.pollCommand(panel)
-                )
-                val parsed = poll.getOrNull()
-                    ?.let { GenericPanelInstall.parseProgress(it.stdout) }
-                if (parsed != null) progress = parsed
-                when (parsed?.state) {
-                    PasarGuardInstall.InstallState.DONE -> {
-                        finishChecks(password); break
-                    }
-                    PasarGuardInstall.InstallState.FAILED -> {
-                        step = WizardStep.RESULT; break
-                    }
-                    else -> Unit
+            val final = pollBounded(
+                pollOnce = {
+                    JschSshClient().exec(
+                        server, password, GenericPanelInstall.pollCommand(panel)
+                    ).getOrNull()?.let { GenericPanelInstall.parseProgress(it.stdout) }
+                },
+                onProgress = { progress = it }
+            )
+            when (final?.state) {
+                PasarGuardInstall.InstallState.DONE -> finishChecks(password)
+                PasarGuardInstall.InstallState.FAILED -> step = WizardStep.RESULT
+                else -> {
+                    error = "وضعیت نصب دیگر از سرور گرفته نشد یا انتظار بیش از حد طول کشید؛ نصب روی سرور ادامه دارد. لاگ کامل روی سرور در " +
+                        PersianFormat.isolate(GenericPanelInstall.logPath(panel)) + " است."
+                    progress = progress.copy(
+                        state = PasarGuardInstall.InstallState.FAILED
+                    )
+                    step = WizardStep.RESULT
                 }
             }
         }
@@ -3654,14 +3930,14 @@ private fun GenericPanelWizard(
             IconButton(
                 onClick = {
                     when (step) {
-                        WizardStep.PRECHECK, WizardStep.RESULT -> onClose()
+                        WizardStep.PRECHECK, WizardStep.RESULT -> closeWizard()
                         WizardStep.FORM -> step = WizardStep.PRECHECK
                         WizardStep.CONFIRM -> step = WizardStep.FORM
                         WizardStep.INSTALLING -> Unit
                     }
                 },
                 enabled = step != WizardStep.INSTALLING,
-                modifier = Modifier.size(40.dp).clip(RoundedCornerShape(10.dp))
+                modifier = Modifier.size(48.dp).clip(RoundedCornerShape(10.dp))
                     .background(Surface)
                     .border(1.dp, Line, RoundedCornerShape(10.dp))
             ) { Icon(Icons.Default.ArrowForward, "برگشت", tint = TextPrimary) }
@@ -3674,9 +3950,9 @@ private fun GenericPanelWizard(
                 )
                 Text(
                     when (step) {
-                        WizardStep.PRECHECK -> "گام ۱ از ۳: پیش‌بررسی سرور"
-                        WizardStep.FORM -> "گام ۲ از ۳: تنظیمات نصب"
-                        WizardStep.CONFIRM -> "گام ۳ از ۳: تأیید نهایی"
+                        WizardStep.PRECHECK -> PersianFormat.mixed("گام ۱ از ۳: پیش‌بررسی سرور")
+                        WizardStep.FORM -> PersianFormat.mixed("گام ۲ از ۳: تنظیمات نصب")
+                        WizardStep.CONFIRM -> PersianFormat.mixed("گام ۳ از ۳: تأیید نهایی")
                         WizardStep.INSTALLING -> PersianFormat.loading("در حال نصب روی سرور…")
                         WizardStep.RESULT -> "نتیجهٔ نصب"
                     },
@@ -3746,7 +4022,7 @@ private fun GenericPanelWizard(
                                 else -> "با دامنه، داشبورد با SSL باز می‌شود."
                             },
                             error = fieldError("domain"),
-                            keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next
+                            keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next, ltr = true
                         ) { domain = it }
                     }
                     if (GenericPanelInstall.needsEmail(panel)) {
@@ -3764,7 +4040,7 @@ private fun GenericPanelWizard(
                                 "برای گواهی Let's Encrypt استفاده می‌شود."
                             },
                             error = fieldError("email"),
-                            keyboardType = KeyboardType.Email, imeAction = ImeAction.Next
+                            keyboardType = KeyboardType.Email, imeAction = ImeAction.Next, ltr = true
                         ) { email = it }
                     }
                     if (GenericPanelInstall.needsPort(panel)) {
@@ -3773,7 +4049,7 @@ private fun GenericPanelWizard(
                             placeholder = "مثلاً 2053",
                             supporting = "پورت تصادفی امن‌تر است؛ اگر اشغال باشد جلوتر نمی‌رویم.",
                             error = fieldError("port") ?: if (submitted) portBlocker else null,
-                            keyboardType = KeyboardType.Number, imeAction = ImeAction.Next
+                            keyboardType = KeyboardType.Number, imeAction = ImeAction.Next, ltr = true
                         ) { portText = it.filter(Char::isDigit).take(5) }
                     }
                     if (GenericPanelInstall.needsSecondaryPort(panel)) {
@@ -3782,7 +4058,7 @@ private fun GenericPanelWizard(
                             value = secondaryPortText,
                             placeholder = "مثلاً 2096",
                             error = fieldError("secondaryPort"),
-                            keyboardType = KeyboardType.Number, imeAction = ImeAction.Next
+                            keyboardType = KeyboardType.Number, imeAction = ImeAction.Next, ltr = true
                         ) { secondaryPortText = it.filter(Char::isDigit).take(5) }
                     }
                     if (GenericPanelInstall.needsPath(panel)) {
@@ -3791,7 +4067,7 @@ private fun GenericPanelWizard(
                             placeholder = "مثلاً aB3xY9kLmN2p",
                             supporting = "نشانی پنل همین مسیر را دارد؛ طولانی و تصادفی نگهش دار.",
                             error = fieldError("path"),
-                            keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next
+                            keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next, ltr = true
                         ) { path = it }
                     }
                     if (GenericPanelInstall.needsCredentials(panel)) {
@@ -3799,7 +4075,7 @@ private fun GenericPanelWizard(
                             label = "نام کاربری مدیر پنل", value = adminUsername,
                             placeholder = "مثلاً admin",
                             error = fieldError("adminUsername"),
-                            keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next
+                            keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next, ltr = true
                         ) { adminUsername = it }
                         PasswordField(
                             label = "رمز مدیر پنل", value = adminPassword,
@@ -3913,7 +4189,7 @@ private fun GenericPanelWizard(
                                 color = TermText, fontSize = 11.sp, fontFamily = Mono,
                                 modifier = Modifier.fillMaxWidth()
                                     .clip(RoundedCornerShape(12.dp))
-                                    .background(Color(0xFF0A0B0D))
+                                    .background(TermBg)
                                     .border(1.dp, LineSoft, RoundedCornerShape(12.dp))
                                     .padding(12.dp)
                             )
@@ -3958,16 +4234,16 @@ private fun GenericPanelWizard(
                         DetailRow(
                             "نشانی پنل",
                             GenericPanelInstall.dashboardUrl(panel, options, server.host),
-                            ltr = true
+                            ltr = true, copyable = true
                         )
                         if (GenericPanelInstall.needsCredentials(panel)) {
-                            DetailRow("نام کاربری", options.adminUsername, ltr = true)
-                            DetailRow("رمز", options.adminPassword, ltr = true)
+                            DetailRow("نام کاربری", options.adminUsername, ltr = true, copyable = true)
+                            DetailRow("رمز", options.adminPassword, ltr = true, copyable = true)
                         }
                         handover?.let { secret ->
                             DetailRow(
                                 GenericPanelInstall.handoverLabel(panel), secret,
-                                ltr = true
+                                ltr = true, copyable = true
                             )
                         }
                         Text(
@@ -3995,7 +4271,7 @@ private fun GenericPanelWizard(
                                     color = Danger, fontSize = 11.sp, fontFamily = Mono,
                                     modifier = Modifier.fillMaxWidth()
                                         .clip(RoundedCornerShape(12.dp))
-                                        .background(Color(0xFF0A0B0D))
+                                        .background(TermBg)
                                         .border(1.dp, LineSoft, RoundedCornerShape(12.dp))
                                         .padding(12.dp)
                                 )
@@ -4008,7 +4284,7 @@ private fun GenericPanelWizard(
                     }
                     Spacer(Modifier.height(8.dp))
                     Button(
-                        onClick = onClose,
+                        onClick = { closeWizard() },
                         modifier = Modifier.fillMaxWidth().height(48.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = Accent, contentColor = AccentInk
@@ -4097,10 +4373,15 @@ private fun TunnelsScreen(
                 StatusDot(server.status)
                 Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(server.name, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Text(
+                        server.name, color = TextPrimary,
+                        fontWeight = FontWeight.Bold, fontSize = 16.sp,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
                     Text(
                         "\u200F${PersianFormat.isolate(server.host)} · ${server.panelLabel}",
-                        color = Muted, fontSize = 12.sp
+                        color = Muted, fontSize = 12.sp,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
                     )
                 }
                 Text(server.lastCheckedLabel, color = Faint, fontSize = 11.sp)
@@ -4129,14 +4410,11 @@ private fun TunnelsScreen(
             val installed = TunnelInstall.unitName(tunnel) in
                 (precheck?.installedUnits ?: emptySet())
             val open = openTunnelId == tunnel.id
-            SurfaceCard(
-                Modifier.fillMaxWidth().clickable {
-                    openTunnelId = if (open) null else tunnel.id
-                },
-                contentPadding = 12
-            ) {
+            SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 12) {
                 Row(
-                    Modifier.fillMaxWidth().heightIn(min = 40.dp),
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable {
+                        openTunnelId = if (open) null else tunnel.id
+                    },
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
@@ -4211,6 +4489,7 @@ private fun TunnelManageActions(
     var output by remember(server.id, tunnel.id) { mutableStateOf("") }
     var failed by remember(server.id, tunnel.id) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    BackHandler(enabled = running != null) { /* consume while busy */ }
 
     fun run(action: TunnelInstall.ManageAction) {
         val password = vault.get(server.id)
@@ -4243,6 +4522,7 @@ private fun TunnelManageActions(
 
     confirm?.let { action ->
         AlertDialog(
+            containerColor = Surface, titleContentColor = TextPrimary, textContentColor = Muted,
             onDismissRequest = { confirm = null },
             title = { Text(PersianFormat.mixed("${action.label} ${tunnel.name}")) },
             text = {
@@ -4273,7 +4553,7 @@ private fun TunnelManageActions(
                         if (action.needsConfirmation) confirm = action else run(action)
                     },
                     enabled = running == null,
-                    modifier = Modifier.weight(1f).height(44.dp)
+                    modifier = Modifier.weight(1f).height(48.dp)
                 ) {
                     if (running == action) {
                         CircularProgressIndicator(
@@ -4298,7 +4578,7 @@ private fun TunnelManageActions(
                     fontSize = 11.sp, fontFamily = Mono,
                     modifier = Modifier.fillMaxWidth().heightIn(max = 180.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(Color(0xFF0A0B0D))
+                        .background(TermBg)
                         .border(1.dp, LineSoft, RoundedCornerShape(12.dp))
                         .verticalScroll(rememberScrollState())
                         .padding(12.dp)
@@ -4318,7 +4598,8 @@ private fun TunnelWizard(
     vault: CredentialVault,
     onClose: () -> Unit
 ) {
-    var step by remember(server.id, tunnel.id) { mutableStateOf(WizardStep.PRECHECK) }
+    var step by rememberWizardStep(server.id, tunnel.id)
+    fun closeWizard() { step = WizardStep.PRECHECK; onClose() }
     var role by remember(server.id, tunnel.id) {
         mutableStateOf(TunnelSetup.defaultRole(tunnel))
     }
@@ -4430,12 +4711,12 @@ private fun TunnelWizard(
     }
 
     LaunchedEffect(server.id, tunnel.id) { runPrecheck() }
-    BackHandler(enabled = step != WizardStep.INSTALLING) {
+    BackHandler(enabled = true) {
         when (step) {
-            WizardStep.PRECHECK -> onClose()
+            WizardStep.PRECHECK -> closeWizard()
             WizardStep.FORM -> step = WizardStep.PRECHECK
             WizardStep.CONFIRM -> step = WizardStep.FORM
-            WizardStep.RESULT -> onClose()
+            WizardStep.RESULT -> closeWizard()
             WizardStep.INSTALLING -> Unit
         }
     }
@@ -4465,6 +4746,13 @@ private fun TunnelWizard(
     }
 
     fun startInstall() {
+        // A step restored after process death can land on CONFIRM with
+        // empty fields; never launch with invalid options.
+        if (errors.isNotEmpty()) {
+            submitted = true
+            step = WizardStep.FORM
+            return
+        }
         val password = sshPassword() ?: return
         error = null
         step = WizardStep.INSTALLING
@@ -4472,32 +4760,34 @@ private fun TunnelWizard(
             PasarGuardInstall.InstallState.RUNNING, null, ""
         )
         scope.launch {
-            val launched = JschSshClient().exec(
+            val launched = launchDetached(
                 server, password,
-                TunnelInstall.launchCommand(tunnel, options, server.host)
+                TunnelInstall.launchSpec(tunnel, options, server.host)
             )
-            if (launched.isFailure) {
+            if (!launchConfirmed(launched)) {
                 error = "نصب شروع نشد؛ سرور پاسخ نداد. جزئیات فنی: " +
-                    (launched.exceptionOrNull()?.message ?: "")
+                    launchFailureDetail(launched)
                 step = WizardStep.CONFIRM
                 return@launch
             }
-            while (true) {
-                delay(5_000)
-                val poll = JschSshClient().exec(
-                    server, password, TunnelInstall.pollCommand(tunnel)
-                )
-                val parsed = poll.getOrNull()
-                    ?.let { TunnelInstall.parseProgress(it.stdout) }
-                if (parsed != null) progress = parsed
-                when (parsed?.state) {
-                    PasarGuardInstall.InstallState.DONE -> {
-                        finishChecks(password); break
-                    }
-                    PasarGuardInstall.InstallState.FAILED -> {
-                        step = WizardStep.RESULT; break
-                    }
-                    else -> Unit
+            val final = pollBounded(
+                pollOnce = {
+                    JschSshClient().exec(
+                        server, password, TunnelInstall.pollCommand(tunnel)
+                    ).getOrNull()?.let { TunnelInstall.parseProgress(it.stdout) }
+                },
+                onProgress = { progress = it }
+            )
+            when (final?.state) {
+                PasarGuardInstall.InstallState.DONE -> finishChecks(password)
+                PasarGuardInstall.InstallState.FAILED -> step = WizardStep.RESULT
+                else -> {
+                    error = "وضعیت نصب دیگر از سرور گرفته نشد یا انتظار بیش از حد طول کشید؛ نصب روی سرور ادامه دارد. لاگ کامل روی سرور در " +
+                        PersianFormat.isolate(TunnelInstall.logPath(tunnel)) + " است."
+                    progress = progress.copy(
+                        state = PasarGuardInstall.InstallState.FAILED
+                    )
+                    step = WizardStep.RESULT
                 }
             }
         }
@@ -4508,14 +4798,14 @@ private fun TunnelWizard(
             IconButton(
                 onClick = {
                     when (step) {
-                        WizardStep.PRECHECK, WizardStep.RESULT -> onClose()
+                        WizardStep.PRECHECK, WizardStep.RESULT -> closeWizard()
                         WizardStep.FORM -> step = WizardStep.PRECHECK
                         WizardStep.CONFIRM -> step = WizardStep.FORM
                         WizardStep.INSTALLING -> Unit
                     }
                 },
                 enabled = step != WizardStep.INSTALLING,
-                modifier = Modifier.size(40.dp).clip(RoundedCornerShape(10.dp))
+                modifier = Modifier.size(48.dp).clip(RoundedCornerShape(10.dp))
                     .background(Surface)
                     .border(1.dp, Line, RoundedCornerShape(10.dp))
             ) { Icon(Icons.Default.ArrowForward, "برگشت", tint = TextPrimary) }
@@ -4528,9 +4818,9 @@ private fun TunnelWizard(
                 )
                 Text(
                     when (step) {
-                        WizardStep.PRECHECK -> "گام ۱ از ۳: پیش‌بررسی سرور"
-                        WizardStep.FORM -> "گام ۲ از ۳: تنظیمات تانل"
-                        WizardStep.CONFIRM -> "گام ۳ از ۳: تأیید نهایی"
+                        WizardStep.PRECHECK -> PersianFormat.mixed("گام ۱ از ۳: پیش‌بررسی سرور")
+                        WizardStep.FORM -> PersianFormat.mixed("گام ۲ از ۳: تنظیمات تانل")
+                        WizardStep.CONFIRM -> PersianFormat.mixed("گام ۳ از ۳: تأیید نهایی")
                         WizardStep.INSTALLING -> PersianFormat.loading("در حال نصب روی سرور…")
                         WizardStep.RESULT -> "نتیجهٔ نصب"
                     },
@@ -4629,14 +4919,18 @@ private fun TunnelWizard(
                             label = "نشانی سرور مقابل", value = remoteHost,
                             placeholder = "مثلاً server.example.com",
                             error = fieldError("remoteHost"),
-                            keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next
+                            keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next, ltr = true
                         ) { remoteHost = it }
-                        Field(
-                            label = "پورت سرور مقابل", value = remotePortText,
-                            placeholder = "مثلاً 443",
-                            error = fieldError("remotePort"),
-                            keyboardType = KeyboardType.Number, imeAction = ImeAction.Next
-                        ) { remotePortText = it.filter(Char::isDigit).take(5) }
+                        // bore's control port is fixed; asking for it
+                        // was a dead field (model: needsRemotePort).
+                        if (TunnelSetup.needsRemotePort(tunnel, role)) {
+                            Field(
+                                label = "پورت سرور مقابل", value = remotePortText,
+                                placeholder = "مثلاً 443",
+                                error = fieldError("remotePort"),
+                                keyboardType = KeyboardType.Number, imeAction = ImeAction.Next, ltr = true
+                            ) { remotePortText = it.filter(Char::isDigit).take(5) }
+                        }
                     }
                     if (TunnelSetup.needsPort(tunnel, role)) {
                         Field(
@@ -4644,7 +4938,7 @@ private fun TunnelWizard(
                             placeholder = "مثلاً 443",
                             supporting = "اگر اشغال باشد در پیش‌بررسی جلوتر نمی‌رویم؛ در فایروال ارائه‌دهنده هم باید باز باشد.",
                             error = fieldError("port"),
-                            keyboardType = KeyboardType.Number, imeAction = ImeAction.Next
+                            keyboardType = KeyboardType.Number, imeAction = ImeAction.Next, ltr = true
                         ) { portText = it.filter(Char::isDigit).take(5) }
                     }
                     if (TunnelSetup.needsSecondaryPort(tunnel, role)) {
@@ -4654,7 +4948,7 @@ private fun TunnelWizard(
                             placeholder = "مثلاً 443",
                             supporting = "کاربر نهایی به همین پورت روی سرور ورودی وصل می‌شود.",
                             error = fieldError("secondaryPort"),
-                            keyboardType = KeyboardType.Number, imeAction = ImeAction.Next
+                            keyboardType = KeyboardType.Number, imeAction = ImeAction.Next, ltr = true
                         ) { secondaryPortText = it.filter(Char::isDigit).take(5) }
                     }
                     if (TunnelSetup.needsLocalPort(tunnel, role)) {
@@ -4663,7 +4957,7 @@ private fun TunnelWizard(
                             value = localPortText,
                             placeholder = "مثلاً 443",
                             error = fieldError("localPort"),
-                            keyboardType = KeyboardType.Number, imeAction = ImeAction.Next
+                            keyboardType = KeyboardType.Number, imeAction = ImeAction.Next, ltr = true
                         ) { localPortText = it.filter(Char::isDigit).take(5) }
                     }
                     if (TunnelSetup.needsDomain(tunnel, role)) {
@@ -4677,7 +4971,7 @@ private fun TunnelWizard(
                                 else -> "سایت واقعی پشت این دامنه برای Reality استفاده می‌شود."
                             },
                             error = fieldError("domain"),
-                            keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next
+                            keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next, ltr = true
                         ) { domain = it }
                     }
                     if (TunnelSetup.needsEmail(tunnel) && domain.isNotBlank()) {
@@ -4685,7 +4979,7 @@ private fun TunnelWizard(
                             label = "ایمیل گواهی SSL", value = email,
                             placeholder = "مثلاً admin@example.com",
                             error = fieldError("email"),
-                            keyboardType = KeyboardType.Email, imeAction = ImeAction.Next
+                            keyboardType = KeyboardType.Email, imeAction = ImeAction.Next, ltr = true
                         ) { email = it }
                     }
                     if (TunnelSetup.needsUsername(tunnel, role)) {
@@ -4693,7 +4987,7 @@ private fun TunnelWizard(
                             label = TunnelSetup.usernameLabel(tunnel), value = username,
                             placeholder = "مثلاً mrm",
                             error = fieldError("username"),
-                            keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next
+                            keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next, ltr = true
                         ) { username = it }
                     }
                     if (TunnelSetup.needsExtra(tunnel, role)) {
@@ -4701,7 +4995,7 @@ private fun TunnelWizard(
                             label = TunnelSetup.extraLabel(tunnel, role), value = extra,
                             placeholder = "از اطلاعات تحویل سمت مقابل",
                             error = fieldError("extra"),
-                            keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next
+                            keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next, ltr = true
                         ) { extra = it }
                     }
                     if (TunnelSetup.needsPath(tunnel, role)) {
@@ -4714,7 +5008,7 @@ private fun TunnelWizard(
                             value = path,
                             placeholder = "مثلاً a1b2c3d4",
                             error = fieldError("path"),
-                            keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next
+                            keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next, ltr = true
                         ) { path = it }
                     }
                     if (TunnelSetup.needsSecret(tunnel, role)) {
@@ -4726,7 +5020,9 @@ private fun TunnelWizard(
                     }
                     if (tunnel.id in setOf("tailscale", "zerotier")) {
                         Row(
-                            Modifier.fillMaxWidth(),
+                            Modifier.fillMaxWidth().toggleable(
+                                value = exitNode, role = Role.Switch
+                            ) { exitNode = it },
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(Modifier.weight(1f)) {
@@ -4742,7 +5038,7 @@ private fun TunnelWizard(
                             }
                             Switch(
                                 checked = exitNode,
-                                onCheckedChange = { exitNode = it },
+                                onCheckedChange = null,
                                 colors = SwitchDefaults.colors(
                                     checkedThumbColor = AccentInk,
                                     checkedTrackColor = Accent,
@@ -4788,7 +5084,10 @@ private fun TunnelWizard(
                     if (TunnelSetup.needsRemote(tunnel, role)) {
                         DetailRow(
                             "سرور مقابل",
-                            "${options.remoteHost}:${options.remotePort}", ltr = true
+                            if (TunnelSetup.needsRemotePort(tunnel, role)) {
+                                "${options.remoteHost}:${options.remotePort}"
+                            } else options.remoteHost,
+                            ltr = true
                         )
                     }
                     if (TunnelSetup.needsPort(tunnel, role)) {
@@ -4864,7 +5163,7 @@ private fun TunnelWizard(
                                 color = TermText, fontSize = 11.sp, fontFamily = Mono,
                                 modifier = Modifier.fillMaxWidth()
                                     .clip(RoundedCornerShape(12.dp))
-                                    .background(Color(0xFF0A0B0D))
+                                    .background(TermBg)
                                     .border(1.dp, LineSoft, RoundedCornerShape(12.dp))
                                     .padding(12.dp)
                             )
@@ -4908,7 +5207,7 @@ private fun TunnelWizard(
                                     modifier = Modifier.fillMaxWidth()
                                         .heightIn(max = 260.dp)
                                         .clip(RoundedCornerShape(12.dp))
-                                        .background(Color(0xFF0A0B0D))
+                                        .background(TermBg)
                                         .border(1.dp, LineSoft, RoundedCornerShape(12.dp))
                                         .verticalScroll(rememberScrollState())
                                         .padding(12.dp)
@@ -4919,7 +5218,7 @@ private fun TunnelWizard(
                                     copySensitive(context, text)
                                     copied = true
                                 },
-                                modifier = Modifier.fillMaxWidth().height(44.dp)
+                                modifier = Modifier.fillMaxWidth().height(48.dp)
                             ) {
                                 Text(
                                     if (copied) "کپی شد" else "کپی اطلاعات تحویل",
@@ -4952,7 +5251,7 @@ private fun TunnelWizard(
                                     color = Danger, fontSize = 11.sp, fontFamily = Mono,
                                     modifier = Modifier.fillMaxWidth()
                                         .clip(RoundedCornerShape(12.dp))
-                                        .background(Color(0xFF0A0B0D))
+                                        .background(TermBg)
                                         .border(1.dp, LineSoft, RoundedCornerShape(12.dp))
                                         .padding(12.dp)
                                 )
@@ -4965,7 +5264,7 @@ private fun TunnelWizard(
                     }
                     Spacer(Modifier.height(8.dp))
                     Button(
-                        onClick = onClose,
+                        onClick = { closeWizard() },
                         modifier = Modifier.fillMaxWidth().height(48.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = Accent, contentColor = AccentInk
@@ -5005,6 +5304,7 @@ private fun HealthSection(
     var status by remember(server.id) { mutableStateOf<String?>(null) }
     var failed by remember(server.id) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    BackHandler(enabled = checking) { /* consume while busy */ }
 
     fun check() {
         val password = vault.get(server.id)
@@ -5099,7 +5399,7 @@ private fun HealthSection(
                             fontSize = 34.sp, lineHeight = 36.sp,
                             fontWeight = FontWeight.Bold, fontFamily = Mono
                         )
-                        Text("امتیاز سلامت از ۱۰۰", color = Faint, fontSize = 11.sp)
+                        Text(PersianFormat.mixed("امتیاز سلامت از ۱۰۰"), color = Faint, fontSize = 11.sp)
                     }
                     Column(horizontalAlignment = Alignment.End) {
                         Text(rep.summary, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
@@ -5165,7 +5465,7 @@ private fun HealthSection(
                     }
                 }
                 snap.updatesAvailable?.let {
-                    DetailRow("آپدیت آماده", PersianFormat.digits(it))
+                    DetailRow("آپدیت آماده", PersianFormat.isolate(PersianFormat.digits(it)))
                 }
                 if (snap.backupChecked) {
                     val newest = snap.newestBackupEpochSeconds
@@ -5174,7 +5474,7 @@ private fun HealthSection(
                         "آخرین بکاپ",
                         if (newest == null) "پیدا نشد" else {
                             val days = ((serverNow - newest) / 86_400).toInt()
-                            if (days <= 0) "امروز" else "${PersianFormat.digits(days)} روز پیش"
+                            if (days <= 0) "امروز" else PersianFormat.mixed("${PersianFormat.digits(days)} روز پیش")
                         }
                     )
                 }
@@ -5211,7 +5511,9 @@ private fun HealthSection(
                             cal.get(java.util.Calendar.HOUR_OF_DAY),
                             cal.get(java.util.Calendar.MINUTE)
                         ).removePrefix("آخرین بررسی "),
-                        "امتیاز ${PersianFormat.digits(record.score)} · ${PersianFormat.digits(record.issueCount)} مشکل"
+                        PersianFormat.mixed(
+                            "امتیاز ${PersianFormat.digits(record.score)} · ${PersianFormat.digits(record.issueCount)} مشکل"
+                        )
                     )
                 }
             }
@@ -5261,24 +5563,26 @@ private fun SettingsScreen(
                     color = Muted, fontSize = 12.sp
                 )
                 Row(
-                    Modifier.fillMaxWidth(),
+                    Modifier.fillMaxWidth().toggleable(
+                        value = settings.enabled, role = Role.Switch
+                    ) { enabled ->
+                        save(settings.copy(enabled = enabled))
+                        if (enabled && android.os.Build.VERSION.SDK_INT >= 33) {
+                            permissionLauncher.launch(
+                                android.Manifest.permission.POST_NOTIFICATIONS
+                            )
+                        }
+                        status = if (enabled) {
+                            "بررسی پس‌زمینه روشن شد؛ اولین بررسی در بازهٔ بعدی انجام می‌شود."
+                        } else "بررسی پس‌زمینه خاموش شد."
+                    },
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text("بررسی پس‌زمینه", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                     Switch(
                         checked = settings.enabled,
-                        onCheckedChange = { enabled ->
-                            save(settings.copy(enabled = enabled))
-                            if (enabled && android.os.Build.VERSION.SDK_INT >= 33) {
-                                permissionLauncher.launch(
-                                    android.Manifest.permission.POST_NOTIFICATIONS
-                                )
-                            }
-                            status = if (enabled) {
-                                "بررسی پس‌زمینه روشن شد؛ اولین بررسی در بازهٔ بعدی انجام می‌شود."
-                            } else "بررسی پس‌زمینه خاموش شد."
-                        },
+                        onCheckedChange = null,
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = AccentInk, checkedTrackColor = Accent,
                             uncheckedThumbColor = Muted, uncheckedTrackColor = Raised
@@ -5286,15 +5590,20 @@ private fun SettingsScreen(
                     )
                 }
                 Text("هر چند دقیقه بررسی شود؟", color = Muted, fontSize = 12.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     for (minutes in listOf(15, 30, 60, 180)) {
                         FilterChip(
                             selected = settings.intervalMinutes == minutes,
                             onClick = { save(settings.copy(intervalMinutes = minutes)) },
                             label = {
                                 Text(
-                                    if (minutes < 60) "${PersianFormat.digits(minutes)} دقیقه"
-                                    else "${PersianFormat.digits(minutes / 60)} ساعت"
+                                    PersianFormat.mixed(
+                                        if (minutes < 60) "${PersianFormat.digits(minutes)} دقیقه"
+                                        else "${PersianFormat.digits(minutes / 60)} ساعت"
+                                    )
                                 )
                             },
                             colors = chipColors()
@@ -5302,14 +5611,16 @@ private fun SettingsScreen(
                     }
                 }
                 Row(
-                    Modifier.fillMaxWidth(),
+                    Modifier.fillMaxWidth().toggleable(
+                        value = settings.notifyRecovery, role = Role.Switch
+                    ) { save(settings.copy(notifyRecovery = it)) },
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text("خبر سالم شدن", color = TextPrimary, fontSize = 14.sp)
                     Switch(
                         checked = settings.notifyRecovery,
-                        onCheckedChange = { save(settings.copy(notifyRecovery = it)) },
+                        onCheckedChange = null,
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = AccentInk, checkedTrackColor = Accent,
                             uncheckedThumbColor = Muted, uncheckedTrackColor = Raised
@@ -5328,7 +5639,9 @@ private fun SettingsScreen(
                 }
                 status?.let { Text(it, color = TermText, fontSize = 12.sp) }
                 Text(
-                    "محدودیت صادقانهٔ اندروید: کمترین بازه ۱۵ دقیقه است و سیستم‌عامل، مخصوصاً مدیریت باتری سامسونگ، ممکن است بررسی را دیرتر انجام دهد. اگر گوشی خاموش یا بی‌اینترنت باشد بررسی‌ای انجام نمی‌شود؛ عامل جداگانه‌ای روی سرور نصب نمی‌شود.",
+                    PersianFormat.mixed(
+                        "محدودیت صادقانهٔ اندروید: کمترین بازه ۱۵ دقیقه است و سیستم‌عامل، مخصوصاً مدیریت باتری سامسونگ، ممکن است بررسی را دیرتر انجام دهد. اگر گوشی خاموش یا بی‌اینترنت باشد بررسی‌ای انجام نمی‌شود؛ عامل جداگانه‌ای روی سرور نصب نمی‌شود."
+                    ),
                     color = Warn, fontSize = 11.sp
                 )
             }
@@ -5348,20 +5661,35 @@ private fun SettingsScreen(
                 }
                 ThresholdRow(
                     "سن بکاپ",
-                    "${PersianFormat.digits(settings.backupMaxAgeDays)} روز"
+                    PersianFormat.mixed("${PersianFormat.digits(settings.backupMaxAgeDays)} روز")
                 ) { delta ->
                     save(settings.copy(backupMaxAgeDays = settings.backupMaxAgeDays + delta))
                 }
                 ThresholdRow(
                     "آپدیت آماده",
-                    PersianFormat.digits(settings.updatesWarnCount)
+                    PersianFormat.isolate(PersianFormat.digits(settings.updatesWarnCount))
                 ) { delta ->
                     save(settings.copy(updatesWarnCount = settings.updatesWarnCount + delta * 5))
                 }
                 Text(
-                    "رسیدن به آستانه هشدار است و ۱۰ درصد بالاتر از آن مشکل جدی حساب می‌شود.",
+                    PersianFormat.mixed(
+                        "رسیدن به آستانه هشدار است و ۱۰ درصد بالاتر از آن مشکل جدی حساب می‌شود."
+                    ),
                     color = Faint, fontSize = 11.sp
                 )
+            }
+        }
+
+        SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 12) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("دربارهٔ اپ", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                val versionName = remember {
+                    runCatching {
+                        context.packageManager
+                            .getPackageInfo(context.packageName, 0).versionName
+                    }.getOrNull() ?: "نامعلوم"
+                }
+                DetailRow("نسخه", versionName, ltr = true)
             }
         }
 
@@ -5379,7 +5707,9 @@ private fun SettingsScreen(
                     DetailRow(
                         server.name,
                         if (latest == null) "بررسی نشده" else
-                            "امتیاز ${PersianFormat.digits(latest.score)} · ${PersianFormat.digits(records.size)} بررسی"
+                            PersianFormat.mixed(
+                                "امتیاز ${PersianFormat.digits(latest.score)} · ${PersianFormat.digits(records.size)} بررسی"
+                            )
                     )
                 }
             }
@@ -5397,7 +5727,7 @@ private fun ThresholdRow(label: String, value: String, onDelta: (Int) -> Unit) {
         Text(label, color = TextPrimary, fontSize = 14.sp, modifier = Modifier.weight(1f))
         IconButton(
             onClick = { onDelta(-1) },
-            modifier = Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(Raised)
+            modifier = Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).background(Raised)
         ) { Icon(Icons.Default.Remove, "کم کردن $label", tint = TextPrimary) }
         Text(
             value, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold,
@@ -5405,7 +5735,7 @@ private fun ThresholdRow(label: String, value: String, onDelta: (Int) -> Unit) {
         )
         IconButton(
             onClick = { onDelta(1) },
-            modifier = Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(Raised)
+            modifier = Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).background(Raised)
         ) { Icon(Icons.Default.Add, "زیاد کردن $label", tint = TextPrimary) }
     }
 }
@@ -5429,6 +5759,42 @@ private fun copySensitive(context: android.content.Context, text: String) {
 }
 
 // ------------------------------------------------------------ app lock
+
+/**
+ * Security settings exist but cannot be decrypted (keystore key lost
+ * or data damaged). Fail closed: no PIN can be verified, so there is
+ * deliberately no unlock path here — recovery is clearing the app
+ * data in Android settings and adding the servers again.
+ */
+@Composable
+private fun CorruptSecurityLockScreen() {
+    Column(
+        Modifier.fillMaxSize().background(Bg).statusBarsPadding()
+            .navigationBarsPadding().padding(24.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Icon(
+            Icons.Default.Lock, "قفل", tint = Danger,
+            modifier = Modifier.size(48.dp)
+        )
+        Spacer(Modifier.height(16.dp))
+        Text(
+            "تنظیمات امنیت خوانده نشد",
+            color = TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "تنظیمات قفل اپ روی گوشی هست ولی رمزگشایی نمی‌شود؛ برای امنیت، اپ قفل می‌ماند و بدون PIN باز نمی‌شود.",
+            color = Muted, fontSize = 13.sp
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "بازیابی: از تنظیمات اندروید دادهٔ این اپ را پاک کن و سرورها را دوباره اضافه کن. خود سرورها و پنل‌هایشان دست نمی‌خورند.",
+            color = Warn, fontSize = 13.sp
+        )
+    }
+}
 
 @Composable
 private fun LockScreen(
@@ -5470,7 +5836,9 @@ private fun LockScreen(
             )
             pin = ""
             error = if (wait > 0) {
-                "PIN اشتباه بود؛ ${PersianFormat.digits(wait.toInt())} ثانیه صبر کن و دوباره تلاش کن."
+                PersianFormat.mixed(
+                    "PIN اشتباه بود؛ ${PersianFormat.digits(wait.toInt())} ثانیه صبر کن و دوباره تلاش کن."
+                )
             } else "PIN اشتباه است؛ دوباره تلاش کن."
         }
     }
@@ -5485,7 +5853,7 @@ private fun LockScreen(
     }
     Column(
         Modifier.fillMaxSize().background(Bg).statusBarsPadding()
-            .imePadding().padding(24.dp),
+            .navigationBarsPadding().imePadding().padding(24.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -5514,6 +5882,7 @@ private fun LockScreen(
                 keyboardType = KeyboardType.NumberPassword,
                 imeAction = ImeAction.Done
             ),
+            keyboardActions = KeyboardActions(onDone = { tryPin() }),
             colors = fieldColors(),
             modifier = Modifier.fillMaxWidth()
         )
@@ -5524,8 +5893,10 @@ private fun LockScreen(
         if (lockedOut) {
             Spacer(Modifier.height(8.dp))
             Text(
-                "به‌خاطر تلاش‌های اشتباه، ورود موقتاً بسته است؛ " +
-                    "${PersianFormat.digits((security.lockedUntilEpochSeconds - nowSeconds).toInt())} ثانیه دیگر تلاش کن.",
+                PersianFormat.mixed(
+                    "به‌خاطر تلاش‌های اشتباه، ورود موقتاً بسته است؛ " +
+                        "${PersianFormat.digits((security.lockedUntilEpochSeconds - nowSeconds).toInt())} ثانیه دیگر تلاش کن."
+                ),
                 color = Warn, fontSize = 13.sp
             )
         }
@@ -5601,7 +5972,9 @@ private fun SecuritySection(
                 color = Muted, fontSize = 12.sp
             )
             Row(
-                Modifier.fillMaxWidth(),
+                Modifier.fillMaxWidth().toggleable(
+                    value = security.effectiveLockEnabled, role = Role.Switch
+                ) { enabled -> dialog = if (enabled) "set" else "disable" },
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -5618,9 +5991,7 @@ private fun SecuritySection(
                 }
                 Switch(
                     checked = security.effectiveLockEnabled,
-                    onCheckedChange = { enabled ->
-                        dialog = if (enabled) "set" else "disable"
-                    },
+                    onCheckedChange = null,
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = AccentInk, checkedTrackColor = Accent,
                         uncheckedThumbColor = Muted, uncheckedTrackColor = Raised
@@ -5631,7 +6002,15 @@ private fun SecuritySection(
                 val biometricAvailable =
                     activity != null && BiometricUnlock.isAvailable(activity)
                 Row(
-                    Modifier.fillMaxWidth(),
+                    Modifier.fillMaxWidth().toggleable(
+                        value = security.biometricEnabled && biometricAvailable,
+                        enabled = biometricAvailable, role = Role.Switch
+                    ) { enabled ->
+                        onSecurityChange(security.copy(biometricEnabled = enabled))
+                        status = if (enabled) {
+                            "باز کردن با اثر انگشت روشن شد."
+                        } else "باز کردن با اثر انگشت خاموش شد؛ فقط PIN می‌ماند."
+                    },
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -5649,12 +6028,7 @@ private fun SecuritySection(
                     Switch(
                         checked = security.biometricEnabled && biometricAvailable,
                         enabled = biometricAvailable,
-                        onCheckedChange = { enabled ->
-                            onSecurityChange(security.copy(biometricEnabled = enabled))
-                            status = if (enabled) {
-                                "باز کردن با اثر انگشت روشن شد."
-                            } else "باز کردن با اثر انگشت خاموش شد؛ فقط PIN می‌ماند."
-                        },
+                        onCheckedChange = null,
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = AccentInk, checkedTrackColor = Accent,
                             uncheckedThumbColor = Muted, uncheckedTrackColor = Raised
@@ -5662,7 +6036,10 @@ private fun SecuritySection(
                     )
                 }
                 Text("قفل خودکار بعد از خروج از اپ", color = Muted, fontSize = 12.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     for (minutes in SecuritySettings.AUTO_LOCK_CHOICES) {
                         FilterChip(
                             selected = security.autoLockMinutes == minutes,
@@ -5671,8 +6048,10 @@ private fun SecuritySection(
                             },
                             label = {
                                 Text(
-                                    if (minutes == 0) "بلافاصله"
-                                    else "${PersianFormat.digits(minutes)} دقیقه"
+                                    PersianFormat.mixed(
+                                        if (minutes == 0) "بلافاصله"
+                                        else "${PersianFormat.digits(minutes)} دقیقه"
+                                    )
                                 )
                             },
                             colors = chipColors()
@@ -5692,7 +6071,15 @@ private fun SecuritySection(
                 )
             }
             Row(
-                Modifier.fillMaxWidth(),
+                Modifier.fillMaxWidth().toggleable(
+                    value = security.flagSecure, role = Role.Switch
+                ) { enabled ->
+                    onSecurityChange(security.copy(flagSecure = enabled))
+                    applyFlagSecure(enabled)
+                    status = if (enabled) {
+                        "جلوگیری از اسکرین‌شات روشن شد."
+                    } else "جلوگیری از اسکرین‌شات خاموش شد."
+                },
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -5705,13 +6092,7 @@ private fun SecuritySection(
                 }
                 Switch(
                     checked = security.flagSecure,
-                    onCheckedChange = { enabled ->
-                        onSecurityChange(security.copy(flagSecure = enabled))
-                        applyFlagSecure(enabled)
-                        status = if (enabled) {
-                            "جلوگیری از اسکرین‌شات روشن شد."
-                        } else "جلوگیری از اسکرین‌شات خاموش شد."
-                    },
+                    onCheckedChange = null,
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = AccentInk, checkedTrackColor = Accent,
                         uncheckedThumbColor = Muted, uncheckedTrackColor = Raised
@@ -5725,6 +6106,7 @@ private fun SecuritySection(
     if (dialog != null) {
         val mode = dialog!!
         AlertDialog(
+            containerColor = Surface, titleContentColor = TextPrimary, textContentColor = Muted,
             onDismissRequest = { closeDialog() },
             title = {
                 Text(

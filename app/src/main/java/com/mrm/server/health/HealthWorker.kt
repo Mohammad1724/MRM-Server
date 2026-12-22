@@ -18,6 +18,7 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import androidx.work.workDataOf
 import androidx.work.WorkerParameters
 import com.mrm.server.MainActivity
 import com.mrm.server.model.HealthDiagnosis
@@ -33,6 +34,7 @@ import com.mrm.server.model.ServerProfile
 import com.mrm.server.model.ServerProfileCodec
 import com.mrm.server.model.ServerStatus
 import com.mrm.server.security.CredentialVault
+import com.mrm.server.security.VaultRead
 import com.mrm.server.model.HostKeys
 import com.mrm.server.ssh.HostKeyPins
 import com.mrm.server.ssh.JschSshClient
@@ -69,6 +71,9 @@ object HealthScheduler {
 
     fun checkNow(context: Context) {
         val request = OneTimeWorkRequestBuilder<HealthCheckWorker>()
+            // Manual runs must work even when periodic checks are off;
+            // the worker uses this flag to tell the two apart.
+            .setInputData(workDataOf("manual" to true))
             .setConstraints(
                 Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
             ).build()
@@ -87,16 +92,66 @@ class HealthCheckWorker(
         // Background checks enforce the same host-key pins as the UI;
         // a changed key reports unreachable with the full warning.
         HostKeyPins.register(
-            provider = { serverId -> vault.get(HostKeys.vaultId(serverId)) },
+            // A corrupt pin fails closed: the sentinel never matches a
+            // presented fingerprint, so the verdict is CHANGED and the
+            // connection aborts instead of re-trusting on first use.
+            provider = { serverId ->
+                when (val read = vault.readState(HostKeys.vaultId(serverId))) {
+                    is VaultRead.Ok -> read.value
+                    VaultRead.Missing -> null
+                    VaultRead.Corrupt -> "CORRUPT"
+                }
+            },
             learner = { serverId, fingerprint, _ ->
                 vault.put(HostKeys.vaultId(serverId), fingerprint)
             }
         )
         val settings = HealthSettingsCodec.decode(vault.get(HealthKeys.SETTINGS))
+        // Periodic work enqueued before the user switched checks off
+        // must not keep probing; an explicit manual run still may.
+        if (!settings.enabled && !inputData.getBoolean("manual", false)) {
+            return Result.success()
+        }
         val servers = ServerProfileCodec.decode(vault.get(PROFILE_STORE_ID))
         if (servers.isEmpty()) return Result.success()
-        val updated = servers.map { server -> checkServer(vault, settings, server) }
-        vault.put(PROFILE_STORE_ID, ServerProfileCodec.encode(updated))
+        val checked = servers.map { server -> server to checkServer(vault, settings, server) }
+        // Merge into a freshly re-read list by id: servers edited or
+        // deleted in the UI while checks ran keep their fresh state
+        // (deletes stay deleted, new servers stay untouched), and only
+        // the measured stats/status land on the fresh copy. If the
+        // connection identity changed mid-check, the stats belong to
+        // the old endpoint and are dropped.
+        val fresh = ServerProfileCodec.decode(vault.get(PROFILE_STORE_ID))
+        val merged = fresh.map { current ->
+            val (original, updated) = checked.firstOrNull { it.first.id == current.id }
+                ?: return@map current
+            if (current.host != original.host || current.port != original.port ||
+                current.username != original.username
+            ) {
+                current
+            } else {
+                current.copy(
+                    status = updated.status,
+                    cpuPercent = updated.cpuPercent ?: current.cpuPercent,
+                    ramPercent = updated.ramPercent ?: current.ramPercent,
+                    diskPercent = updated.diskPercent ?: current.diskPercent,
+                    latencyMs = updated.latencyMs ?: current.latencyMs,
+                    panel = updated.panel ?: current.panel,
+                    panelChecked = current.panelChecked || updated.panelChecked,
+                    osName = updated.osName ?: current.osName,
+                    kernel = updated.kernel ?: current.kernel,
+                    uptimeSeconds = updated.uptimeSeconds ?: current.uptimeSeconds,
+                    cpuCores = updated.cpuCores ?: current.cpuCores,
+                    loadAverage = updated.loadAverage ?: current.loadAverage,
+                    ramUsedKb = updated.ramUsedKb ?: current.ramUsedKb,
+                    ramTotalKb = updated.ramTotalKb ?: current.ramTotalKb,
+                    diskUsedKb = updated.diskUsedKb ?: current.diskUsedKb,
+                    diskTotalKb = updated.diskTotalKb ?: current.diskTotalKb,
+                    lastCheckedLabel = updated.lastCheckedLabel
+                )
+            }
+        }
+        vault.put(PROFILE_STORE_ID, ServerProfileCodec.encode(merged))
         return Result.success()
     }
 
@@ -170,31 +225,40 @@ class HealthCheckWorker(
         val fresh = HealthDiagnosis.newIssues(previous, report)
         val recovered = settings.notifyRecovery &&
             HealthDiagnosis.recovered(previous, report)
-        vault.put(
-            HealthKeys.alerts(server.id),
-            report.issues.filter { it.severity.name != "INFO" }
-                .joinToString(",") { it.fingerprint }
-        )
-        if (fresh.isNotEmpty()) {
-            val title = "هشدار سلامت ${server.name} — امتیاز ${PersianFormat.digits(report.score)}"
-            val body = fresh.joinToString("\n") { "• ${it.title}: ${it.detail}" }
-            notify(server.id.hashCode(), title, body)
-        } else if (recovered) {
-            notify(
-                server.id.hashCode(),
+        // Fingerprints are consumed only once the user has actually
+        // been told. Without notification permission (or if posting
+        // fails) they stay unrecorded, so the same problem still
+        // alerts after permission is granted instead of vanishing.
+        val delivered = when {
+            fresh.isNotEmpty() -> {
+                val title = "هشدار سلامت ${server.name} — امتیاز ${PersianFormat.digits(report.score)}"
+                val body = fresh.joinToString("\n") { "• ${it.title}: ${it.detail}" }
+                notify(server.id, title, body)
+            }
+            recovered -> notify(
+                server.id,
                 "سرور ${server.name} سالم شد",
                 "مشکل‌های قبلی رفع شده‌اند؛ امتیاز سلامت ${PersianFormat.digits(report.score)} از ۱۰۰ است."
+            )
+            else -> true
+        }
+        if (delivered) {
+            vault.put(
+                HealthKeys.alerts(server.id),
+                report.issues.filter { it.severity.name != "INFO" }
+                    .joinToString(",") { it.fingerprint }
             )
         }
     }
 
-    private fun notify(id: Int, title: String, body: String) {
+    /** Returns true only when the notification was actually posted. */
+    private fun notify(serverId: String, title: String, body: String): Boolean {
         val context = applicationContext
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(
                 context, Manifest.permission.POST_NOTIFICATIONS
             ) != PackageManager.PERMISSION_GRANTED
-        ) return
+        ) return false
         val manager = context.getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
             NotificationChannel(
@@ -202,7 +266,7 @@ class HealthCheckWorker(
             ).apply { description = "مشکل‌های سرور، پنل و تانل" }
         )
         val intent = PendingIntent.getActivity(
-            context, id,
+            context, NOTIFICATION_ID,
             Intent(context, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -215,11 +279,18 @@ class HealthCheckWorker(
             .setContentIntent(intent)
             .setAutoCancel(true)
             .build()
-        runCatching { NotificationManagerCompat.from(context).notify(id, notification) }
+        // Tag = server id, fixed numeric id: per-server notifications
+        // can never collide or replace each other, and a newer alert
+        // for the same server replaces its own previous one.
+        return runCatching {
+            NotificationManagerCompat.from(context)
+                .notify(serverId, NOTIFICATION_ID, notification)
+        }.isSuccess
     }
 
     companion object {
         private const val CHANNEL_ID = "mrm_health_alerts"
+        private const val NOTIFICATION_ID = 1001
         private const val PROFILE_STORE_ID = "server_profiles_v1"
     }
 }

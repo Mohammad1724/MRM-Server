@@ -129,8 +129,9 @@ class MaintenanceTest {
             assertTrue(script.contains("echo running >"))
             assertTrue(script.contains("failed:"))
             assertFalse(script.contains("rm -rf /"))
-            val launch = MaintenanceRun.launchCommand(task, state, sshPort = 22)
-            assertTrue(launch.contains("nohup"))
+            val launch = MaintenanceRun.launchSpec(task, state, sshPort = 22)
+            assertTrue(launch.command.contains("nohup"))
+            assertTrue(launch.stdin.isEmpty())
             assertTrue(MaintenanceRun.pollCommand(task).contains("---LOG---"))
         }
         val update = MaintenanceRun.script(MaintenanceTask.UPDATE, state, 22)
@@ -160,7 +161,8 @@ class MaintenanceTest {
         val script = MaintenanceRun.script(MaintenanceTask.SSH_HARDEN, rootState(), 22)
         assertFalse(script.contains("PasswordAuthentication"))
         assertFalse(script.contains("PermitRootLogin"))
-        assertTrue(script.contains("99-mrm-hardening.conf"))
+        assertTrue(script.contains("00-mrm-hardening.conf"))
+        assertTrue(script.contains("sshd -T"))
         assertTrue(script.contains("sshd -t"))
         assertTrue(script.contains("rolled back"))
     }
@@ -187,6 +189,39 @@ class MaintenanceTest {
     }
 
     @Test
+    fun ufwInactiveIsNotActiveAndEnableIsLoopbackSafe() {
+        // "Status: inactive" contains "active": the probe must match
+        // the exact active line only.
+        assertTrue(MaintenanceProbe.command.contains("\"Status: active\"*"))
+        assertFalse(MaintenanceProbe.command.contains("in *active*)"))
+        val script = MaintenanceRun.script(MaintenanceTask.UFW, rootState(), sshPort = 22)
+        assertTrue(script.contains("ufw default deny incoming"))
+        assertTrue(script.contains("grep -vE '^(127"))
+        assertTrue(
+            script.indexOf("ufw default deny incoming") <
+                script.indexOf("ufw --force enable")
+        )
+        // Unknown state is labelled unknown, never guessed.
+        val unknown = MaintenanceState()
+        assertEquals("نامعلوم", MaintenanceTask.REBOOT.stateLabel(unknown))
+        assertEquals("نامعلوم", MaintenanceTask.UFW.stateLabel(unknown))
+        assertEquals("نامعلوم", MaintenanceTask.SWAP.stateLabel(unknown))
+        assertEquals("نامعلوم", MaintenanceTask.SSH_HARDEN.stateLabel(unknown))
+    }
+
+    @Test
+    fun launchSetupIsSynchronousAndClearsStatus() {
+        val launch = MaintenanceRun.launchSpec(
+            MaintenanceTask.UPDATE, rootState(), sshPort = 22
+        )
+        assertTrue(launch.command.startsWith("umask 077 &&"))
+        assertTrue(launch.command.contains("[ ! -L /tmp/.mrm-maint-update.sh ]"))
+        assertTrue(launch.command.contains(": > /tmp/.mrm-maint-update.status"))
+        assertTrue(launch.command.contains("{ nohup bash"))
+        assertFalse(launch.command.contains("2>&1 & echo launched"))
+    }
+
+    @Test
     fun dockerCleanupNeverPrunesVolumesOrTaggedImages() {
         val script = MaintenanceRun.script(MaintenanceTask.DOCKER_CLEANUP, rootState(), 22)
         assertTrue(script.contains("docker system prune -f"))
@@ -204,5 +239,9 @@ class MaintenanceTest {
         assertTrue(f2b.contains("port = %s"))
         assertTrue(f2b.contains("\"2222\""))
         assertTrue(f2b.contains("jail.local.mrm-backup"))
+        assertTrue(f2b.contains("/etc/fail2ban/jail.d/mrm-sshd.local"))
+        assertFalse(f2b.contains("> /etc/fail2ban/jail.local"))
+        assertTrue(swap.contains("[ -L /swapfile ]"))
+        assertTrue(swap.contains("not a swap file"))
     }
 }

@@ -69,7 +69,7 @@ object TunnelCatalog {
         TunnelInfo(
             "gost", "GOST",
             "رلهٔ فوروارد و پروکسی؛ تونل معکوس نیست. فوروارد خامش احراز هویت و رمزنگاری ندارد؛ حالت زنجیره‌ای با GOST سمت مقابل کار می‌کند.",
-            TunnelCategory.REVERSE, "v3.3.3", 443, "both"
+            TunnelCategory.PROXY, "v3.3.3", 443, "both"
         ),
         TunnelInfo(
             "chisel", "Chisel",
@@ -207,13 +207,16 @@ object TunnelSetup {
             role in setOf(TunnelRole.SERVER, TunnelRole.CLIENT)
 
     fun needsLocalPort(tunnel: TunnelInfo, role: TunnelRole): Boolean = when {
+        // Both sides of a reverse tunnel need the service port: the
+        // server handover embeds it as the client's localPort.
         tunnel.id in setOf("frp", "backpack", "kariz", "backhaul", "rathole", "chisel", "wstunnel", "bore") &&
-            role == TunnelRole.CLIENT -> true
-        tunnel.id in setOf("backhaul", "backpack", "kariz") && role == TunnelRole.SERVER -> true
+            role in setOf(TunnelRole.SERVER, TunnelRole.CLIENT) -> true
         tunnel.id == "gost" && role == TunnelRole.RELAY -> true
         else -> false
     }
 
+    /** Remote host field. bore's client also needs the host, but its
+     *  control port is fixed, so [needsRemotePort] is false for it. */
     fun needsRemote(tunnel: TunnelInfo, role: TunnelRole): Boolean = when {
         tunnel.id in setOf("frp", "backpack", "kariz", "backhaul", "rathole", "chisel", "wstunnel", "bore") &&
             role == TunnelRole.CLIENT -> true
@@ -222,9 +225,15 @@ object TunnelSetup {
         else -> false
     }
 
+    fun needsRemotePort(tunnel: TunnelInfo, role: TunnelRole): Boolean =
+        needsRemote(tunnel, role) && tunnel.id != "bore"
+
     fun needsSecret(tunnel: TunnelInfo, role: TunnelRole): Boolean = when (tunnel.id) {
         "wireguard", "amneziawg", "shadowsocks", "nebula", "zerotier" -> false
         "xray", "sing-box" -> role == TunnelRole.RELAY
+        // GOST raw forward has no auth at all; asking for a secret
+        // there was a dead field that implied protection.
+        "gost" -> role != TunnelRole.FORWARD
         else -> true
     }
 
@@ -238,7 +247,8 @@ object TunnelSetup {
     }
 
     fun needsUsername(tunnel: TunnelInfo, role: TunnelRole): Boolean =
-        (tunnel.id in setOf("gost", "chisel")) ||
+        (tunnel.id == "gost" && role != TunnelRole.FORWARD) ||
+            tunnel.id == "chisel" ||
             (tunnel.id in setOf("xray", "sing-box") && role == TunnelRole.RELAY)
 
     fun usernameLabel(tunnel: TunnelInfo): String =
@@ -289,7 +299,7 @@ object TunnelSetup {
     fun secondaryLabel(tunnel: TunnelInfo): String = "پورت عمومی سرویس"
 
     fun localLabel(tunnel: TunnelInfo, role: TunnelRole): String = when {
-        tunnel.id in setOf("backhaul", "backpack", "kariz") && role == TunnelRole.SERVER -> "پورت سرویس روی سرور مقصد"
+        role == TunnelRole.SERVER -> "پورت سرویس روی سرور مقصد"
         tunnel.id == "gost" -> "پورت سرویس روی خروجی"
         else -> "پورت سرویس محلی"
     }
@@ -325,13 +335,9 @@ object TunnelSetup {
         else -> "اطلاعات تحویل رمزگذاری‌شده روی گوشی ذخیره شد."
     }
 
-    private fun hostOk(host: String): Boolean =
-        host.isNotBlank() && !host.contains("://") && !host.contains('/') &&
-            host.none { it.isWhitespace() } &&
-            host.all { it.isLetterOrDigit() || it == '.' || it == '-' || it == ':' }
+    private fun hostOk(host: String): Boolean = isValidHost(host)
 
-    private fun domainOk(domain: String): Boolean =
-        domain.contains('.') && hostOk(domain) && !domain.contains(':')
+    private fun domainOk(domain: String): Boolean = isValidDomain(domain)
 
     private fun uuidOk(value: String): Boolean =
         Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
@@ -364,7 +370,7 @@ object TunnelSetup {
             if (!hostOk(options.remoteHost.trim())) {
                 errors["remoteHost"] = "نشانی سرور مقابل را مثل server.example.com یا IP بنویس؛ بدون https و مسیر."
             }
-            if (options.remotePort !in 1..65535) {
+            if (needsRemotePort(tunnel, role) && options.remotePort !in 1..65535) {
                 errors["remotePort"] = "پورت سرور مقابل عددی بین ۱ تا ۶۵۵۳۵ باشد."
             }
         }
@@ -372,15 +378,31 @@ object TunnelSetup {
             val secret = options.secret.trim()
             when (tunnel.id) {
                 "cloudflare" ->
-                    if (secret.length < 20) errors["secret"] = "توکن تونل Cloudflare را کامل وارد کن."
+                    if (secret.length < 20 ||
+                        secret.any { !(it.isLetterOrDigit() || it in "._~+/=-") }
+                    ) {
+                        errors["secret"] = "توکن تونل Cloudflare را کامل و بدون فاصله وارد کن."
+                    }
                 "tailscale" ->
-                    if (!secret.startsWith("tskey-")) {
-                        errors["secret"] = "کلید احراز Tailscale با tskey- شروع می‌شود."
+                    if (!secret.startsWith("tskey-") ||
+                        secret.any { !(it.isLetterOrDigit() || it == '-') }
+                    ) {
+                        errors["secret"] = "کلید احراز Tailscale با tskey- شروع می‌شود و فقط حرف، عدد و خط تیره دارد."
                     }
                 "xray", "sing-box" ->
-                    if (secret.length < 32 || secret.any { it.isWhitespace() }) {
+                    if (secret.length < 32 ||
+                        secret.any { !(it.isLetterOrDigit() || it in "-_+/=") }
+                    ) {
                         errors["secret"] = "کلید عمومی Reality خروجی را کامل و بدون فاصله وارد کن."
                     }
+                "wstunnel" -> {
+                    if (secret.length < 16) {
+                        errors["secret"] = "مسیر مخفی حداقل ۱۶ حرف باشد؛ تصادفی آماده گذاشته‌ایم."
+                    }
+                    if (secret.any { !(it.isLetterOrDigit() || it in "._~-") }) {
+                        errors["secret"] = "مسیر مخفی فقط حرف انگلیسی، عدد و . _ ~ - باشد."
+                    }
+                }
                 else -> {
                     if (secret.length < 16) {
                         errors["secret"] = "${secretLabel(tunnel, role)} حداقل ۱۶ حرف باشد؛ تصادفی آماده گذاشته‌ایم."
@@ -413,7 +435,9 @@ object TunnelSetup {
                         errors["extra"] = "شناسهٔ شبکهٔ ZeroTier شانزده نویسهٔ هگز است."
                     }
                 "rathole", "chisel" ->
-                    if (extra.length < 20 || extra.any { it.isWhitespace() }) {
+                    if (extra.length < 20 ||
+                        extra.any { !(it.isLetterOrDigit() || it in "+/=_-") }
+                    ) {
                         errors["extra"] = "${extraLabel(tunnel, role)} را کامل و بدون فاصله وارد کن."
                     }
                 else ->
@@ -440,10 +464,7 @@ object TunnelSetup {
             }
         }
         if (needsEmail(tunnel) && options.domain.isNotBlank()) {
-            val email = options.email.trim()
-            if (!(email.contains('@') && email.contains('.') &&
-                    email.none { it.isWhitespace() })
-            ) {
+            if (!isValidEmail(options.email.trim())) {
                 errors["email"] = "برای گواهی واقعی Hysteria2 ایمیل معتبر لازم است."
             }
         }
@@ -468,15 +489,19 @@ object TunnelSetup {
         if (needsPort(tunnel, options.role) &&
             !(tunnel.id == "bore" && options.role == TunnelRole.CLIENT)
         ) {
-            out += options.port to tunnel.portProtocol
+            // GOST listens TCP+UDP only in raw-forward mode; its other
+            // roles are TCP-only despite the catalog "both".
+            val proto = if (tunnel.id == "gost" && options.role != TunnelRole.FORWARD) {
+                "tcp"
+            } else {
+                tunnel.portProtocol
+            }
+            out += options.port to proto
         }
         if (needsSecondaryPort(tunnel, options.role) &&
             options.role == TunnelRole.SERVER
         ) {
             out += options.secondaryPort to "tcp"
-        }
-        if (tunnel.id == "gost" && options.role == TunnelRole.FORWARD) {
-            // GOST forward listens TCP+UDP on the same port (already added).
         }
         return out.distinct()
     }
@@ -508,9 +533,10 @@ data class TunnelPrecheck(
             out += "systemd روی سرور پیدا نشد؛ سرویس تانل بدون آن ماندگار نمی‌شود."
         }
         val supportedArch = setOf("x86_64", "amd64", "aarch64", "arm64")
-        if (arch != null && arch.lowercase() !in supportedArch &&
-            tunnel.id !in setOf("wireguard", "amneziawg", "tailscale", "zerotier")
-        ) {
+        val archExempt = tunnel.id in setOf("wireguard", "amneziawg", "tailscale", "zerotier")
+        if (!archExempt && arch == null) {
+            out += "معماری سرور خوانده نشد؛ دانلود باینری رسمی این تانل به معماری شناخته‌شده نیاز دارد."
+        } else if (!archExempt && arch != null && arch.lowercase() !in supportedArch) {
             out += "معماری سرور (${PersianFormat.isolate(arch)}) برای این تانل پشتیبانی نمی‌شود."
         }
         if (tunnel.id == "amneziawg") {
@@ -601,7 +627,8 @@ object TunnelPrecheckProbe {
             "1" -> true; "0" -> false; else -> null
         }
         fun ports(key: String) = values[key].orEmpty().split(',')
-            .mapNotNull { it.trim().toIntOrNull() }.toSet()
+            .mapNotNull { it.trim().toIntOrNull() }
+            .filter { it in 1..65535 }.toSet()
         return TunnelPrecheck(
             osName = values["os"]?.takeIf { it.isNotBlank() },
             arch = values["arch"]?.takeIf { it.isNotBlank() },

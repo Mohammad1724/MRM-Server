@@ -42,7 +42,7 @@ object PersianFormat {
      * isolated so it stays at the visual end of the sentence.
      */
     fun loading(text: String): String =
-        RLM + mixed(text.removeSuffix("…")) + isolate("…")
+        RLM + mixed(text.replace(Regex("(…|\\.\\.\\.)+$"), "")) + isolate("…")
 
     fun digits(value: Int): String = value.toString().map { ch ->
         if (ch in '0'..'9') digits[ch - '0'] else ch
@@ -57,20 +57,23 @@ object PersianFormat {
     /** Terminal exit line, rendered in its own RTL paragraph (never inside the LTR output). No brackets: neutral brackets flip sides in RTL. */
     fun exitCode(value: Int): String = "کد خروج: ${isolate(digits(value))}"
 
-    fun percent(value: Int?): String = value?.let { isolate("${digits(it)}٪") } ?: "—"
+    fun percent(value: Int?): String =
+        value?.let { isolate("${digits(it.coerceIn(0, 100))}٪") } ?: "—"
 
     fun latency(valueMs: Int?): String =
-        valueMs?.let { "$RLM${isolate(digits(it))} میلی‌ثانیه" } ?: "بررسی نشده"
+        valueMs?.let { "$RLM${isolate(digits(it.coerceAtLeast(0)))} میلی‌ثانیه" } ?: "بررسی نشده"
 
     /** Bare latency number for the big tile, isolated like every token. */
-    fun latencyNumber(valueMs: Int?): String = valueMs?.let { isolate(digits(it)) } ?: "—"
+    fun latencyNumber(valueMs: Int?): String =
+        valueMs?.let { isolate(digits(it.coerceAtLeast(0))) } ?: "—"
 
-    fun cores(value: Int?): String? = value?.let { "$RLM${isolate(digits(it))} هسته" }
+    fun cores(value: Int?): String? =
+        value?.takeIf { it > 0 }?.let { "$RLM${isolate(digits(it))} هسته" }
 
     /** «آخرین بررسی ⁦۰۸:۰۰⁩» — clock token isolated, phrase stays RTL. */
     fun checkedAt(hour: Int, minute: Int): String {
-        val hh = digits(hour.toString().padStart(2, '0'))
-        val mm = digits(minute.toString().padStart(2, '0'))
+        val hh = digits(hour.coerceIn(0, 23).toString().padStart(2, '0'))
+        val mm = digits(minute.coerceIn(0, 59).toString().padStart(2, '0'))
         return "آخرین بررسی ${isolate("$hh:$mm")}"
     }
 
@@ -90,7 +93,9 @@ object PersianFormat {
     /** KiB from /proc and df, shown as GiB with one decimal with a middle dot (the Persian decimal glyph renders like a comma in this font). The decimal token is LTR-isolated so ۱·۴ never renders as ۴·۱. */
     fun gib(kb: Long?): String {
         if (kb == null || kb < 0) return "—"
-        val tenths = (kb * 10 + 524_288) / 1_048_576
+        // Divide before multiplying so huge KiB values cannot overflow.
+        val tenths = (kb / 1_048_576) * 10 +
+            ((kb % 1_048_576) * 10 + 524_288) / 1_048_576
         return "$RLM${isolate("${digits(tenths / 10)}·${digits((tenths % 10).toInt())}")} گیگ"
     }
 

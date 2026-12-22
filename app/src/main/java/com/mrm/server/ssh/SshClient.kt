@@ -18,7 +18,9 @@ import com.jcraft.jsch.ProxyHTTP
 import com.jcraft.jsch.ProxySOCKS5
 import com.jcraft.jsch.Session
 import com.jcraft.jsch.UserInfo
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.OutputStream
 
 data class SshResult(val exitCode: Int, val stdout: String, val stderr: String)
 
@@ -26,6 +28,21 @@ data class SshResult(val exitCode: Int, val stdout: String, val stderr: String)
 interface SshClient {
  suspend fun testConnection(profile: ServerProfile, password: String): Result<String>
  suspend fun exec(profile: ServerProfile, password: String, command: String): Result<SshResult>
+
+ /**
+  * Exec with bytes delivered on the channel's stdin instead of inside
+  * the command string, so a secret payload never appears in the remote
+  * process list / shell history. Default keeps non-JSch implementers
+  * compiling: empty stdin delegates to [exec], anything else fails
+  * loudly instead of silently dropping the payload.
+  */
+ suspend fun execWithStdin(
+  profile: ServerProfile, password: String, command: String, stdin: ByteArray
+ ): Result<SshResult> =
+  if (stdin.isEmpty()) exec(profile, password, command)
+  else Result.failure(
+   UnsupportedOperationException("execWithStdin is not supported by this SSH client")
+  )
 
  /**
   * Log in once and collect the read-only stats snapshot. Latency is the
@@ -78,6 +95,11 @@ class JschSshClient : SshClient {
  private fun openSession(profile: ServerProfile, password: String): Session {
   val jsch = JSch()
   var changed: HostKeyChangedException? = null
+  // TOFU staging: a first-use fingerprint is only remembered here and
+  // committed through the learner AFTER authentication succeeds, so a
+  // failed login (or a MITM that cannot complete auth) never pins a key.
+  var stagedFingerprint: String? = null
+  var stagedAlgorithm: String? = null
   jsch.hostKeyRepository = object : HostKeyRepository {
    override fun check(host: String?, key: ByteArray?): Int {
     if (key == null || key.isEmpty()) return HostKeyRepository.CHANGED
@@ -85,8 +107,8 @@ class JschSshClient : SshClient {
     val pinned = HostKeyPins.provider?.invoke(profile.id)
     return when (HostKeys.verdict(pinned, presented)) {
      HostKeyVerdict.FIRST_USE -> {
-      // Trust on first use: record now, enforce from the next connect.
-      HostKeyPins.learner?.invoke(profile.id, presented, HostKeys.algorithm(key))
+      stagedFingerprint = presented
+      stagedAlgorithm = HostKeys.algorithm(key)
       HostKeyRepository.OK
      }
      HostKeyVerdict.MATCH -> HostKeyRepository.OK
@@ -106,6 +128,9 @@ class JschSshClient : SshClient {
   val session = jsch.getSession(profile.username, profile.host, profile.port)
   session.setPassword(password)
   session.setConfig("StrictHostKeyChecking", "yes")
+  // Password auth only: never offer publickey/agent methods we do not
+  // manage, and keep keyboard-interactive for servers that wrap PAM.
+  session.setConfig("PreferredAuthentications", "password,keyboard-interactive")
   when (profile.proxy.type) {
    ProxyType.SOCKS5 -> session.setProxy(ProxySOCKS5(profile.proxy.host, profile.proxy.port).apply {
      if (profile.proxy.username.isNotBlank()) setUserPasswd(profile.proxy.username, profile.proxy.password)
@@ -123,6 +148,17 @@ class JschSshClient : SshClient {
    changed?.let { throw it }
    throw e
   }
+  // Authentication succeeded: only now commit a first-use pin. If the
+  // pin cannot be stored, fail closed instead of connecting unpinned
+  // again next time without the user knowing.
+  stagedFingerprint?.let { fingerprint ->
+   try {
+    HostKeyPins.learner?.invoke(profile.id, fingerprint, stagedAlgorithm)
+   } catch (e: Exception) {
+    session.disconnect()
+    throw IllegalStateException("اثر انگشت کلید سرور ذخیره نشد؛ اتصال برای امنیت قطع شد", e)
+   }
+  }
   return session
  }
 
@@ -130,22 +166,76 @@ class JschSshClient : SshClient {
   exec(profile, password, "uname -srm").map { it.stdout.trim() }
 
  override suspend fun exec(profile: ServerProfile, password: String, command: String): Result<SshResult> =
+  execInternal(profile, password, command, stdin = null)
+
+ override suspend fun execWithStdin(
+  profile: ServerProfile, password: String, command: String, stdin: ByteArray
+ ): Result<SshResult> = execInternal(profile, password, command, stdin)
+
+ private suspend fun execInternal(
+  profile: ServerProfile, password: String, command: String, stdin: ByteArray?
+ ): Result<SshResult> =
   withContext(Dispatchers.IO) {
    runCatching {
     val session = openSession(profile, password)
     try {
      val channel = session.openChannel("exec") as ChannelExec
      channel.setCommand(command)
-     val out = ByteArrayOutputStream(); val err = ByteArrayOutputStream()
+     if (stdin != null) channel.setInputStream(ByteArrayInputStream(stdin))
+     val out = BoundedOutputStream(MAX_OUTPUT_BYTES)
+     val err = BoundedOutputStream(MAX_OUTPUT_BYTES)
      channel.outputStream = out; channel.setErrStream(err)
      channel.connect(15_000)
-     val deadline = System.currentTimeMillis() + 30_000
-     while (!channel.isClosed) {
-      check(System.currentTimeMillis() < deadline) { "پاسخ سرور بیش از حد طول کشید" }
-      Thread.sleep(50)
-     }
-     SshResult(channel.exitStatus, out.toString("UTF-8"), err.toString("UTF-8"))
+     try {
+      val deadline = System.currentTimeMillis() + 30_000
+      while (!channel.isClosed) {
+       check(System.currentTimeMillis() < deadline) { "پاسخ سرور بیش از حد طول کشید" }
+       Thread.sleep(50)
+      }
+      SshResult(channel.exitStatus, out.text(), err.text())
+     } finally { channel.disconnect() }
     } finally { session.disconnect() }
    }
   }
+
+ companion object {
+  /** Per-stream cap: a chatty/hostile server must not OOM the phone. */
+  private const val MAX_OUTPUT_BYTES = 2 * 1024 * 1024
+ }
+}
+
+/**
+ * OutputStream that keeps at most [limit] bytes and counts the rest,
+ * appending a truncation marker when anything was dropped. JSch writes
+ * from its own threads, so every write is synchronised.
+ */
+private class BoundedOutputStream(private val limit: Int) : OutputStream() {
+ private val buffer = ByteArrayOutputStream()
+ private var dropped = 0L
+
+ @Synchronized
+ override fun write(b: Int) {
+  if (buffer.size() < limit) buffer.write(b) else dropped++
+ }
+
+ @Synchronized
+ override fun write(b: ByteArray, off: Int, len: Int) {
+  val room = limit - buffer.size()
+  when {
+   room >= len -> buffer.write(b, off, len)
+   room > 0 -> {
+    buffer.write(b, off, room)
+    dropped += (len - room).toLong()
+   }
+   else -> dropped += len.toLong()
+  }
+ }
+
+ @Synchronized
+ fun text(): String {
+  val body = buffer.toString("UTF-8")
+  return if (dropped > 0) {
+   body + "\n[... خروجی بریده شد؛ سقف ۲ مگابایت ...]"
+  } else body
+ }
 }

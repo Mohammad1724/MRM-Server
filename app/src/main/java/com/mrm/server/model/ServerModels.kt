@@ -90,7 +90,10 @@ object ServerValidation {
    cleanHost.isBlank() -> errors["host"] = "نشانی IP یا دامنهٔ سرور را وارد کن"
    cleanHost.contains("://") || cleanHost.contains('/') ->
     errors["host"] = "فقط IP یا دامنه را بنویس؛ بدون http و بدون مسیر"
-   cleanHost.any { it.isWhitespace() } -> errors["host"] = "نشانی سرور نباید فاصله داشته باشد"
+   // Strict charset: the host is interpolated into dashboard URLs and
+   // server-side config, so shell/URL metacharacters never get in.
+   !isValidHost(cleanHost) ->
+    errors["host"] = "نشانی سرور فقط حرف انگلیسی، عدد، نقطه و خط تیره باشد؛ مثل server.example.com یا IP"
   }
   val port = portText.trim().toIntOrNull()
   if (port == null || port !in 1..65535) {
@@ -98,7 +101,8 @@ object ServerValidation {
   }
   when {
    username.isBlank() -> errors["username"] = "نام کاربری SSH را وارد کن؛ معمولاً root"
-   username.any { it.isWhitespace() } -> errors["username"] = "نام کاربری نباید فاصله داشته باشد"
+   username.trim().any { !(it.isLetterOrDigit() || it == '.' || it == '-' || it == '_' || it == '@') } ->
+    errors["username"] = "نام کاربری فقط حرف انگلیسی، عدد، نقطه، خط تیره و زیرخط باشد"
   }
   if (password.isEmpty()) errors["password"] = "رمز عبور SSH را وارد کن"
   if (proxy.enabled) {
@@ -107,8 +111,8 @@ object ServerValidation {
     cleanProxyHost.isBlank() -> errors["proxyHost"] = "نشانی پروکسی را وارد کن"
     cleanProxyHost.contains("://") || cleanProxyHost.contains('/') ->
      errors["proxyHost"] = "فقط IP یا دامنهٔ پروکسی را بنویس؛ بدون http و بدون مسیر"
-    cleanProxyHost.any { it.isWhitespace() } ->
-     errors["proxyHost"] = "نشانی پروکسی نباید فاصله داشته باشد"
+    !isValidHost(cleanProxyHost) ->
+     errors["proxyHost"] = "نشانی پروکسی فقط حرف انگلیسی، عدد، نقطه و خط تیره باشد"
    }
    val proxyPort = proxyPortText.trim().toIntOrNull()
    if (proxyPort == null || proxyPort !in 1..65535) {

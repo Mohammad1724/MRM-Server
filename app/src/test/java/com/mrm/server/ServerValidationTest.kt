@@ -1,5 +1,6 @@
 package com.mrm.server
 import com.mrm.server.model.*
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 class ServerValidationTest {
@@ -26,6 +27,26 @@ class ServerValidationTest {
    proxyPortText = ""
   )
   assertTrue(errors.keys.containsAll(listOf("proxyHost", "proxyPort", "proxyPassword")))
+ }
+ @Test fun hostCharsetIsStrict() {
+  for (bad in listOf("host;rm -rf", "host\$(id)", "ho st", "-host.com",
+                     "host..com", "host/path", "host:22x", "ho'st")) {
+   assertTrue(bad, ServerValidation.validateFields(
+    "x", bad, "22", "root", "secret", ProxyConfig()
+   ).containsKey("host"))
+  }
+  assertTrue(ServerValidation.validateFields(
+   "x", "2001:db8::1", "22", "root", "secret", ProxyConfig()
+  ).isEmpty())
+ }
+ @Test fun shellQuoteAndEmail() {
+  assertEquals("'plain'", shellQuote("plain"))
+  assertEquals("'a'\\''b'", shellQuote("a'b"))
+  assertEquals("'a;rm -rf /'", shellQuote("a;rm -rf /"))
+  assertTrue(isValidEmail("admin@example.com"))
+  assertTrue(!isValidEmail("admin@example"))
+  assertTrue(!isValidEmail("a b@example.com"))
+  assertTrue(!isValidEmail("admin@@example.com"))
  }
  @Test fun validFieldsPass() {
   assertTrue(

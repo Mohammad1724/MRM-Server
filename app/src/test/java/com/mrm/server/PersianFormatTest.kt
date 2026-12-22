@@ -103,6 +103,25 @@ class PersianFormatTest {
         )
     }
 
+    @Test fun boundsClampAndLoadingEllipsisOnce() {
+        assertEquals("${lri}۱۰۰٪$pdi", PersianFormat.percent(250))
+        assertEquals("${lri}۰٪$pdi", PersianFormat.percent(-5))
+        assertEquals("$rlm${lri}۰$pdi میلی‌ثانیه", PersianFormat.latency(-10))
+        assertEquals(null, PersianFormat.cores(0))
+        assertEquals(null, PersianFormat.cores(-2))
+        // Huge KiB must not overflow into a negative/wrong size.
+        assertFalse(PersianFormat.gib(Long.MAX_VALUE / 2).contains("-"))
+        // Double ellipsis collapses to one isolated ellipsis.
+        assertEquals(
+            "$rlm" + "در حال بررسی" + "${lri}…$pdi",
+            PersianFormat.loading("در حال بررسی……")
+        )
+        assertEquals(
+            "$rlm" + "در حال بررسی" + "${lri}…$pdi",
+            PersianFormat.loading("در حال بررسی...")
+        )
+    }
+
     @Test fun sslSentenceDoesNotEndWithLatinToken() {
         // Phone defect: «…پورت ۸۰۰۰ با SSL.» dropped SSL. to its own
         // left-aligned line. The catalog wording now ends in Persian.

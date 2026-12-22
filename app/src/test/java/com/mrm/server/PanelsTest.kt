@@ -119,9 +119,13 @@ class PanelsTest {
             listOf("4", "n"),
             PasarGuardInstall.promptAnswers(options.copy(domain = ""))
         )
-        val launch = PasarGuardInstall.launchCommand(options)
-        assertTrue(launch.contains("nohup"))
-        assertFalse(launch.contains("secret123"))
+        val launch = PasarGuardInstall.launchSpec(options)
+        assertTrue(launch.command.contains("nohup"))
+        assertFalse(launch.command.contains("secret123"))
+        // No secret payload at all: stdin empty, and not even the
+        // base64 of the password rides in the command (remote ps argv).
+        assertTrue(launch.stdin.isEmpty())
+        assertFalse(launch.command.contains("c2VjcmV0MTIz"))
         val sqlite = PasarGuardInstall.installScript(
             options.copy(database = PasarGuardDatabase.SQLITE)
         )
@@ -151,8 +155,9 @@ class PanelsTest {
         assertTrue(script.contains("sudo -n pasarguard update"))
         assertTrue(script.contains(PasarGuardManage.statusPath(PasarGuardAction.UPDATE)))
         assertTrue(script.contains(PasarGuardManage.logPath(PasarGuardAction.UPDATE)))
-        val launch = PasarGuardManage.launchCommand(PasarGuardAction.BACKUP)
-        assertTrue(launch.contains("nohup"))
+        val launch = PasarGuardManage.launchSpec(PasarGuardAction.BACKUP)
+        assertTrue(launch.command.contains("nohup"))
+        assertTrue(launch.stdin.isEmpty())
         assertTrue(PasarGuardManage.pollCommand(PasarGuardAction.RESTART).contains("---LOG---"))
         assertEquals(
             PasarGuardInstall.InstallState.DONE,
@@ -236,14 +241,22 @@ class PanelsTest {
         assertTrue(script.contains("-webBasePath"))
         assertTrue(script.contains(ThreeXUiInstall.STATUS_PATH))
         assertTrue(script.contains(ThreeXUiInstall.LOG_PATH))
-        assertTrue(script.contains("trap cleanup EXIT"))
-        // Password lives only in the 0600 credentials file, never in the
-        // script, the launch command plaintext, or the log.
+        assertTrue(script.contains("trap finish EXIT"))
+        // Password lives only in the 0600 credentials file, delivered
+        // on stdin: never in the script, never in the launch command
+        // (plaintext or base64; it would show in remote ps argv), and
+        // never in the log.
         assertFalse(script.contains("secret123"))
-        val launch = ThreeXUiInstall.launchCommand(options)
-        assertTrue(launch.contains("nohup"))
-        assertTrue(launch.contains("chmod 600 ${ThreeXUiInstall.CREDENTIALS_PATH}"))
-        assertFalse(launch.contains("secret123"))
+        val launch = ThreeXUiInstall.launchSpec(options)
+        assertTrue(launch.command.contains("nohup"))
+        assertTrue(
+            launch.command.contains(
+                "install -m 600 /dev/stdin ${ThreeXUiInstall.CREDENTIALS_PATH}"
+            )
+        )
+        assertFalse(launch.command.contains("secret123"))
+        assertFalse(launch.command.contains("c2VjcmV0MTIz"))
+        assertEquals(ThreeXUiInstall.credentialsFile(options), launch.stdinText)
         assertTrue(ThreeXUiInstall.credentialsFile(options).contains("secret123"))
         assertEquals(
             "http://server.example.com:24567/aB3xY9kLmN2p/",
@@ -331,12 +344,23 @@ class PanelsTest {
             val script = GenericPanelInstall.installScript(panel)
             assertTrue(id, script.contains(marker))
             assertTrue(id, script.contains(GenericPanelInstall.statusPath(panel)))
-            assertTrue(id, script.contains("trap cleanup EXIT"))
+            assertTrue(id, script.contains("trap finish EXIT"))
             assertFalse(id, script.contains("secret123"))
-            val launch = GenericPanelInstall.launchCommand(panel, options, "server.example.com")
-            assertTrue(id, launch.contains("nohup"))
-            assertTrue(id, launch.contains("chmod 600 ${GenericPanelInstall.credentialsPath(panel)}"))
-            assertFalse(id, launch.contains("secret123"))
+            val launch = GenericPanelInstall.launchSpec(panel, options, "server.example.com")
+            assertTrue(id, launch.command.contains("nohup"))
+            assertTrue(
+                id,
+                launch.command.contains(
+                    "install -m 600 /dev/stdin ${GenericPanelInstall.credentialsPath(panel)}"
+                )
+            )
+            assertFalse(id, launch.command.contains("secret123"))
+            assertFalse(id, launch.command.contains("c2VjcmV0MTIz"))
+            assertEquals(
+                id,
+                GenericPanelInstall.credentialsFile(panel, options, "server.example.com"),
+                launch.stdinText
+            )
         }
         // Log-following installers are health-polled, not waited on forever.
         for (id in listOf("rebecca", "marzban", "marzneshin")) {
@@ -361,6 +385,90 @@ class PanelsTest {
     }
 
     @Test
+    fun dashboardHonestyHealthStatusAndArchUnknown() {
+        val options = GenericPanelInstallOptions(
+            domain = "panel.example.com", email = "",
+            port = 24567, secondaryPort = 24568, path = "aB3xY9kLmN2p",
+            adminUsername = "admin", adminPassword = "secret123"
+        )
+        // Marzban domain is never wired/SSL'd: no https claim.
+        assertEquals(
+            "http://server.example.com:8000/dashboard/",
+            GenericPanelInstall.dashboardUrl(
+                PanelCatalog.byId("marzban")!!, options, "server.example.com"
+            )
+        )
+        // Rebecca without email: no SSL, tunnel URL instead of https.
+        assertTrue(
+            GenericPanelInstall.dashboardUrl(
+                PanelCatalog.byId("rebecca")!!, options, "server.example.com"
+            ).contains("127.0.0.1:8000")
+        )
+        assertTrue(
+            GenericPanelInstall.dashboardUrl(
+                PanelCatalog.byId("rebecca")!!,
+                options.copy(email = "admin@example.com"), "server.example.com"
+            ).startsWith("https://panel.example.com:8000")
+        )
+        // Outline command has no HOST/PORT placeholders.
+        val outline = PanelCatalog.byId("outline")!!.officialCommand!!
+        assertFalse(outline.contains("--hostname HOST"))
+        assertFalse(outline.contains("PORT"))
+        // Health: 404/500 is not a reachable dashboard.
+        assertFalse(
+            GenericPanelInstall.parseHealth("files=1\nhttp=404\n")
+                .dashboardReachable
+        )
+        assertTrue(
+            GenericPanelInstall.parseHealth("files=1\nhttp=302\n")
+                .dashboardReachable
+        )
+        assertFalse(
+            PasarGuardInstall.parseHealth("files=1\nhttp=500\nhttp_plain=404\n")
+                .dashboardReachable
+        )
+        // Remnawave backend 3000 is docker-internal: busy 3000 and a
+        // free 80/443 must not block; unknown arch blocks binary panels.
+        val busy3000 = PanelPrecheckProbe.parse(
+            "os=Ubuntu 24.04\narch=x86_64\nuid=0\nsudo=0\ncurl=1\n" +
+                "mem_total_kb=8075264\ndisk_free_kb=62914560\nports=22,3000,\npanels=\n"
+        )
+        assertTrue(busy3000.blockers(PanelCatalog.byId("remnawave")!!).isEmpty())
+        val noArch = PanelPrecheckProbe.parse(
+            "os=Ubuntu 24.04\nuid=0\nsudo=0\ncurl=1\n" +
+                "mem_total_kb=8075264\ndisk_free_kb=62914560\nports=22,\npanels=\n"
+        )
+        assertTrue(
+            noArch.blockers(PanelCatalog.byId("s-ui")!!, 24567)
+                .any { it.contains("معماری") }
+        )
+        // Credentials are shell-quoted; launch clears status first.
+        val creds = GenericPanelInstall.credentialsFile(
+            PanelCatalog.byId("s-ui")!!,
+            options.copy(adminPassword = "a'b"), "server.example.com"
+        )
+        assertTrue(creds.contains("MRM_PASSWORD='a'\\''b'"))
+        val launch = GenericPanelInstall.launchSpec(
+            PanelCatalog.byId("s-ui")!!, options, "server.example.com"
+        )
+        assertTrue(launch.command.contains(": > /root/.mrm/s-ui-install.status"))
+        assertFalse(launch.command.contains("2>&1 & echo launched"))
+        // wg-easy unhealthy must fail; remnawave sed is verified.
+        assertTrue(
+            GenericPanelInstall.installScript(PanelCatalog.byId("wg-easy")!!)
+                .contains("never became healthy")
+        )
+        assertTrue(
+            GenericPanelInstall.installScript(PanelCatalog.byId("remnawave")!!)
+                .contains(".env key missing after sed")
+        )
+        assertTrue(
+            GenericPanelInstall.installScript(PanelCatalog.byId("marzban")!!)
+                .contains("curl -fs -o /dev/null")
+        )
+    }
+
+    @Test
     fun genericPrecheckBlockers() {
         val debian = PanelPrecheckProbe.parse(
             "os=Debian GNU/Linux 12\narch=x86_64\nuid=0\nsudo=0\ncurl=1\njq=1\n" +
@@ -379,10 +487,17 @@ class PanelsTest {
         assertTrue(ubuntu.blockers(remnawave).isEmpty())
         // x-ui paths mean 3x-ui/TX-UI ambiguity: both block reinstall.
         val xui = PanelPrecheckProbe.parse(
-            "os=Ubuntu\nuid=0\ncurl=1\nports=22,\npanels= 3x-ui TX-UI\n"
+            "os=Ubuntu\narch=x86_64\nuid=0\ncurl=1\nports=22,\npanels= 3x-ui/TX-UI\n"
         )
+        // Single ambiguous entry, blocks both x-ui panels.
+        assertEquals(listOf("3x-ui/TX-UI"), xui.existingPanels)
         assertTrue(
             xui.blockers(PanelCatalog.byId("tx-ui")!!).any { it.contains("نصب است") }
         )
+        assertTrue(
+            xui.blockers(PanelCatalog.byId("3x-ui")!!, 24567)
+                .any { it.contains("نصب است") }
+        )
+        assertEquals(null, PanelCatalog.byDetectedName("3x-ui/TX-UI"))
     }
 }

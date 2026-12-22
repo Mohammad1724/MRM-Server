@@ -62,6 +62,48 @@ class SecurityTest {
     }
 
     @Test
+    fun hasPinRequiresRealMaterialAndVerdictNormalizes() {
+        val (salt, hash) = PinLock.hash("1234")
+        assertTrue(SecuritySettings(pinSalt = salt, pinHash = hash).hasPin)
+        // Garbage / truncated material is not a PIN.
+        assertFalse(SecuritySettings(pinSalt = "x", pinHash = "y").hasPin)
+        assertFalse(
+            SecuritySettings(
+                pinSalt = java.util.Base64.getEncoder()
+                    .encodeToString(ByteArray(8)),
+                pinHash = hash
+            ).hasPin
+        )
+        assertFalse(
+            SecuritySettings(
+                pinSalt = salt,
+                pinHash = java.util.Base64.getEncoder()
+                    .encodeToString(ByteArray(16))
+            ).hasPin
+        )
+        // Sanitized drops invalid material and the lock depending on it.
+        val cleaned = SecuritySettings(
+            lockEnabled = true, pinSalt = "junk", pinHash = "junk"
+        ).sanitized()
+        assertFalse(cleaned.lockEnabled)
+        assertEquals(null, cleaned.pinSalt)
+        assertEquals(null, cleaned.pinHash)
+        // Fingerprint padding/whitespace/case differences still match.
+        assertEquals(
+            HostKeyVerdict.MATCH,
+            HostKeys.verdict("SHA256:abc=", " sha256:abc ")
+        )
+        assertEquals(
+            HostKeyVerdict.CHANGED,
+            HostKeys.verdict("SHA256:abc", "")
+        )
+        // Codec pads missing trailing fields.
+        val padded = SecuritySettingsCodec.decode("v1|true|false|15")
+        assertEquals(15, padded.autoLockMinutes)
+        assertFalse(padded.effectiveLockEnabled)
+    }
+
+    @Test
     fun pinValidation() {
         assertTrue(PinLock.isValidPin("1234"))
         assertTrue(PinLock.isValidPin("12345678"))

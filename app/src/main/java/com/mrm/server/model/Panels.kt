@@ -79,7 +79,8 @@ object PanelCatalog {
             "پنل داکری با ریورس‌پروکسی Caddy؛ دامنه و حداقل ۲ گیگ رم لازم دارد و برای ترافیک، نود جدا هم می‌خواهد.",
             PanelAvailability.FULL_INSTALL,
             "mkdir /opt/remnawave && cd /opt/remnawave && curl -o docker-compose.yml https://raw.githubusercontent.com/remnawave/backend/refs/heads/main/docker-compose-prod.yml && curl -o .env https://raw.githubusercontent.com/remnawave/backend/refs/heads/main/.env.sample",
-            3000, 2, 20
+            // Backend 3000 stays inside Docker; Caddy publishes 80/443.
+            null, 2, 20
         ),
         PanelInfo(
             "marzneshin", "Marzneshin",
@@ -99,7 +100,7 @@ object PanelCatalog {
             "outline", "Outline",
             "سرور Shadowsocks با API مدیریت، بدون پنل وب؛ کلید مدیریت بعد از نصب تحویل داده می‌شود.",
             PanelAvailability.FULL_INSTALL,
-            "sudo bash install_server.sh --hostname HOST --api-port PORT --keys-port PORT",
+            "curl -fsSL https://raw.githubusercontent.com/OutlineFoundation/outline-apps/master/server_manager/install_scripts/install_server.sh -o /tmp/outline-install.sh && sudo bash /tmp/outline-install.sh",
             null, 1, 5
         ),
         PanelInfo(
@@ -120,7 +121,9 @@ object PanelCatalog {
 
     fun byId(id: String): PanelInfo? = all.firstOrNull { it.id == id }
 
-    /** Match a detected panel display name (from the stats probe) to catalog. */
+    /** Match a detected panel display name (from the stats probe) to catalog.
+     *  The ambiguous "3x-ui/TX-UI" detection matches neither on purpose:
+     *  the shared x-ui paths cannot tell the two apart. */
     fun byDetectedName(name: String?): PanelInfo? =
         name?.let { detected -> all.firstOrNull { it.name.equals(detected, ignoreCase = true) } }
 }
@@ -148,9 +151,17 @@ data class PanelPrecheck(
      * Warnings are separate so the UI can show both honestly instead of
      * one vague failure.
      */
+    /** True when an existing-panel entry is this panel, counting the
+     *  single ambiguous "3x-ui/TX-UI" entry for both x-ui panels. */
+    fun matchesExisting(panel: PanelInfo): Boolean = existingPanels.any { entry ->
+        entry.equals(panel.name, ignoreCase = true) ||
+            (entry.equals("3x-ui/TX-UI", ignoreCase = true) &&
+                panel.id in setOf("3x-ui", "tx-ui"))
+    }
+
     fun blockers(panel: PanelInfo, chosenPort: Int? = null): List<String> {
         val out = mutableListOf<String>()
-        if (existingPanels.any { it.equals(panel.name, ignoreCase = true) }) {
+        if (matchesExisting(panel)) {
             out += "${panel.name} همین حالا روی این سرور نصب است؛ نصب دوباره انجام نمی‌شود."
         }
         if (!canElevate) {
@@ -158,13 +169,15 @@ data class PanelPrecheck(
         }
         if (curlAvailable == false) out += "curl روی سرور نیست و نصب‌کننده به آن نیاز دارد."
         (chosenPort ?: panel.panelPort)?.let { port ->
-            if (port in listeningPorts && existingPanels.none { it.equals(panel.name, true) }) {
+            if (port in listeningPorts && !matchesExisting(panel)) {
                 out += "پورت پنل (${PersianFormat.isolate(port.toString())}) همین حالا اشغال است؛ پورت دیگری انتخاب کن."
             }
         }
         if (panel.id == "3x-ui") {
             val supportedArch = setOf("x86_64", "amd64", "aarch64", "arm64", "armv7l", "armv6l", "i386", "i686", "s390x")
-            if (arch != null && arch.lowercase() !in supportedArch) {
+            if (arch == null) {
+                out += "معماری سرور خوانده نشد؛ نصب‌کنندهٔ 3x-ui به معماری شناخته‌شده نیاز دارد."
+            } else if (arch.lowercase() !in supportedArch) {
                 out += "معماری سرور (${PersianFormat.isolate(arch)}) برای 3x-ui پشتیبانی نمی‌شود."
             }
             if (osName == null) {
@@ -179,7 +192,9 @@ data class PanelPrecheck(
                     !os.contains("Ubuntu 26.04")) {
                     out += "Hiddify فقط روی اوبونتو ۲۲٫۰۴، ۲۴٫۰۴ یا ۲۶٫۰۴ نصب می‌شود؛ سیستم این سرور ${PersianFormat.isolate(os.ifBlank { "نامعلوم" })} است."
                 }
-                if (arch != null && arch.lowercase() !in setOf("x86_64", "amd64", "aarch64", "arm64")) {
+                if (arch == null) {
+                    out += "معماری سرور خوانده نشد؛ Hiddify به معماری شناخته‌شده نیاز دارد."
+                } else if (arch.lowercase() !in setOf("x86_64", "amd64", "aarch64", "arm64")) {
                     out += "معماری سرور برای Hiddify پشتیبانی نمی‌شود."
                 }
                 if (80 in listeningPorts || 443 in listeningPorts) {
@@ -196,12 +211,16 @@ data class PanelPrecheck(
                 ramTotalKb?.let { if (it < 2L * 1024 * 1024) out += "رم سرور کمتر از حداقل رسمی ۲ گیگ است." }
             }
             "outline" -> {
-                if (arch != null && arch.lowercase() !in setOf("x86_64", "amd64", "aarch64", "arm64")) {
+                if (arch == null) {
+                    out += "معماری سرور خوانده نشد؛ Outline به معماری شناخته‌شده نیاز دارد."
+                } else if (arch.lowercase() !in setOf("x86_64", "amd64", "aarch64", "arm64")) {
                     out += "معماری سرور برای Outline پشتیبانی نمی‌شود."
                 }
             }
             "s-ui", "tx-ui" -> {
-                if (arch != null && arch.lowercase() !in setOf("x86_64", "amd64", "aarch64", "arm64", "armv7l", "armv6l", "i386", "i686", "s390x")) {
+                if (arch == null) {
+                    out += "معماری سرور خوانده نشد؛ این پنل به معماری شناخته‌شده نیاز دارد."
+                } else if (arch.lowercase() !in setOf("x86_64", "amd64", "aarch64", "arm64", "armv7l", "armv6l", "i386", "i686", "s390x")) {
                     out += "معماری سرور برای این پنل پشتیبانی نمی‌شود."
                 }
             }
@@ -216,7 +235,11 @@ data class PanelPrecheck(
 
     fun warnings(panel: PanelInfo): List<String> {
         val out = mutableListOf<String>()
-        val others = existingPanels.filterNot { it.equals(panel.name, ignoreCase = true) }
+        val others = existingPanels.filterNot { entry ->
+            entry.equals(panel.name, ignoreCase = true) ||
+                (entry.equals("3x-ui/TX-UI", ignoreCase = true) &&
+                    panel.id in setOf("3x-ui", "tx-ui"))
+        }
         if (others.isNotEmpty()) {
             out += "پنل دیگری روی سرور هست: ${others.joinToString("، ")}؛ ممکن است پورت‌ها تداخل پیدا کنند."
         }
@@ -265,7 +288,7 @@ object PanelPrecheckProbe {
         panels=""
         if [ -d /opt/pasarguard ] || [ -d /var/lib/pasarguard ] || has_container 'pasarguard'; then panels="${'$'}panels PasarGuard"; fi
         if [ -d /opt/marzban ] || [ -d /var/lib/marzban ] || has_container 'marzban'; then panels="${'$'}panels Marzban"; fi
-        if [ -d /usr/local/x-ui ] || [ -d /etc/x-ui ] || has_container 'x-ui'; then panels="${'$'}panels 3x-ui TX-UI"; fi
+        if [ -d /usr/local/x-ui ] || [ -d /etc/x-ui ] || has_container 'x-ui'; then panels="${'$'}panels 3x-ui/TX-UI"; fi
         if [ -d /usr/local/s-ui ] || [ -d /etc/s-ui ] || has_container 's-ui'; then panels="${'$'}panels S-UI"; fi
         if [ -d /opt/hiddify-manager ] || [ -d /opt/hiddify ] || has_container 'hiddify'; then panels="${'$'}panels Hiddify"; fi
         if [ -d /opt/remnawave ] || has_container 'remnawave'; then panels="${'$'}panels Remnawave"; fi
@@ -296,7 +319,8 @@ object PanelPrecheckProbe {
             ramTotalKb = values["mem_total_kb"]?.toLongOrNull()?.takeIf { it > 0 },
             diskFreeKb = values["disk_free_kb"]?.toLongOrNull()?.takeIf { it >= 0 },
             listeningPorts = values["ports"].orEmpty().split(',')
-                .mapNotNull { it.trim().toIntOrNull() }.toSet(),
+                .mapNotNull { it.trim().toIntOrNull() }
+                .filter { it in 1..65535 }.toSet(),
             existingPanels = values["panels"].orEmpty().split(' ')
                 .map { it.trim() }.filter { it.isNotBlank() }
         )
@@ -324,11 +348,8 @@ object PasarGuardInstall {
     fun validate(options: PasarGuardInstallOptions, confirmPassword: String): Map<String, String> {
         val errors = linkedMapOf<String, String>()
         val domain = options.domain.trim()
-        if (domain.isNotEmpty()) {
-            val ok = domain.contains('.') && !domain.contains("://") &&
-                !domain.contains('/') && domain.none { it.isWhitespace() } &&
-                domain.all { it.isLetterOrDigit() || it == '.' || it == '-' }
-            if (!ok) errors["domain"] = "دامنه را مثل panel.example.com بنویس؛ بدون https و بدون مسیر. خالی هم می‌شود."
+        if (domain.isNotEmpty() && !isValidDomain(domain)) {
+            errors["domain"] = "دامنه را مثل panel.example.com بنویس؛ بدون https و بدون مسیر. خالی هم می‌شود."
         }
         val user = options.adminUsername.trim()
         when {
@@ -364,32 +385,45 @@ object PasarGuardInstall {
      */
     fun installScript(options: PasarGuardInstallOptions): String {
         val dbArg = options.database.flag?.let { " --database $it" } ?: ""
-        val answers = promptAnswers(options).joinToString("\n")
+        val answers = promptAnswers(options)
         return """
             #!/bin/bash
-            mkdir -p /root/.mrm
+            umask 077
+            mkdir -p /root/.mrm && chmod 700 /root/.mrm || exit 11
             echo running > $STATUS_PATH
+            WORK=${'$'}(mktemp -d /tmp/.mrm-panel.XXXXXX) || { echo "failed:11" > $STATUS_PATH; exit 11; }
+            finish() {
+              code=${'$'}?
+              rm -rf "${'$'}WORK"
+              if [ "${'$'}code" -eq 0 ]; then echo done > $STATUS_PATH; else echo "failed:${'$'}code" > $STATUS_PATH; fi
+            }
+            trap finish EXIT
             {
               echo "[mrm] downloading official PasarGuard installer"
-              curl -fsSL $OFFICIAL_SCRIPT_URL -o /tmp/pg.sh || exit 10
+              curl -fsSL $OFFICIAL_SCRIPT_URL -o "${'$'}WORK/pg.sh" || exit 10
               echo "[mrm] running installer (database=${options.database.name.lowercase()})"
-              printf '%s\n' ${answers.split("\n").joinToString(" ") { "'$it'" }} | sudo bash /tmp/pg.sh install$dbArg
+              printf '%s\n' ${answers.joinToString(" ") { shellQuote(it) }} | sudo bash "${'$'}WORK/pg.sh" install$dbArg
               code=${'$'}?
               echo "[mrm] installer exit code: ${'$'}code"
-              if [ "${'$'}code" -eq 0 ]; then echo done > $STATUS_PATH; else echo "failed:${'$'}code" > $STATUS_PATH; fi
               exit ${'$'}code
             } >> $LOG_PATH 2>&1
         """.trimIndent()
     }
 
-    /** One SSH command that uploads (base64) and launches the script detached. */
-    fun launchCommand(options: PasarGuardInstallOptions): String {
+    /**
+     * Uploads the (secret-free) script base64 in the command and
+     * launches it detached. No stdin payload: the admin password never
+     * leaves the phone vault for this install.
+     */
+    fun launchSpec(options: PasarGuardInstallOptions): LaunchSpec {
         val encoded = Base64.getEncoder()
             .encodeToString(installScript(options).toByteArray(Charsets.UTF_8))
-        return "mkdir -p /root/.mrm && printf '%s' '$encoded' | base64 -d > /root/.mrm/pasarguard-install.sh" +
-            " && chmod +x /root/.mrm/pasarguard-install.sh" +
-            " && : > $LOG_PATH" +
-            " && nohup bash /root/.mrm/pasarguard-install.sh >/dev/null 2>&1 & echo launched"
+        val setup = "${noSymlink("/root/.mrm")} && mkdir -p /root/.mrm && chmod 700 /root/.mrm" +
+            " && printf '%s' '$encoded' | base64 -d > /root/.mrm/pasarguard-install.sh" +
+            " && chmod 700 /root/.mrm/pasarguard-install.sh" +
+            " && : > $LOG_PATH && chmod 600 $LOG_PATH" +
+            " && : > $STATUS_PATH && chmod 600 $STATUS_PATH"
+        return LaunchSpec(detachedLaunch(setup, "/root/.mrm/pasarguard-install.sh"))
     }
 
     /** Poll: status line first, then the log tail. */
@@ -434,7 +468,11 @@ object PasarGuardInstall {
             filesPresent = values["files"] == "1",
             containers = values["containers"].orEmpty().split(',')
                 .map { it.trim() }.filter { it.isNotBlank() },
-            dashboardReachable = codes.any { it.isNotBlank() && it != "000" }
+            // A 404/500 from something else on the port is not the
+            // dashboard; only 2xx/3xx counts as reachable.
+            dashboardReachable = codes.any {
+                (it.toIntOrNull() ?: 0) in 200..399
+            }
         )
     }
 
@@ -469,10 +507,11 @@ data class ThreeXUiInstallOptions(
  * (`x-ui setting -username … -password … -port … -webBasePath …`)
  * and restart the service, so the handover matches the form exactly.
  *
- * The admin password never appears in the install script or the log:
- * it travels in a separate root-only (0600) credentials file that the
- * script reads, unsets and deletes (trap) even on failure. The launch
- * command only carries it base64-encoded over the SSH channel.
+ * The admin password never appears in the install script or the log,
+ * and never inside the SSH exec command either (visible in remote
+ * ps argv): it travels on the channel's stdin into a separate
+ * root-only (0600) credentials file that the script reads, unsets
+ * and deletes (trap) even on failure.
  */
 object ThreeXUiInstall {
     const val LOG_PATH = "/root/.mrm/3x-ui-install.log"
@@ -513,24 +552,32 @@ object ThreeXUiInstall {
     }
 
     /** Root-only credentials file content; deleted by the script's trap. */
-    fun credentialsFile(options: ThreeXUiInstallOptions): String = """
-        MRM_XUI_USERNAME='${options.adminUsername.trim()}'
-        MRM_XUI_PASSWORD='${options.adminPassword}'
-        MRM_XUI_PORT='${options.port}'
-        MRM_XUI_PATH='${options.normalizedPath}'
-    """.trimIndent() + "\n"
+    fun credentialsFile(options: ThreeXUiInstallOptions): String = listOf(
+        "MRM_XUI_USERNAME=${shellQuote(options.adminUsername.trim())}",
+        "MRM_XUI_PASSWORD=${shellQuote(options.adminPassword)}",
+        "MRM_XUI_PORT=${shellQuote(options.port.toString())}",
+        "MRM_XUI_PATH=${shellQuote(options.normalizedPath)}"
+    ).joinToString("\n") + "\n"
 
     fun installScript(): String = """
         #!/bin/bash
-        mkdir -p /root/.mrm
+        umask 077
+        mkdir -p /root/.mrm && chmod 700 /root/.mrm || exit 11
         echo running > $STATUS_PATH
-        cleanup() { rm -f $CREDENTIALS_PATH /tmp/3x-ui-install.sh; }
-        trap cleanup EXIT
+        WORK=${'$'}(mktemp -d /tmp/.mrm-panel.XXXXXX) || { echo "failed:11" > $STATUS_PATH; rm -f $CREDENTIALS_PATH; exit 11; }
+        finish() {
+          code=${'$'}?
+          rm -f $CREDENTIALS_PATH
+          rm -rf "${'$'}WORK"
+          if [ "${'$'}code" -eq 0 ]; then echo done > $STATUS_PATH; else echo "failed:${'$'}code" > $STATUS_PATH; fi
+        }
+        trap finish EXIT
         {
+          [ -s $CREDENTIALS_PATH ] || { echo "[mrm] credentials file missing"; exit 9; }
           echo "[mrm] downloading official 3x-ui installer"
-          curl -fsSL $OFFICIAL_SCRIPT_URL -o /tmp/3x-ui-install.sh || exit 10
+          curl -fsSL $OFFICIAL_SCRIPT_URL -o "${'$'}WORK/3x-ui-install.sh" || exit 10
           echo "[mrm] running installer unattended (XUI_NONINTERACTIVE=1)"
-          XUI_NONINTERACTIVE=1 sudo -E bash /tmp/3x-ui-install.sh
+          XUI_NONINTERACTIVE=1 sudo -E bash "${'$'}WORK/3x-ui-install.sh"
           code=${'$'}?
           echo "[mrm] installer exit code: ${'$'}code"
           if [ "${'$'}code" -ne 0 ]; then echo "failed:${'$'}code" > $STATUS_PATH; exit ${'$'}code; fi
@@ -556,23 +603,27 @@ object ThreeXUiInstall {
           sudo systemctl restart x-ui 2>/dev/null || sudo service x-ui restart 2>/dev/null || true
           sleep 2
           echo "[mrm] install finished"
-          echo done > $STATUS_PATH
           exit 0
         } >> $LOG_PATH 2>&1
     """.trimIndent()
 
-    /** Uploads script + 0600 credentials (base64) and launches detached. */
-    fun launchCommand(options: ThreeXUiInstallOptions): String {
+    /**
+     * Script base64 in the command; credentials only on stdin, written
+     * server-side to the 0600 credentials file before launch.
+     */
+    fun launchSpec(options: ThreeXUiInstallOptions): LaunchSpec {
         val script = Base64.getEncoder()
             .encodeToString(installScript().toByteArray(Charsets.UTF_8))
-        val credentials = Base64.getEncoder()
-            .encodeToString(credentialsFile(options).toByteArray(Charsets.UTF_8))
-        return "mkdir -p /root/.mrm" +
+        val setup = "${noSymlink("/root/.mrm")} && mkdir -p /root/.mrm && chmod 700 /root/.mrm" +
             " && printf '%s' '$script' | base64 -d > $SCRIPT_PATH" +
-            " && printf '%s' '$credentials' | base64 -d > $CREDENTIALS_PATH" +
-            " && chmod 700 $SCRIPT_PATH && chmod 600 $CREDENTIALS_PATH" +
-            " && : > $LOG_PATH" +
-            " && nohup bash $SCRIPT_PATH >/dev/null 2>&1 & echo launched"
+            " && ${stdinSecretFile(CREDENTIALS_PATH)}" +
+            " && chmod 700 $SCRIPT_PATH" +
+            " && : > $LOG_PATH && chmod 600 $LOG_PATH" +
+            " && : > $STATUS_PATH && chmod 600 $STATUS_PATH"
+        return LaunchSpec(
+            detachedLaunch(setup, SCRIPT_PATH),
+            credentialsFile(options).toByteArray(Charsets.UTF_8)
+        )
     }
 
     val pollCommand: String =
@@ -604,7 +655,7 @@ object ThreeXUiInstall {
         return Health(
             filesPresent = values["files"] == "1",
             serviceActive = values["service"] == "active",
-            dashboardReachable = http.isNotBlank() && http != "000"
+            dashboardReachable = (http.toIntOrNull() ?: 0) in 200..399
         )
     }
 
@@ -645,8 +696,9 @@ data class GenericPanelInstallOptions(
  * Installers that follow logs forever (Rebecca/Marzban/Marzneshin)
  * run in the background while the script polls the panel health and
  * then stops only the installer process, never the panel service.
- * The admin password never appears in the install script or log: it
- * travels in a root-only 0600 credentials file deleted by trap.
+ * The admin password never appears in the install script or log, and
+ * never inside the SSH exec command (remote ps argv): it travels on
+ * stdin into a root-only 0600 credentials file deleted by trap.
  */
 object GenericPanelInstall {
     fun logPath(panel: PanelInfo) = "/root/.mrm/${panel.id}-install.log"
@@ -690,19 +742,15 @@ object GenericPanelInstall {
     ): Map<String, String> {
         val errors = linkedMapOf<String, String>()
         val domain = options.domain.trim()
-        fun domainOk(d: String) = d.contains('.') && !d.contains("://") &&
-            !d.contains('/') && d.none { it.isWhitespace() } &&
-            d.all { it.isLetterOrDigit() || it == '.' || it == '-' }
         if (needsDomain(panel) && domain.isBlank()) {
             errors["domain"] = "این پنل بدون دامنه کار نمی‌کند؛ دامنه‌ای که به همین سرور اشاره می‌کند وارد کن."
-        } else if (domain.isNotEmpty() && !domainOk(domain)) {
+        } else if (domain.isNotEmpty() && !isValidDomain(domain)) {
             errors["domain"] = "دامنه را مثل panel.example.com بنویس؛ بدون https و بدون مسیر."
         }
         val email = options.email.trim()
         if (emailRequired(panel) && email.isBlank()) {
             errors["email"] = "ایمیل برای گواهی SSL لازم است."
-        } else if (email.isNotEmpty() && !(email.contains('@') && email.contains('.') &&
-                email.none { it.isWhitespace() })) {
+        } else if (email.isNotEmpty() && !isValidEmail(email)) {
             errors["email"] = "ایمیل معتبر وارد کن."
         }
         if (needsPort(panel) && options.port !in 1024..65535) {
@@ -749,22 +797,22 @@ object GenericPanelInstall {
         panel: PanelInfo,
         options: GenericPanelInstallOptions,
         serverHost: String
-    ): String = """
-        MRM_DOMAIN='${options.domain.trim()}'
-        MRM_EMAIL='${options.email.trim()}'
-        MRM_HOST='${options.domain.trim().ifBlank { serverHost }}'
-        MRM_PORT='${options.port}'
-        MRM_SECONDARY_PORT='${options.secondaryPort}'
-        MRM_PATH='${options.normalizedPath}'
-        MRM_USERNAME='${options.adminUsername.trim()}'
-        MRM_PASSWORD='${options.adminPassword}'
-    """.trimIndent() + "\n"
+    ): String = listOf(
+        "MRM_DOMAIN=${shellQuote(options.domain.trim())}",
+        "MRM_EMAIL=${shellQuote(options.email.trim())}",
+        "MRM_HOST=${shellQuote(options.domain.trim().ifBlank { serverHost })}",
+        "MRM_PORT=${shellQuote(options.port.toString())}",
+        "MRM_SECONDARY_PORT=${shellQuote(options.secondaryPort.toString())}",
+        "MRM_PATH=${shellQuote(options.normalizedPath)}",
+        "MRM_USERNAME=${shellQuote(options.adminUsername.trim())}",
+        "MRM_PASSWORD=${shellQuote(options.adminPassword)}"
+    ).joinToString("\n") + "\n"
 
     fun installScript(panel: PanelInfo): String {
         val body = when (panel.id) {
             "s-ui" -> """
-              curl -fsSL https://raw.githubusercontent.com/alireza0/s-ui/v1.6.12/install.sh -o /tmp/s-ui-install.sh || exit 10
-              sudo bash /tmp/s-ui-install.sh v1.6.12 </dev/null
+              curl -fsSL https://raw.githubusercontent.com/alireza0/s-ui/v1.6.12/install.sh -o ${'$'}WORK/s-ui-install.sh || exit 10
+              sudo bash ${'$'}WORK/s-ui-install.sh v1.6.12 </dev/null
               code=${'$'}?
               if [ "${'$'}code" -ne 0 ]; then echo "failed:${'$'}code" > ${statusPath(panel)}; exit ${'$'}code; fi
               sudo /usr/local/s-ui/sui admin -username "${'$'}MRM_USERNAME" -password "${'$'}MRM_PASSWORD" >/dev/null 2>&1 || { echo "failed:12" > ${statusPath(panel)}; exit 12; }
@@ -773,8 +821,8 @@ object GenericPanelInstall {
               sleep 2
             """.trimIndent()
             "tx-ui" -> """
-              curl -fsSL https://raw.githubusercontent.com/Incognito-Coder/tx-ui/master/install.sh -o /tmp/tx-ui-install.sh || exit 10
-              sudo bash /tmp/tx-ui-install.sh </dev/null
+              curl -fsSL https://raw.githubusercontent.com/Incognito-Coder/tx-ui/master/install.sh -o ${'$'}WORK/tx-ui-install.sh || exit 10
+              sudo bash ${'$'}WORK/tx-ui-install.sh </dev/null
               code=${'$'}?
               if [ "${'$'}code" -ne 0 ]; then echo "failed:${'$'}code" > ${statusPath(panel)}; exit ${'$'}code; fi
               if [ ! -x /usr/local/x-ui/x-ui ]; then echo "failed:11" > ${statusPath(panel)}; exit 11; fi
@@ -783,8 +831,8 @@ object GenericPanelInstall {
               sleep 2
             """.trimIndent()
             "rebecca" -> """
-              curl -fsSL https://raw.githubusercontent.com/rebeccapanel/Rebecca/master/scripts/rebecca/rebecca-binary.sh -o /tmp/rebecca-install.sh || exit 10
-              run_until_healthy "sudo bash /tmp/rebecca-install.sh install --database sqlite --version v1.12.0 </dev/null" "systemctl is-active --quiet rebecca"
+              curl -fsSL https://raw.githubusercontent.com/rebeccapanel/Rebecca/master/scripts/rebecca/rebecca-binary.sh -o ${'$'}WORK/rebecca-install.sh || exit 10
+              run_until_healthy "sudo bash ${'$'}WORK/rebecca-install.sh install --database sqlite --version v1.12.0 </dev/null" "systemctl is-active --quiet rebecca"
               code=${'$'}?
               if [ "${'$'}code" -ne 0 ]; then echo "failed:${'$'}code" > ${statusPath(panel)}; exit ${'$'}code; fi
               sudo rebecca cli admin create "${'$'}MRM_USERNAME" --role full_access --password "${'$'}MRM_PASSWORD" >/dev/null 2>&1 || { echo "failed:12" > ${statusPath(panel)}; exit 12; }
@@ -793,22 +841,22 @@ object GenericPanelInstall {
               fi
             """.trimIndent()
             "marzban" -> """
-              curl -fsSL https://github.com/Gozargah/Marzban-scripts/raw/master/marzban.sh -o /tmp/marzban-install.sh || exit 10
-              run_until_healthy "sudo bash /tmp/marzban-install.sh install --database sqlite --version v0.8.4 </dev/null" "curl -s -o /dev/null --max-time 5 http://127.0.0.1:8000/dashboard/"
+              curl -fsSL https://github.com/Gozargah/Marzban-scripts/raw/master/marzban.sh -o ${'$'}WORK/marzban-install.sh || exit 10
+              run_until_healthy "sudo bash ${'$'}WORK/marzban-install.sh install --database sqlite --version v0.8.4 </dev/null" "curl -fs -o /dev/null --max-time 5 http://127.0.0.1:8000/dashboard/"
               code=${'$'}?
               if [ "${'$'}code" -ne 0 ]; then echo "failed:${'$'}code" > ${statusPath(panel)}; exit ${'$'}code; fi
               printf '%s\n%s\n' "${'$'}MRM_PASSWORD" "${'$'}MRM_PASSWORD" | sudo marzban cli admin create --sudo -u "${'$'}MRM_USERNAME" >/dev/null 2>&1 || { echo "failed:12" > ${statusPath(panel)}; exit 12; }
             """.trimIndent()
             "marzneshin" -> """
-              curl -fsSL https://github.com/marzneshin/marzneshin/raw/master/script.sh -o /tmp/marzneshin-install.sh || exit 10
-              run_until_healthy "sudo bash /tmp/marzneshin-install.sh install --database sqlite </dev/null" "curl -s -o /dev/null --max-time 5 http://127.0.0.1:8000/dashboard/"
+              curl -fsSL https://github.com/marzneshin/marzneshin/raw/master/script.sh -o ${'$'}WORK/marzneshin-install.sh || exit 10
+              run_until_healthy "sudo bash ${'$'}WORK/marzneshin-install.sh install --database sqlite </dev/null" "curl -fs -o /dev/null --max-time 5 http://127.0.0.1:8000/dashboard/"
               code=${'$'}?
               if [ "${'$'}code" -ne 0 ]; then echo "failed:${'$'}code" > ${statusPath(panel)}; exit ${'$'}code; fi
               printf '%s\ny\n%s\n%s\n' "${'$'}MRM_USERNAME" "${'$'}MRM_PASSWORD" "${'$'}MRM_PASSWORD" | sudo marzneshin cli admin create >/dev/null 2>&1 || { echo "failed:12" > ${statusPath(panel)}; exit 12; }
             """.trimIndent()
             "hiddify" -> """
-              curl -fsSL https://i.hiddify.com/v14.2.0 -o /tmp/hiddify-install.sh || exit 10
-              sudo bash /tmp/hiddify-install.sh </dev/null
+              curl -fsSL https://i.hiddify.com/v14.2.0 -o ${'$'}WORK/hiddify-install.sh || exit 10
+              sudo bash ${'$'}WORK/hiddify-install.sh </dev/null
               code=${'$'}?
               if [ "${'$'}code" -ne 0 ]; then echo "failed:${'$'}code" > ${statusPath(panel)}; exit ${'$'}code; fi
               sleep 3
@@ -830,6 +878,12 @@ object GenericPanelInstall {
               sudo sed -i "s|^FRONT_END_DOMAIN=.*|FRONT_END_DOMAIN=${'$'}MRM_DOMAIN|" .env
               sudo sed -i "s|^SUB_PUBLIC_DOMAIN=.*|SUB_PUBLIC_DOMAIN=${'$'}MRM_DOMAIN/api/sub|" .env
               sudo chmod 600 .env
+              # Verify every sed actually landed; a renamed upstream
+              # key must fail loudly, not boot with sample secrets.
+              for key in APP_SECRET METRICS_PASS WEBHOOK_SECRET_HEADER POSTGRES_PASSWORD PANEL_DOMAIN FRONT_END_DOMAIN SUB_PUBLIC_DOMAIN; do
+                sudo grep -q "^${'$'}key=." .env || { echo "[mrm] .env key missing after sed: ${'$'}key"; exit 18; }
+              done
+              sudo grep -Fq "PANEL_DOMAIN=${'$'}MRM_DOMAIN" .env || { echo "[mrm] PANEL_DOMAIN not set in .env"; exit 18; }
               printf 'https://%s {\n encode\n reverse_proxy * http://remnawave:3000\n}\n:443 {\n tls internal\n respond 204\n}\n' "${'$'}MRM_DOMAIN" | sudo tee caddy/Caddyfile >/dev/null
               printf 'services:\n  caddy:\n    image: caddy:2.9\n    container_name: caddy\n    restart: unless-stopped\n    ports:\n      - "80:80"\n      - "443:443"\n    volumes:\n      - ./Caddyfile:/etc/caddy/Caddyfile\n      - caddy-ssl-data:/data\n    networks:\n      - remnawave-network\nvolumes:\n  caddy-ssl-data:\nnetworks:\n  remnawave-network:\n    external: true\n' | sudo tee caddy/docker-compose.yml >/dev/null
               sudo docker compose up -d || { echo "failed:15" > ${statusPath(panel)}; exit 15; }
@@ -837,8 +891,8 @@ object GenericPanelInstall {
               sleep 5
             """.trimIndent()
             "outline" -> """
-              curl -fsSL https://raw.githubusercontent.com/OutlineFoundation/outline-apps/master/server_manager/install_scripts/install_server.sh -o /tmp/outline-install.sh || exit 10
-              printf 'y\n' | sudo bash /tmp/outline-install.sh --hostname "${'$'}MRM_HOST" --api-port "${'$'}MRM_PORT" --keys-port "${'$'}MRM_SECONDARY_PORT"
+              curl -fsSL https://raw.githubusercontent.com/OutlineFoundation/outline-apps/master/server_manager/install_scripts/install_server.sh -o ${'$'}WORK/outline-install.sh || exit 10
+              printf 'y\n' | sudo bash ${'$'}WORK/outline-install.sh --hostname "${'$'}MRM_HOST" --api-port "${'$'}MRM_PORT" --keys-port "${'$'}MRM_SECONDARY_PORT"
               code=${'$'}?
               if [ "${'$'}code" -ne 0 ]; then echo "failed:${'$'}code" > ${statusPath(panel)}; exit ${'$'}code; fi
               sleep 3
@@ -851,11 +905,20 @@ object GenericPanelInstall {
               sudo chmod 600 .env
               printf 'services:\n  wg-easy:\n    image: ghcr.io/wg-easy/wg-easy:15.5.0\n    container_name: wg-easy\n    restart: unless-stopped\n    cap_add:\n      - NET_ADMIN\n      - SYS_MODULE\n    sysctls:\n      - net.ipv4.ip_forward=1\n      - net.ipv4.conf.all.src_valid_mark=1\n    ports:\n      - "%s:%s/udp"\n      - "0.0.0.0:%s:51821/tcp"\n    volumes:\n      - etc_wireguard:/etc/wireguard\n      - /lib/modules:/lib/modules:ro\n    environment:\n      INSECURE: "true"\n      INIT_ENABLED: "true"\n      INIT_USERNAME: "%s"\n      INIT_PASSWORD: "${'$'}{INIT_PASSWORD}"\n      INIT_HOST: "%s"\n      INIT_PORT: "%s"\nvolumes:\n  etc_wireguard:\n' "${'$'}MRM_PORT" "${'$'}MRM_PORT" "${'$'}MRM_SECONDARY_PORT" "${'$'}MRM_USERNAME" "${'$'}MRM_HOST" "${'$'}MRM_PORT" | sudo tee docker-compose.yml >/dev/null
               sudo docker compose up -d || { echo "failed:15" > ${statusPath(panel)}; exit 15; }
-              for i in ${'$'}(seq 1 60); do curl -s -o /dev/null --max-time 3 "http://127.0.0.1:${'$'}MRM_SECONDARY_PORT/" && break; sleep 3; done
+              healthy=0
+              for i in ${'$'}(seq 1 60); do
+                if curl -fs -o /dev/null --max-time 3 "http://127.0.0.1:${'$'}MRM_SECONDARY_PORT/"; then healthy=1; break; fi
+                sleep 3
+              done
               # Unattended-setup password must not stay in .env/compose.
               printf '' | sudo tee .env >/dev/null
               sudo docker compose up -d >/dev/null 2>&1 || true
               sleep 3
+              if [ "${'$'}healthy" -ne 1 ]; then
+                echo "[mrm] wg-easy web UI never became healthy"
+                echo "failed:17" > ${statusPath(panel)}
+                exit 17
+              fi
             """.trimIndent()
             "netbird" -> """
               ensure_docker || exit 14
@@ -865,8 +928,8 @@ object GenericPanelInstall {
                 elif command -v yum >/dev/null 2>&1; then sudo yum install -y jq || exit 14; fi
               fi
               sudo mkdir -p /opt/netbird && cd /opt/netbird
-              curl -fsSL https://github.com/netbirdio/netbird/releases/latest/download/getting-started.sh -o /tmp/netbird-install.sh || exit 10
-              sudo env NETBIRD_DOMAIN="${'$'}MRM_DOMAIN" NETBIRD_LETSENCRYPT_EMAIL="${'$'}MRM_EMAIL" NETBIRD_NON_INTERACTIVE=true NETBIRD_REVERSE_PROXY_TYPE=0 NETBIRD_ENABLE_PROXY=false bash /tmp/netbird-install.sh </dev/null
+              curl -fsSL https://github.com/netbirdio/netbird/releases/latest/download/getting-started.sh -o ${'$'}WORK/netbird-install.sh || exit 10
+              sudo env NETBIRD_DOMAIN="${'$'}MRM_DOMAIN" NETBIRD_LETSENCRYPT_EMAIL="${'$'}MRM_EMAIL" NETBIRD_NON_INTERACTIVE=true NETBIRD_REVERSE_PROXY_TYPE=0 NETBIRD_ENABLE_PROXY=false bash ${'$'}WORK/netbird-install.sh </dev/null
               code=${'$'}?
               if [ "${'$'}code" -ne 0 ]; then echo "failed:${'$'}code" > ${statusPath(panel)}; exit ${'$'}code; fi
               sleep 5
@@ -876,14 +939,20 @@ object GenericPanelInstall {
         return """
             #!/bin/bash
             umask 077
-            mkdir -p /root/.mrm
+            mkdir -p /root/.mrm && chmod 700 /root/.mrm || exit 11
             echo running > ${statusPath(panel)}
-            cleanup() { rm -f ${credentialsPath(panel)}; }
-            trap cleanup EXIT
+            WORK=${'$'}(mktemp -d /tmp/.mrm-panel.XXXXXX) || { echo "failed:11" > ${statusPath(panel)}; rm -f ${credentialsPath(panel)}; exit 11; }
+            finish() {
+              code=${'$'}?
+              rm -f ${credentialsPath(panel)}
+              rm -rf "${'$'}WORK"
+              if [ "${'$'}code" -eq 0 ]; then echo done > ${statusPath(panel)}; else echo "failed:${'$'}code" > ${statusPath(panel)}; fi
+            }
+            trap finish EXIT
             ensure_docker() {
               if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; then return 0; fi
-              curl -fsSL https://get.docker.com -o /tmp/get-docker.sh || return 1
-              sudo sh /tmp/get-docker.sh || return 1
+              curl -fsSL https://get.docker.com -o "${'$'}WORK/get-docker.sh" || return 1
+              sudo sh "${'$'}WORK/get-docker.sh" || return 1
               sudo systemctl enable --now docker 2>/dev/null || true
               docker compose version >/dev/null 2>&1
             }
@@ -908,6 +977,7 @@ object GenericPanelInstall {
               return 17
             }
             {
+              [ -s ${credentialsPath(panel)} ] || { echo "[mrm] credentials file missing"; exit 9; }
               set -a
               . ${credentialsPath(panel)}
               set +a
@@ -915,27 +985,29 @@ object GenericPanelInstall {
             ${body.prependIndent("  ")}
               unset MRM_DOMAIN MRM_EMAIL MRM_HOST MRM_PORT MRM_SECONDARY_PORT MRM_PATH MRM_USERNAME MRM_PASSWORD
               echo "[mrm] install finished"
-              echo done > ${statusPath(panel)}
               exit 0
             } >> ${logPath(panel)} 2>&1
         """.trimIndent()
     }
 
-    fun launchCommand(
+    /** Script base64 in the command; credentials only on stdin (0600). */
+    fun launchSpec(
         panel: PanelInfo,
         options: GenericPanelInstallOptions,
         serverHost: String
-    ): String {
+    ): LaunchSpec {
         val script = Base64.getEncoder()
             .encodeToString(installScript(panel).toByteArray(Charsets.UTF_8))
-        val credentials = Base64.getEncoder()
-            .encodeToString(credentialsFile(panel, options, serverHost).toByteArray(Charsets.UTF_8))
-        return "mkdir -p /root/.mrm" +
+        val setup = "${noSymlink("/root/.mrm")} && mkdir -p /root/.mrm && chmod 700 /root/.mrm" +
             " && printf '%s' '$script' | base64 -d > ${scriptPath(panel)}" +
-            " && printf '%s' '$credentials' | base64 -d > ${credentialsPath(panel)}" +
-            " && chmod 700 ${scriptPath(panel)} && chmod 600 ${credentialsPath(panel)}" +
+            " && ${stdinSecretFile(credentialsPath(panel))}" +
+            " && chmod 700 ${scriptPath(panel)}" +
             " && : > ${logPath(panel)} && chmod 600 ${logPath(panel)}" +
-            " && nohup bash ${scriptPath(panel)} >/dev/null 2>&1 & echo launched"
+            " && : > ${statusPath(panel)} && chmod 600 ${statusPath(panel)}"
+        return LaunchSpec(
+            detachedLaunch(setup, scriptPath(panel)),
+            credentialsFile(panel, options, serverHost).toByteArray(Charsets.UTF_8)
+        )
     }
 
     fun pollCommand(panel: PanelInfo): String =
@@ -1018,7 +1090,7 @@ object GenericPanelInstall {
             serviceActive = values["service"] == "active",
             containers = values["containers"].orEmpty().split(',')
                 .map { it.trim() }.filter { it.isNotBlank() },
-            dashboardReachable = http.isNotBlank() && http != "000"
+            dashboardReachable = (http.toIntOrNull() ?: 0) in 200..399
         )
     }
 
@@ -1044,10 +1116,18 @@ object GenericPanelInstall {
         val host = domain.ifBlank { serverHost }
         return when (panel.id) {
             "s-ui", "tx-ui" -> "http://$host:${options.port}/${options.normalizedPath}/"
-            "rebecca" -> "https://$domain:8000/dashboard/"
-            "marzban", "marzneshin" ->
-                if (domain.isNotBlank()) "https://$domain:8000/dashboard/"
-                else "http://$serverHost:8000/dashboard/"
+            // Rebecca gets SSL only when an email was given and the
+            // issue step ran; otherwise the dashboard is tunnel-only.
+            "rebecca" ->
+                if (domain.isNotBlank() && options.email.isNotBlank()) {
+                    "https://$domain:8000/dashboard/"
+                } else {
+                    "http://127.0.0.1:8000/dashboard/ (با تونل SSH: ssh -L 8000:localhost:8000 root@$serverHost)"
+                }
+            // The optional domain is never wired into Marzban/
+            // Marzneshin or given a certificate by the installer, so
+            // claiming an https domain URL would be a lie.
+            "marzban", "marzneshin" -> "http://$serverHost:8000/dashboard/"
             "hiddify" -> "لینک مخفی مدیر پایین آمده است؛ همان را باز کن."
             "remnawave" -> "https://$domain/"
             "outline" -> "پنل وب ندارد؛ کلید مدیریت پایین را در Outline Manager وارد کن."
@@ -1118,28 +1198,35 @@ object PasarGuardManage {
         require(action != PasarGuardAction.LOGS) { "logs are read directly, not detached" }
         return """
             #!/bin/bash
-            mkdir -p /root/.mrm
+            umask 077
+            mkdir -p /root/.mrm && chmod 700 /root/.mrm || exit 11
             echo running > ${statusPath(action)}
+            finish() {
+              code=${'$'}?
+              if [ "${'$'}code" -eq 0 ]; then echo done > ${statusPath(action)}; else echo "failed:${'$'}code" > ${statusPath(action)}; fi
+            }
+            trap finish EXIT
             {
               echo "[mrm] ${'$'}(date '+%F %T') ${action.command}"
               ${action.command}
               code=${'$'}?
               echo "[mrm] exit code: ${'$'}code"
-              if [ "${'$'}code" -eq 0 ]; then echo done > ${statusPath(action)}; else echo "failed:${'$'}code" > ${statusPath(action)}; fi
               exit ${'$'}code
             } >> ${logPath(action)} 2>&1
         """.trimIndent()
     }
 
-    /** One SSH command that uploads (base64) and launches it detached. */
-    fun launchCommand(action: PasarGuardAction): String {
+    /** Uploads the (secret-free) script base64 and launches detached. */
+    fun launchSpec(action: PasarGuardAction): LaunchSpec {
         val encoded = Base64.getEncoder()
             .encodeToString(script(action).toByteArray(Charsets.UTF_8))
         val scriptPath = "/root/.mrm/pasarguard-${action.id}.sh"
-        return "mkdir -p /root/.mrm && printf '%s' '$encoded' | base64 -d > $scriptPath" +
-            " && chmod +x $scriptPath" +
-            " && : > ${logPath(action)}" +
-            " && nohup bash $scriptPath >/dev/null 2>&1 & echo launched"
+        val setup = "${noSymlink("/root/.mrm")} && mkdir -p /root/.mrm && chmod 700 /root/.mrm" +
+            " && printf '%s' '$encoded' | base64 -d > $scriptPath" +
+            " && chmod 700 $scriptPath" +
+            " && : > ${logPath(action)} && chmod 600 ${logPath(action)}" +
+            " && : > ${statusPath(action)} && chmod 600 ${statusPath(action)}"
+        return LaunchSpec(detachedLaunch(setup, scriptPath))
     }
 
     /** Poll: status line first, then the log tail (same shape as install). */

@@ -63,7 +63,7 @@ enum class MaintenanceTask(
     ),
     UFW(
         "ufw", "فایروال UFW",
-        "فایروال روشن می‌شود؛ اول پورت SSH و همهٔ پورت‌هایی که همین حالا شنود می‌شوند باز می‌مانند، بعد فعال می‌شود.",
+        "فایروال روشن می‌شود؛ اول پورت SSH و پورت‌هایی که همین حالا از بیرون شنود می‌شوند باز می‌مانند و پیش‌فرض ورودی بسته می‌شود، بعد فعال می‌شود. سرویس‌های فقط محلی (loopback) باز نمی‌شوند.",
         "پورت تازه‌ای که بعداً باز کنی تا وقتی در UFW اجازه ندهی از بیرون دیده نمی‌شود. فایروال ارائه‌دهندهٔ سرور جدا از این است.",
         "از همین‌جا خاموش می‌شود و قانون‌ها می‌مانند."
     ),
@@ -141,33 +141,49 @@ enum class MaintenanceTask(
             state.updatesAvailable == 0 -> "به‌روز است"
             else -> "${PersianFormat.digits(state.updatesAvailable ?: 0)} آپدیت آماده"
         }
-        REBOOT -> if (state.rebootRequired == true) "ری‌استارت لازم است" else "لازم نیست"
+        REBOOT -> when (state.rebootRequired) {
+            true -> "ری‌استارت لازم است"
+            false -> "لازم نیست"
+            null -> "نامعلوم"
+        }
         CLEANUP -> "آمادهٔ پاک‌سازی"
         BBR -> when {
             state.congestionControl == "bbr" -> "BBR فعال است"
             state.congestionControl != null -> "فعلی: ${state.congestionControl}"
             else -> "نامعلوم"
         }
-        SWAP -> if ((state.swapTotalKb ?: 0) > 0) PersianFormat.gib(state.swapTotalKb) else "ندارد"
+        SWAP -> state.swapTotalKb?.let {
+            if (it > 0) PersianFormat.gib(it) else "ندارد"
+        } ?: "نامعلوم"
         FAIL2BAN -> when {
             state.fail2banActive == true -> "فعال است"
             state.fail2banInstalled == true -> "نصب است، خاموش"
-            else -> "نصب نیست"
+            state.fail2banInstalled == false -> "نصب نیست"
+            else -> "نامعلوم"
         }
         UFW -> when {
             state.ufwActive == true -> "روشن است"
             state.ufwInstalled == true -> "نصب است، خاموش"
-            else -> "نصب نیست"
+            state.ufwInstalled == false -> "نصب نیست"
+            else -> "نامعلوم"
         }
-        SSH_HARDEN -> if (state.mrmSshHardening == true) "اعمال شده" else "اعمال نشده"
-        UNATTENDED -> if (state.unattendedActive == true) "فعال است" else "فعال نیست"
+        SSH_HARDEN -> when (state.mrmSshHardening) {
+            true -> "اعمال شده"
+            false -> "اعمال نشده"
+            null -> "نامعلوم"
+        }
+        UNATTENDED -> when (state.unattendedActive) {
+            true -> "فعال است"
+            false -> "فعال نیست"
+            null -> "نامعلوم"
+        }
         TIME_SYNC -> when {
             state.timeSyncActive == true -> "همگام است"
             state.timeSyncActive == false -> "همگام نیست"
             else -> "نامعلوم"
         }
         JOURNAL -> state.journalUsage?.let { "حجم فعلی: $it" } ?: "نامعلوم"
-        DOCKER_CLEANUP -> if (state.dockerVersion == null) "داکر نیست" else "آمادهٔ پاک‌سازی"
+        DOCKER_CLEANUP -> if (state.dockerVersion == null) "داکر پیدا نشد" else "آمادهٔ پاک‌سازی"
     }
 }
 
@@ -233,8 +249,8 @@ object MaintenanceProbe {
         if systemctl is-active --quiet fail2ban 2>/dev/null; then echo 'f2b_active=1'; else echo 'f2b_active=0'; fi
         if command -v ufw >/dev/null 2>&1; then echo 'ufw_installed=1'; else echo 'ufw_installed=0'; fi
         ufw_status=${'$'}((ufw status 2>/dev/null || sudo -n ufw status 2>/dev/null) | head -n 1)
-        case "${'$'}ufw_status" in *active*) echo 'ufw_active=1';; *) echo 'ufw_active=0';; esac
-        if [ -f /etc/ssh/sshd_config.d/99-mrm-hardening.conf ]; then echo 'mrm_ssh=1'; else echo 'mrm_ssh=0'; fi
+        case "${'$'}ufw_status" in "Status: active"*) echo 'ufw_active=1';; *) echo 'ufw_active=0';; esac
+        if [ -f /etc/ssh/sshd_config.d/00-mrm-hardening.conf ] || [ -f /etc/ssh/sshd_config.d/99-mrm-hardening.conf ]; then echo 'mrm_ssh=1'; else echo 'mrm_ssh=0'; fi
         if systemctl is-enabled --quiet apt-daily-upgrade.timer 2>/dev/null || systemctl is-enabled --quiet dnf-automatic.timer 2>/dev/null; then echo 'unattended=1'; else echo 'unattended=0'; fi
         printf 'ntp=%s\n' "${'$'}(timedatectl show -p NTPSynchronized --value 2>/dev/null)"
         printf 'tz=%s\n' "${'$'}(timedatectl show -p Timezone --value 2>/dev/null)"
@@ -260,8 +276,8 @@ object MaintenanceProbe {
             rebootRequired = bool("reboot"),
             congestionControl = values["cc"]?.takeIf { it.isNotBlank() },
             mrmBbrApplied = bool("mrm_bbr"),
-            swapTotalKb = values["swap_kb"]?.toLongOrNull(),
-            diskFreeKb = values["disk_free_kb"]?.toLongOrNull(),
+            swapTotalKb = values["swap_kb"]?.toLongOrNull()?.takeIf { it >= 0 },
+            diskFreeKb = values["disk_free_kb"]?.toLongOrNull()?.takeIf { it >= 0 },
             fail2banInstalled = bool("f2b_installed"),
             fail2banActive = bool("f2b_active"),
             ufwInstalled = bool("ufw_installed"),
@@ -276,7 +292,8 @@ object MaintenanceProbe {
             mrmJournalLimit = bool("mrm_journal"),
             dockerVersion = values["docker"]?.takeIf { it.isNotBlank() },
             listeningTcpPorts = values["ports"].orEmpty().split(',')
-                .mapNotNull { it.trim().toIntOrNull() }.toSet()
+                .mapNotNull { it.trim().toIntOrNull() }
+                .filter { it in 1..65535 }.toSet()
         )
     }
 }
@@ -306,7 +323,7 @@ object MaintenanceRun {
                 if [ -f /var/run/reboot-required ]; then echo "[mrm] reboot required"; fi
             """.trimIndent()
             MaintenanceTask.REBOOT -> """
-                echo "[mrm] rebooting in 5 seconds"
+                echo "[mrm] reboot scheduled in 5 seconds; done means scheduled, not yet rebooted"
                 sync
                 (sleep 5; systemctl reboot || reboot) >/dev/null 2>&1 &
             """.trimIndent()
@@ -337,13 +354,23 @@ object MaintenanceRun {
             MaintenanceTask.SWAP -> """
                 if [ "${'$'}(awk '/^SwapTotal:/{print ${'$'}2}' /proc/meminfo)" -gt 0 ]; then
                   echo "[mrm] swap already exists"; exit 0; fi
-                if [ ! -f /swapfile ]; then
+                if [ -L /swapfile ]; then
+                  echo "[mrm] /swapfile is a symlink; refusing to follow it"; exit 14; fi
+                if [ -e /swapfile ]; then
+                  # An existing file is only reused when it really is a
+                  # swap area; mkswap over unknown data would destroy it.
+                  if [ "${'$'}(blkid -o value -s TYPE /swapfile 2>/dev/null)" != "swap" ]; then
+                    echo "[mrm] /swapfile exists and is not a swap file; refusing to overwrite"; exit 14
+                  fi
+                  echo "[mrm] reusing existing swap file"
+                else
                   fallocate -l 2G /swapfile 2>/dev/null || dd if=/dev/zero of=/swapfile bs=1M count=2048 || exit 11
+                  chmod 600 /swapfile
+                  mkswap /swapfile || exit 12
                 fi
                 chmod 600 /swapfile
-                mkswap /swapfile || exit 12
                 swapon /swapfile || exit 13
-                cp -a /etc/fstab /etc/fstab.mrm-backup 2>/dev/null || true
+                if [ ! -f /etc/fstab.mrm-backup ]; then cp -a /etc/fstab /etc/fstab.mrm-backup 2>/dev/null || true; fi
                 grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
                 free -h | tail -n 1
             """.trimIndent()
@@ -356,9 +383,13 @@ object MaintenanceRun {
                     dnf -y install fail2ban || exit 11
                   else echo "[mrm] no apt/dnf"; exit 13; fi
                 fi
-                mkdir -p /etc/fail2ban
-                if [ -f /etc/fail2ban/jail.local ]; then cp -a /etc/fail2ban/jail.local /etc/fail2ban/jail.local.mrm-backup; fi
-                printf '[sshd]\nenabled = true\nport = %s\nbackend = systemd\nmaxretry = 5\nbantime = 1h\n' "$sshPort" > /etc/fail2ban/jail.local
+                mkdir -p /etc/fail2ban/jail.d
+                # Own drop-in only: the user's jail.local is never
+                # overwritten (jail.d/*.local is read after jail.local,
+                # so our sshd jail still wins). One no-clobber backup
+                # of jail.local is kept for reference.
+                if [ -f /etc/fail2ban/jail.local ] && [ ! -f /etc/fail2ban/jail.local.mrm-backup ]; then cp -a /etc/fail2ban/jail.local /etc/fail2ban/jail.local.mrm-backup; fi
+                printf '[sshd]\nenabled = true\nport = %s\nbackend = systemd\nmaxretry = 5\nbantime = 1h\n' "$sshPort" > /etc/fail2ban/jail.d/mrm-sshd.local
                 systemctl enable --now fail2ban || exit 12
                 fail2ban-client status sshd || true
             """.trimIndent()
@@ -374,35 +405,54 @@ object MaintenanceRun {
                     dnf -y install ufw || exit 11
                   else echo "[mrm] no apt/dnf"; exit 13; fi
                 fi
-                # Allow SSH and every currently-listening port BEFORE
+                # Allow SSH and every non-loopback listening port BEFORE
                 # enabling, so this can never lock the user out or
                 # silently break the panel/tunnels already running.
+                # Loopback-only listeners stay loopback-only: opening
+                # them in UFW would expose local-only services.
+                ufw default deny incoming || exit 12
+                ufw default allow outgoing >/dev/null 2>&1 || true
                 ufw allow $sshPort/tcp || exit 12
-                for p in ${'$'}(ss -tlnH 2>/dev/null | awk '{print ${'$'}4}' | sed 's/.*://' | sort -un); do
+                for p in ${'$'}(ss -tlnH 2>/dev/null | awk '{print ${'$'}4}' | grep -vE '^(127\.|\[::1\]|::1:)' | sed 's/.*://' | sort -un); do
                   ufw allow "${'$'}p/tcp" >/dev/null 2>&1 || true
                 done
-                for p in ${'$'}(ss -ulnH 2>/dev/null | awk '{print ${'$'}4}' | sed 's/.*://' | sort -un); do
+                for p in ${'$'}(ss -ulnH 2>/dev/null | awk '{print ${'$'}4}' | grep -vE '^(127\.|\[::1\]|::1:)' | sed 's/.*://' | sort -un); do
                   ufw allow "${'$'}p/udp" >/dev/null 2>&1 || true
                 done
                 ufw --force enable || exit 13
                 ufw status verbose | head -n 20
             """.trimIndent()
             MaintenanceTask.SSH_HARDEN -> if (state.mrmSshHardening == true) """
-                rm -f /etc/ssh/sshd_config.d/99-mrm-hardening.conf
+                rm -f /etc/ssh/sshd_config.d/00-mrm-hardening.conf /etc/ssh/sshd_config.d/99-mrm-hardening.conf
                 sshd -t || exit 11
                 systemctl reload ssh 2>/dev/null || systemctl reload sshd || exit 12
                 echo "[mrm] hardening removed"
             """.trimIndent() else """
                 # Password/root login intentionally untouched: this app
                 # logs in with a password; disabling it locks the user out.
+                # 00- prefix: for most sshd options the FIRST obtained
+                # value wins, so a 99- drop-in could be silently
+                # overridden by an earlier file.
                 mkdir -p /etc/ssh/sshd_config.d
-                printf 'MaxAuthTries 3\nLoginGraceTime 30\nX11Forwarding no\nClientAliveInterval 300\nClientAliveCountMax 2\n' > /etc/ssh/sshd_config.d/99-mrm-hardening.conf
+                rm -f /etc/ssh/sshd_config.d/99-mrm-hardening.conf
+                printf 'MaxAuthTries 3\nLoginGraceTime 30\nX11Forwarding no\nClientAliveInterval 300\nClientAliveCountMax 2\n' > /etc/ssh/sshd_config.d/00-mrm-hardening.conf
                 if ! sshd -t; then
-                  rm -f /etc/ssh/sshd_config.d/99-mrm-hardening.conf
+                  rm -f /etc/ssh/sshd_config.d/00-mrm-hardening.conf
                   echo "[mrm] sshd config invalid, rolled back"; exit 11
                 fi
                 systemctl reload ssh 2>/dev/null || systemctl reload sshd || exit 12
-                echo "[mrm] hardening applied"
+                # Verify the effective config, not just our file: if an
+                # earlier drop-in still wins, say so and roll back.
+                effective=${'$'}(sshd -T 2>/dev/null)
+                for want in 'maxauthtries 3' 'logingracetime 30' 'x11forwarding no' 'clientaliveinterval 300' 'clientalivecountmax 2'; do
+                  if ! printf '%s\n' "${'$'}effective" | grep -qx "${'$'}want"; then
+                    echo "[mrm] effective sshd config lacks: ${'$'}want; rolled back"
+                    rm -f /etc/ssh/sshd_config.d/00-mrm-hardening.conf
+                    systemctl reload ssh 2>/dev/null || systemctl reload sshd || true
+                    exit 13
+                  fi
+                done
+                echo "[mrm] hardening applied and verified with sshd -T"
             """.trimIndent()
             MaintenanceTask.UNATTENDED -> """
                 if command -v apt-get >/dev/null 2>&1; then
@@ -448,8 +498,18 @@ object MaintenanceRun {
         return """
             #!/bin/bash
             umask 077
-            if [ "${'$'}(id -u)" != "0" ]; then exec sudo -n bash "${'$'}0" "${'$'}@"; fi
+            if [ "${'$'}(id -u)" != "0" ]; then
+              sudo -n bash "${'$'}0" "${'$'}@"
+              code=${'$'}?
+              if [ "${'$'}code" -ne 0 ]; then echo "failed:${'$'}code" > ${statusPath(task)} 2>/dev/null; fi
+              exit ${'$'}code
+            fi
             echo running > ${statusPath(task)}
+            finish() {
+              code=${'$'}?
+              if [ "${'$'}code" -eq 0 ]; then echo done > ${statusPath(task)}; else echo "failed:${'$'}code" > ${statusPath(task)}; fi
+            }
+            trap finish EXIT
             {
               echo "[mrm] ${task.id} started"
               (
@@ -457,20 +517,29 @@ object MaintenanceRun {
               )
               code=${'$'}?
               echo "[mrm] exit code: ${'$'}code"
-              if [ "${'$'}code" -eq 0 ]; then echo done > ${statusPath(task)}; else echo "failed:${'$'}code" > ${statusPath(task)}; fi
               exit ${'$'}code
             } >> ${logPath(task)} 2>&1
         """.trimIndent()
     }
 
-    /** One SSH command that uploads (base64) and launches detached. */
-    fun launchCommand(task: MaintenanceTask, state: MaintenanceState, sshPort: Int): String {
+    /**
+     * One SSH command that uploads (base64) and launches detached.
+     * Setup (symlink refusal, script/log/status creation with modes,
+     * clearing any stale status) runs synchronously and must succeed
+     * before "launched" is echoed; the fixed /tmp paths are created
+     * under umask 077 and pre-planted symlinks are refused.
+     */
+    fun launchSpec(task: MaintenanceTask, state: MaintenanceState, sshPort: Int): LaunchSpec {
         val encoded = Base64.getEncoder()
             .encodeToString(script(task, state, sshPort).toByteArray(Charsets.UTF_8))
-        return "printf '%s' '$encoded' | base64 -d > ${scriptPath(task)}" +
+        val setup = "${noSymlink(scriptPath(task))} && ${noSymlink(logPath(task))}" +
+            " && ${noSymlink(statusPath(task))}" +
+            " && printf '%s' '$encoded' | base64 -d > ${scriptPath(task)}" +
             " && chmod 700 ${scriptPath(task)}" +
-            " && : > ${logPath(task)}" +
-            " && nohup bash ${scriptPath(task)} >/dev/null 2>&1 & echo launched"
+            " && : > ${logPath(task)} && chmod 600 ${logPath(task)}" +
+            " && : > ${statusPath(task)} && chmod 600 ${statusPath(task)}"
+        // No secret payload: stdin stays empty.
+        return LaunchSpec(detachedLaunch(setup, scriptPath(task)))
     }
 
     fun pollCommand(task: MaintenanceTask): String =

@@ -144,10 +144,10 @@ for required in ("FULL_INSTALL", "PREVIEW_ONLY", "MANAGE_ONLY",
                  "nohup", "pasarguard-install.log", "generate-temp-key"):
     if required not in panels_src and required not in main:
         errors.append(f"panels stage missing: {required}")
-if "adminPassword" in panels_src.split("fun installScript")[1].split("fun launchCommand")[0]:
+if "adminPassword" in panels_src.split("fun installScript")[1].split("fun launchSpec")[0]:
     errors.append("admin password must never enter the server install script")
 for required in ("PanelsScreen", "PasarGuardWizard", "PanelPrecheckProbe.command",
-                 "panel_admin_", "PasarGuardInstall.launchCommand",
+                 "panel_admin_", "PasarGuardInstall.launchSpec",
                  "PasarGuardInstall.pollCommand", "دستور رسمی نصب"):
     if required not in main:
         errors.append(f"panels UI missing: {required}")
@@ -169,7 +169,7 @@ if "ExpandMore" not in panels_screen or "openPanelId" not in panels_screen:
 if "showCommand" not in main or "heightIn(max = 110.dp)" not in main:
     errors.append("official command block must stay collapsed and height-capped")
 for required in ("PasarGuardManageActions", "PasarGuardAction.entries.chunked(2)",
-                 "PasarGuardManage.launchCommand", "PasarGuardManage.pollCommand",
+                 "PasarGuardManage.launchSpec", "PasarGuardManage.pollCommand",
                  "needsConfirmation", "AlertDialog"):
     if required not in main:
         errors.append(f"installed PasarGuard management missing: {required}")
@@ -182,7 +182,7 @@ for required in ("sudo -n pasarguard restart", "sudo -n pasarguard update",
 # 3x-ui full wizard + minor bidi/alignment defects (2026-12-22 phone):
 # SSL sentence must not end with a Latin token, loading lines go through
 # PersianFormat.loading, precheck DetailRow values align to one edge.
-for required in ("ThreeXUiWizard", "ThreeXUiInstall.launchCommand",
+for required in ("ThreeXUiWizard", "ThreeXUiInstall.launchSpec",
                  "ThreeXUiInstall.pollCommand", "panel_admin_3x-ui_",
                  "PersianFormat.loading", "textAlign = TextAlign.End",
                  "textAlign = TextAlign.Start"):
@@ -190,7 +190,7 @@ for required in ("ThreeXUiWizard", "ThreeXUiInstall.launchCommand",
         errors.append(f"3x-ui wizard / bidi alignment missing: {required}")
 for required in ("object ThreeXUiInstall", "XUI_NONINTERACTIVE=1",
                  "https://raw.githubusercontent.com/MHSanaei/3x-ui/master/install.sh",
-                 "x-ui setting", "trap cleanup EXIT", "chmod 600"):
+                 "x-ui setting", "trap finish EXIT", "chmod 600"):
     if required not in panels_src and required not in main:
         errors.append(f"3x-ui install missing: {required}")
 if "با SSL." in panels_src:
@@ -198,7 +198,7 @@ if "با SSL." in panels_src:
 if "fun loading" not in fmt:
     errors.append("PersianFormat.loading missing")
 threex = panels_src.split("object ThreeXUiInstall")[1].split("object PasarGuardManage")[0]
-if "adminPassword" in threex.split("fun installScript")[1].split("fun launchCommand")[0]:
+if "adminPassword" in threex.split("fun installScript")[1].split("fun launchSpec")[0]:
     errors.append("3x-ui admin password must never enter the install script")
 
 # Approved redesign 2026-12-22: neutral dark + one green accent.
@@ -224,7 +224,7 @@ for required in ("object GenericPanelInstall", "GenericPanelWizard",
     if required not in panels_src and required not in main:
         errors.append(f"all-panels wizard missing: {required}")
 generic = panels_src.split("object GenericPanelInstall")[1].split("object PasarGuardManage")[0]
-if "adminPassword" in generic.split("fun installScript")[1].split("fun launchCommand")[0]:
+if "adminPassword" in generic.split("fun installScript")[1].split("fun launchSpec")[0]:
     errors.append("generic admin password must never enter the install script")
 
 # Tunnels stage (2026-12-22): full catalog + wizards, pinned official
@@ -237,7 +237,7 @@ for name in ("FRP", "BackPack", "Kariz", "Backhaul", "Rathole", "GOST", "Chisel"
     if name not in tunnels_src:
         errors.append(f"tunnel catalog missing: {name}")
 for required in ("TunnelsScreen", "TunnelWizard", "TunnelManageActions",
-                 "TunnelPrecheckProbe.command", "TunnelInstall.launchCommand",
+                 "TunnelPrecheckProbe.command", "TunnelInstall.launchSpec",
                  "TunnelInstall.pollCommand", "tunnel_${tunnel.id}_",
                  "deleteHandoverCommand"):
     if required not in main:
@@ -256,7 +256,7 @@ for required in ("fatedier/frp/releases/download/v0.72.1", "frp_sha256_checksums
                  "XTLS/Xray-core/releases/download/v26.11.9",
                  "cloudflare/cloudflared/releases/download/2026.12.2",
                  "slackhq/nebula/releases/download/v1.12.0",
-                 "web_port = 0", "--restrict-to", "trap cleanup EXIT",
+                 "web_port = 0", "--restrict-to", "trap finish EXIT",
                  "/usr/local/lib/mrm-tunnels/", "mrm-tunnel-"):
     if required not in tunnel_install_src:
         errors.append(f"tunnel install missing: {required}")
@@ -273,7 +273,7 @@ for name in ("UPDATE", "REBOOT", "CLEANUP", "BBR", "SWAP", "FAIL2BAN", "UFW",
     if name not in maint_src:
         errors.append(f"maintenance task missing: {name}")
 for required in ("MaintenanceSection", "MaintenanceProbe.command",
-                 "MaintenanceRun.launchCommand", "MaintenanceRun.pollCommand",
+                 "MaintenanceRun.launchSpec", "MaintenanceRun.pollCommand",
                  "آپدیت و اپتیمایز", "بررسی وضعیت سیستم"):
     if required not in main:
         errors.append(f"maintenance UI missing: {required}")
@@ -293,7 +293,7 @@ for banned in ("apt-get update", "systemctl restart", "ufw enable", "sysctl -w")
 # restore, pre-restore safety backup, archive path validation, encrypted
 # archives, scheduled backups with retention. Passphrase never inline.
 backup_src = (root/"app/src/main/java/com/mrm/server/model/Backup.kt").read_text()
-for required in ("BackupSection", "BackupProbe.command", "BackupRun.launchCommand",
+for required in ("BackupSection", "BackupProbe.command", "BackupRun.launchSpec",
                  "BackupRun.pollCommand", "BackupRun.createBody",
                  "BackupRun.restoreBody", "BackupRun.scheduleBody",
                  "بکاپ و ریستور", "بررسی بکاپ‌ها", "می‌دانم دادهٔ فعلی جایگزین می‌شود"):
@@ -302,7 +302,7 @@ for required in ("BackupSection", "BackupProbe.command", "BackupRun.launchComman
 for required in ("openssl enc -aes-256-cbc -pbkdf2 -iter 200000",
                  "mrm-backup-prerestore-", "entry outside allowed paths",
                  "sha256sum -c", "mrm-backup.timer", "Persistent=true",
-                 "/var/backups/mrm", "trap cleanup_pass EXIT",
+                 "/var/backups/mrm", "trap finish EXIT",
                  "Docker volumes were not restored"):
     if required not in backup_src:
         errors.append(f"backup safety rule broken: {required}")
@@ -354,7 +354,7 @@ if "۱۵ دقیقه" not in main or "مدیریت باتری سامسونگ" not
 # saved server. Root cause: selection started null and only the terminal
 # required it. Selection must resolve to a persisted server, and the
 # empty-state title must match the tapped tab.
-for required in ("servers.resolveSelected(null)",
+for required in ("servers.resolveSelected(savedSelectedId)",
                  "updated.resolveSelected(selected?.id)",
                  'EmptyServersScreen("ترمینال")',
                  "title: String = \"سرورها\""):
@@ -397,6 +397,121 @@ for _f in _glob.glob(str(root/"app/src/main/java/**/*.kt"), recursive=True):
         errors.append(f"plaintext preferences outside vault: {_f}")
     if "MODE_WORLD" in _src:
         errors.append(f"world-readable storage: {_f}")
+
+# 1.0 hardening pass (model layer): launch honesty, quoting, exact
+# UFW state, jail.d drop-in, 00- sshd drop-in + sshd -T verify,
+# backup prune exclusions / temp+rename publish / entry-type check,
+# health archive-name filter + subject fingerprints, codec tolerance.
+model_src = ""
+import glob as _glob2
+for _f in sorted(_glob2.glob(str(root/"app/src/main/java/com/mrm/server/model/*.kt"))):
+    model_src += pathlib.Path(_f).read_text()
+for required in ("fun shellQuote", "fun detachedLaunch", "trap finish EXIT",
+                 "mktemp -d /tmp/.mrm-tunnel.XXXXXX",
+                 "mktemp -d /tmp/.mrm-panel.XXXXXX",
+                 '"Status: active"*', "ufw default deny incoming",
+                 "jail.d/mrm-sshd.local", "00-mrm-hardening.conf",
+                 "sshd -T", "grep -v 'mrm-backup-prerestore-'",
+                 "grep -v 'mrm-backup-upload-'", "--no-same-owner",
+                 "--no-same-permissions", "unsafe entry type",
+                 "mrm-backup-*.tar.gz.enc", "val subject",
+                 "MIN_PASSPHRASE_LENGTH = 12", "isValidEmail",
+                 "isValidHost", "yaml_dq", "json_dq",
+                 "3x-ui/TX-UI", "listening_${port}_$p"):
+    if required not in model_src:
+        errors.append(f"1.0 hardening missing: {required}")
+for banned in ("case \"$ufw_status\" in *active*)",
+               "> /etc/fail2ban/jail.local",
+               "99-mrm-hardening.conf >",
+               "2>&1 & echo launched",
+               "dashboardReachable = http.isNotBlank()"):
+    if banned in model_src:
+        errors.append(f"1.0 hardening regression: {banned}")
+
+# 1.0 hardening pass (UI/SSH/vault/worker): TOFU pin commits only after
+# auth, bounded SSH output, stdin exec, vault commit + corrupt-vs-missing
+# fail-closed, worker merge/dedupe honesty, edge-to-edge padding,
+# bounded polling with launch marker, SecureRandom secrets, app icon.
+ssh_src2 = (root/"app/src/main/java/com/mrm/server/ssh/SshClient.kt").read_text()
+if ssh_src2.index("session.connect(15_000)") > ssh_src2.index("HostKeyPins.learner?.invoke"):
+    errors.append("TOFU pin must commit only after successful auth")
+for required in ("BoundedOutputStream", "MAX_OUTPUT_BYTES",
+                 "PreferredAuthentications", "password,keyboard-interactive",
+                 "execWithStdin", "setInputStream"):
+    if required not in ssh_src2:
+        errors.append(f"SSH hardening missing: {required}")
+vault_src = (root/"app/src/main/java/com/mrm/server/security/CredentialVault.kt").read_text()
+for required in ("sealed interface VaultRead", "fun readState", "fun exists",
+                 "fun purgeServerSecrets", ".commit()"):
+    if required not in vault_src:
+        errors.append(f"vault hardening missing: {required}")
+if ".apply()" in vault_src:
+    errors.append("vault writes must commit(), not apply()")
+worker_src2 = (root/"app/src/main/java/com/mrm/server/health/HealthWorker.kt").read_text()
+for required in ('inputData.getBoolean("manual", false)', "notify(serverId, NOTIFICATION_ID",
+                 '"CORRUPT"', "val merged = fresh.map"):
+    if required not in worker_src2:
+        errors.append(f"health worker hardening missing: {required}")
+for required in ("navigationBarsPadding()", "CorruptSecurityLockScreen",
+                 "launchConfirmed", "pollBounded", "secureRandomPort",
+                 "rememberSaveable", "vault.purgeServerSecrets(current.id)",
+                 "Color(0xFF828A99)", "private val TermBg",
+                 'DetailRow("نسخه", versionName, ltr = true)',
+                 "TunnelSetup.needsRemotePort(tunnel, role)"):
+    if required not in main:
+        errors.append(f"UI hardening missing: {required}")
+if ".random()" in main:
+    errors.append("secret path/port generation must use SecureRandom")
+if "while (true)" in main:
+    errors.append("install polling must be bounded (pollBounded)")
+if main.count("Color(0xFF0A0B0D)") != 1:
+    errors.append("terminal background must go through the TermBg token")
+if "پیش‌بررسی رد شد" in main or "حداقل ۸ حرف" in main:
+    errors.append("stale copy: precheck wording / 8-char passphrase")
+if 'android:icon="@mipmap/ic_launcher"' not in manifest:
+    errors.append("launcher icon missing from manifest")
+if "@style/Theme.MrmServer" not in manifest:
+    errors.append("dark theme missing from manifest")
+
+
+# 1.0 final pass: secrets via stdin (never in the SSH exec command,
+# where they would show in remote ps argv), release build, workflow.
+if "launchCommand" in main or "launchCommand" in model_src:
+    errors.append("launchCommand must stay replaced by launchSpec (command + stdin)")
+for required in ("class LaunchSpec", "fun stdinSecretFile",
+                 "install -m 600 /dev/stdin", "</dev/null & } && echo launched"):
+    if required not in model_src:
+        errors.append(f"stdin launch spec missing: {required}")
+for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
+               "$credentials' | base64", "$pass' | base64"):
+    if banned in model_src:
+        errors.append(f"credential/passphrase base64 back in launch command: {banned}")
+for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
+    if required not in main:
+        errors.append(f"UI must launch via execWithStdin: {required}")
+if "versionCode=22" not in gradle or 'versionName="1.0.0"' not in gradle:
+    errors.append("1.0 version (versionCode 22, versionName 1.0.0) missing")
+for required in ("isDebuggable = false", "isMinifyEnabled = false",
+                 "isShrinkResources = false"):
+    if required not in gradle:
+        errors.append(f"release build type missing: {required}")
+workflow = (root/".github/workflows/build-apk.yml").read_text()
+for required in ("python3 tools/check.py", "assembleRelease",
+                 "MRM-Server-release-APK", "app/build/outputs/apk/release",
+                 "github.event_name != 'pull_request'"):
+    if required not in workflow:
+        errors.append(f"release workflow missing: {required}")
+if "assembleDebug" in workflow or "MRM-Server-debug-APK" in workflow:
+    errors.append("workflow must build the release APK, not debug")
+gitignore = (root/".gitignore").read_text()
+for required in ("*.jks", "*.pem", "*.keystore"):
+    if required not in gitignore:
+        errors.append(f".gitignore missing {required}")
+# Warn-only: signing/keystore.enc is bot-committed on remote main and
+# may be absent in a local checkout; that must not fail local gates.
+if not (root/"signing/keystore.enc").exists():
+    print("warning: signing/keystore.enc absent in this checkout "
+          "(present on remote main; CI decrypts it)", file=sys.stderr)
 
 print("\n".join(errors) if errors else "gates OK")
 sys.exit(1 if errors else 0)

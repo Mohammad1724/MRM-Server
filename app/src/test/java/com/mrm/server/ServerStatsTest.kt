@@ -60,6 +60,21 @@ class ServerStatsTest {
         assertTrue(cmd.contains("pasarguard"))
     }
 
+    @Test fun boundsDiskAndLoad() {
+        val stats = ServerStatsParser.parse(
+            "disk_total_kb=100\ndisk_used_kb=900\ndisk_percent=NaN%\n" +
+                "load=Infinity\ncores=99999\n",
+            latencyMs = -5
+        )
+        assertEquals(100L, stats.diskUsedKb)
+        assertEquals(null, stats.diskPercent)
+        assertEquals(null, stats.loadAverage)
+        assertEquals(4096, stats.cpuCores)
+        assertEquals(0, stats.latencyMs)
+        // x-ui paths are one ambiguous entry, consistent with precheck.
+        assertTrue(ServerStatsProbe.command.contains("3x-ui/TX-UI"))
+    }
+
     @Test fun persianUptimeAndSize() {
         assertEquals("\u200F\u2066۴\u2069 روز و \u2066۱۳\u2069 ساعت", PersianFormat.uptime(395_300))
         assertEquals("\u200F\u2066۵\u2069 ساعت و \u2066۱۲\u2069 دقیقه", PersianFormat.uptime(18_720))

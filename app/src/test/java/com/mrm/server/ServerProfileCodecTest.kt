@@ -51,6 +51,38 @@ class ServerProfileCodecTest {
         assertNull(emptyList<ServerProfile>().resolveSelected(null))
     }
 
+    @Test fun tolerantDecodePadsClampsAndDedupes() {
+        // Older short record: trailing fields pad with defaults.
+        val short = ServerProfileCodec.decode(
+            "v1\nid-9|old|example.com|2222|root"
+        ).single()
+        assertEquals("id-9", short.id)
+        assertEquals(2222, short.port)
+        assertEquals(ServerStatus.UNKNOWN, short.status)
+        // Out-of-range values clamp; NaN load drops; blank/duplicate
+        // ids drop (first wins).
+        val good = ServerProfile(
+            id = "id-1", name = "a", host = "example.com", port = 70000,
+            cpuPercent = 250, ramPercent = -5, latencyMs = -10,
+            uptimeSeconds = -3, loadAverage = Double.NaN,
+            diskUsedKb = 900, diskTotalKb = 100
+        )
+        val dupe = good.copy(name = "dupe")
+        val blank = good.copy(id = " ")
+        val decoded = ServerProfileCodec.decode(
+            ServerProfileCodec.encode(listOf(good, dupe, blank))
+        )
+        assertEquals(1, decoded.size)
+        assertEquals("a", decoded.single().name)
+        assertEquals(22, decoded.single().port)
+        assertEquals(100, decoded.single().cpuPercent)
+        assertEquals(0, decoded.single().ramPercent)
+        assertEquals(0, decoded.single().latencyMs)
+        assertEquals(null, decoded.single().uptimeSeconds)
+        assertEquals(null, decoded.single().loadAverage)
+        assertEquals(100L, decoded.single().diskUsedKb)
+    }
+
     @Test fun persianDecimalUsesMiddleDot() {
         assertEquals("\u200F\u2066۷·۸\u2069 گیگ", PersianFormat.gib(8_189_768))
         assertFalse(PersianFormat.gib(8_189_768).contains('٫'))
