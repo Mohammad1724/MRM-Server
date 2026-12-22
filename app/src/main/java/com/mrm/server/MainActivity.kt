@@ -146,7 +146,13 @@ fun MrmServerApp(vault: CredentialVault) {
                         onAddServer = { screen = Screen.ADD },
                         onServerUpdated = { upsert(it) }
                     )
-                    Screen.TUNNELS -> PlaceholderScreen("تانل‌ها", "Backhaul، Rathole، FRP و GOST در مرحلهٔ تانل‌ها می‌آیند.")
+                    Screen.TUNNELS -> TunnelsScreen(
+                        servers = servers,
+                        initialServer = selected,
+                        vault = vault,
+                        onSelectServer = { selected = it },
+                        onAddServer = { screen = Screen.ADD }
+                    )
                     Screen.SETTINGS -> PlaceholderScreen("تنظیمات", "قفل اثر انگشت، بکاپ رمزگذاری‌شده و هشدارها.")
                 }
             }
@@ -2778,6 +2784,961 @@ private fun GenericPanelWizard(
                         }
                         Text(
                             "لاگ کامل روی سرور در ${PersianFormat.isolate(GenericPanelInstall.logPath(panel))} است.",
+                            color = Faint, fontSize = 12.sp
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Button(
+                        onClick = onClose,
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Accent, contentColor = AccentInk
+                        )
+                    ) {
+                        Text(
+                            "بستن", color = AccentInk,
+                            fontWeight = FontWeight.Bold, fontSize = 15.sp
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TunnelsScreen(
+    servers: List<ServerProfile>,
+    initialServer: ServerProfile?,
+    vault: CredentialVault,
+    onSelectServer: (ServerProfile) -> Unit,
+    onAddServer: () -> Unit
+) {
+    var serverId by remember(initialServer?.id, servers.size) {
+        mutableStateOf(initialServer?.id ?: servers.firstOrNull()?.id)
+    }
+    val server = servers.firstOrNull { it.id == serverId } ?: servers.firstOrNull()
+    var openTunnelId by remember(server?.id) { mutableStateOf<String?>(null) }
+    var wizardTunnelId by remember(server?.id) { mutableStateOf<String?>(null) }
+    var precheck by remember(server?.id) { mutableStateOf<TunnelPrecheck?>(null) }
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(server?.id) {
+        val current = server ?: return@LaunchedEffect
+        val password = vault.get(current.id) ?: return@LaunchedEffect
+        JschSshClient().exec(current, password, TunnelPrecheckProbe.command)
+            .onSuccess { precheck = TunnelPrecheckProbe.parse(it.stdout) }
+    }
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text("تانل‌ها", color = TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        if (server == null) {
+            SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 16) {
+                Text("اول یک سرور اضافه کن", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text(
+                    "تانل روی سرور نصب می‌شود؛ بدون سرور چیزی برای نصب نیست.",
+                    color = Muted, fontSize = 13.sp
+                )
+                Spacer(Modifier.height(8.dp))
+                Button(
+                    onClick = onAddServer,
+                    modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = AccentInk)
+                ) { Text("افزودن سرور", color = AccentInk, fontWeight = FontWeight.Bold) }
+            }
+            return@Column
+        }
+        if (servers.size > 1) {
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                servers.forEach { candidate ->
+                    FilterChip(
+                        selected = candidate.id == server.id,
+                        onClick = {
+                            serverId = candidate.id
+                            onSelectServer(candidate)
+                            openTunnelId = null
+                            wizardTunnelId = null
+                            precheck = null
+                        },
+                        label = { Text(PersianFormat.isolate(candidate.name), fontSize = 12.sp) },
+                        colors = chipColors()
+                    )
+                }
+            }
+        }
+        SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 12) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                StatusDot(server.status)
+                Spacer(Modifier.width(8.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(server.name, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Text(
+                        "\u200F${PersianFormat.isolate(server.host)} · ${server.panelLabel}",
+                        color = Muted, fontSize = 12.sp
+                    )
+                }
+                Text(server.lastCheckedLabel, color = Faint, fontSize = 11.sp)
+            }
+        }
+
+        val wizardTunnel = wizardTunnelId?.let { TunnelCatalog.byId(it) }
+        if (wizardTunnel != null) {
+            TunnelWizard(
+                tunnel = wizardTunnel,
+                server = server,
+                vault = vault,
+                onClose = {
+                    wizardTunnelId = null
+                    scope.launch {
+                        val password = vault.get(server.id) ?: return@launch
+                        JschSshClient().exec(server, password, TunnelPrecheckProbe.command)
+                            .onSuccess { precheck = TunnelPrecheckProbe.parse(it.stdout) }
+                    }
+                }
+            )
+            return@Column
+        }
+
+        TunnelCatalog.all.forEach { tunnel ->
+            val installed = TunnelInstall.unitName(tunnel) in
+                (precheck?.installedUnits ?: emptySet())
+            val open = openTunnelId == tunnel.id
+            SurfaceCard(
+                Modifier.fillMaxWidth().clickable {
+                    openTunnelId = if (open) null else tunnel.id
+                },
+                contentPadding = 12
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 40.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        PersianFormat.isolate(tunnel.name),
+                        color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (installed) {
+                        Text(
+                            "نصب است", color = Accent,
+                            fontSize = 12.sp, fontWeight = FontWeight.Bold
+                        )
+                        Spacer(Modifier.width(8.dp))
+                    } else if (!open) {
+                        Text(tunnel.category.label, color = Faint, fontSize = 11.sp)
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Icon(
+                        if (open) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        if (open) "بستن" else "باز کردن",
+                        tint = Muted, modifier = Modifier.size(22.dp)
+                    )
+                }
+                if (open) {
+                    Text(
+                        PersianFormat.mixed(tunnel.description),
+                        color = Muted, fontSize = 12.sp
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        PersianFormat.mixed("${tunnel.category.label} · نسخهٔ ${tunnel.version}"),
+                        color = Faint, fontSize = 11.sp
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    if (installed) {
+                        TunnelManageActions(tunnel = tunnel, server = server, vault = vault)
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    Button(
+                        onClick = { wizardTunnelId = tunnel.id },
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Accent, contentColor = AccentInk
+                        )
+                    ) {
+                        Text(
+                            PersianFormat.mixed(
+                                if (installed) "پیکربندی دوبارهٔ ${tunnel.name}"
+                                else "شروع نصب ${tunnel.name}"
+                            ),
+                            color = AccentInk, fontWeight = FontWeight.Bold, fontSize = 15.sp
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TunnelManageActions(
+    tunnel: TunnelInfo,
+    server: ServerProfile,
+    vault: CredentialVault
+) {
+    var confirm by remember(server.id, tunnel.id) {
+        mutableStateOf<TunnelInstall.ManageAction?>(null)
+    }
+    var running by remember(server.id, tunnel.id) {
+        mutableStateOf<TunnelInstall.ManageAction?>(null)
+    }
+    var output by remember(server.id, tunnel.id) { mutableStateOf("") }
+    var failed by remember(server.id, tunnel.id) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    fun run(action: TunnelInstall.ManageAction) {
+        val password = vault.get(server.id)
+        if (password == null) {
+            failed = true
+            output = "رمز این سرور روی گوشی پیدا نشد؛ سرور را ویرایش و رمز را دوباره وارد کن."
+            return
+        }
+        running = action
+        failed = false
+        scope.launch {
+            val result = JschSshClient().exec(
+                server, password, TunnelInstall.manageCommand(tunnel, action)
+            )
+            running = null
+            result.fold(
+                { exec ->
+                    output = (exec.stdout + exec.stderr).trim()
+                        .ifBlank { "انجام شد." }
+                    failed = exec.exitCode != 0
+                },
+                {
+                    failed = true
+                    output = "انجام نشد؛ سرور پاسخ نداد. جزئیات فنی: " +
+                        (it.message ?: it.javaClass.simpleName)
+                }
+            )
+        }
+    }
+
+    confirm?.let { action ->
+        AlertDialog(
+            onDismissRequest = { confirm = null },
+            title = { Text(PersianFormat.mixed("${action.label} ${tunnel.name}")) },
+            text = {
+                Text(
+                    if (action == TunnelInstall.ManageAction.STOP) {
+                        "سرویس تانل متوقف و غیرفعال می‌شود؛ کانفیگ روی سرور می‌ماند و با پیکربندی دوباره برمی‌گردد."
+                    } else {
+                        "سرویس تانل ری‌استارت می‌شود و اتصال‌های فعلی چند لحظه قطع می‌شوند."
+                    }
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { confirm = null; run(action) }) {
+                    Text(action.label, color = if (action == TunnelInstall.ManageAction.STOP) Danger else Accent)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirm = null }) { Text("انصراف") }
+            }
+        )
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TunnelInstall.ManageAction.entries.forEach { action ->
+                OutlinedButton(
+                    onClick = {
+                        if (action.needsConfirmation) confirm = action else run(action)
+                    },
+                    enabled = running == null,
+                    modifier = Modifier.weight(1f).height(44.dp)
+                ) {
+                    if (running == action) {
+                        CircularProgressIndicator(
+                            Modifier.size(16.dp), color = Accent, strokeWidth = 2.dp
+                        )
+                    } else {
+                        Text(
+                            action.label,
+                            color = if (action == TunnelInstall.ManageAction.STOP) Danger else TextPrimary,
+                            fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+        if (output.isNotBlank()) {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Text(
+                    output.takeLast(3_000),
+                    color = if (failed) Danger else TermText,
+                    fontSize = 11.sp, fontFamily = Mono,
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 180.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFF0A0B0D))
+                        .border(1.dp, LineSoft, RoundedCornerShape(12.dp))
+                        .verticalScroll(rememberScrollState())
+                        .padding(12.dp)
+                )
+            }
+        }
+    }
+}
+
+private fun randomSecret(): String =
+    (UUID.randomUUID().toString() + UUID.randomUUID().toString()).replace("-", "")
+
+@Composable
+private fun TunnelWizard(
+    tunnel: TunnelInfo,
+    server: ServerProfile,
+    vault: CredentialVault,
+    onClose: () -> Unit
+) {
+    var step by remember(server.id, tunnel.id) { mutableStateOf(WizardStep.PRECHECK) }
+    var role by remember(server.id, tunnel.id) {
+        mutableStateOf(TunnelSetup.defaultRole(tunnel))
+    }
+    var precheck by remember(server.id, tunnel.id) { mutableStateOf<TunnelPrecheck?>(null) }
+    var checking by remember(server.id, tunnel.id) { mutableStateOf(false) }
+    var portText by remember(server.id, tunnel.id) {
+        mutableStateOf(tunnel.defaultPort.toString())
+    }
+    var secondaryPortText by remember(server.id, tunnel.id) { mutableStateOf("443") }
+    var localPortText by remember(server.id, tunnel.id) { mutableStateOf("443") }
+    var remoteHost by remember(server.id, tunnel.id) { mutableStateOf("") }
+    var remotePortText by remember(server.id, tunnel.id) {
+        mutableStateOf(tunnel.defaultPort.toString())
+    }
+    var domain by remember(server.id, tunnel.id) {
+        mutableStateOf(
+            when (tunnel.id) {
+                "xray", "sing-box" -> "www.cloudflare.com"
+                "tailscale" -> "mrm-server"
+                else -> ""
+            }
+        )
+    }
+    var email by remember(server.id, tunnel.id) { mutableStateOf("") }
+    var username by remember(server.id, tunnel.id) {
+        mutableStateOf(
+            if (tunnel.id in setOf("xray", "sing-box")) UUID.randomUUID().toString()
+            else "mrm"
+        )
+    }
+    var secret by remember(server.id, tunnel.id) {
+        mutableStateOf(
+            if (tunnel.id in setOf("cloudflare", "tailscale", "xray", "sing-box")) ""
+            else randomSecret()
+        )
+    }
+    var extra by remember(server.id, tunnel.id) {
+        mutableStateOf(
+            if (tunnel.id in setOf("tuic", "xray", "sing-box")) {
+                UUID.randomUUID().toString()
+            } else {
+                ""
+            }
+        )
+    }
+    var path by remember(server.id, tunnel.id) {
+        mutableStateOf(randomSecret().take(8))
+    }
+    var exitNode by remember(server.id, tunnel.id) { mutableStateOf(false) }
+    var submitted by remember(server.id, tunnel.id) { mutableStateOf(false) }
+    var error by remember(server.id, tunnel.id) { mutableStateOf<String?>(null) }
+    var progress by remember(server.id, tunnel.id) {
+        mutableStateOf(
+            PasarGuardInstall.InstallProgress(
+                PasarGuardInstall.InstallState.NOT_STARTED, null, ""
+            )
+        )
+    }
+    var health by remember(server.id, tunnel.id) {
+        mutableStateOf<TunnelInstall.Health?>(null)
+    }
+    var handover by remember(server.id, tunnel.id) { mutableStateOf<String?>(null) }
+    var copied by remember(server.id, tunnel.id) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val clipboard = LocalClipboardManager.current
+
+    val options = TunnelOptions(
+        role = role,
+        port = portText.trim().toIntOrNull() ?: -1,
+        secondaryPort = secondaryPortText.trim().toIntOrNull() ?: -1,
+        remoteHost = remoteHost.trim(),
+        remotePort = remotePortText.trim().toIntOrNull() ?: -1,
+        localPort = localPortText.trim().toIntOrNull() ?: -1,
+        domain = domain.trim(),
+        email = email.trim(),
+        username = username.trim(),
+        secret = secret.trim(),
+        extra = extra.trim(),
+        path = path.trim(),
+        exitNode = exitNode
+    )
+    val errors = TunnelSetup.validate(tunnel, options)
+    fun fieldError(key: String) = if (submitted) errors[key] else null
+
+    fun sshPassword(): String? = vault.get(server.id).also {
+        if (it == null) {
+            error = "رمز این سرور روی گوشی پیدا نشد؛ سرور را ویرایش و رمز را دوباره وارد کن."
+        }
+    }
+
+    fun runPrecheck() {
+        if (checking) return
+        val password = sshPassword() ?: return
+        checking = true
+        error = null
+        scope.launch {
+            val result = JschSshClient().exec(server, password, TunnelPrecheckProbe.command)
+            checking = false
+            result.fold(
+                { precheck = TunnelPrecheckProbe.parse(it.stdout) },
+                {
+                    error = "پیش‌بررسی انجام نشد؛ سرور پاسخ نداد یا ورود رد شد. جزئیات فنی: " +
+                        (it.message ?: it.javaClass.simpleName)
+                }
+            )
+        }
+    }
+
+    LaunchedEffect(server.id, tunnel.id) { runPrecheck() }
+    BackHandler(enabled = step != WizardStep.INSTALLING) {
+        when (step) {
+            WizardStep.PRECHECK -> onClose()
+            WizardStep.FORM -> step = WizardStep.PRECHECK
+            WizardStep.CONFIRM -> step = WizardStep.FORM
+            WizardStep.RESULT -> onClose()
+            WizardStep.INSTALLING -> Unit
+        }
+    }
+
+    fun finishChecks(password: String) {
+        scope.launch {
+            JschSshClient().exec(
+                server, password, TunnelInstall.healthCommand(tunnel, options)
+            ).onSuccess { health = TunnelInstall.parseHealth(it.stdout) }
+            JschSshClient().exec(
+                server, password, TunnelInstall.handoverCommand(tunnel)
+            ).onSuccess { result ->
+                handover = result.stdout.trim().takeIf { it.isNotBlank() }
+            }
+            // Handover holds secrets: vault on the phone, delete on server.
+            vault.put(
+                "tunnel_${tunnel.id}_${server.id}",
+                listOf(
+                    tunnel.name, role.name, handover.orEmpty()
+                ).joinToString("\n")
+            )
+            JschSshClient().exec(
+                server, password, TunnelInstall.deleteHandoverCommand(tunnel)
+            )
+            step = WizardStep.RESULT
+        }
+    }
+
+    fun startInstall() {
+        val password = sshPassword() ?: return
+        error = null
+        step = WizardStep.INSTALLING
+        progress = PasarGuardInstall.InstallProgress(
+            PasarGuardInstall.InstallState.RUNNING, null, ""
+        )
+        scope.launch {
+            val launched = JschSshClient().exec(
+                server, password,
+                TunnelInstall.launchCommand(tunnel, options, server.host)
+            )
+            if (launched.isFailure) {
+                error = "نصب شروع نشد؛ سرور پاسخ نداد. جزئیات فنی: " +
+                    (launched.exceptionOrNull()?.message ?: "")
+                step = WizardStep.CONFIRM
+                return@launch
+            }
+            while (true) {
+                delay(5_000)
+                val poll = JschSshClient().exec(
+                    server, password, TunnelInstall.pollCommand(tunnel)
+                )
+                val parsed = poll.getOrNull()
+                    ?.let { TunnelInstall.parseProgress(it.stdout) }
+                if (parsed != null) progress = parsed
+                when (parsed?.state) {
+                    PasarGuardInstall.InstallState.DONE -> {
+                        finishChecks(password); break
+                    }
+                    PasarGuardInstall.InstallState.FAILED -> {
+                        step = WizardStep.RESULT; break
+                    }
+                    else -> Unit
+                }
+            }
+        }
+    }
+
+    SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 16) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(
+                onClick = {
+                    when (step) {
+                        WizardStep.PRECHECK, WizardStep.RESULT -> onClose()
+                        WizardStep.FORM -> step = WizardStep.PRECHECK
+                        WizardStep.CONFIRM -> step = WizardStep.FORM
+                        WizardStep.INSTALLING -> Unit
+                    }
+                },
+                enabled = step != WizardStep.INSTALLING,
+                modifier = Modifier.size(40.dp).clip(RoundedCornerShape(10.dp))
+                    .background(Surface)
+                    .border(1.dp, Line, RoundedCornerShape(10.dp))
+            ) { Icon(Icons.Default.ArrowForward, "برگشت", tint = TextPrimary) }
+            Spacer(Modifier.width(8.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    PersianFormat.mixed("نصب ${tunnel.name}"),
+                    color = TextPrimary, fontSize = 19.sp, fontWeight = FontWeight.Bold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    when (step) {
+                        WizardStep.PRECHECK -> "گام ۱ از ۳: پیش‌بررسی سرور"
+                        WizardStep.FORM -> "گام ۲ از ۳: تنظیمات تانل"
+                        WizardStep.CONFIRM -> "گام ۳ از ۳: تأیید نهایی"
+                        WizardStep.INSTALLING -> PersianFormat.loading("در حال نصب روی سرور…")
+                        WizardStep.RESULT -> "نتیجهٔ نصب"
+                    },
+                    color = Muted, fontSize = 12.sp
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        error?.let {
+            Text(it, color = Danger, fontSize = 12.sp)
+            Spacer(Modifier.height(8.dp))
+        }
+
+        when (step) {
+            WizardStep.PRECHECK -> {
+                if (checking) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(
+                            Modifier.size(20.dp), color = Accent, strokeWidth = 2.dp
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            PersianFormat.loading("در حال پیش‌بررسی…"),
+                            color = TextPrimary, fontSize = 13.sp
+                        )
+                    }
+                }
+                precheck?.let { result ->
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        DetailRow(
+                            "سیستم‌عامل",
+                            result.osName ?: "خوانده نشد", ltr = true
+                        )
+                        DetailRow("معماری", result.arch ?: "خوانده نشد", ltr = true)
+                        DetailRow(
+                            "دسترسی نصب",
+                            if (result.canElevate) "root یا sudo بدون رمز" else "ندارد"
+                        )
+                        DetailRow(
+                            "سرویس systemd",
+                            if (result.systemdAvailable == true) "هست" else "پیدا نشد"
+                        )
+                        result.blockers(tunnel, options).forEach { blocker ->
+                            Text(
+                                PersianFormat.mixed("✕ $blocker"),
+                                color = Danger, fontSize = 12.sp
+                            )
+                        }
+                        result.warnings(tunnel, options).forEach { warning ->
+                            Text(
+                                PersianFormat.mixed("⚠ $warning"),
+                                color = Warn, fontSize = 12.sp
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Button(
+                        onClick = { step = WizardStep.FORM },
+                        enabled = result.blockers(tunnel, options).isEmpty(),
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Accent, contentColor = AccentInk,
+                            disabledContainerColor = Raised,
+                            disabledContentColor = Muted
+                        )
+                    ) { Text("ادامه", fontWeight = FontWeight.Bold, fontSize = 15.sp) }
+                }
+                if (!checking && precheck == null) {
+                    OutlinedButton(
+                        onClick = { runPrecheck() },
+                        modifier = Modifier.fillMaxWidth().height(48.dp)
+                    ) { Text("تلاش دوباره", color = TextPrimary, fontWeight = FontWeight.Bold) }
+                }
+            }
+            WizardStep.FORM -> {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val roleOptions = TunnelSetup.roles(tunnel)
+                    if (roleOptions.size > 1) {
+                        Text("نقش این سرور", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Row(
+                            Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            roleOptions.forEach { (candidate, label) ->
+                                FilterChip(
+                                    selected = role == candidate,
+                                    onClick = { role = candidate },
+                                    label = { Text(label, fontSize = 12.sp) },
+                                    colors = chipColors()
+                                )
+                            }
+                        }
+                    }
+                    if (TunnelSetup.needsRemote(tunnel, role)) {
+                        Field(
+                            label = "نشانی سرور مقابل", value = remoteHost,
+                            placeholder = "مثلاً server.example.com",
+                            error = fieldError("remoteHost"),
+                            keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next
+                        ) { remoteHost = it }
+                        Field(
+                            label = "پورت سرور مقابل", value = remotePortText,
+                            placeholder = "مثلاً 443",
+                            error = fieldError("remotePort"),
+                            keyboardType = KeyboardType.Number, imeAction = ImeAction.Next
+                        ) { remotePortText = it.filter(Char::isDigit).take(5) }
+                    }
+                    if (TunnelSetup.needsPort(tunnel, role)) {
+                        Field(
+                            label = TunnelSetup.portLabel(tunnel, role), value = portText,
+                            placeholder = "مثلاً 443",
+                            supporting = "اگر اشغال باشد در پیش‌بررسی جلوتر نمی‌رویم؛ در فایروال ارائه‌دهنده هم باید باز باشد.",
+                            error = fieldError("port"),
+                            keyboardType = KeyboardType.Number, imeAction = ImeAction.Next
+                        ) { portText = it.filter(Char::isDigit).take(5) }
+                    }
+                    if (TunnelSetup.needsSecondaryPort(tunnel, role)) {
+                        Field(
+                            label = TunnelSetup.secondaryLabel(tunnel),
+                            value = secondaryPortText,
+                            placeholder = "مثلاً 443",
+                            supporting = "کاربر نهایی به همین پورت روی سرور ورودی وصل می‌شود.",
+                            error = fieldError("secondaryPort"),
+                            keyboardType = KeyboardType.Number, imeAction = ImeAction.Next
+                        ) { secondaryPortText = it.filter(Char::isDigit).take(5) }
+                    }
+                    if (TunnelSetup.needsLocalPort(tunnel, role)) {
+                        Field(
+                            label = TunnelSetup.localLabel(tunnel, role),
+                            value = localPortText,
+                            placeholder = "مثلاً 443",
+                            error = fieldError("localPort"),
+                            keyboardType = KeyboardType.Number, imeAction = ImeAction.Next
+                        ) { localPortText = it.filter(Char::isDigit).take(5) }
+                    }
+                    if (TunnelSetup.needsDomain(tunnel, role)) {
+                        Field(
+                            label = TunnelSetup.domainLabel(tunnel), value = domain,
+                            placeholder = "مثلاً vpn.example.com",
+                            supporting = when (tunnel.id) {
+                                "hysteria2" -> "با دامنه و رکورد درست، گواهی واقعی گرفته می‌شود؛ خالی یعنی گواهی خودامضا با پین."
+                                "tuic" -> "فقط نام SNI است؛ گواهی خودامضا ساخته می‌شود."
+                                "tailscale" -> "همین نام در کنسول Tailscale دیده می‌شود."
+                                else -> "سایت واقعی پشت این دامنه برای Reality استفاده می‌شود."
+                            },
+                            error = fieldError("domain"),
+                            keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next
+                        ) { domain = it }
+                    }
+                    if (TunnelSetup.needsEmail(tunnel) && domain.isNotBlank()) {
+                        Field(
+                            label = "ایمیل گواهی SSL", value = email,
+                            placeholder = "مثلاً admin@example.com",
+                            error = fieldError("email"),
+                            keyboardType = KeyboardType.Email, imeAction = ImeAction.Next
+                        ) { email = it }
+                    }
+                    if (TunnelSetup.needsUsername(tunnel, role)) {
+                        Field(
+                            label = TunnelSetup.usernameLabel(tunnel), value = username,
+                            placeholder = "مثلاً mrm",
+                            error = fieldError("username"),
+                            keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next
+                        ) { username = it }
+                    }
+                    if (TunnelSetup.needsExtra(tunnel, role)) {
+                        Field(
+                            label = TunnelSetup.extraLabel(tunnel, role), value = extra,
+                            placeholder = "از اطلاعات تحویل سمت مقابل",
+                            error = fieldError("extra"),
+                            keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next
+                        ) { extra = it }
+                    }
+                    if (TunnelSetup.needsPath(tunnel, role)) {
+                        Field(
+                            label = if (role == TunnelRole.RELAY) {
+                                "شناسهٔ کوتاه Reality خروجی"
+                            } else {
+                                "شناسهٔ کوتاه Reality"
+                            },
+                            value = path,
+                            placeholder = "مثلاً a1b2c3d4",
+                            error = fieldError("path"),
+                            keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next
+                        ) { path = it }
+                    }
+                    if (TunnelSetup.needsSecret(tunnel, role)) {
+                        PasswordField(
+                            label = TunnelSetup.secretLabel(tunnel, role), value = secret,
+                            supporting = "رمزگذاری‌شده روی گوشی ذخیره می‌شود و در لاگ نصب نمی‌آید.",
+                            error = fieldError("secret"), imeAction = ImeAction.Done
+                        ) { secret = it }
+                    }
+                    if (tunnel.id in setOf("tailscale", "zerotier")) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    "خروجی اینترنت (Exit Node)",
+                                    color = TextPrimary, fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    "تأیید نهایی در کنسول سرویس با خودت است.",
+                                    color = Muted, fontSize = 12.sp
+                                )
+                            }
+                            Switch(
+                                checked = exitNode,
+                                onCheckedChange = { exitNode = it },
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = AccentInk,
+                                    checkedTrackColor = Accent,
+                                    uncheckedThumbColor = Muted,
+                                    uncheckedTrackColor = Raised,
+                                    uncheckedBorderColor = Line
+                                )
+                            )
+                        }
+                    }
+                    precheck?.let { result ->
+                        result.blockers(tunnel, options).forEach { blocker ->
+                            Text(
+                                PersianFormat.mixed("✕ $blocker"),
+                                color = Danger, fontSize = 12.sp
+                            )
+                        }
+                    }
+                    Button(
+                        onClick = {
+                            submitted = true
+                            val blockers = precheck?.blockers(tunnel, options).orEmpty()
+                            if (errors.isEmpty() && blockers.isEmpty()) {
+                                step = WizardStep.CONFIRM
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Accent, contentColor = AccentInk
+                        )
+                    ) { Text("ادامه", fontWeight = FontWeight.Bold, fontSize = 15.sp) }
+                }
+            }
+            WizardStep.CONFIRM -> {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    DetailRow("سرور", server.name, ltr = true)
+                    DetailRow("نشانی", server.host, ltr = true)
+                    DetailRow(
+                        "نقش",
+                        TunnelSetup.roles(tunnel).firstOrNull { it.first == role }?.second
+                            ?: role.name
+                    )
+                    if (TunnelSetup.needsRemote(tunnel, role)) {
+                        DetailRow(
+                            "سرور مقابل",
+                            "${options.remoteHost}:${options.remotePort}", ltr = true
+                        )
+                    }
+                    if (TunnelSetup.needsPort(tunnel, role)) {
+                        DetailRow(
+                            TunnelSetup.portLabel(tunnel, role),
+                            PersianFormat.isolate(options.port.toString())
+                        )
+                    }
+                    if (TunnelSetup.needsSecondaryPort(tunnel, role)) {
+                        DetailRow(
+                            TunnelSetup.secondaryLabel(tunnel),
+                            PersianFormat.isolate(options.secondaryPort.toString())
+                        )
+                    }
+                    if (TunnelSetup.needsLocalPort(tunnel, role)) {
+                        DetailRow(
+                            TunnelSetup.localLabel(tunnel, role),
+                            PersianFormat.isolate(options.localPort.toString())
+                        )
+                    }
+                    if (options.domain.isNotBlank() &&
+                        TunnelSetup.needsDomain(tunnel, role)
+                    ) {
+                        DetailRow(TunnelSetup.domainLabel(tunnel), options.domain, ltr = true)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        PersianFormat.mixed(
+                            "${tunnel.name} ${tunnel.version} با روش رسمی روی سرور نصب و سرویس systemd آن فعال می‌شود. نصب در پس‌زمینهٔ سرور ادامه پیدا می‌کند؛ بستن اپ آن را قطع نمی‌کند."
+                        ),
+                        color = Warn, fontSize = 12.sp
+                    )
+                    precheck?.warnings(tunnel, options)?.forEach { warning ->
+                        Text(
+                            PersianFormat.mixed("⚠ $warning"),
+                            color = Warn, fontSize = 12.sp
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Button(
+                        onClick = { startInstall() },
+                        modifier = Modifier.fillMaxWidth().height(52.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Accent, contentColor = AccentInk
+                        )
+                    ) {
+                        Text(
+                            "شروع نصب", color = AccentInk,
+                            fontWeight = FontWeight.Bold, fontSize = 16.sp
+                        )
+                    }
+                }
+            }
+            WizardStep.INSTALLING -> {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(
+                            Modifier.size(20.dp), color = Accent, strokeWidth = 2.dp
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            "نصب در پس‌زمینهٔ سرور در حال انجام است؛ هر چند ثانیه وضعیت را می‌گیریم.",
+                            color = TextPrimary, fontSize = 13.sp
+                        )
+                    }
+                    if (progress.logTail.isNotBlank()) {
+                        CompositionLocalProvider(
+                            LocalLayoutDirection provides LayoutDirection.Ltr
+                        ) {
+                            Text(
+                                progress.logTail.takeLast(3_000),
+                                color = TermText, fontSize = 11.sp, fontFamily = Mono,
+                                modifier = Modifier.fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color(0xFF0A0B0D))
+                                    .border(1.dp, LineSoft, RoundedCornerShape(12.dp))
+                                    .padding(12.dp)
+                            )
+                        }
+                    }
+                }
+            }
+            WizardStep.RESULT -> {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (progress.state == PasarGuardInstall.InstallState.DONE) {
+                        Text(
+                            "✓ نصب تمام شد", color = Accent,
+                            fontWeight = FontWeight.Bold, fontSize = 16.sp
+                        )
+                        health?.let { h ->
+                            DetailRow(
+                                "سرویس",
+                                if (h.serviceActive) "فعال است" else "فعال نیست"
+                            )
+                            DetailRow(
+                                "پورت شنود",
+                                if (h.listening) "باز است" else "هنوز دیده نمی‌شود"
+                            )
+                            DetailRow("نام سرویس", h.unit, ltr = true)
+                        }
+                        Text(
+                            "فعال بودن سرویس یعنی نصب انجام شده؛ اثبات نهایی تونل، اتصال کلاینت یا سمت مقابل است.",
+                            color = Faint, fontSize = 12.sp
+                        )
+                        handover?.let { text ->
+                            Text(
+                                "اطلاعات تحویل سمت مقابل",
+                                color = Muted, fontWeight = FontWeight.Bold, fontSize = 13.sp
+                            )
+                            CompositionLocalProvider(
+                                LocalLayoutDirection provides LayoutDirection.Ltr
+                            ) {
+                                Text(
+                                    text,
+                                    color = TermText, fontSize = 11.sp, fontFamily = Mono,
+                                    modifier = Modifier.fillMaxWidth()
+                                        .heightIn(max = 260.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(Color(0xFF0A0B0D))
+                                        .border(1.dp, LineSoft, RoundedCornerShape(12.dp))
+                                        .verticalScroll(rememberScrollState())
+                                        .padding(12.dp)
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    clipboard.setText(AnnotatedString(text))
+                                    copied = true
+                                },
+                                modifier = Modifier.fillMaxWidth().height(44.dp)
+                            ) {
+                                Text(
+                                    if (copied) "کپی شد" else "کپی اطلاعات تحویل",
+                                    color = TextPrimary, fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                        Text(
+                            PersianFormat.mixed(TunnelSetup.resultNote(tunnel, role)),
+                            color = Warn, fontSize = 12.sp
+                        )
+                        Text(
+                            "اطلاعات تحویل رمزگذاری‌شده روی گوشی ذخیره و از سرور پاک شد.",
+                            color = Faint, fontSize = 12.sp
+                        )
+                    } else {
+                        Text(
+                            "✕ نصب کامل نشد", color = Danger,
+                            fontWeight = FontWeight.Bold, fontSize = 16.sp
+                        )
+                        progress.exitCode?.let {
+                            Text(PersianFormat.exitCode(it), color = Muted, fontSize = 12.sp)
+                        }
+                        if (progress.logTail.isNotBlank()) {
+                            CompositionLocalProvider(
+                                LocalLayoutDirection provides LayoutDirection.Ltr
+                            ) {
+                                Text(
+                                    progress.logTail.takeLast(3_000),
+                                    color = Danger, fontSize = 11.sp, fontFamily = Mono,
+                                    modifier = Modifier.fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(Color(0xFF0A0B0D))
+                                        .border(1.dp, LineSoft, RoundedCornerShape(12.dp))
+                                        .padding(12.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            "لاگ کامل روی سرور در ${PersianFormat.isolate(TunnelInstall.logPath(tunnel))} است.",
                             color = Faint, fontSize = 12.sp
                         )
                     }

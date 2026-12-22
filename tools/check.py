@@ -227,5 +227,40 @@ generic = panels_src.split("object GenericPanelInstall")[1].split("object PasarG
 if "adminPassword" in generic.split("fun installScript")[1].split("fun launchCommand")[0]:
     errors.append("generic admin password must never enter the install script")
 
+# Tunnels stage (2026-12-22): full catalog + wizards, pinned official
+# sources, secrets never in the install script, honest stale notes.
+tunnels_src = (root/"app/src/main/java/com/mrm/server/model/Tunnels.kt").read_text()
+tunnel_install_src = (root/"app/src/main/java/com/mrm/server/model/TunnelInstall.kt").read_text()
+for name in ("FRP", "Backhaul", "Rathole", "GOST", "Chisel", "wstunnel", "bore",
+             "WireGuard", "AmneziaWG", "Hysteria2", "TUIC", "Xray", "sing-box",
+             "Shadowsocks", "Cloudflare Tunnel", "Tailscale", "ZeroTier", "Nebula"):
+    if name not in tunnels_src:
+        errors.append(f"tunnel catalog missing: {name}")
+for required in ("TunnelsScreen", "TunnelWizard", "TunnelManageActions",
+                 "TunnelPrecheckProbe.command", "TunnelInstall.launchCommand",
+                 "TunnelInstall.pollCommand", "tunnel_${tunnel.id}_",
+                 "deleteHandoverCommand"):
+    if required not in main:
+        errors.append(f"tunnels UI missing: {required}")
+if 'PlaceholderScreen("تانل‌ها"' in main:
+    errors.append("tunnels placeholder must be replaced by the real tab")
+for required in ("fatedier/frp/releases/download/v0.72.1", "frp_sha256_checksums.txt",
+                 "Musixal/Backhaul/releases/download/v0.7.2", "rathole-org/rathole v0.5.0",
+                 "go-gost/gost/releases/download/v3.3.3",
+                 "jpillora/chisel/releases/download/v1.13.1",
+                 "erebe/wstunnel/releases/download/v11.1.0",
+                 "ppa:amnezia/ppa", "--version v2.14.1",
+                 "SagerNet/sing-box/releases/download/v1.14.10",
+                 "XTLS/Xray-core/releases/download/v26.11.9",
+                 "cloudflare/cloudflared/releases/download/2026.12.2",
+                 "slackhq/nebula/releases/download/v1.12.0",
+                 "web_port = 0", "--restrict-to", "trap cleanup EXIT",
+                 "/usr/local/lib/mrm-tunnels/", "mrm-tunnel-"):
+    if required not in tunnel_install_src:
+        errors.append(f"tunnel install missing: {required}")
+if "MRM_SECRET='" in tunnel_install_src.split("fun credentialsFile")[0]:
+    errors.append("tunnel secret must only travel in the credentials file")
+
+
 print("\n".join(errors) if errors else "gates OK")
 sys.exit(1 if errors else 0)
