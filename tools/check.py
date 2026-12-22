@@ -72,10 +72,10 @@ if "screen != Screen.ADD && screen != Screen.EDIT && !imeVisible" not in main:
 if "به‌زودی" in main:
     errors.append("coming-soon clutter must stay removed until implemented")
 detail = main.split("private fun ServerDetailScreen", 1)[1].split("private fun TerminalScreen", 1)[0]
-for required in ("fetchStats", "تازه‌سازی آمار", "آپتایم", "سیستم‌عامل", "panelLabel"):
+for required in ("fetchStats", "تازه‌سازی آمار", "سرور از این مدت روشن است", "سیستم‌عامل", "panelLabel"):
     if required not in detail and required not in main:
         errors.append(f"server detail missing real-stats element: {required}")
-for banned in ("QuickAction", "نصب پنل تازه", "سرویس‌ها"):
+for banned in ("QuickAction", "نصب پنل تازه"):
     if banned in detail:
         errors.append(f"server detail must not contain unimplemented clutter: {banned}")
 stats_src = (root/"app/src/main/java/com/mrm/server/model/ServerStats.kt").read_text()
@@ -119,15 +119,15 @@ if "·" not in fmt or "٫" in fmt:
 for required in (r"\u2066", r"\u2069", r"\u200F", "fun isolate", "fun usedOfTotal"):
     if required not in fmt:
         errors.append(f"PersianFormat bidi isolate missing: {required}")
-if 'DetailRow("آپتایم", PersianFormat.uptime(server.uptimeSeconds))' not in main:
-    errors.append("uptime DetailRow must stay RTL (no ltr = true)")
+if "PersianFormat.uptime(server.uptimeSeconds)" not in main:
+    errors.append("graphical uptime must use PersianFormat.uptime")
 if 'DetailRow("کرنل", server.kernel ?: "بررسی نشده", ltr = true)' not in main:
     errors.append("kernel DetailRow must force LTR")
-if "PersianFormat.latencyNumber" not in main or "PersianFormat.cores" not in main:
-    errors.append("latency tile / cores must go through isolated PersianFormat helpers")
+if "PersianFormat.cores" not in main or "تأخیر" not in main:
+    errors.append("latency / cores must go through isolated PersianFormat helpers")
 # Terminal bidi (2026-12-22 screenshots): Persian intro/exit inside the
 # LTR output reversed; "df -h /" chip slash jumped left.
-for required in ("PersianFormat.exitCode", "PersianFormat.isolate(preset)", "var notice"):
+for required in ("PersianFormat.exitCode", "زمان روشن بودن", "var notice"):
     if required not in main:
         errors.append(f"terminal bidi fix missing: {required}")
 if "[کد خروج:" in main:
@@ -268,13 +268,13 @@ if "MRM_SECRET='" in tunnel_install_src.split("fun credentialsFile")[0]:
 # detached background run; SSH hardening must never lock out password
 # login and UFW must allow SSH before enabling.
 maint_src = (root/"app/src/main/java/com/mrm/server/model/Maintenance.kt").read_text()
-for name in ("UPDATE", "REBOOT", "CLEANUP", "BBR", "SWAP", "FAIL2BAN", "UFW",
+for name in ("PACKAGE_REFRESH", "UPDATE", "REBOOT", "CLEANUP", "BBR", "SWAP", "FAIL2BAN", "UFW",
              "SSH_HARDEN", "UNATTENDED", "TIME_SYNC", "JOURNAL", "DOCKER_CLEANUP"):
     if name not in maint_src:
         errors.append(f"maintenance task missing: {name}")
 for required in ("MaintenanceSection", "MaintenanceProbe.command",
                  "MaintenanceRun.launchSpec", "MaintenanceRun.pollCommand",
-                 "آپدیت و اپتیمایز", "بررسی وضعیت سیستم"):
+                 "کارهای گرافیکی سرور", "بررسی وضعیت و آماده‌سازی دکمه‌ها"):
     if required not in main:
         errors.append(f"maintenance UI missing: {required}")
 for banned in ("PasswordAuthentication no", "PermitRootLogin no",
@@ -489,8 +489,8 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=22" not in gradle or 'versionName="1.0.0"' not in gradle:
-    errors.append("1.0 version (versionCode 22, versionName 1.0.0) missing")
+if "versionCode=24" not in gradle or 'versionName="1.1.0"' not in gradle:
+    errors.append("1.1.0 version (versionCode 24, versionName 1.1.0) missing")
 for required in ("isDebuggable = false", "isMinifyEnabled = false",
                  "isShrinkResources = false"):
     if required not in gradle:
@@ -507,6 +507,64 @@ gitignore = (root/".gitignore").read_text()
 for required in ("*.jks", "*.pem", "*.keystore"):
     if required not in gitignore:
         errors.append(f".gitignore missing {required}")
+# 1.0.1 Vazirmatn + visual polish: pinned official archive fetched in
+# CI with SHA-256 (binaries are never committed), runtime system-font
+# fallback for local builds without generated resources, one type
+# scale with zero letter-spacing, dock/chip/field consistency.
+fetch_font = (root/"tools/fetch_vazirmatn.py").read_text()
+for required in (
+    "rastikerdar/vazirmatn/releases/download/",
+    "v33.003/vazirmatn-v33.003.zip",
+    "0a9afd41967e6f57096a56a181a23f81a2b999b62f1f2a4e4b26736580854fdb",
+    "ARCHIVE_SIZE = 13_047_191",
+    "Vazirmatn-Regular.ttf", "Vazirmatn-Medium.ttf",
+    "Vazirmatn-SemiBold.ttf", "Vazirmatn-Bold.ttf",
+    "SIL OPEN FONT LICENSE", "unsafe path in Vazirmatn archive",
+):
+    if required not in fetch_font:
+        errors.append(f"Vazirmatn fetch script missing: {required}")
+if "python3 tools/fetch_vazirmatn.py" not in workflow:
+    errors.append("workflow must fetch Vazirmatn before building")
+if workflow.index("tools/fetch_vazirmatn.py") > workflow.index("assembleRelease"):
+    errors.append("Vazirmatn fetch must run before assembleRelease")
+for required in ("app/src/main/res/font/vazirmatn_*.ttf",
+                 "app/src/main/assets/licenses/Vazirmatn-OFL.txt"):
+    if required not in gitignore:
+        errors.append(f"generated Vazirmatn file must stay gitignored: {required}")
+for required in ("fun vazirmatnFamily", "FontFamily.SansSerif",
+                 "vazirmatn_regular", "vazirmatn_semibold",
+                 "fun appTypography", "letterSpacing = 0.sp",
+                 "ProvideTextStyle(", "AccentSoft",
+                 "selectedContainerColor = AccentSoft",
+                 "shape = RoundedCornerShape(10.dp)",
+                 "وزیرمتن · OFL 1.1"):
+    if required not in main:
+        errors.append(f"Vazirmatn/polish UI missing: {required}")
+if "FontFamily.Monospace" not in main:
+    errors.append("terminal/numbers must stay monospace")
+
+# 1.1.0 graphical OS-like actions: Persian gauges/uptime, separate
+# package-refresh vs upgrade buttons, services/logs controls with SSH
+# stop hard-blocked, terminal demoted to advanced with Persian presets.
+graphical = (root/"app/src/main/java/com/mrm/server/model/GraphicalActions.kt").read_text()
+for required in ("fun parseServices", "fun actionCommand", "fun logCommand",
+                 "isHardBlocked", "ssh.service", "list-units", "journalctl -u"):
+    if required not in graphical:
+        errors.append(f"graphical actions model missing: {required}")
+for required in ("fun GraphicalStatus", "fun GaugeTile", "fun ServicesLogsSection",
+                 "سرور از این مدت روشن است", "سرویس‌ها و لاگ‌ها",
+                 "کارهای گرافیکی سرور", "ترمینال پیشرفته",
+                 "زمان روشن بودن", "فضای دیسک", "وضعیت رم"):
+    if required not in main:
+        errors.append(f"graphical UI missing: {required}")
+maint = (root/"app/src/main/java/com/mrm/server/model/Maintenance.kt").read_text()
+for required in ("PACKAGE_REFRESH", "آپدیت فهرست بسته‌ها", "آپگرید سرور",
+                 "package lists refreshed; nothing installed"):
+    if required not in maint:
+        errors.append(f"update/upgrade split missing: {required}")
+if 'listOf("uptime", "df -h /", "free -h"' in main:
+    errors.append("terminal presets must be Persian-labelled, not raw commands")
+
 # Warn-only: signing/keystore.enc is bot-committed on remote main and
 # may be absent in a local checkout; that must not fail local gates.
 if not (root/"signing/keystore.enc").exists():

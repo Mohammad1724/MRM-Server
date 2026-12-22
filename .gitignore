@@ -6,3 +6,7 @@ local.properties
 *.p12
 *.jks
 *.pem
+# Vazirmatn binaries are fetched and checksum-verified in CI by
+# tools/fetch_vazirmatn.py; never commit the generated files.
+app/src/main/res/font/vazirmatn_*.ttf
+app/src/main/assets/licenses/Vazirmatn-OFL.txt

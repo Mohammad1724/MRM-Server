@@ -25,11 +25,17 @@ enum class MaintenanceTask(
     val risk: String,
     val reversible: String
 ) {
+    PACKAGE_REFRESH(
+        "package-refresh", "آپدیت فهرست بسته‌ها",
+        "فقط فهرست بسته‌های تازه از مخزن رسمی گرفته می‌شود؛ هیچ بسته‌ای نصب یا عوض نمی‌شود. بعدش می‌بینی چند آپدیت آماده است.",
+        "خطر خاصی ندارد؛ فقط چند ثانیه شبکه و دیسک درگیر می‌شوند.",
+        "چیزی نصب نمی‌شود که نیاز به برگشت داشته باشد."
+    ),
     UPDATE(
-        "update", "آپدیت سیستم",
+        "update", "آپگرید سرور",
         "همهٔ بسته‌های سیستم به آخرین نسخهٔ مخزن رسمی توزیع می‌رسند؛ در پس‌زمینه اجرا می‌شود و بستن اپ قطعش نمی‌کند.",
-        "سرویس‌ها ممکن است هنگام آپدیت لحظه‌ای ری‌استارت شوند. اگر کرنل تازه بیاید، برای فعال‌شدنش ری‌استارت لازم است.",
-        "آپدیت برگشت‌پذیر نیست؛ نسخهٔ قبلی بسته‌ها برنمی‌گردد."
+        "سرویس‌ها ممکن است هنگام آپگرید لحظه‌ای ری‌استارت شوند. اگر کرنل تازه بیاید، برای فعال‌شدنش ری‌استارت لازم است.",
+        "آپگرید برگشت‌پذیر نیست؛ نسخهٔ قبلی بسته‌ها برنمی‌گردد."
     ),
     REBOOT(
         "reboot", "ری‌استارت سرور",
@@ -104,7 +110,8 @@ enum class MaintenanceTask(
         UFW -> if (state.ufwActive == true) "خاموش کردن فایروال" else "روشن کردن فایروال"
         SSH_HARDEN -> if (state.mrmSshHardening == true) "برداشتن سخت‌سازی" else "اعمال سخت‌سازی"
         JOURNAL -> if (state.mrmJournalLimit == true) "برداشتن سقف لاگ" else "اعمال سقف لاگ"
-        UPDATE -> "شروع آپدیت"
+        PACKAGE_REFRESH -> "آپدیت فهرست"
+        UPDATE -> "شروع آپگرید"
         REBOOT -> "ری‌استارت"
         else -> label
     }
@@ -115,7 +122,7 @@ enum class MaintenanceTask(
             return "کاربر SSH نه root است و نه sudo بدون رمز دارد؛ تغییر سیستم ممکن نیست."
         }
         return when (this) {
-            UPDATE, CLEANUP, FAIL2BAN, UFW, UNATTENDED ->
+            PACKAGE_REFRESH, UPDATE, CLEANUP, FAIL2BAN, UFW, UNATTENDED ->
                 if (state.packageManager == null)
                     "مدیر بستهٔ شناخته‌شده‌ای (apt یا dnf) پیدا نشد."
                 else null
@@ -136,6 +143,11 @@ enum class MaintenanceTask(
 
     /** One-line current-state badge from the precheck, honest about unknowns. */
     fun stateLabel(state: MaintenanceState): String = when (this) {
+        PACKAGE_REFRESH -> when {
+            state.updatesAvailable == null -> "نامعلوم"
+            state.updatesAvailable == 0 -> "فهرست تازه است"
+            else -> "${PersianFormat.digits(state.updatesAvailable ?: 0)} آپدیت آماده"
+        }
         UPDATE -> when {
             state.updatesAvailable == null -> "نامعلوم"
             state.updatesAvailable == 0 -> "به‌روز است"
@@ -312,6 +324,15 @@ object MaintenanceRun {
      */
     fun script(task: MaintenanceTask, state: MaintenanceState, sshPort: Int): String {
         val body = when (task) {
+            MaintenanceTask.PACKAGE_REFRESH -> """
+                if command -v apt-get >/dev/null 2>&1; then
+                  export DEBIAN_FRONTEND=noninteractive
+                  apt-get update || exit 11
+                elif command -v dnf >/dev/null 2>&1; then
+                  dnf -y makecache || exit 11
+                else echo "[mrm] no apt/dnf"; exit 13; fi
+                echo "[mrm] package lists refreshed; nothing installed"
+            """.trimIndent()
             MaintenanceTask.UPDATE -> """
                 if command -v apt-get >/dev/null 2>&1; then
                   export DEBIAN_FRONTEND=noninteractive

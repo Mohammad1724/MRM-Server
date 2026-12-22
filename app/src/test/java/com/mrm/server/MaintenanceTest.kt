@@ -39,7 +39,7 @@ class MaintenanceTest {
 
     @Test
     fun catalogCoversWholeStageWithHonestRisks() {
-        assertEquals(12, MaintenanceTask.entries.size)
+        assertEquals(13, MaintenanceTask.entries.size)
         for (task in MaintenanceTask.entries) {
             assertTrue(task.description.isNotBlank())
             assertTrue(task.risk.isNotBlank())

@@ -1,5 +1,6 @@
 package com.mrm.server
 
+import android.content.Context
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.WindowManager
@@ -10,6 +11,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -31,19 +33,30 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalTextStyle
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
@@ -76,12 +89,69 @@ private val Muted = Color(0xFFA1A7B3)
 private val Faint = Color(0xFF828A99)
 private val Accent = Color(0xFF3ECF8E)
 private val AccentInk = Color(0xFF06281A)
+private val AccentSoft = Color(0xFF123527)
 private val Warn = Color(0xFFF5B544)
 private val Danger = Color(0xFFF26D6D)
 private val TermText = Color(0xFFC9D1D9)
 private val TermBg = Color(0xFF0A0B0D)
-private val Mono = androidx.compose.ui.text.font.FontFamily.Monospace
+private val Mono = FontFamily.Monospace
 private const val PROFILE_STORE_ID = "server_profiles_v1"
+
+/**
+ * Vazirmatn is fetched into generated font resources by CI
+ * (tools/fetch_vazirmatn.py) because the binary files cannot travel
+ * through the repository push route. Resolving by name keeps local
+ * builds without those generated files compiling and running: they
+ * fall back to the system sans-serif instead of crashing. A partial
+ * family also falls back as a whole, so weights never mix two faces.
+ * Terminal output and measured numbers stay monospace by design.
+ */
+private fun vazirmatnFamily(context: Context): FontFamily {
+    val weights = listOf(
+        "vazirmatn_regular" to FontWeight.Normal,
+        "vazirmatn_medium" to FontWeight.Medium,
+        "vazirmatn_semibold" to FontWeight.SemiBold,
+        "vazirmatn_bold" to FontWeight.Bold
+    )
+    val fonts = weights.map { (name, weight) ->
+        val id = context.resources.getIdentifier(name, "font", context.packageName)
+        if (id == 0) return FontFamily.SansSerif
+        Font(id, weight)
+    }
+    return FontFamily(fonts)
+}
+
+/**
+ * One type scale for the whole app. Persian needs more line height
+ * than Latin defaults, and letter-spacing must stay zero so joined
+ * Persian letters are never pulled apart.
+ */
+private fun appTypography(family: FontFamily): Typography {
+    fun style(size: Int, lineHeight: Int, weight: FontWeight) = TextStyle(
+        fontFamily = family,
+        fontSize = size.sp,
+        lineHeight = lineHeight.sp,
+        fontWeight = weight,
+        letterSpacing = 0.sp
+    )
+    return Typography(
+        displayLarge = style(32, 42, FontWeight.Bold),
+        displayMedium = style(28, 38, FontWeight.Bold),
+        displaySmall = style(24, 34, FontWeight.Bold),
+        headlineLarge = style(24, 34, FontWeight.Bold),
+        headlineMedium = style(20, 30, FontWeight.Bold),
+        headlineSmall = style(18, 28, FontWeight.SemiBold),
+        titleLarge = style(18, 28, FontWeight.Bold),
+        titleMedium = style(16, 24, FontWeight.SemiBold),
+        titleSmall = style(14, 21, FontWeight.SemiBold),
+        bodyLarge = style(15, 24, FontWeight.Normal),
+        bodyMedium = style(14, 22, FontWeight.Normal),
+        bodySmall = style(12, 19, FontWeight.Normal),
+        labelLarge = style(14, 20, FontWeight.Bold),
+        labelMedium = style(12, 17, FontWeight.SemiBold),
+        labelSmall = style(11, 16, FontWeight.SemiBold)
+    )
+}
 
 // Secret paths / panel ports must not come from the predictable
 // default Random; SecureRandom is thread-safe and shared.
@@ -131,17 +201,64 @@ class MainActivity : FragmentActivity() {
                 WindowManager.LayoutParams.FLAG_SECURE
             )
         }
+        val fontFamily = vazirmatnFamily(this)
         setContent {
             MaterialTheme(
-                colorScheme = darkColorScheme(primary = Accent, onPrimary = AccentInk, background = Bg, surface = Surface, onSurface = TextPrimary, outline = Line, error = Danger),
+                colorScheme = darkColorScheme(
+                    primary = Accent,
+                    onPrimary = AccentInk,
+                    primaryContainer = AccentSoft,
+                    onPrimaryContainer = Accent,
+                    secondary = Accent,
+                    onSecondary = AccentInk,
+                    secondaryContainer = Raised,
+                    onSecondaryContainer = TextPrimary,
+                    tertiary = Warn,
+                    onTertiary = Bg,
+                    tertiaryContainer = Raised,
+                    onTertiaryContainer = Warn,
+                    background = Bg,
+                    onBackground = TextPrimary,
+                    surface = Surface,
+                    onSurface = TextPrimary,
+                    surfaceVariant = Raised,
+                    onSurfaceVariant = Muted,
+                    surfaceTint = Surface,
+                    inverseSurface = TextPrimary,
+                    inverseOnSurface = Bg,
+                    inversePrimary = AccentInk,
+                    outline = Line,
+                    outlineVariant = LineSoft,
+                    error = Danger,
+                    onError = Bg,
+                    errorContainer = Color(0xFF3A1D22),
+                    onErrorContainer = Danger
+                ),
+                typography = appTypography(fontFamily),
                 shapes = Shapes(
+                    extraSmall = RoundedCornerShape(8.dp),
                     small = RoundedCornerShape(10.dp),
                     medium = RoundedCornerShape(12.dp),
-                    large = RoundedCornerShape(16.dp)
+                    large = RoundedCornerShape(16.dp),
+                    extraLarge = RoundedCornerShape(20.dp)
                 )
             ) {
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                    MrmServerApp(vault)
+                CompositionLocalProvider(
+                    LocalLayoutDirection provides LayoutDirection.Rtl
+                ) {
+                    // Plain Text calls carry explicit sizes/weights all
+                    // over the app; merging the family (and zero
+                    // letter-spacing for joined Persian) into the
+                    // theme text style makes Vazirmatn universal
+                    // without overriding sizes or colours.
+                    ProvideTextStyle(
+                        TextStyle(
+                            fontFamily = fontFamily,
+                            letterSpacing = 0.sp
+                        )
+                    ) {
+                        MrmServerApp(vault)
+                    }
                 }
             }
         }
@@ -340,25 +457,44 @@ private fun HorizontalDock(current: Screen, onSelect: (Screen) -> Unit) {
         Triple(Screen.TERMINAL, Icons.Default.Terminal, "ترمینال"),
         Triple(Screen.SETTINGS, Icons.Default.Settings, "تنظیمات")
     )
-    Row(
-        Modifier.fillMaxWidth().background(Bg)
-            .border(1.dp, LineSoft)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        items.forEach { (screen, icon, label) ->
-            val active = current == screen ||
-                (screen == Screen.SERVERS && current in listOf(Screen.ADD, Screen.EDIT, Screen.DETAIL))
-            Column(
-                Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
-                    .clickable { onSelect(screen) }
-                    .padding(vertical = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Icon(icon, label, tint = if (active) Accent else Faint, modifier = Modifier.size(22.dp))
-                Text(label, color = if (active) Accent else Faint, fontSize = 11.sp, fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold)
+    Column(Modifier.fillMaxWidth().background(Surface)) {
+        // Hairline on the top edge only; a full border also drew side
+        // and bottom rules against the screen edges.
+        Box(Modifier.fillMaxWidth().height(1.dp).background(LineSoft))
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            items.forEach { (screen, icon, label) ->
+                val active = current == screen ||
+                    (screen == Screen.SERVERS && current in listOf(Screen.ADD, Screen.EDIT, Screen.DETAIL))
+                Column(
+                    Modifier.weight(1f).heightIn(min = 56.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (active) AccentSoft else Color.Transparent)
+                        .semantics { selected = active }
+                        .clickable(onClickLabel = label, role = Role.Tab) {
+                            onSelect(screen)
+                        }
+                        .padding(vertical = 7.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Icon(
+                        icon, label,
+                        tint = if (active) Accent else Faint,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Text(
+                        label,
+                        color = if (active) Accent else Faint,
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
+                        maxLines = 1
+                    )
+                }
             }
         }
     }
@@ -371,7 +507,9 @@ private fun SurfaceCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     Column(
-        modifier.clip(RoundedCornerShape(12.dp)).background(Surface).border(1.dp, LineSoft, RoundedCornerShape(12.dp)).padding(contentPadding.dp),
+        modifier.clip(RoundedCornerShape(12.dp)).background(Surface)
+            .border(1.dp, Line, RoundedCornerShape(12.dp))
+            .padding(contentPadding.dp),
         content = content
     )
 }
@@ -472,10 +610,13 @@ private fun ServersScreen(servers: List<ServerProfile>, onAdd: () -> Unit, onOpe
 private fun MiniMetric(label: String, value: String, modifier: Modifier) {
     Column(
         modifier.clip(RoundedCornerShape(8.dp)).background(Raised)
-            .padding(horizontal = 8.dp, vertical = 4.dp)
+            .padding(horizontal = 8.dp, vertical = 6.dp)
     ) {
-        Text(label, color = Muted, fontSize = 10.sp)
-        Text(value, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold, fontFamily = Mono)
+        Text(label, color = Muted, fontSize = 11.sp, lineHeight = 15.sp, maxLines = 1)
+        Text(
+            value, color = TextPrimary, fontSize = 14.sp, lineHeight = 18.sp,
+            fontWeight = FontWeight.Bold, fontFamily = Mono, maxLines = 1
+        )
     }
 }
 
@@ -489,10 +630,13 @@ private fun EmptyServersCard(onAdd: () -> Unit) {
                 contentAlignment = Alignment.Center
             ) { Icon(Icons.Default.Storage, null, tint = Accent, modifier = Modifier.size(24.dp)) }
         }
-        Text("اولین سرورت را اضافه کن", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        Text(
+            "اولین سرورت را اضافه کن", color = TextPrimary,
+            fontWeight = FontWeight.Bold, fontSize = 16.sp, lineHeight = 24.sp
+        )
         Text(
             "نشانی و رمز سرور را بده؛ اتصال را همان‌جا تست می‌کنیم.",
-            color = Muted, fontSize = 13.sp
+            color = Muted, fontSize = 13.sp, lineHeight = 21.sp
         )
         Spacer(Modifier.height(8.dp))
         Button(
@@ -879,9 +1023,12 @@ private fun AddServerScreen(
 
 @Composable
 private fun chipColors() = FilterChipDefaults.filterChipColors(
-    containerColor = Surface, labelColor = Muted,
-    selectedContainerColor = Raised, selectedLabelColor = TextPrimary,
-    disabledContainerColor = Surface, disabledLabelColor = Faint
+    containerColor = Surface, labelColor = Muted, iconColor = Muted,
+    selectedContainerColor = AccentSoft, selectedLabelColor = Accent,
+    selectedLeadingIconColor = Accent,
+    disabledContainerColor = Surface, disabledLabelColor = Faint,
+    disabledLeadingIconColor = Faint,
+    disabledSelectedContainerColor = Raised
 )
 
 @Composable
@@ -928,6 +1075,7 @@ private fun Field(
         isError = error != null,
         modifier = modifier,
         colors = fieldColors(),
+        shape = RoundedCornerShape(10.dp),
         singleLine = true,
         textStyle = if (ltr) {
             LocalTextStyle.current.copy(
@@ -959,6 +1107,7 @@ private fun PasswordField(
         isError = error != null,
         modifier = modifier,
         colors = fieldColors(),
+        shape = RoundedCornerShape(10.dp),
         singleLine = true,
         textStyle = if (ltr) {
             LocalTextStyle.current.copy(
@@ -1079,42 +1228,7 @@ private fun ServerDetailScreen(
             }
         }
 
-        // Compact bento tiles: real numbers only, unknown stays «—».
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            StatTile(
-                "پردازنده", server.cpuPercent,
-                PersianFormat.cores(server.cpuCores),
-                Modifier.weight(1f)
-            )
-            StatTile(
-                "رم", server.ramPercent,
-                PersianFormat.usedOfTotal(server.ramUsedKb, server.ramTotalKb),
-                Modifier.weight(1f)
-            )
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            StatTile(
-                "دیسک", server.diskPercent,
-                PersianFormat.usedOfTotal(server.diskUsedKb, server.diskTotalKb),
-                Modifier.weight(1f)
-            )
-            SurfaceCard(Modifier.weight(1f), contentPadding = 8) {
-                Text("تأخیر SSH", color = Muted, fontSize = 11.sp)
-                Text(
-                    PersianFormat.latencyNumber(server.latencyMs),
-                    color = TextPrimary, fontSize = 22.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold, fontFamily = Mono
-                )
-                Text("میلی‌ثانیه", color = Faint, fontSize = 11.sp)
-            }
-        }
-
-        SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 12) {
-            DetailRow("سیستم‌عامل", server.osName ?: "بررسی نشده", ltr = true)
-            DetailRow("کرنل", server.kernel ?: "بررسی نشده", ltr = true)
-            DetailRow("آپتایم", PersianFormat.uptime(server.uptimeSeconds))
-            DetailRow("پنل", server.panelLabel.removePrefix("پنل "), ltr = true)
-            DetailRow("SSH", if (server.status == ServerStatus.ONLINE) "متصل" else server.lastCheckedLabel)
-        }
+        GraphicalStatus(server)
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = onEdit, modifier = Modifier.weight(1f).height(48.dp)) {
@@ -1143,26 +1257,22 @@ private fun ServerDetailScreen(
             )
         }
 
-        // Only actions that actually work are shown; update / optimize /
-        // backup / install return when they are implemented, not as
-        // as coming-soon clutter.
-        Button(
-            onClick = onTerminal,
-            modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(10.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = Accent, contentColor = AccentInk
-            )
-        ) {
-            Icon(Icons.Default.Terminal, null, tint = AccentInk, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("ترمینال", color = AccentInk, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-        }
-
         HealthSection(server, vault, onUpdated)
+
+        ServicesLogsSection(server, vault)
 
         MaintenanceSection(server, vault)
 
         BackupSection(server, vault)
+
+        OutlinedButton(
+            onClick = onTerminal,
+            modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(10.dp)
+        ) {
+            Icon(Icons.Default.Terminal, null, tint = Muted, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("ترمینال پیشرفته", color = Muted, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+        }
     }
 }
 
@@ -1269,9 +1379,9 @@ private fun MaintenanceSection(server: ServerProfile, vault: CredentialVault) {
 
     SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 12) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("آپدیت و اپتیمایز", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text("کارهای گرافیکی سرور", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             Text(
-                "اول وضعیت واقعی سیستم بررسی می‌شود؛ هیچ تغییری بدون تأیید تو انجام نمی‌شود و هر کار در پس‌زمینهٔ سرور اجرا می‌شود.",
+                "آپدیت، آپگرید، ری‌استارت و بهینه‌سازی با دکمه انجام می‌شوند؛ بدون نوشتن دستور. اول وضعیت واقعی بررسی می‌شود و هیچ تغییری بدون تأیید تو انجام نمی‌شود.",
                 color = Muted, fontSize = 12.sp
             )
             OutlinedButton(
@@ -1284,7 +1394,7 @@ private fun MaintenanceSection(server: ServerProfile, vault: CredentialVault) {
                     Spacer(Modifier.width(8.dp))
                 }
                 Text(
-                    if (state == null) "بررسی وضعیت سیستم" else "بررسی دوباره",
+                    if (state == null) "بررسی وضعیت و آماده‌سازی دکمه‌ها" else "بررسی دوباره",
                     color = TextPrimary, fontWeight = FontWeight.Bold
                 )
             }
@@ -1296,52 +1406,46 @@ private fun MaintenanceSection(server: ServerProfile, vault: CredentialVault) {
                         color = Warn, fontSize = 12.sp
                     )
                 }
-                for (task in MaintenanceTask.entries) {
-                    val blocker = task.blocker(current)
-                    Column(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                            .background(Raised).border(1.dp, LineSoft, RoundedCornerShape(12.dp))
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(task.label, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                            PanelBadge(
-                                PersianFormat.mixed(task.stateLabel(current)),
-                                when {
-                                    task == MaintenanceTask.REBOOT && current.rebootRequired == true -> Warn
-                                    task == MaintenanceTask.UPDATE && (current.updatesAvailable ?: 0) > 0 -> Warn
-                                    else -> Muted
-                                }
-                            )
-                        }
-                        Text(PersianFormat.mixed(task.description), color = Muted, fontSize = 12.sp)
-                        Text(PersianFormat.mixed("خطر: ${task.risk}"), color = Warn, fontSize = 11.sp)
-                        Text(PersianFormat.mixed("برگشت: ${task.reversible}"), color = Faint, fontSize = 11.sp)
-                        if (blocker != null) {
-                            Text(PersianFormat.mixed(blocker), color = Danger, fontSize = 12.sp)
-                        } else {
-                            OutlinedButton(
-                                onClick = { confirm = task },
-                                enabled = running == null && !probing,
-                                modifier = Modifier.fillMaxWidth().height(48.dp)
+                MaintenanceTask.entries.chunked(2).forEach { rowTasks ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        rowTasks.forEach { task ->
+                            val blocker = task.blocker(current)
+                            val warn = (task == MaintenanceTask.REBOOT && current.rebootRequired == true) ||
+                                (task in listOf(MaintenanceTask.PACKAGE_REFRESH, MaintenanceTask.UPDATE) &&
+                                    (current.updatesAvailable ?: 0) > 0)
+                            Column(
+                                Modifier.weight(1f).heightIn(min = 118.dp)
+                                    .clip(RoundedCornerShape(12.dp)).background(Raised)
+                                    .border(1.dp, if (warn) Warn else LineSoft, RoundedCornerShape(12.dp))
+                                    .clickable(enabled = blocker == null && running == null && !probing) {
+                                        confirm = task
+                                    }
+                                    .padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                if (running == task) {
-                                    CircularProgressIndicator(
-                                        Modifier.size(16.dp), color = TextPrimary, strokeWidth = 2.dp
-                                    )
-                                    Spacer(Modifier.width(8.dp))
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Box(
+                                        Modifier.size(40.dp).clip(RoundedCornerShape(10.dp))
+                                            .background(if (warn) Warn else AccentSoft),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (running == task) {
+                                            CircularProgressIndicator(Modifier.size(18.dp), color = Accent, strokeWidth = 2.dp)
+                                        } else {
+                                            Icon(taskIcon(task), task.label, tint = if (warn) Bg else Accent, modifier = Modifier.size(22.dp))
+                                        }
+                                    }
+                                    PanelBadge(PersianFormat.mixed(task.stateLabel(current)), if (warn) Warn else Muted)
                                 }
+                                Text(task.label, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 2)
                                 Text(
-                                    task.actionLabel(current),
-                                    color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp
+                                    PersianFormat.mixed(blocker ?: task.actionLabel(current)),
+                                    color = if (blocker != null) Danger else Muted,
+                                    fontSize = 11.sp, maxLines = 3, overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
+                        if (rowTasks.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
             }
@@ -2291,6 +2395,387 @@ private fun StatTile(label: String, percent: Int?, detail: String?, modifier: Mo
 }
 
 @Composable
+private fun GaugeTile(label: String, percent: Int?, detail: String?, icon: ImageVector, modifier: Modifier) {
+    val color = when {
+        percent == null -> Faint
+        percent >= 90 -> Danger
+        percent >= 75 -> Warn
+        else -> Accent
+    }
+    SurfaceCard(modifier, contentPadding = 10) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Box(Modifier.size(76.dp), contentAlignment = Alignment.Center) {
+                Canvas(Modifier.fillMaxSize()) {
+                    val stroke = 8.dp.toPx()
+                    val inset = stroke / 2
+                    drawArc(
+                        color = Line, startAngle = 135f, sweepAngle = 270f, useCenter = false,
+                        topLeft = Offset(inset, inset),
+                        size = Size(size.width - stroke, size.height - stroke),
+                        style = Stroke(width = stroke, cap = StrokeCap.Round)
+                    )
+                    if (percent != null) {
+                        drawArc(
+                            color = color, startAngle = 135f,
+                            sweepAngle = 270f * percent.coerceIn(0, 100) / 100f, useCenter = false,
+                            topLeft = Offset(inset, inset),
+                            size = Size(size.width - stroke, size.height - stroke),
+                            style = Stroke(width = stroke, cap = StrokeCap.Round)
+                        )
+                    }
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(icon, label, tint = color, modifier = Modifier.size(18.dp))
+                    Text(PersianFormat.percent(percent), color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold, fontFamily = Mono)
+                }
+            }
+            Text(label, color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            Text(detail ?: "بررسی نشده", color = Faint, fontSize = 10.sp, maxLines = 2, textAlign = TextAlign.Center)
+        }
+    }
+}
+
+/** Persian graphical status: uptime hero + CPU/RAM/disk gauges, no commands. */
+@Composable
+private fun GraphicalStatus(server: ServerProfile) {
+    SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 14) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(
+                Modifier.size(52.dp).clip(RoundedCornerShape(14.dp)).background(AccentSoft),
+                contentAlignment = Alignment.Center
+            ) { Icon(Icons.Default.Schedule, "زمان روشن بودن سرور", tint = Accent, modifier = Modifier.size(28.dp)) }
+            Column(Modifier.weight(1f)) {
+                Text("سرور از این مدت روشن است", color = Muted, fontSize = 12.sp)
+                Text(
+                    PersianFormat.uptime(server.uptimeSeconds),
+                    color = TextPrimary, fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold
+                )
+                Text(
+                    PersianFormat.mixed(
+                        listOfNotNull(
+                            server.osName,
+                            server.loadAverage?.let { "بار سیستم ${PersianFormat.digits(String.format(java.util.Locale.US, "%.2f", it))}" },
+                            server.latencyMs?.let { "تأخیر ${PersianFormat.digits(it)} میلی‌ثانیه" }
+                        ).joinToString(" · ").ifBlank { "وضعیت هنوز بررسی نشده" }
+                    ),
+                    color = Faint, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        GaugeTile("پردازنده", server.cpuPercent, PersianFormat.cores(server.cpuCores), Icons.Default.Memory, Modifier.weight(1f))
+        GaugeTile("رم", server.ramPercent, PersianFormat.usedOfTotal(server.ramUsedKb, server.ramTotalKb), Icons.Default.Storage, Modifier.weight(1f))
+        GaugeTile("دیسک", server.diskPercent, PersianFormat.usedOfTotal(server.diskUsedKb, server.diskTotalKb), Icons.Default.PieChart, Modifier.weight(1f))
+    }
+    SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 12) {
+        DetailRow("سیستم‌عامل", server.osName ?: "بررسی نشده", ltr = true)
+        DetailRow("کرنل", server.kernel ?: "بررسی نشده", ltr = true)
+        DetailRow("پنل", server.panelLabel.removePrefix("پنل "), ltr = true)
+        DetailRow("اتصال", if (server.status == ServerStatus.ONLINE) "متصل" else server.lastCheckedLabel)
+    }
+}
+
+private fun taskIcon(task: MaintenanceTask): ImageVector = when (task) {
+    MaintenanceTask.PACKAGE_REFRESH -> Icons.Default.Sync
+    MaintenanceTask.UPDATE -> Icons.Default.SystemUpdate
+    MaintenanceTask.REBOOT -> Icons.Default.RestartAlt
+    MaintenanceTask.CLEANUP -> Icons.Default.CleaningServices
+    MaintenanceTask.BBR -> Icons.Default.Speed
+    MaintenanceTask.SWAP -> Icons.Default.SwapHoriz
+    MaintenanceTask.FAIL2BAN -> Icons.Default.Shield
+    MaintenanceTask.UFW -> Icons.Default.Security
+    MaintenanceTask.SSH_HARDEN -> Icons.Default.Lock
+    MaintenanceTask.UNATTENDED -> Icons.Default.AutoMode
+    MaintenanceTask.TIME_SYNC -> Icons.Default.Schedule
+    MaintenanceTask.JOURNAL -> Icons.Default.Article
+    MaintenanceTask.DOCKER_CLEANUP -> Icons.Default.DeleteSweep
+}
+
+/**
+ * Services + logs as graphical controls. Listing and logs are read-only;
+ * start/restart/stop always confirm first and SSH stop is hard-blocked
+ * in the model so the user cannot cut this app's own access.
+ */
+@Composable
+private fun ServicesLogsSection(server: ServerProfile, vault: CredentialVault) {
+    var services by remember(server.id) { mutableStateOf<List<ServiceUnit>?>(null) }
+    var loading by remember(server.id) { mutableStateOf(false) }
+    var busyUnit by remember(server.id) { mutableStateOf<String?>(null) }
+    var query by remember(server.id) { mutableStateOf("") }
+    var filter by remember(server.id) { mutableStateOf("all") }
+    var confirm by remember(server.id) { mutableStateOf<Pair<ServiceUnit, ServiceAction>?>(null) }
+    var logTitle by remember(server.id) { mutableStateOf<String?>(null) }
+    var logText by remember(server.id) { mutableStateOf("") }
+    var status by remember(server.id) { mutableStateOf<String?>(null) }
+    var failed by remember(server.id) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    BackHandler(enabled = loading || busyUnit != null) { /* consume while busy */ }
+
+    fun password(): String? = vault.get(server.id).also {
+        if (it == null) { failed = true; status = "رمز این سرور روی گوشی پیدا نشد." }
+    }
+
+    fun load() {
+        val pass = password() ?: return
+        loading = true; failed = false
+        scope.launch {
+            val result = JschSshClient().exec(server, pass, GraphicalActions.servicesCommand)
+            loading = false
+            result.fold(
+                { r ->
+                    services = GraphicalActions.parseServices(r.stdout)
+                    status = if (services.isNullOrEmpty()) {
+                        "سرویسی پیدا نشد؛ شاید این سرور systemd ندارد."
+                    } else null
+                },
+                { e -> failed = true; status = "سرویس‌ها گرفته نشد: ${PersianFormat.isolate(e.message ?: e.javaClass.simpleName)}" }
+            )
+        }
+    }
+
+    fun showLog(unit: ServiceUnit?) {
+        val pass = password() ?: return
+        busyUnit = unit?.name ?: "system"
+        failed = false
+        scope.launch {
+            val result = JschSshClient().exec(server, pass, GraphicalActions.logCommand(unit?.name))
+            busyUnit = null
+            result.fold(
+                { r ->
+                    logTitle = unit?.name ?: "لاگ کل سیستم"
+                    logText = (r.stdout.ifBlank { r.stderr }).takeLast(16_000)
+                        .ifBlank { "لاگی برای نمایش نیست." }
+                },
+                { e -> failed = true; status = "لاگ گرفته نشد: ${PersianFormat.isolate(e.message ?: e.javaClass.simpleName)}" }
+            )
+        }
+    }
+
+    fun act(unit: ServiceUnit, action: ServiceAction) {
+        val pass = password() ?: return
+        busyUnit = unit.name; failed = false
+        status = PersianFormat.loading("${action.label} ${unit.name}…")
+        scope.launch {
+            val result = JschSshClient().exec(
+                server, pass, GraphicalActions.actionCommand(unit.name, action)
+            )
+            busyUnit = null
+            result.fold(
+                { r ->
+                    if (r.exitCode == 0) {
+                        status = "${action.label} ${PersianFormat.isolate(unit.name)} انجام شد."
+                        load()
+                    } else {
+                        failed = true
+                        status = "انجام نشد (کد خروج ${PersianFormat.digits(r.exitCode)}): " +
+                            PersianFormat.isolate(r.stderr.trim().take(300).ifBlank { r.stdout.trim().take(300) })
+                    }
+                },
+                { e -> failed = true; status = "انجام نشد: ${PersianFormat.isolate(e.message ?: e.javaClass.simpleName)}" }
+            )
+        }
+    }
+
+    SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 12) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Default.Apps, null, tint = Accent, modifier = Modifier.size(22.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("سرویس‌ها و لاگ‌ها", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text("روشن، خاموش و ری‌استارت سرویس‌ها با دکمه؛ بدون دستور.", color = Muted, fontSize = 12.sp)
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = { load() }, enabled = !loading && busyUnit == null,
+                    modifier = Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = AccentInk)
+                ) {
+                    if (loading) {
+                        CircularProgressIndicator(Modifier.size(16.dp), color = AccentInk, strokeWidth = 2.dp)
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Text(if (services == null) "نمایش سرویس‌ها" else "تازه‌سازی سرویس‌ها", color = AccentInk, fontWeight = FontWeight.Bold)
+                }
+                OutlinedButton(
+                    onClick = { showLog(null) }, enabled = !loading && busyUnit == null,
+                    modifier = Modifier.weight(1f).height(48.dp)
+                ) {
+                    Icon(Icons.Default.Article, null, tint = TextPrimary, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("لاگ کل سیستم", color = TextPrimary, fontWeight = FontWeight.Bold)
+                }
+            }
+
+            services?.let { all ->
+                val failedCount = all.count { it.isFailed }
+                val runningCount = all.count { it.isRunning }
+                Text(
+                    PersianFormat.mixed("${PersianFormat.digits(all.size)} سرویس · ${PersianFormat.digits(runningCount)} در حال اجرا · ${PersianFormat.digits(failedCount)} خراب"),
+                    color = if (failedCount > 0) Warn else Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold
+                )
+                OutlinedTextField(
+                    value = query, onValueChange = { query = it },
+                    label = { Text("جستجوی سرویس") }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth(), colors = fieldColors(),
+                    shape = RoundedCornerShape(10.dp)
+                )
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf("all" to "همه", "running" to "در حال اجرا", "failed" to "خراب", "stopped" to "متوقف")
+                        .forEach { (id, label) ->
+                            FilterChip(
+                                selected = filter == id, onClick = { filter = id },
+                                label = { Text(label, fontSize = 11.sp) }, colors = chipColors()
+                            )
+                        }
+                }
+                val visible = all.filter { unit ->
+                    (query.isBlank() || unit.name.contains(query, true) ||
+                        unit.description.contains(query, true)) &&
+                        when (filter) {
+                            "running" -> unit.isRunning
+                            "failed" -> unit.isFailed
+                            "stopped" -> !unit.isRunning && !unit.isFailed
+                            else -> true
+                        }
+                }
+                if (visible.isEmpty()) {
+                    Text("سرویسی با این فیلتر نیست.", color = Faint, fontSize = 12.sp)
+                }
+                visible.take(40).forEach { unit ->
+                    val color = when {
+                        unit.isFailed -> Danger
+                        unit.isRunning -> Accent
+                        else -> Faint
+                    }
+                    Column(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Raised)
+                            .border(1.dp, LineSoft, RoundedCornerShape(12.dp)).padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Box(Modifier.size(10.dp).clip(CircleShape).background(color))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    PersianFormat.isolate(unit.name), color = TextPrimary,
+                                    fontSize = 13.sp, fontWeight = FontWeight.Bold, fontFamily = Mono,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                                )
+                                if (unit.description.isNotBlank()) {
+                                    Text(unit.description, color = Faint, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                            PanelBadge(unit.stateLabel, color)
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            val busy = busyUnit == unit.name
+                            if (!unit.isRunning) {
+                                OutlinedButton(
+                                    onClick = { confirm = unit to ServiceAction.START },
+                                    enabled = busyUnit == null, modifier = Modifier.weight(1f).height(44.dp)
+                                ) {
+                                    Icon(Icons.Default.PlayArrow, "روشن کردن", tint = Accent, modifier = Modifier.size(18.dp))
+                                    Text("روشن", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = { confirm = unit to ServiceAction.RESTART },
+                                enabled = busyUnit == null, modifier = Modifier.weight(1f).height(44.dp)
+                            ) {
+                                if (busy) CircularProgressIndicator(Modifier.size(15.dp), color = TextPrimary, strokeWidth = 2.dp)
+                                else Icon(Icons.Default.RestartAlt, "ری‌استارت", tint = TextPrimary, modifier = Modifier.size(18.dp))
+                                Text("ری‌استارت", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                            if (unit.isRunning) {
+                                OutlinedButton(
+                                    onClick = { confirm = unit to ServiceAction.STOP },
+                                    enabled = busyUnit == null &&
+                                        !GraphicalActions.isHardBlocked(unit.name, ServiceAction.STOP),
+                                    modifier = Modifier.weight(1f).height(44.dp)
+                                ) {
+                                    Icon(Icons.Default.Stop, "خاموش کردن", tint = Danger, modifier = Modifier.size(18.dp))
+                                    Text("خاموش", color = Danger, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = { showLog(unit) }, enabled = busyUnit == null,
+                                modifier = Modifier.weight(1f).height(44.dp)
+                            ) {
+                                Icon(Icons.Default.Article, "لاگ", tint = TextPrimary, modifier = Modifier.size(18.dp))
+                                Text("لاگ", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+                if (visible.size > 40) {
+                    Text(
+                        PersianFormat.mixed("۴۰ سرویس اول نشان داده شد؛ برای بقیه جستجو کن."),
+                        color = Faint, fontSize = 11.sp
+                    )
+                }
+            }
+
+            status?.let { Text(it, color = if (failed) Danger else TermText, fontSize = 12.sp) }
+            logTitle?.let { title ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        PersianFormat.mixed("لاگ: $title"), color = TextPrimary,
+                        fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                    IconButton(onClick = { logTitle = null; logText = "" }, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Default.Close, "بستن لاگ", tint = Muted)
+                    }
+                }
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    Text(
+                        logText, color = TermText, fontSize = 10.sp, fontFamily = Mono, lineHeight = 15.sp,
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp)
+                            .clip(RoundedCornerShape(12.dp)).background(TermBg)
+                            .border(1.dp, LineSoft, RoundedCornerShape(12.dp))
+                            .verticalScroll(rememberScrollState()).padding(12.dp)
+                    )
+                }
+            }
+        }
+    }
+
+    confirm?.let { (unit, action) ->
+        val warning = GraphicalActions.protectedReason(unit.name, action)
+        AlertDialog(
+            containerColor = Surface, titleContentColor = TextPrimary, textContentColor = Muted,
+            onDismissRequest = { confirm = null },
+            title = { Text("${action.label} سرویس", fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    PersianFormat.mixed(
+                        "${unit.name} ${action.label} شود؟" +
+                            (warning?.let { "\n\n⚠ $it" } ?: "") +
+                            if (action == ServiceAction.STOP) "\n\nتا وقتی دوباره روشنش نکنی، کارش متوقف می‌ماند." else ""
+                    )
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = { confirm = null; act(unit, action) },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (action == ServiceAction.STOP) Danger else Accent,
+                        contentColor = if (action == ServiceAction.STOP) Bg else AccentInk
+                    )
+                ) { Text("انجام بده", fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { confirm = null }) { Text("لغو", color = TextPrimary) }
+            }
+        )
+    }
+}
+
+@Composable
 private fun TerminalScreen(server: ServerProfile, vault: CredentialVault, onBack: () -> Unit) {
     var command by remember(server.id) { mutableStateOf("") }
     // Terminal output is LTR; Persian notices must render in their own
@@ -2347,7 +2832,7 @@ private fun TerminalScreen(server: ServerProfile, vault: CredentialVault, onBack
             ) { Icon(Icons.Default.ArrowForward, "برگشت به سرور", tint = TextPrimary) }
             Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
-                Text("ترمینال ${PersianFormat.isolate(server.name)}", color = TextPrimary, fontSize = 21.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("ترمینال پیشرفتهٔ ${PersianFormat.isolate(server.name)}", color = TextPrimary, fontSize = 21.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
                     "اجرای واقعی دستور با ${PersianFormat.isolate("SSH")}؛ با احتیاط، مخصوصاً با کاربر ${PersianFormat.isolate("root")}",
                     color = Danger, fontSize = 11.sp
@@ -2374,13 +2859,18 @@ private fun TerminalScreen(server: ServerProfile, vault: CredentialVault, onBack
             }
         }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("uptime", "df -h /", "free -h", "systemctl --failed").forEach { preset ->
+            listOf(
+                "زمان روشن بودن" to "uptime",
+                "فضای دیسک" to "df -h /",
+                "وضعیت رم" to "free -h",
+                "سرویس‌های خراب" to "systemctl --failed"
+            ).forEach { (label, preset) ->
                 FilterChip(
                     selected = false, enabled = !running,
                     onClick = { command = preset; run(preset) },
                     // Isolate: in the RTL chip the trailing "/" of
                     // "df -h /" is neutral and jumped to the left.
-                    label = { Text(PersianFormat.isolate(preset), fontSize = 11.sp, fontFamily = Mono, maxLines = 1, softWrap = false) }, colors = chipColors()
+                    label = { Text(label, fontSize = 11.sp, maxLines = 1, softWrap = false) }, colors = chipColors()
                 )
             }
         }
@@ -2396,7 +2886,8 @@ private fun TerminalScreen(server: ServerProfile, vault: CredentialVault, onBack
                         ) { Text("دستور") }
                     },
                     placeholder = { Text("uname -a") },
-                    modifier = Modifier.weight(1f), colors = fieldColors(), singleLine = true,
+                    modifier = Modifier.weight(1f), colors = fieldColors(),
+                    shape = RoundedCornerShape(10.dp), singleLine = true,
                     keyboardOptions = KeyboardOptions(
                         keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Done
                     ),
@@ -5690,6 +6181,7 @@ private fun SettingsScreen(
                     }.getOrNull() ?: "نامعلوم"
                 }
                 DetailRow("نسخه", versionName, ltr = true)
+                DetailRow("فونت", "وزیرمتن · OFL 1.1")
             }
         }
 
@@ -5884,6 +6376,7 @@ private fun LockScreen(
             ),
             keyboardActions = KeyboardActions(onDone = { tryPin() }),
             colors = fieldColors(),
+            shape = RoundedCornerShape(10.dp),
             modifier = Modifier.fillMaxWidth()
         )
         error?.let {
@@ -6218,6 +6711,7 @@ private fun PinField(label: String, value: String, onChange: (String) -> Unit) {
             imeAction = ImeAction.Next
         ),
         colors = fieldColors(),
+        shape = RoundedCornerShape(10.dp),
         modifier = Modifier.fillMaxWidth()
     )
 }
