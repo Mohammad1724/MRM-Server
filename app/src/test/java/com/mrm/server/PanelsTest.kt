@@ -8,6 +8,8 @@ import com.mrm.server.model.PasarGuardInstall
 import com.mrm.server.model.PasarGuardAction
 import com.mrm.server.model.PasarGuardInstallOptions
 import com.mrm.server.model.PasarGuardManage
+import com.mrm.server.model.ThreeXUiInstall
+import com.mrm.server.model.ThreeXUiInstallOptions
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -21,7 +23,7 @@ class PanelsTest {
             PanelCatalog.all.map { it.name }
         )
         val full = PanelCatalog.all.filter { it.availability == PanelAvailability.FULL_INSTALL }
-        assertEquals(listOf("PasarGuard"), full.map { it.name })
+        assertEquals(listOf("PasarGuard", "3x-ui"), full.map { it.name })
         val marzban = PanelCatalog.byId("marzban")!!
         assertEquals(PanelAvailability.MANAGE_ONLY, marzban.availability)
         assertEquals(null, marzban.officialCommand)
@@ -168,5 +170,79 @@ class PanelsTest {
         assertEquals(listOf("pasarguard", "pasarguard-db"), health.containers)
         val down = PasarGuardInstall.parseHealth("files=0\ncontainers=\nhttp=000\nhttp_plain=000\n")
         assertFalse(down.dashboardReachable)
+    }
+
+    @Test
+    fun threeXUiValidationAndBlockers() {
+        val ok = ThreeXUiInstallOptions(24567, "aB3xY9kLmN2p", "admin", "secret123")
+        assertTrue(ThreeXUiInstall.validate(ok, "secret123").isEmpty())
+        assertEquals("aB3xY9kLmN2p", ok.copy(webBasePath = "/aB3xY9kLmN2p/").normalizedPath)
+        val bad = ThreeXUiInstallOptions(80, "ab/c", "a b", "short")
+        val errors = ThreeXUiInstall.validate(bad, "different")
+        assertTrue(errors.containsKey("port"))
+        assertTrue(errors.containsKey("webBasePath"))
+        assertTrue(errors.containsKey("adminUsername"))
+        assertTrue(errors.containsKey("adminPassword"))
+        assertTrue(
+            ThreeXUiInstall.validate(ok, "other1234").containsKey("confirmPassword")
+        )
+        assertTrue(
+            ThreeXUiInstall.validate(ok.copy(adminPassword = "bad pass1"), "bad pass1")
+                .containsKey("adminPassword")
+        )
+
+        val panel = PanelCatalog.byId("3x-ui")!!
+        val busy = PanelPrecheckProbe.parse(
+            "os=Ubuntu 24.04\narch=x86_64\nuid=0\nsudo=0\ncurl=1\n" +
+                "mem_total_kb=8075264\ndisk_free_kb=62914560\nports=22,24567,\npanels= PasarGuard\n"
+        )
+        // Chosen port busy blocks; a free chosen port does not, and the
+        // other installed panel is only a warning.
+        assertTrue(busy.blockers(panel, 24567).any { it.contains("اشغال") })
+        assertTrue(busy.blockers(panel, 24568).isEmpty())
+        assertTrue(busy.warnings(panel).any { it.contains("PasarGuard") })
+        // No Docker warning for a native-binary panel.
+        assertFalse(busy.warnings(panel).any { it.contains("داکر") })
+
+        val installed = PanelPrecheckProbe.parse(
+            "os=Ubuntu\narch=ppc64le\nuid=1000\nsudo=0\ncurl=0\nports=22,\npanels= 3x-ui\n"
+        )
+        val blockers = installed.blockers(panel, 24567)
+        assertTrue(blockers.any { it.contains("نصب است") })
+        assertTrue(blockers.any { it.contains("sudo") })
+        assertTrue(blockers.any { it.contains("curl") })
+        assertTrue(blockers.any { it.contains("معماری") })
+    }
+
+    @Test
+    fun threeXUiScriptIsOfficialBackgroundAndPasswordSafe() {
+        val options = ThreeXUiInstallOptions(24567, "aB3xY9kLmN2p", "admin", "secret123")
+        val script = ThreeXUiInstall.installScript()
+        assertTrue(script.contains(ThreeXUiInstall.OFFICIAL_SCRIPT_URL))
+        assertTrue(script.contains("XUI_NONINTERACTIVE=1"))
+        assertTrue(script.contains("x-ui setting"))
+        assertTrue(script.contains("-webBasePath"))
+        assertTrue(script.contains(ThreeXUiInstall.STATUS_PATH))
+        assertTrue(script.contains(ThreeXUiInstall.LOG_PATH))
+        assertTrue(script.contains("trap cleanup EXIT"))
+        // Password lives only in the 0600 credentials file, never in the
+        // script, the launch command plaintext, or the log.
+        assertFalse(script.contains("secret123"))
+        val launch = ThreeXUiInstall.launchCommand(options)
+        assertTrue(launch.contains("nohup"))
+        assertTrue(launch.contains("chmod 600 ${ThreeXUiInstall.CREDENTIALS_PATH}"))
+        assertFalse(launch.contains("secret123"))
+        assertTrue(ThreeXUiInstall.credentialsFile(options).contains("secret123"))
+        assertEquals(
+            "http://server.example.com:24567/aB3xY9kLmN2p/",
+            ThreeXUiInstall.dashboardUrl(options, "server.example.com")
+        )
+        val health = ThreeXUiInstall.parseHealth("files=1\nservice=active\nhttp=200\n")
+        assertTrue(health.filesPresent)
+        assertTrue(health.serviceActive)
+        assertTrue(health.dashboardReachable)
+        val down = ThreeXUiInstall.parseHealth("files=0\nservice=inactive\nhttp=000\n")
+        assertFalse(down.dashboardReachable)
+        assertTrue(ThreeXUiInstall.healthCommand(options).contains("24567/aB3xY9kLmN2p/"))
     }
 }

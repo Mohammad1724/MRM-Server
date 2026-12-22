@@ -24,8 +24,8 @@ data class PanelInfo(
 }
 
 /**
- * Panel catalog. Only PasarGuard has a full in-app install wizard in this
- * stage; the others honestly offer a read-only precheck plus their official
+ * Panel catalog. PasarGuard and 3x-ui have full in-app install wizards;
+ * the others honestly offer a read-only precheck plus their official
  * install command preview instead of a dead install button. Marzban is
  * manage-only (unmaintained upstream; migration target is PasarGuard).
  * Commands verified against official docs/repos on 2026-12-22.
@@ -34,7 +34,7 @@ object PanelCatalog {
     val all: List<PanelInfo> = listOf(
         PanelInfo(
             "pasarguard", "PasarGuard",
-            "پنل اصلی فروش؛ نود جدا، گروه و اینباند، چند هسته. داشبورد روی پورت ۸۰۰۰ با SSL.",
+            "پنل اصلی فروش؛ نود جدا، گروه و اینباند، چند هسته. داشبورد با SSL روی پورت ۸۰۰۰ است.",
             PanelAvailability.FULL_INSTALL,
             "curl -fsSL https://github.com/PasarGuard/scripts/raw/main/pasarguard.sh -o /tmp/pg.sh && sudo bash /tmp/pg.sh install --database timescaledb",
             8000, 1, 10
@@ -42,7 +42,7 @@ object PanelCatalog {
         PanelInfo(
             "3x-ui", "3x-ui",
             "پنل سبک Xray روی همان سرور؛ برای یک سرور تکی ساده است.",
-            PanelAvailability.PREVIEW_ONLY,
+            PanelAvailability.FULL_INSTALL,
             "bash <(curl -Ls https://raw.githubusercontent.com/MHSanaei/3x-ui/master/install.sh)",
             null, 1, 5
         ),
@@ -55,7 +55,7 @@ object PanelCatalog {
         ),
         PanelInfo(
             "rebecca", "Rebecca",
-            "پنل هم‌خانوادهٔ PasarGuard با نصب باینری و سرویس systemd؛ داشبورد روی ۸۰۰۰ با SSL.",
+            "پنل هم‌خانوادهٔ PasarGuard با نصب باینری و سرویس systemd؛ داشبورد با SSL روی پورت ۸۰۰۰ است.",
             PanelAvailability.PREVIEW_ONLY,
             "curl -sL https://raw.githubusercontent.com/rebeccapanel/Rebecca/master/scripts/rebecca/rebecca-binary.sh | sudo bash -s -- install --database sqlite",
             8000, 1, 10
@@ -107,10 +107,12 @@ data class PanelPrecheck(
     val canElevate: Boolean get() = isRoot == true || passwordlessSudo == true
 
     /**
-     * Hard blockers for an in-app PasarGuard install. Warnings are separate
-     * so the UI can show both honestly instead of one vague failure.
+     * Hard blockers for an in-app install. [chosenPort] overrides the
+     * catalog port for panels whose port is picked in the wizard (3x-ui).
+     * Warnings are separate so the UI can show both honestly instead of
+     * one vague failure.
      */
-    fun blockers(panel: PanelInfo): List<String> {
+    fun blockers(panel: PanelInfo, chosenPort: Int? = null): List<String> {
         val out = mutableListOf<String>()
         if (existingPanels.any { it.equals(panel.name, ignoreCase = true) }) {
             out += "${panel.name} همین حالا روی این سرور نصب است؛ نصب دوباره انجام نمی‌شود."
@@ -119,9 +121,18 @@ data class PanelPrecheck(
             out += "کاربر SSH نه root است و نه sudo بدون رمز دارد؛ نصب ممکن نیست."
         }
         if (curlAvailable == false) out += "curl روی سرور نیست و نصب‌کننده به آن نیاز دارد."
-        panel.panelPort?.let { port ->
+        (chosenPort ?: panel.panelPort)?.let { port ->
             if (port in listeningPorts && existingPanels.none { it.equals(panel.name, true) }) {
-                out += "پورت پنل (${PersianFormat.isolate(port.toString())}) همین حالا اشغال است."
+                out += "پورت پنل (${PersianFormat.isolate(port.toString())}) همین حالا اشغال است؛ پورت دیگری انتخاب کن."
+            }
+        }
+        if (panel.id == "3x-ui") {
+            val supportedArch = setOf("x86_64", "amd64", "aarch64", "arm64", "armv7l", "armv6l", "i386", "i686", "s390x")
+            if (arch != null && arch.lowercase() !in supportedArch) {
+                out += "معماری سرور (${PersianFormat.isolate(arch)}) برای 3x-ui پشتیبانی نمی‌شود."
+            }
+            if (osName == null) {
+                out += "سیستم‌عامل سرور خوانده نشد؛ نصب‌کنندهٔ رسمی 3x-ui به لینوکس شناخته‌شده نیاز دارد."
             }
         }
         diskFreeKb?.let { free ->
@@ -143,7 +154,9 @@ data class PanelPrecheck(
                 out += "رم سرور کمتر از حداقل پیشنهادی ${PersianFormat.isolate(panel.minRamGb.toString())} گیگ است؛ نصب کند یا ناپایدار می‌شود."
             }
         }
-        if (dockerVersion == null) {
+        // Only Docker-based panels care; 3x-ui/S-UI are native binaries
+        // and warning about Docker there was simply wrong on the phone.
+        if (dockerVersion == null && panel.id in setOf("pasarguard", "rebecca", "hiddify", "remnawave")) {
             out += "داکر نصب نیست؛ نصب‌کنندهٔ رسمی خودش آن را نصب می‌کند و نصب طولانی‌تر می‌شود."
         }
         return out
@@ -347,6 +360,173 @@ object PasarGuardInstall {
         return if (domain.isNotEmpty()) "https://$domain:8000/dashboard/"
         else "http://127.0.0.1:8000/dashboard/ (با تونل SSH: ssh -L 8000:localhost:8000 root@$serverHost)"
     }
+}
+
+
+data class ThreeXUiInstallOptions(
+    val port: Int = 2053,
+    val webBasePath: String = "",
+    val adminUsername: String = "",
+    val adminPassword: String = ""
+) {
+    /** Path without slashes, as stored by x-ui setting -webBasePath. */
+    val normalizedPath: String get() = webBasePath.trim().trim('/')
+}
+
+/**
+ * Full 3x-ui install, same shape as PasarGuard: read-only precheck,
+ * form, confirmation, detached background install with polled log,
+ * health check, encrypted credential handover.
+ *
+ * Official path (docs.sanaei.dev installation + env-vars, verified
+ * 2026-12-22): the official installer runs unattended with
+ * XUI_NONINTERACTIVE=1 and generates random credentials into
+ * /etc/x-ui/install-result.env. We then apply the user's chosen
+ * port/path/username/password with the panel's own CLI
+ * (`x-ui setting -username … -password … -port … -webBasePath …`)
+ * and restart the service, so the handover matches the form exactly.
+ *
+ * The admin password never appears in the install script or the log:
+ * it travels in a separate root-only (0600) credentials file that the
+ * script reads, unsets and deletes (trap) even on failure. The launch
+ * command only carries it base64-encoded over the SSH channel.
+ */
+object ThreeXUiInstall {
+    const val LOG_PATH = "/root/.mrm/3x-ui-install.log"
+    const val STATUS_PATH = "/root/.mrm/3x-ui-install.status"
+    const val SCRIPT_PATH = "/root/.mrm/3x-ui-install.sh"
+    const val CREDENTIALS_PATH = "/root/.mrm/3x-ui-credentials.env"
+    const val OFFICIAL_SCRIPT_URL =
+        "https://raw.githubusercontent.com/MHSanaei/3x-ui/master/install.sh"
+
+    fun validate(options: ThreeXUiInstallOptions, confirmPassword: String): Map<String, String> {
+        val errors = linkedMapOf<String, String>()
+        when {
+            options.port !in 1024..65535 ->
+                errors["port"] = "پورت پنل عددی بین ۱۰۲۴ تا ۶۵۵۳۵ باشد؛ پورت تصادفی امن‌تر است."
+        }
+        val path = options.normalizedPath
+        when {
+            path.length < 4 ->
+                errors["webBasePath"] = "مسیر مخفی پنل حداقل ۴ حرف باشد؛ تصادفی و طولانی امن‌تر است."
+            path.any { !(it.isLetterOrDigit() || it == '-' || it == '_') } ->
+                errors["webBasePath"] = "مسیر مخفی فقط حرف انگلیسی، عدد، خط تیره و زیرخط باشد؛ بدون اسلش."
+        }
+        val user = options.adminUsername.trim()
+        when {
+            user.isBlank() -> errors["adminUsername"] = "نام کاربری مدیر پنل را وارد کن."
+            user.any { !(it.isLetterOrDigit() || it == '.' || it == '-' || it == '_') } ->
+                errors["adminUsername"] = "نام کاربری مدیر فقط حرف انگلیسی، عدد، نقطه، خط تیره و زیرخط باشد."
+        }
+        when {
+            options.adminPassword.length < 8 ->
+                errors["adminPassword"] = "رمز مدیر پنل حداقل ۸ حرف باشد."
+            options.adminPassword.any { it == '\'' || it == '"' || it == '\\' || it == '$' || it == '`' || it.isWhitespace() } ->
+                errors["adminPassword"] = "رمز مدیر نباید فاصله یا نویسه‌های ' \" \\ $ ` داشته باشد."
+            options.adminPassword != confirmPassword ->
+                errors["confirmPassword"] = "تکرار رمز با رمز مدیر یکی نیست."
+        }
+        return errors
+    }
+
+    /** Root-only credentials file content; deleted by the script's trap. */
+    fun credentialsFile(options: ThreeXUiInstallOptions): String = """
+        MRM_XUI_USERNAME='${options.adminUsername.trim()}'
+        MRM_XUI_PASSWORD='${options.adminPassword}'
+        MRM_XUI_PORT='${options.port}'
+        MRM_XUI_PATH='${options.normalizedPath}'
+    """.trimIndent() + "\n"
+
+    fun installScript(): String = """
+        #!/bin/bash
+        mkdir -p /root/.mrm
+        echo running > $STATUS_PATH
+        cleanup() { rm -f $CREDENTIALS_PATH /tmp/3x-ui-install.sh; }
+        trap cleanup EXIT
+        {
+          echo "[mrm] downloading official 3x-ui installer"
+          curl -fsSL $OFFICIAL_SCRIPT_URL -o /tmp/3x-ui-install.sh || exit 10
+          echo "[mrm] running installer unattended (XUI_NONINTERACTIVE=1)"
+          XUI_NONINTERACTIVE=1 sudo -E bash /tmp/3x-ui-install.sh
+          code=${'$'}?
+          echo "[mrm] installer exit code: ${'$'}code"
+          if [ "${'$'}code" -ne 0 ]; then echo "failed:${'$'}code" > $STATUS_PATH; exit ${'$'}code; fi
+          if [ ! -x /usr/local/x-ui/x-ui ]; then
+            echo "[mrm] x-ui binary missing after install"
+            echo "failed:11" > $STATUS_PATH
+            exit 11
+          fi
+          # Apply the chosen port/path/credentials with the panel CLI.
+          # Sourced from the 0600 file, never echoed to the log.
+          set -a
+          . $CREDENTIALS_PATH
+          set +a
+          echo "[mrm] applying chosen panel port, path and admin credentials"
+          sudo /usr/local/x-ui/x-ui setting -username "${'$'}MRM_XUI_USERNAME" -password "${'$'}MRM_XUI_PASSWORD" -port "${'$'}MRM_XUI_PORT" -webBasePath "${'$'}MRM_XUI_PATH" >/dev/null 2>&1
+          code=${'$'}?
+          unset MRM_XUI_USERNAME MRM_XUI_PASSWORD MRM_XUI_PORT MRM_XUI_PATH
+          if [ "${'$'}code" -ne 0 ]; then
+            echo "[mrm] applying settings failed"
+            echo "failed:12" > $STATUS_PATH
+            exit 12
+          fi
+          sudo systemctl restart x-ui 2>/dev/null || sudo service x-ui restart 2>/dev/null || true
+          sleep 2
+          echo "[mrm] install finished"
+          echo done > $STATUS_PATH
+          exit 0
+        } >> $LOG_PATH 2>&1
+    """.trimIndent()
+
+    /** Uploads script + 0600 credentials (base64) and launches detached. */
+    fun launchCommand(options: ThreeXUiInstallOptions): String {
+        val script = Base64.getEncoder()
+            .encodeToString(installScript().toByteArray(Charsets.UTF_8))
+        val credentials = Base64.getEncoder()
+            .encodeToString(credentialsFile(options).toByteArray(Charsets.UTF_8))
+        return "mkdir -p /root/.mrm" +
+            " && printf '%s' '$script' | base64 -d > $SCRIPT_PATH" +
+            " && printf '%s' '$credentials' | base64 -d > $CREDENTIALS_PATH" +
+            " && chmod 700 $SCRIPT_PATH && chmod 600 $CREDENTIALS_PATH" +
+            " && : > $LOG_PATH" +
+            " && nohup bash $SCRIPT_PATH >/dev/null 2>&1 & echo launched"
+    }
+
+    val pollCommand: String =
+        "cat $STATUS_PATH 2>/dev/null; echo ---LOG---; tail -n 60 $LOG_PATH 2>/dev/null"
+
+    fun parseProgress(output: String): PasarGuardInstall.InstallProgress =
+        PasarGuardInstall.parseProgress(output)
+
+    /** Read-only health check: binary, service state, dashboard HTTP. */
+    fun healthCommand(options: ThreeXUiInstallOptions): String = """
+        if [ -x /usr/local/x-ui/x-ui ]; then echo 'files=1'; else echo 'files=0'; fi
+        printf 'service=%s\n' "${'$'}(systemctl is-active x-ui 2>/dev/null)"
+        printf 'http=%s\n' "${'$'}(curl -s -o /dev/null -w '%{http_code}' --max-time 8 http://127.0.0.1:${options.port}/${options.normalizedPath}/ 2>/dev/null)"
+    """.trimIndent()
+
+    data class Health(
+        val filesPresent: Boolean,
+        val serviceActive: Boolean,
+        val dashboardReachable: Boolean
+    )
+
+    fun parseHealth(output: String): Health {
+        val values = linkedMapOf<String, String>()
+        output.lineSequence().forEach { line ->
+            val sep = line.indexOf('=')
+            if (sep > 0) values[line.substring(0, sep).trim()] = line.substring(sep + 1).trim()
+        }
+        val http = values["http"].orEmpty()
+        return Health(
+            filesPresent = values["files"] == "1",
+            serviceActive = values["service"] == "active",
+            dashboardReachable = http.isNotBlank() && http != "000"
+        )
+    }
+
+    fun dashboardUrl(options: ThreeXUiInstallOptions, serverHost: String): String =
+        "http://$serverHost:${options.port}/${options.normalizedPath}/"
 }
 
 /**

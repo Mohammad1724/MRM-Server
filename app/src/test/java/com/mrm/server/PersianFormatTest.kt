@@ -90,4 +90,25 @@ class PersianFormatTest {
         assertEquals(null, PersianFormat.cores(null))
         assertEquals("آخرین بررسی ${lri}۰۸:۰۰$pdi", PersianFormat.checkedAt(8, 0))
     }
+
+    @Test fun loadingLineIsRtlAnchoredWithIsolatedEllipsis() {
+        // Phone defect: «در حال گرفتن لاگ…» read scrambled with a stray dot.
+        assertEquals(
+            "$rlm" + "در حال گرفتن لاگ" + "${lri}…$pdi",
+            PersianFormat.loading("در حال گرفتن لاگ…")
+        )
+        assertEquals(
+            "$rlm" + "در حال پیش‌بررسی" + "${lri}…$pdi",
+            PersianFormat.loading("در حال پیش‌بررسی…")
+        )
+    }
+
+    @Test fun sslSentenceDoesNotEndWithLatinToken() {
+        // Phone defect: «…پورت ۸۰۰۰ با SSL.» dropped SSL. to its own
+        // left-aligned line. The catalog wording now ends in Persian.
+        assertEquals(
+            "داشبورد با ${lri}SSL$pdi روی پورت ${lri}۸۰۰۰$pdi است.",
+            PersianFormat.mixed("داشبورد با SSL روی پورت ۸۰۰۰ است.")
+        )
+    }
 }

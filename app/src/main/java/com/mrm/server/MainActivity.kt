@@ -37,6 +37,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -597,7 +598,7 @@ private fun AddServerScreen(
                     Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp
                 )
                 Spacer(Modifier.width(10.dp))
-                Text("در حال اتصال و گرفتن آمار…", color = Color.White, fontWeight = FontWeight.Bold)
+                Text(PersianFormat.loading("در حال اتصال و گرفتن آمار…"), color = Color.White, fontWeight = FontWeight.Bold)
             } else {
                 Text(
                     if (connectionError == null) "اتصال و شناسایی خودکار" else "تلاش دوباره",
@@ -892,13 +893,15 @@ private fun DetailRow(label: String, value: String, ltr: Boolean = false) {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Text(
                     value, color = Color.White, fontSize = 13.sp,
-                    softWrap = true, modifier = Modifier.weight(1f)
+                    softWrap = true, textAlign = TextAlign.Start,
+                    modifier = Modifier.weight(1f)
                 )
             }
         } else {
             Text(
                 value, color = Color.White, fontSize = 13.sp,
-                softWrap = true, modifier = Modifier.weight(1f)
+                softWrap = true, textAlign = TextAlign.End,
+                modifier = Modifier.weight(1f)
             )
         }
     }
@@ -944,7 +947,7 @@ private fun TerminalScreen(server: ServerProfile, vault: CredentialVault, onBack
         }
         running = true
         output = "$ $cmd"
-        notice = "در حال اجرا…"
+        notice = PersianFormat.loading("در حال اجرا…")
         scope.launch {
             val result = JschSshClient().exec(server, password, cmd)
             running = false
@@ -1057,7 +1060,7 @@ private fun PanelsScreen(
     var openPanelId by remember(server?.id) {
         mutableStateOf(PanelCatalog.byDetectedName(server?.panel)?.id)
     }
-    var wizard by remember(server?.id) { mutableStateOf(false) }
+    var wizardPanelId by remember(server?.id) { mutableStateOf<String?>(null) }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -1090,7 +1093,7 @@ private fun PanelsScreen(
                             serverId = candidate.id
                             onSelectServer(candidate)
                             openPanelId = null
-                            wizard = false
+                            wizardPanelId = null
                         },
                         label = { Text(PersianFormat.isolate(candidate.name), fontSize = 12.sp) }
                     )
@@ -1112,14 +1115,25 @@ private fun PanelsScreen(
             }
         }
 
-        if (wizard) {
-            PasarGuardWizard(
-                server = server,
-                vault = vault,
-                onClose = { wizard = false },
-                onInstalled = { updated -> onServerUpdated(updated) }
-            )
-            return@Column
+        when (wizardPanelId) {
+            "pasarguard" -> {
+                PasarGuardWizard(
+                    server = server,
+                    vault = vault,
+                    onClose = { wizardPanelId = null },
+                    onInstalled = { updated -> onServerUpdated(updated) }
+                )
+                return@Column
+            }
+            "3x-ui" -> {
+                ThreeXUiWizard(
+                    server = server,
+                    vault = vault,
+                    onClose = { wizardPanelId = null },
+                    onInstalled = { updated -> onServerUpdated(updated) }
+                )
+                return@Column
+            }
         }
 
         PanelCatalog.all.forEach { panel ->
@@ -1171,7 +1185,7 @@ private fun PanelsScreen(
                         server = server,
                         vault = vault,
                         detected = detected,
-                        onStartWizard = { wizard = true }
+                        onStartWizard = { wizardPanelId = panel.id }
                     )
                 }
             }
@@ -1221,6 +1235,13 @@ private fun PanelDetail(
         PasarGuardManageActions(server = server, vault = vault)
         return
     }
+    if (panel.id == "3x-ui" && detected) {
+        Text(
+            PersianFormat.mixed("3x-ui روی این سرور نصب است؛ نصب دوباره انجام نمی‌شود."),
+            color = Color(0xFF34D399), fontSize = 12.sp
+        )
+        return
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (panel.availability == PanelAvailability.MANAGE_ONLY) {
@@ -1240,7 +1261,7 @@ private fun PanelDetail(
             if (checking) {
                 CircularProgressIndicator(Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
                 Spacer(Modifier.width(8.dp))
-                Text("در حال پیش‌بررسی…", color = Color.White, fontWeight = FontWeight.Bold)
+                Text(PersianFormat.loading("در حال پیش‌بررسی…"), color = Color.White, fontWeight = FontWeight.Bold)
             } else {
                 Text("پیش‌بررسی سرور", color = Color.White, fontWeight = FontWeight.Bold)
             }
@@ -1302,7 +1323,7 @@ private fun PanelDetail(
                     modifier = Modifier.fillMaxWidth().height(50.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Violet, contentColor = Color.White)
                 ) {
-                    Text("شروع نصب PasarGuard", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Text(PersianFormat.mixed("شروع نصب ${panel.name}"), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                 }
             }
         } else if (panel.availability == PanelAvailability.PREVIEW_ONLY) {
@@ -1340,7 +1361,7 @@ private fun PasarGuardManageActions(server: ServerProfile, vault: CredentialVaul
         val password = sshPassword() ?: return
         running = PasarGuardAction.LOGS
         failed = false
-        status = "در حال گرفتن لاگ…"
+        status = PersianFormat.loading("در حال گرفتن لاگ…")
         log = ""
         scope.launch {
             val result = JschSshClient().exec(server, password, PasarGuardAction.LOGS.command)
@@ -1403,7 +1424,7 @@ private fun PasarGuardManageActions(server: ServerProfile, vault: CredentialVaul
                         status = "${action.label} ناموفق بود (کد خروج ${PersianFormat.isolate(PersianFormat.digits(progress.exitCode ?: -1))})؛ لاگ پایین را ببین."
                         return@launch
                     }
-                    else -> status = "${action.label} در حال انجام است…"
+                    else -> status = PersianFormat.loading("${action.label} در حال انجام است…")
                 }
             }
             running = null
@@ -1651,7 +1672,7 @@ private fun PasarGuardWizard(
                         WizardStep.PRECHECK -> "گام ۱ از ۳: پیش‌بررسی سرور"
                         WizardStep.FORM -> "گام ۲ از ۳: دامنه و مدیر پنل"
                         WizardStep.CONFIRM -> "گام ۳ از ۳: تأیید نهایی"
-                        WizardStep.INSTALLING -> "در حال نصب روی سرور…"
+                        WizardStep.INSTALLING -> PersianFormat.loading("در حال نصب روی سرور…")
                         WizardStep.RESULT -> "نتیجهٔ نصب"
                     },
                     color = Color(0xFFC4B5FD), fontSize = 12.sp
@@ -1670,7 +1691,7 @@ private fun PasarGuardWizard(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
                         Spacer(Modifier.width(10.dp))
-                        Text("در حال پیش‌بررسی…", color = Color.White, fontSize = 13.sp)
+                        Text(PersianFormat.loading("در حال پیش‌بررسی…"), color = Color.White, fontSize = 13.sp)
                     }
                 }
                 precheck?.let { result ->
@@ -1831,6 +1852,343 @@ private fun PasarGuardWizard(
                         }
                         Text(
                             "لاگ کامل روی سرور در ${PersianFormat.isolate(PasarGuardInstall.LOG_PATH)} است.",
+                            color = Color(0xFFA5B4FC), fontSize = 12.sp
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Button(
+                        onClick = onClose,
+                        modifier = Modifier.fillMaxWidth().height(50.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Violet, contentColor = Color.White)
+                    ) { Text("بستن", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThreeXUiWizard(
+    server: ServerProfile,
+    vault: CredentialVault,
+    onClose: () -> Unit,
+    onInstalled: (ServerProfile) -> Unit
+) {
+    val panel = PanelCatalog.byId("3x-ui")!!
+    var step by remember(server.id) { mutableStateOf(WizardStep.PRECHECK) }
+    var precheck by remember(server.id) { mutableStateOf<PanelPrecheck?>(null) }
+    var checking by remember(server.id) { mutableStateOf(false) }
+    // Random port + secret path by default: a predictable panel address
+    // is found by scanners within a day.
+    var portText by remember(server.id) { mutableStateOf((10000..60000).random().toString()) }
+    var webBasePath by remember(server.id) {
+        mutableStateOf((1..14).map { "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".random() }.joinToString(""))
+    }
+    var adminUsername by remember(server.id) { mutableStateOf("") }
+    var adminPassword by remember(server.id) { mutableStateOf("") }
+    var confirmPassword by remember(server.id) { mutableStateOf("") }
+    var submitted by remember(server.id) { mutableStateOf(false) }
+    var error by remember(server.id) { mutableStateOf<String?>(null) }
+    var progress by remember(server.id) {
+        mutableStateOf(PasarGuardInstall.InstallProgress(PasarGuardInstall.InstallState.NOT_STARTED, null, ""))
+    }
+    var health by remember(server.id) { mutableStateOf<ThreeXUiInstall.Health?>(null) }
+    val scope = rememberCoroutineScope()
+    val options = ThreeXUiInstallOptions(
+        port = portText.trim().toIntOrNull() ?: -1,
+        webBasePath = webBasePath,
+        adminUsername = adminUsername.trim(),
+        adminPassword = adminPassword
+    )
+    val errors = ThreeXUiInstall.validate(options, confirmPassword).toMutableMap()
+    if (portText.trim().toIntOrNull() == null) {
+        errors["port"] = "پورت پنل فقط عدد باشد؛ بین ۱۰۲۴ تا ۶۵۵۳۵."
+    }
+    // The chosen port must be free on the server, checked against the
+    // precheck snapshot again at form/confirm time.
+    val portBlocker = precheck?.blockers(panel, options.port)
+        ?.firstOrNull { it.contains("اشغال") }
+    fun fieldError(key: String) = if (submitted) errors[key] else null
+
+    fun sshPassword(): String? = vault.get(server.id).also {
+        if (it == null) error = "رمز این سرور روی گوشی پیدا نشد؛ سرور را ویرایش و رمز را دوباره وارد کن."
+    }
+
+    fun runPrecheck() {
+        if (checking) return
+        val password = sshPassword() ?: return
+        checking = true
+        error = null
+        scope.launch {
+            val result = JschSshClient().exec(server, password, PanelPrecheckProbe.command)
+            checking = false
+            result.fold(
+                { precheck = PanelPrecheckProbe.parse(it.stdout) },
+                { error = "پیش‌بررسی انجام نشد؛ سرور پاسخ نداد یا ورود رد شد. جزئیات فنی: " +
+                    (it.message ?: it.javaClass.simpleName) }
+            )
+        }
+    }
+
+    LaunchedEffect(server.id) { runPrecheck() }
+    BackHandler(enabled = step != WizardStep.INSTALLING) {
+        when (step) {
+            WizardStep.PRECHECK -> onClose()
+            WizardStep.FORM -> step = WizardStep.PRECHECK
+            WizardStep.CONFIRM -> step = WizardStep.FORM
+            WizardStep.RESULT -> onClose()
+            WizardStep.INSTALLING -> Unit
+        }
+    }
+
+    fun finishChecks(password: String) {
+        scope.launch {
+            JschSshClient().exec(server, password, ThreeXUiInstall.healthCommand(options))
+                .onSuccess { health = ThreeXUiInstall.parseHealth(it.stdout) }
+            onInstalled(server.copy(panel = "3x-ui", panelChecked = true))
+            step = WizardStep.RESULT
+        }
+    }
+
+    fun startInstall() {
+        val password = sshPassword() ?: return
+        error = null
+        // Encrypted handover: chosen credentials live in the phone vault
+        // (AES-GCM); on the server they only exist in a 0600 file that
+        // the install script deletes via trap.
+        vault.put(
+            "panel_admin_3x-ui_${server.id}",
+            "${options.adminUsername}\n${options.adminPassword}\n${options.port}\n${options.normalizedPath}"
+        )
+        step = WizardStep.INSTALLING
+        progress = PasarGuardInstall.InstallProgress(PasarGuardInstall.InstallState.RUNNING, null, "")
+        scope.launch {
+            val launched = JschSshClient().exec(server, password, ThreeXUiInstall.launchCommand(options))
+            if (launched.isFailure) {
+                error = "نصب شروع نشد؛ سرور پاسخ نداد. جزئیات فنی: " +
+                    (launched.exceptionOrNull()?.message ?: "")
+                step = WizardStep.CONFIRM
+                return@launch
+            }
+            // Poll the background install; closing the app does not kill it.
+            while (true) {
+                delay(5_000)
+                val poll = JschSshClient().exec(server, password, ThreeXUiInstall.pollCommand)
+                val parsed = poll.getOrNull()?.let { ThreeXUiInstall.parseProgress(it.stdout) }
+                if (parsed != null) progress = parsed
+                when (parsed?.state) {
+                    PasarGuardInstall.InstallState.DONE -> { finishChecks(password); break }
+                    PasarGuardInstall.InstallState.FAILED -> { step = WizardStep.RESULT; break }
+                    else -> Unit
+                }
+            }
+        }
+    }
+
+    GlassCard(Modifier.fillMaxWidth(), contentPadding = 14) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(
+                onClick = {
+                    when (step) {
+                        WizardStep.PRECHECK, WizardStep.RESULT -> onClose()
+                        WizardStep.FORM -> step = WizardStep.PRECHECK
+                        WizardStep.CONFIRM -> step = WizardStep.FORM
+                        WizardStep.INSTALLING -> Unit
+                    }
+                },
+                enabled = step != WizardStep.INSTALLING,
+                modifier = Modifier.size(40.dp).clip(CircleShape).background(Glass)
+                    .border(1.dp, GlassBorder, CircleShape)
+            ) { Icon(Icons.Default.ArrowForward, "برگشت", tint = Color.White) }
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    PersianFormat.mixed("نصب 3x-ui"),
+                    color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold
+                )
+                Text(
+                    when (step) {
+                        WizardStep.PRECHECK -> "گام ۱ از ۳: پیش‌بررسی سرور"
+                        WizardStep.FORM -> "گام ۲ از ۳: پورت، مسیر مخفی و مدیر پنل"
+                        WizardStep.CONFIRM -> "گام ۳ از ۳: تأیید نهایی"
+                        WizardStep.INSTALLING -> PersianFormat.loading("در حال نصب روی سرور…")
+                        WizardStep.RESULT -> "نتیجهٔ نصب"
+                    },
+                    color = Color(0xFFC4B5FD), fontSize = 12.sp
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        error?.let {
+            Text(it, color = Color(0xFFFCA5A5), fontSize = 12.sp)
+            Spacer(Modifier.height(8.dp))
+        }
+
+        when (step) {
+            WizardStep.PRECHECK -> {
+                if (checking) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            PersianFormat.loading("در حال پیش‌بررسی…"),
+                            color = Color.White, fontSize = 13.sp
+                        )
+                    }
+                }
+                precheck?.let { result ->
+                    PrecheckResult(panel, result)
+                    Spacer(Modifier.height(10.dp))
+                    Button(
+                        onClick = { step = WizardStep.FORM },
+                        enabled = result.blockers(panel).isEmpty(),
+                        modifier = Modifier.fillMaxWidth().height(50.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Violet, contentColor = Color.White,
+                            disabledContainerColor = Violet.copy(alpha = .45f),
+                            disabledContentColor = Color.White
+                        )
+                    ) { Text("ادامه", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp) }
+                }
+                if (!checking && precheck == null) {
+                    OutlinedButton(
+                        onClick = { runPrecheck() },
+                        modifier = Modifier.fillMaxWidth().height(46.dp)
+                    ) { Text("تلاش دوباره", color = Color.White, fontWeight = FontWeight.Bold) }
+                }
+            }
+            WizardStep.FORM -> {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Field(
+                        label = "پورت پنل", value = portText,
+                        placeholder = "مثلاً 2053",
+                        supporting = "پورت تصادفی امن‌تر است؛ اگر اشغال باشد جلوتر نمی‌رویم.",
+                        error = fieldError("port") ?: if (submitted) portBlocker else null,
+                        keyboardType = KeyboardType.Number, imeAction = ImeAction.Next
+                    ) { portText = it.filter(Char::isDigit).take(5) }
+                    Field(
+                        label = "مسیر مخفی پنل", value = webBasePath,
+                        placeholder = "مثلاً aB3xY9kLmN2p",
+                        supporting = "نشانی پنل همین مسیر را دارد؛ طولانی و تصادفی نگهش دار.",
+                        error = fieldError("webBasePath"),
+                        keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next
+                    ) { webBasePath = it }
+                    Field(
+                        label = "نام کاربری مدیر پنل", value = adminUsername,
+                        placeholder = "مثلاً admin", error = fieldError("adminUsername"),
+                        keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next
+                    ) { adminUsername = it }
+                    PasswordField(
+                        label = "رمز مدیر پنل", value = adminPassword,
+                        supporting = "رمزگذاری‌شده روی همین گوشی ذخیره می‌شود و روی سرور فقط در فایل موقت ۶۰۰ می‌ماند که بعد از نصب پاک می‌شود.",
+                        error = fieldError("adminPassword"), imeAction = ImeAction.Next
+                    ) { adminPassword = it }
+                    PasswordField(
+                        label = "تکرار رمز مدیر پنل", value = confirmPassword,
+                        error = fieldError("confirmPassword"), imeAction = ImeAction.Done
+                    ) { confirmPassword = it }
+                    Button(
+                        onClick = {
+                            submitted = true
+                            if (errors.isEmpty() && portBlocker == null) step = WizardStep.CONFIRM
+                        },
+                        modifier = Modifier.fillMaxWidth().height(50.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Violet, contentColor = Color.White)
+                    ) { Text("ادامه", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp) }
+                }
+            }
+            WizardStep.CONFIRM -> {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    DetailRow("سرور", server.name, ltr = true)
+                    DetailRow("نشانی", server.host, ltr = true)
+                    DetailRow("پورت پنل", PersianFormat.isolate(options.port.toString()))
+                    DetailRow("مسیر مخفی", "/${options.normalizedPath}/", ltr = true)
+                    DetailRow("مدیر پنل", options.adminUsername, ltr = true)
+                    DetailRow("رمز مدیر", "••••••••")
+                    DetailRow(
+                        "نشانی پنل",
+                        ThreeXUiInstall.dashboardUrl(options, server.host), ltr = true
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        PersianFormat.mixed("نصب‌کنندهٔ رسمی 3x-ui روی سرور اجرا می‌شود و سرویس x-ui را نصب می‌کند. نصب در پس‌زمینهٔ سرور ادامه پیدا می‌کند؛ بستن اپ آن را قطع نمی‌کند. چند دقیقه طول می‌کشد."),
+                        color = Color(0xFFFBBF24), fontSize = 12.sp
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Button(
+                        onClick = { startInstall() },
+                        modifier = Modifier.fillMaxWidth().height(52.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Violet, contentColor = Color.White)
+                    ) { Text("شروع نصب", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp) }
+                }
+            }
+            WizardStep.INSTALLING -> {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            "نصب در پس‌زمینهٔ سرور در حال انجام است؛ هر چند ثانیه وضعیت را می‌گیریم.",
+                            color = Color.White, fontSize = 13.sp
+                        )
+                    }
+                    if (progress.logTail.isNotBlank()) {
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            Text(
+                                progress.logTail.takeLast(3_000),
+                                color = Color(0xFFA7F3D0), fontSize = 11.sp,
+                                modifier = Modifier.fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color.Black.copy(alpha = .35f))
+                                    .padding(10.dp)
+                            )
+                        }
+                    }
+                }
+            }
+            WizardStep.RESULT -> {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (progress.state == PasarGuardInstall.InstallState.DONE) {
+                        Text("✓ نصب تمام شد", color = Color(0xFF34D399), fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        health?.let { h ->
+                            DetailRow("فایل‌های پنل", if (h.filesPresent) "هست" else "پیدا نشد")
+                            DetailRow(
+                                "سرویس پنل",
+                                if (h.serviceActive) "فعال است" else "فعال نیست"
+                            )
+                            DetailRow("داشبورد", if (h.dashboardReachable) "پاسخ می‌دهد" else "هنوز پاسخ نمی‌دهد")
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Text("اطلاعات ورود مدیر", color = Color(0xFFC4B5FD), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        DetailRow(
+                            "نشانی پنل",
+                            ThreeXUiInstall.dashboardUrl(options, server.host), ltr = true
+                        )
+                        DetailRow("نام کاربری", options.adminUsername, ltr = true)
+                        DetailRow("رمز", options.adminPassword, ltr = true)
+                        Text(
+                            "نام کاربری، رمز، پورت و مسیر مخفی رمزگذاری‌شده روی گوشی ذخیره شد. پنل فعلاً روی HTTP است؛ برای امنیت، داخل پنل گواهی SSL بگیر و ورود دومرحله‌ای را روشن کن.",
+                            color = Color(0xFFFBBF24), fontSize = 12.sp
+                        )
+                    } else {
+                        Text("✕ نصب کامل نشد", color = Color(0xFFFCA5A5), fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        progress.exitCode?.let {
+                            Text(PersianFormat.exitCode(it), color = Color(0xFFDDD6FE), fontSize = 12.sp)
+                        }
+                        if (progress.logTail.isNotBlank()) {
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                Text(
+                                    progress.logTail.takeLast(3_000),
+                                    color = Color(0xFFFCA5A5), fontSize = 11.sp,
+                                    modifier = Modifier.fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(Color.Black.copy(alpha = .35f))
+                                        .padding(10.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            "لاگ کامل روی سرور در ${PersianFormat.isolate(ThreeXUiInstall.LOG_PATH)} است.",
                             color = Color(0xFFA5B4FC), fontSize = 12.sp
                         )
                     }

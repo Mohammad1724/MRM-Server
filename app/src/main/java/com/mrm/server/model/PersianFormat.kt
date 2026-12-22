@@ -34,6 +34,16 @@ object PersianFormat {
     fun mixed(text: String): String =
         mixedToken.replace(text) { isolate(it.value) }
 
+    /**
+     * Loading/status line («در حال گرفتن لاگ…»). On the phone the
+     * trailing ellipsis (neutral) and the spinner beside the button
+     * made the line read scrambled («دز حال…» with a stray dot).
+     * A leading RLM anchors the paragraph RTL and the ellipsis is
+     * isolated so it stays at the visual end of the sentence.
+     */
+    fun loading(text: String): String =
+        RLM + mixed(text.removeSuffix("…")) + isolate("…")
+
     fun digits(value: Int): String = value.toString().map { ch ->
         if (ch in '0'..'9') digits[ch - '0'] else ch
     }.joinToString("")

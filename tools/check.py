@@ -178,5 +178,28 @@ for required in ("sudo -n pasarguard restart", "sudo -n pasarguard update",
     if required not in panels_src:
         errors.append(f"PasarGuard manage command missing: {required}")
 
+
+# 3x-ui full wizard + minor bidi/alignment defects (2026-12-22 phone):
+# SSL sentence must not end with a Latin token, loading lines go through
+# PersianFormat.loading, precheck DetailRow values align to one edge.
+for required in ("ThreeXUiWizard", "ThreeXUiInstall.launchCommand",
+                 "ThreeXUiInstall.pollCommand", "panel_admin_3x-ui_",
+                 "PersianFormat.loading", "textAlign = TextAlign.End",
+                 "textAlign = TextAlign.Start"):
+    if required not in main:
+        errors.append(f"3x-ui wizard / bidi alignment missing: {required}")
+for required in ("object ThreeXUiInstall", "XUI_NONINTERACTIVE=1",
+                 "https://raw.githubusercontent.com/MHSanaei/3x-ui/master/install.sh",
+                 "x-ui setting", "trap cleanup EXIT", "chmod 600"):
+    if required not in panels_src and required not in main:
+        errors.append(f"3x-ui install missing: {required}")
+if "با SSL." in panels_src:
+    errors.append("panel description must not end with Latin SSL token (bidi line drop)")
+if "fun loading" not in fmt:
+    errors.append("PersianFormat.loading missing")
+threex = panels_src.split("object ThreeXUiInstall")[1].split("object PasarGuardManage")[0]
+if "adminPassword" in threex.split("fun installScript")[1].split("fun launchCommand")[0]:
+    errors.append("3x-ui admin password must never enter the install script")
+
 print("\n".join(errors) if errors else "gates OK")
 sys.exit(1 if errors else 0)
