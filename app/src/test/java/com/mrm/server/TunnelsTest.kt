@@ -54,10 +54,11 @@ class TunnelsTest {
 
     @Test
     fun catalogHasAllTunnelsWithHonestNotes() {
-        assertEquals(18, TunnelCatalog.all.size)
+        assertEquals(20, TunnelCatalog.all.size)
         assertEquals(
             listOf(
-                "frp", "backhaul", "rathole", "gost", "chisel", "wstunnel",
+                "frp", "backpack", "kariz", "backhaul", "rathole", "gost",
+                "chisel", "wstunnel",
                 "bore", "wireguard", "amneziawg", "hysteria2", "tuic",
                 "xray", "sing-box", "shadowsocks", "cloudflare",
                 "tailscale", "zerotier", "nebula"
@@ -65,6 +66,8 @@ class TunnelsTest {
             TunnelCatalog.all.map { it.id }
         )
         // Stale upstreams and category differences are said out loud.
+        assertTrue(tunnel("backpack").description.contains("رمزنگاری ندارد"))
+        assertTrue(tunnel("kariz").description.contains("متن‌باز نیست"))
         assertTrue(tunnel("backhaul").description.contains("آپدیت نشده"))
         assertTrue(tunnel("rathole").description.contains("۲۰۲۳"))
         assertTrue(tunnel("bore").description.contains("TLS ندارد"))
@@ -141,6 +144,10 @@ class TunnelsTest {
         listOf(
             "fatedier/frp/releases/download/v0.72.1",
             "frp_sha256_checksums.txt",
+            "AminMGMT/BackPack/releases/download/v2.1.0",
+            "peer_auth = \"required\"",
+            "Erfan-XRay/Kariz/v2.9.1/scripts/kariz.sh",
+            "install --version v2.9.1",
             "Musixal/Backhaul/releases/download/v0.7.2",
             "rathole-org/rathole v0.5.0",
             "go-gost/gost/releases/download/v3.3.3",

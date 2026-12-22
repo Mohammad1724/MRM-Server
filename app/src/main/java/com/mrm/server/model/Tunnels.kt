@@ -12,6 +12,10 @@ package com.mrm.server.model
  * Backhaul (v0.7.2, 2025-09), Rathole (v0.5.0, 2023-10) and bore
  * (v0.6.0, 2025-06) are stale upstream; their descriptions say so.
  * TUIC has no official implementation; it runs through sing-box.
+ * BackPack (AminMGMT, v2.1.0) and Kariz (Erfan-XRay, v2.9.1) added
+ * 2026-12-22 at the user's ask; both young, actively released
+ * Iran<->abroad reverse tunnels. Kariz is source-available, not
+ * open source; its official installer also tunes sysctl (BBR).
  * Skipped deliberately: localtunnel (dormant), Pinggy (hosted,
  * temporary), SoftEther (split stable/developer, heavy), Pangolin
  * (whole platform, not a one-button tunnel), ocserv (distro packages
@@ -41,6 +45,16 @@ object TunnelCatalog {
             "frp", "FRP",
             "تونل معکوس بالغ و فعال؛ سرور روی ورودی عمومی، کلاینت روی سرور مقصد. توکن و TLS داخلی دارد.",
             TunnelCategory.REVERSE, "v0.72.1", 7000, "tcp"
+        ),
+        TunnelInfo(
+            "backpack", "BackPack",
+            "تونل معکوس ایران و خارج با ترنسپورت‌های زیاد؛ اینجا TCP با احراز سخت‌گیرانه نصب می‌شود تا توکن روی سیم نرود، ولی خود ترنسپورت TCP رمزنگاری ندارد و ترافیک داخلی باید رمزنگاری‌شده باشد. پروژه جوان و فعال است (v2.1.0).",
+            TunnelCategory.REVERSE, "v2.1.0", 8443, "tcp"
+        ),
+        TunnelInfo(
+            "kariz", "Kariz",
+            "تونل معکوس رمزنگاری‌شدهٔ ایران و خارج با tcpmux و پروفایل متعادل؛ نصب‌کنندهٔ رسمی‌اش تنظیمات شبکهٔ سیستم (BBR) را هم بهینه می‌کند. سورسش در دسترس است ولی متن‌باز نیست (v2.9.1).",
+            TunnelCategory.REVERSE, "v2.9.1", 3080, "tcp"
         ),
         TunnelInfo(
             "backhaul", "Backhaul",
@@ -152,7 +166,7 @@ data class TunnelOptions(
 
 object TunnelSetup {
     fun roles(tunnel: TunnelInfo): List<Pair<TunnelRole, String>> = when (tunnel.id) {
-        "frp", "backhaul", "rathole", "chisel", "wstunnel", "bore" -> listOf(
+        "frp", "backpack", "kariz", "backhaul", "rathole", "chisel", "wstunnel", "bore" -> listOf(
             TunnelRole.SERVER to "سرور ورودی عمومی",
             TunnelRole.CLIENT to "کلاینت روی سرور مقصد"
         )
@@ -189,19 +203,19 @@ object TunnelSetup {
     }
 
     fun needsSecondaryPort(tunnel: TunnelInfo, role: TunnelRole): Boolean =
-        tunnel.id in setOf("frp", "backhaul", "rathole", "chisel", "wstunnel", "bore") &&
+        tunnel.id in setOf("frp", "backpack", "kariz", "backhaul", "rathole", "chisel", "wstunnel", "bore") &&
             role in setOf(TunnelRole.SERVER, TunnelRole.CLIENT)
 
     fun needsLocalPort(tunnel: TunnelInfo, role: TunnelRole): Boolean = when {
-        tunnel.id in setOf("frp", "backhaul", "rathole", "chisel", "wstunnel", "bore") &&
+        tunnel.id in setOf("frp", "backpack", "kariz", "backhaul", "rathole", "chisel", "wstunnel", "bore") &&
             role == TunnelRole.CLIENT -> true
-        tunnel.id == "backhaul" && role == TunnelRole.SERVER -> true
+        tunnel.id in setOf("backhaul", "backpack", "kariz") && role == TunnelRole.SERVER -> true
         tunnel.id == "gost" && role == TunnelRole.RELAY -> true
         else -> false
     }
 
     fun needsRemote(tunnel: TunnelInfo, role: TunnelRole): Boolean = when {
-        tunnel.id in setOf("frp", "backhaul", "rathole", "chisel", "wstunnel", "bore") &&
+        tunnel.id in setOf("frp", "backpack", "kariz", "backhaul", "rathole", "chisel", "wstunnel", "bore") &&
             role == TunnelRole.CLIENT -> true
         tunnel.id == "gost" && role in setOf(TunnelRole.FORWARD, TunnelRole.RELAY) -> true
         tunnel.id in setOf("xray", "sing-box") && role == TunnelRole.RELAY -> true
@@ -265,7 +279,7 @@ object TunnelSetup {
 
     fun portLabel(tunnel: TunnelInfo, role: TunnelRole): String = when {
         tunnel.id == "bore" -> "پورت کنترل"
-        tunnel.id in setOf("frp", "backhaul", "rathole") -> "پورت کنترل تونل"
+        tunnel.id in setOf("frp", "backpack", "kariz", "backhaul", "rathole") -> "پورت کنترل تونل"
         tunnel.id == "gost" -> "پورت شنود"
         tunnel.id in setOf("wireguard", "amneziawg") -> "پورت UDP"
         tunnel.id in setOf("hysteria2", "tuic") -> "پورت UDP"
@@ -275,13 +289,13 @@ object TunnelSetup {
     fun secondaryLabel(tunnel: TunnelInfo): String = "پورت عمومی سرویس"
 
     fun localLabel(tunnel: TunnelInfo, role: TunnelRole): String = when {
-        tunnel.id == "backhaul" && role == TunnelRole.SERVER -> "پورت سرویس روی سرور مقصد"
+        tunnel.id in setOf("backhaul", "backpack", "kariz") && role == TunnelRole.SERVER -> "پورت سرویس روی سرور مقصد"
         tunnel.id == "gost" -> "پورت سرویس روی خروجی"
         else -> "پورت سرویس محلی"
     }
 
     fun resultNote(tunnel: TunnelInfo, role: TunnelRole): String = when (tunnel.id) {
-        "frp", "backhaul", "rathole", "chisel", "wstunnel", "bore" ->
+        "frp", "backpack", "kariz", "backhaul", "rathole", "chisel", "wstunnel", "bore" ->
             if (role == TunnelRole.SERVER) {
                 "حالا همین اپ را روی سرور مقصد باز کن و نقش کلاینت را با اطلاعات تحویل پایین نصب کن؛ تا کلاینت وصل نشود پورت عمومی جواب نمی‌دهد."
             } else {
@@ -530,6 +544,8 @@ data class TunnelPrecheck(
             out += "${tunnel.name} همین حالا با MRM روی این سرور هست؛ ادامه یعنی پیکربندی دوباره و ری‌استارت سرویس. از کانفیگ قبلی روی سرور بکاپ گرفته می‌شود."
         }
         when (tunnel.id) {
+            "backpack" -> out += "ترنسپورت TCP در BackPack رمزنگاری ندارد؛ احراز سخت‌گیرانه توکن را روی سیم نمی‌فرستد ولی ترافیک داخلی باید خودش رمزنگاری‌شده باشد. برای ترنسپورت‌های دیگر از منوی خود BackPack روی سرور استفاده کن."
+            "kariz" -> out += "نصب‌کنندهٔ رسمی Kariz تنظیمات شبکهٔ سیستم (BBR و بافرها) را هم تغییر می‌دهد؛ برگرداندنش با kariz-manager tune off است."
             "backhaul" -> out += "Backhaul از سپتامبر ۲۰۲۵ آپدیت نشده و ترنسپورت tcpmux رمزنگاری ندارد؛ فقط وقتی امن است که ترافیک داخلی خودش رمزنگاری‌شده باشد."
             "rathole" -> out += "نسخهٔ پایدار Rathole از اکتبر ۲۰۲۳ است؛ رمزنگاری Noise دارد ولی اصلاحات تازه‌اش منتشر نشده‌اند."
             "bore" -> out += "bore رمزنگاری ندارد؛ فقط سرویس رمزنگاری‌شده مثل SSH را از آن رد کن."

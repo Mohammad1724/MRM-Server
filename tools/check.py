@@ -231,7 +231,7 @@ if "adminPassword" in generic.split("fun installScript")[1].split("fun launchCom
 # sources, secrets never in the install script, honest stale notes.
 tunnels_src = (root/"app/src/main/java/com/mrm/server/model/Tunnels.kt").read_text()
 tunnel_install_src = (root/"app/src/main/java/com/mrm/server/model/TunnelInstall.kt").read_text()
-for name in ("FRP", "Backhaul", "Rathole", "GOST", "Chisel", "wstunnel", "bore",
+for name in ("FRP", "BackPack", "Kariz", "Backhaul", "Rathole", "GOST", "Chisel", "wstunnel", "bore",
              "WireGuard", "AmneziaWG", "Hysteria2", "TUIC", "Xray", "sing-box",
              "Shadowsocks", "Cloudflare Tunnel", "Tailscale", "ZeroTier", "Nebula"):
     if name not in tunnels_src:
@@ -245,6 +245,8 @@ for required in ("TunnelsScreen", "TunnelWizard", "TunnelManageActions",
 if 'PlaceholderScreen("تانل‌ها"' in main:
     errors.append("tunnels placeholder must be replaced by the real tab")
 for required in ("fatedier/frp/releases/download/v0.72.1", "frp_sha256_checksums.txt",
+                 "AminMGMT/BackPack/releases/download/v2.1.0",
+                 "Erfan-XRay/Kariz/v2.9.1/scripts/kariz.sh",
                  "Musixal/Backhaul/releases/download/v0.7.2", "rathole-org/rathole v0.5.0",
                  "go-gost/gost/releases/download/v3.3.3",
                  "jpillora/chisel/releases/download/v1.13.1",

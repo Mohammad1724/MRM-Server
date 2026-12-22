@@ -54,6 +54,8 @@ object TunnelInstall {
     fun installScript(tunnel: TunnelInfo): String {
         val body = when (tunnel.id) {
             "frp" -> frpBody(tunnel)
+            "backpack" -> backpackBody(tunnel)
+            "kariz" -> karizBody(tunnel)
             "backhaul" -> backhaulBody(tunnel)
             "rathole" -> ratholeBody(tunnel)
             "gost" -> gostBody(tunnel)
@@ -304,6 +306,125 @@ object TunnelInstall {
           write_unit "${'$'}BIN/frpc -c ${'$'}CFG/frpc.toml"
           echo "FRP client -> ${'$'}MRM_REMOTE_HOST:${'$'}MRM_REMOTE_PORT} public port ${'$'}MRM_SECONDARY_PORT local ${'$'}MRM_LOCAL_PORT" > "${'$'}HAND"
         fi
+        finish_service
+    """.trimIndent()
+
+
+    private fun backpackBody(tunnel: TunnelInfo): String = """
+        [ -n "${'$'}ARCH" ] || fail 11
+        download "https://github.com/AminMGMT/BackPack/releases/download/v2.1.0/backpack_linux_${'$'}ARCH.tar.gz" /tmp/backpack.tar.gz
+        download "https://github.com/AminMGMT/BackPack/releases/download/v2.1.0/SHA256SUMS" /tmp/backpack-sums.txt
+        (cd /tmp && grep -E "backpack_linux_${'$'}ARCH.tar.gz" backpack-sums.txt | sed 's| .*|  backpack.tar.gz|' | sha256sum -c -) || fail 12
+        rm -rf /tmp/backpack-extract && mkdir -p /tmp/backpack-extract
+        tar -xzf /tmp/backpack.tar.gz -C /tmp/backpack-extract || fail 12
+        bp_bin=${'$'}(find /tmp/backpack-extract -maxdepth 2 -name backpack -type f | head -n 1)
+        [ -n "${'$'}bp_bin" ] || fail 12
+        sudo install -m 0755 "${'$'}bp_bin" "${'$'}BIN/backpack" || fail 12
+        backup_file "${'$'}CFG/config.toml"
+        if [ "${'$'}MRM_ROLE" = "SERVER" ]; then
+          sudo tee "${'$'}CFG/config.toml" >/dev/null <<EOF
+        [server]
+        bind_addr = "0.0.0.0:${'$'}MRM_PORT"
+        transport = "tcp"
+        token = "${'$'}MRM_SECRET"
+        peer_auth = "required"
+        accept_udp = false
+        sniffer = false
+        web_port = 0
+        log_level = "info"
+        ports = ["${'$'}MRM_SECONDARY_PORT=127.0.0.1:${'$'}MRM_LOCAL_PORT"]
+        EOF
+          open_firewall "${'$'}MRM_PORT" tcp
+          open_firewall "${'$'}MRM_SECONDARY_PORT" tcp
+          cat > "${'$'}HAND" <<EOF
+        # BackPack client (foreign server) config.toml
+        [client]
+        remote_addr = "${'$'}MRM_HOST:${'$'}MRM_PORT"
+        transport = "tcp"
+        token = "${'$'}MRM_SECRET"
+        peer_auth = "required"
+        connection_pool = 8
+        retry_interval = 3
+        sniffer = false
+        web_port = 0
+        log_level = "info"
+        EOF
+        else
+          sudo tee "${'$'}CFG/config.toml" >/dev/null <<EOF
+        [client]
+        remote_addr = "${'$'}MRM_REMOTE_HOST:${'$'}MRM_REMOTE_PORT"
+        transport = "tcp"
+        token = "${'$'}MRM_SECRET"
+        peer_auth = "required"
+        connection_pool = 8
+        retry_interval = 3
+        sniffer = false
+        web_port = 0
+        log_level = "info"
+        EOF
+          echo "BackPack client -> ${'$'}MRM_REMOTE_HOST:${'$'}MRM_REMOTE_PORT} public ${'$'}MRM_SECONDARY_PORT local ${'$'}MRM_LOCAL_PORT" > "${'$'}HAND"
+        fi
+        sudo chmod 600 "${'$'}CFG/config.toml"
+        "${'$'}BIN/backpack" check -c "${'$'}CFG/config.toml" || fail 13
+        write_unit "${'$'}BIN/backpack -c ${'$'}CFG/config.toml"
+        finish_service
+    """.trimIndent()
+
+    private fun karizBody(tunnel: TunnelInfo): String = """
+        [ -n "${'$'}ARCH" ] || fail 11
+        download "https://raw.githubusercontent.com/Erfan-XRay/Kariz/v2.9.1/scripts/kariz.sh" /tmp/kariz.sh
+        sudo bash /tmp/kariz.sh install --version v2.9.1 || fail 12
+        [ -x /usr/local/bin/kariz ] || fail 12
+        backup_file "${'$'}CFG/config.toml"
+        if [ "${'$'}MRM_ROLE" = "SERVER" ]; then
+          sudo tee "${'$'}CFG/config.toml" >/dev/null <<EOF
+        role = "entry"
+        mode = "reverse"
+        profile = "balanced"
+        [tunnel]
+        transport = "tcpmux"
+        listen = "0.0.0.0:${'$'}MRM_PORT"
+        token = "${'$'}MRM_SECRET"
+        [[forward]]
+        listen = "0.0.0.0:${'$'}MRM_SECONDARY_PORT"
+        target = "127.0.0.1:${'$'}MRM_LOCAL_PORT"
+        protocol = "tcp"
+        [log]
+        level = "info"
+        EOF
+          open_firewall "${'$'}MRM_PORT" tcp
+          open_firewall "${'$'}MRM_SECONDARY_PORT" tcp
+          cat > "${'$'}HAND" <<EOF
+        # Kariz exit (foreign server) config.toml
+        role = "exit"
+        mode = "reverse"
+        profile = "balanced"
+        [tunnel]
+        transport = "tcpmux"
+        remote = "${'$'}MRM_HOST:${'$'}MRM_PORT"
+        token = "${'$'}MRM_SECRET"
+        pool = 8
+        [log]
+        level = "info"
+        EOF
+        else
+          sudo tee "${'$'}CFG/config.toml" >/dev/null <<EOF
+        role = "exit"
+        mode = "reverse"
+        profile = "balanced"
+        [tunnel]
+        transport = "tcpmux"
+        remote = "${'$'}MRM_REMOTE_HOST:${'$'}MRM_REMOTE_PORT"
+        token = "${'$'}MRM_SECRET"
+        pool = 8
+        [log]
+        level = "info"
+        EOF
+          echo "Kariz exit -> ${'$'}MRM_REMOTE_HOST:${'$'}MRM_REMOTE_PORT} public ${'$'}MRM_SECONDARY_PORT local ${'$'}MRM_LOCAL_PORT" > "${'$'}HAND"
+        fi
+        sudo chmod 600 "${'$'}CFG/config.toml"
+        /usr/local/bin/kariz check -c "${'$'}CFG/config.toml" || fail 13
+        write_unit "/usr/local/bin/kariz run -c ${'$'}CFG/config.toml"
         finish_service
     """.trimIndent()
 
