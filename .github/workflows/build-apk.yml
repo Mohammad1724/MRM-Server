@@ -1,41 +1,72 @@
 name: Build Android APK
-
 on:
   push:
-    branches:
-      - main
+    branches: [main]
   pull_request:
   workflow_dispatch:
-
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: false
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up Java 17
-        uses: actions/setup-java@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v3
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v3
         with:
-          gradle-version: '8.7'
-
+          gradle-version: "8.7"
       - name: Generate Gradle wrapper
         run: gradle wrapper --gradle-version 8.7
-
-      - name: Make gradlew executable
-        run: chmod +x gradlew
-
-      - name: Run tests and build debug APK
-        run: ./gradlew testDebugUnitTest assembleDebug
-
-      - name: Upload debug APK
-        uses: actions/upload-artifact@v4
+      - name: Stable signing keystore (decrypt or bootstrap)
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          KEYSTORE="$RUNNER_TEMP/stable.keystore"
+          ENC="signing/keystore.enc"
+          if [ -z "${ANDROID_KEYSTORE_PASSWORD:-}" ]; then
+            echo "::warning::ANDROID_KEYSTORE_PASSWORD secret not set; using ephemeral debug signing"
+            exit 0
+          fi
+          if [ "${#ANDROID_KEYSTORE_PASSWORD}" -lt 16 ]; then
+            echo "::error::ANDROID_KEYSTORE_PASSWORD must be at least 16 characters"
+            exit 1
+          fi
+          if [ -f "$ENC" ]; then
+            openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in "$ENC" -out "$KEYSTORE" -pass env:ANDROID_KEYSTORE_PASSWORD
+            echo "Stable signing: ON (decrypted)"
+          elif [ "$GITHUB_EVENT_NAME" = "push" ] && [ "$GITHUB_REF" = "refs/heads/main" ]; then
+            keytool -genkeypair -keystore "$KEYSTORE" -storetype PKCS12 -alias mrm-server -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=MRM Server, O=MRM" -storepass:env ANDROID_KEYSTORE_PASSWORD -keypass:env ANDROID_KEYSTORE_PASSWORD
+            mkdir -p signing
+            openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -in "$KEYSTORE" -out "$ENC" -pass env:ANDROID_KEYSTORE_PASSWORD
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add "$ENC"
+            git commit -m "chore: add encrypted stable signing keystore"
+            git push origin HEAD:main
+            echo "Stable signing: ON (generated)"
+          else
+            echo "::warning::keystore not in repo yet; ephemeral debug signing"
+            exit 0
+          fi
+          keytool -list -keystore "$KEYSTORE" -alias mrm-server -storepass:env ANDROID_KEYSTORE_PASSWORD > /dev/null
+          echo "ANDROID_KEYSTORE_PATH=$KEYSTORE" >> "$GITHUB_ENV"
+      - name: Unit tests and debug APK
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: mrm-server
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:testDebugUnitTest :app:assembleDebug
+      - uses: actions/upload-artifact@v4
         with:
           name: MRM-Server-debug-APK
           path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
