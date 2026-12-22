@@ -23,7 +23,10 @@ jobs:
           gradle-version: "8.7"
       - name: Generate Gradle wrapper
         run: gradle wrapper --gradle-version 8.7
+      - name: Repository gates
+        run: python3 tools/check.py
       - name: Stable signing keystore (decrypt or bootstrap)
+        if: github.event_name != 'pull_request'
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
@@ -57,16 +60,16 @@ jobs:
           fi
           keytool -list -keystore "$KEYSTORE" -alias mrm-server -storepass:env ANDROID_KEYSTORE_PASSWORD > /dev/null
           echo "ANDROID_KEYSTORE_PATH=$KEYSTORE" >> "$GITHUB_ENV"
-      - name: Unit tests and debug APK
+      - name: Unit tests and release APK
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: mrm-server
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest :app:assembleDebug
+          ./gradlew :app:testReleaseUnitTest :app:assembleRelease
       - uses: actions/upload-artifact@v4
         with:
-          name: MRM-Server-debug-APK
-          path: app/build/outputs/apk/debug/*.apk
+          name: MRM-Server-release-APK
+          path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
