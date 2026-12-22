@@ -154,5 +154,29 @@ for required in ("PanelsScreen", "PasarGuardWizard", "PanelPrecheckProbe.command
 if 'PlaceholderScreen("نصب پنل‌ها"' in main:
     errors.append("panels placeholder must be replaced by the real tab")
 
+# Panels defects from phone (2026-12-22): tall cards, reversed numbers
+# in descriptions, huge command block; installed PasarGuard needs real
+# management actions instead of install precheck/command.
+if "PersianFormat.mixed(panel.description)" not in main:
+    errors.append("panel descriptions must isolate Latin/digit tokens via PersianFormat.mixed")
+if "fun mixed" not in fmt:
+    errors.append("PersianFormat.mixed missing")
+panels_screen = main.split("private fun PanelsScreen", 1)[1].split("private fun PanelDetail", 1)[0]
+if panels_screen.count("panel.description") != 1:
+    errors.append("description must render once, only in the expanded accordion body")
+if "ExpandMore" not in panels_screen or "openPanelId" not in panels_screen:
+    errors.append("panels must be a compact one-expanded accordion with chevrons")
+if "showCommand" not in main or "heightIn(max = 110.dp)" not in main:
+    errors.append("official command block must stay collapsed and height-capped")
+for required in ("PasarGuardManageActions", "PasarGuardAction.values()",
+                 "PasarGuardManage.launchCommand", "PasarGuardManage.pollCommand",
+                 "needsConfirmation", "AlertDialog"):
+    if required not in main:
+        errors.append(f"installed PasarGuard management missing: {required}")
+for required in ("sudo -n pasarguard restart", "sudo -n pasarguard update",
+                 "sudo -n pasarguard backup", "pasarguard logs", "nohup"):
+    if required not in panels_src:
+        errors.append(f"PasarGuard manage command missing: {required}")
+
 print("\n".join(errors) if errors else "gates OK")
 sys.exit(1 if errors else 0)

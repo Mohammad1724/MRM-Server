@@ -348,3 +348,83 @@ object PasarGuardInstall {
         else "http://127.0.0.1:8000/dashboard/ (با تونل SSH: ssh -L 8000:localhost:8000 root@$serverHost)"
     }
 }
+
+/**
+ * Management actions for an already-installed PasarGuard, using the
+ * official management script commands (docs.pasarguard.org backup &
+ * restore / CLI pages, verified 2026-12-22): `pasarguard restart`,
+ * `pasarguard logs`, `pasarguard update`, `pasarguard backup`
+ * (archives land in /var/lib/pasarguard/backups/).
+ *
+ * Restart/update/backup can outlast the 30s SSH exec cap, so they run
+ * detached on the server (nohup + log/status files, same pattern as the
+ * installer) and the app polls the log. Logs are read-only and bounded
+ * with `timeout` + tail so a follow-style log stream cannot hang the UI.
+ * `sudo -n` never prompts: root works, passwordless sudo works, and a
+ * password sudo fails fast with a readable log instead of hanging.
+ */
+enum class PasarGuardAction(
+    val id: String,
+    val label: String,
+    val command: String,
+    val needsConfirmation: Boolean,
+    val confirmText: String
+) {
+    RESTART(
+        "restart", "ری‌استارت پنل", "sudo -n pasarguard restart", true,
+        "پنل و کانتینرهایش ری‌استارت می‌شوند؛ چند لحظه داشبورد و کانفیگ‌ها قطع می‌شوند."
+    ),
+    LOGS(
+        "logs", "لاگ پنل",
+        "timeout 15 sudo -n pasarguard logs 2>&1 | tail -n 120", false, ""
+    ),
+    UPDATE(
+        "update", "آپدیت پنل", "sudo -n pasarguard update", true,
+        "پنل به آخرین نسخه آپدیت می‌شود؛ اول از پنل بکاپ بگیر. هنگام آپدیت سرویس قطع می‌شود."
+    ),
+    BACKUP(
+        "backup", "بکاپ پنل", "sudo -n pasarguard backup", true,
+        "از دیتابیس و تنظیمات پنل روی خود سرور بکاپ گرفته می‌شود."
+    )
+}
+
+object PasarGuardManage {
+    fun logPath(action: PasarGuardAction) = "/root/.mrm/pasarguard-${action.id}.log"
+    fun statusPath(action: PasarGuardAction) = "/root/.mrm/pasarguard-${action.id}.status"
+
+    /** Detached runner for restart/update/backup; records exit code. */
+    fun script(action: PasarGuardAction): String {
+        require(action != PasarGuardAction.LOGS) { "logs are read directly, not detached" }
+        return """
+            #!/bin/bash
+            mkdir -p /root/.mrm
+            echo running > ${statusPath(action)}
+            {
+              echo "[mrm] ${'$'}(date '+%F %T') ${action.command}"
+              ${action.command}
+              code=${'$'}?
+              echo "[mrm] exit code: ${'$'}code"
+              if [ "${'$'}code" -eq 0 ]; then echo done > ${statusPath(action)}; else echo "failed:${'$'}code" > ${statusPath(action)}; fi
+              exit ${'$'}code
+            } >> ${logPath(action)} 2>&1
+        """.trimIndent()
+    }
+
+    /** One SSH command that uploads (base64) and launches it detached. */
+    fun launchCommand(action: PasarGuardAction): String {
+        val encoded = Base64.getEncoder()
+            .encodeToString(script(action).toByteArray(Charsets.UTF_8))
+        val scriptPath = "/root/.mrm/pasarguard-${action.id}.sh"
+        return "mkdir -p /root/.mrm && printf '%s' '$encoded' | base64 -d > $scriptPath" +
+            " && chmod +x $scriptPath" +
+            " && : > ${logPath(action)}" +
+            " && nohup bash $scriptPath >/dev/null 2>&1 & echo launched"
+    }
+
+    /** Poll: status line first, then the log tail (same shape as install). */
+    fun pollCommand(action: PasarGuardAction): String =
+        "cat ${statusPath(action)} 2>/dev/null; echo ---LOG---; tail -n 60 ${logPath(action)} 2>/dev/null"
+
+    fun parseProgress(output: String): PasarGuardInstall.InstallProgress =
+        PasarGuardInstall.parseProgress(output)
+}

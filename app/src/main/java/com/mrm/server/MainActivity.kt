@@ -1053,7 +1053,10 @@ private fun PanelsScreen(
         mutableStateOf(initialServer?.id ?: servers.firstOrNull()?.id)
     }
     val server = servers.firstOrNull { it.id == serverId } ?: servers.firstOrNull()
-    var openPanelId by remember(server?.id) { mutableStateOf<String?>(null) }
+    // Accordion: exactly one panel expanded; the installed one starts open.
+    var openPanelId by remember(server?.id) {
+        mutableStateOf(PanelCatalog.byDetectedName(server?.panel)?.id)
+    }
     var wizard by remember(server?.id) { mutableStateOf(false) }
 
     Column(
@@ -1121,28 +1124,47 @@ private fun PanelsScreen(
 
         PanelCatalog.all.forEach { panel ->
             val detected = server.panel?.equals(panel.name, ignoreCase = true) == true
+            val open = openPanelId == panel.id
             GlassCard(
                 Modifier.fillMaxWidth().clickable {
-                    openPanelId = if (openPanelId == panel.id) null else panel.id
+                    openPanelId = if (open) null else panel.id
                 },
-                contentPadding = 12
+                contentPadding = 10
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 40.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        PersianFormat.isolate(panel.name),
+                        color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (detected) {
                         Text(
-                            PersianFormat.isolate(panel.name),
-                            color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp
+                            "نصب است", color = Color(0xFF34D399),
+                            fontSize = 12.sp, fontWeight = FontWeight.Bold
                         )
-                        Text(panel.description, color = Color(0xFFDDD6FE), fontSize = 12.sp)
+                        Spacer(Modifier.width(6.dp))
+                    } else if (!open) {
+                        Text(
+                            panel.availabilityLabel, color = Color(0xFFA5B4FC), fontSize = 11.sp
+                        )
+                        Spacer(Modifier.width(6.dp))
                     }
-                    Column(horizontalAlignment = Alignment.End) {
-                        if (detected) {
-                            Text("نصب است", color = Color(0xFF34D399), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        }
-                        Text(panel.availabilityLabel, color = Color(0xFFA5B4FC), fontSize = 11.sp)
-                    }
+                    Icon(
+                        if (open) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        if (open) "بستن" else "باز کردن",
+                        tint = Color(0xFFC4B5FD), modifier = Modifier.size(22.dp)
+                    )
                 }
-                if (openPanelId == panel.id) {
+                if (open) {
+                    // Description only when expanded, with Latin/digit
+                    // tokens isolated (۸۰۰۰ / ۲۰۹۵ / ۲۲٫۰۴ reversed raw).
+                    Text(
+                        PersianFormat.mixed(panel.description),
+                        color = Color(0xFFDDD6FE), fontSize = 12.sp
+                    )
                     Spacer(Modifier.height(8.dp))
                     PanelDetail(
                         panel = panel,
@@ -1169,6 +1191,7 @@ private fun PanelDetail(
     var precheck by remember(server.id, panel.id) { mutableStateOf<PanelPrecheck?>(null) }
     var error by remember(server.id, panel.id) { mutableStateOf<String?>(null) }
     var copied by remember(panel.id) { mutableStateOf(false) }
+    var showCommand by remember(panel.id) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
 
@@ -1192,11 +1215,20 @@ private fun PanelDetail(
         }
     }
 
+    // Installed PasarGuard: real management actions instead of the
+    // install precheck / official command block.
+    if (panel.id == "pasarguard" && detected) {
+        PasarGuardManageActions(server = server, vault = vault)
+        return
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (panel.availability == PanelAvailability.MANAGE_ONLY) {
             Text(
-                if (detected) "این پنل روی سرور هست. نصب تازه‌اش را انجام نمی‌دهیم؛ برای ادامه، مهاجرت به PasarGuard مسیر درست است."
-                else "نصب تازهٔ این پنل را انجام نمی‌دهیم؛ پروژه‌اش نگهداری نمی‌شود. PasarGuard جایگزین زنده‌اش است.",
+                PersianFormat.mixed(
+                    if (detected) "این پنل روی سرور هست. نصب تازه‌اش را انجام نمی‌دهیم؛ برای ادامه، مهاجرت به PasarGuard مسیر درست است."
+                    else "نصب تازهٔ این پنل را انجام نمی‌دهیم؛ پروژه‌اش نگهداری نمی‌شود. PasarGuard جایگزین زنده‌اش است."
+                ),
                 color = Color(0xFFFBBF24), fontSize = 12.sp
             )
         }
@@ -1217,38 +1249,54 @@ private fun PanelDetail(
         precheck?.let { PrecheckResult(panel, it) }
 
         panel.officialCommand?.let { command ->
-            Text("دستور رسمی نصب", color = Color(0xFFC4B5FD), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                Text(
-                    command,
-                    color = Color(0xFFA7F3D0), fontSize = 11.sp,
-                    modifier = Modifier.fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Color.Black.copy(alpha = .35f))
-                        .padding(10.dp)
-                )
-            }
-            OutlinedButton(
-                onClick = {
-                    clipboard.setText(AnnotatedString(command))
-                    copied = true
-                },
-                modifier = Modifier.fillMaxWidth().height(44.dp)
+            // The raw command is reference material, not the main action:
+            // keep it collapsed so it cannot eat half the screen, and cap
+            // its height with its own scroll when shown.
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 40.dp)
+                    .clickable { showCommand = !showCommand },
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    if (copied) "کپی شد" else "کپی دستور",
-                    color = Color.White, fontWeight = FontWeight.Bold
+                    "دستور رسمی نصب", color = Color(0xFFC4B5FD),
+                    fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
                 )
+                Icon(
+                    if (showCommand) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    if (showCommand) "پنهان کردن دستور" else "نمایش دستور",
+                    tint = Color(0xFFC4B5FD), modifier = Modifier.size(20.dp)
+                )
+            }
+            if (showCommand) {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    Text(
+                        command,
+                        color = Color(0xFFA7F3D0), fontSize = 10.sp,
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 110.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color.Black.copy(alpha = .35f))
+                            .verticalScroll(rememberScrollState())
+                            .padding(10.dp)
+                    )
+                }
+                OutlinedButton(
+                    onClick = {
+                        clipboard.setText(AnnotatedString(command))
+                        copied = true
+                    },
+                    modifier = Modifier.fillMaxWidth().height(42.dp)
+                ) {
+                    Text(
+                        if (copied) "کپی شد" else "کپی دستور",
+                        color = Color.White, fontWeight = FontWeight.Bold
+                    )
+                }
             }
         }
 
         if (panel.availability == PanelAvailability.FULL_INSTALL) {
-            if (detected) {
-                Text(
-                    "PasarGuard روی این سرور نصب است؛ نصب دوباره انجام نمی‌شود.",
-                    color = Color(0xFF34D399), fontSize = 12.sp
-                )
-            } else {
+            if (!detected) {
                 Button(
                     onClick = onStartWizard,
                     modifier = Modifier.fillMaxWidth().height(50.dp),
@@ -1263,6 +1311,175 @@ private fun PanelDetail(
                 color = Color(0xFFA5B4FC), fontSize = 12.sp
             )
         }
+    }
+}
+
+/**
+ * Installed-PasarGuard management: restart / logs / update / backup via
+ * the official `pasarguard` script over SSH. Restart, update and backup
+ * ask first, then run detached on the server with a polled log (they can
+ * outlast one SSH exec); logs are read directly, bounded and tailed.
+ */
+@Composable
+private fun PasarGuardManageActions(server: ServerProfile, vault: CredentialVault) {
+    var confirm by remember(server.id) { mutableStateOf<PasarGuardAction?>(null) }
+    var running by remember(server.id) { mutableStateOf<PasarGuardAction?>(null) }
+    var status by remember(server.id) { mutableStateOf<String?>(null) }
+    var log by remember(server.id) { mutableStateOf("") }
+    var failed by remember(server.id) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    fun sshPassword(): String? = vault.get(server.id).also {
+        if (it == null) {
+            failed = true
+            status = "رمز این سرور روی گوشی پیدا نشد؛ سرور را ویرایش و رمز را دوباره وارد کن."
+        }
+    }
+
+    fun runLogs() {
+        val password = sshPassword() ?: return
+        running = PasarGuardAction.LOGS
+        failed = false
+        status = "در حال گرفتن لاگ…"
+        log = ""
+        scope.launch {
+            val result = JschSshClient().exec(server, password, PasarGuardAction.LOGS.command)
+            running = null
+            result.fold(
+                { r ->
+                    log = (r.stdout + r.stderr).trim().takeLast(8_000)
+                    failed = log.isBlank()
+                    status = if (log.isBlank()) "لاگی برنگشت؛ شاید سرویس پنل بالا نیست."
+                    else "آخرین لاگ پنل:"
+                },
+                { e ->
+                    failed = true
+                    status = "لاگ گرفته نشد: ${PersianFormat.isolate(e.message ?: e.javaClass.simpleName)}"
+                }
+            )
+        }
+    }
+
+    fun runDetached(action: PasarGuardAction) {
+        val password = sshPassword() ?: return
+        running = action
+        failed = false
+        status = "${action.label} در پس‌زمینهٔ سرور شروع شد…"
+        log = ""
+        scope.launch {
+            val launched = JschSshClient().exec(server, password, PasarGuardManage.launchCommand(action))
+            if (launched.isFailure) {
+                running = null
+                failed = true
+                status = "شروع نشد: ${PersianFormat.isolate(launched.exceptionOrNull()?.message ?: "خطای SSH")}"
+                return@launch
+            }
+            // Poll the on-server log until done/failed; closing the app
+            // does not kill the action (it is detached with nohup).
+            var polls = 0
+            while (polls < 200) {
+                delay(3_000)
+                polls++
+                val poll = JschSshClient().exec(server, password, PasarGuardManage.pollCommand(action))
+                val progress = poll.getOrNull()
+                    ?.let { PasarGuardManage.parseProgress(it.stdout) } ?: continue
+                log = progress.logTail.takeLast(8_000)
+                when (progress.state) {
+                    PasarGuardInstall.InstallState.DONE -> {
+                        running = null
+                        failed = false
+                        status = when (action) {
+                            PasarGuardAction.BACKUP ->
+                                "بکاپ گرفته شد؛ فایلش روی سرور در ${PersianFormat.isolate("/var/lib/pasarguard/backups/")} است."
+                            PasarGuardAction.RESTART -> "پنل ری‌استارت شد."
+                            PasarGuardAction.UPDATE -> "آپدیت پنل تمام شد."
+                            PasarGuardAction.LOGS -> status
+                        }
+                        return@launch
+                    }
+                    PasarGuardInstall.InstallState.FAILED -> {
+                        running = null
+                        failed = true
+                        status = "${action.label} ناموفق بود (کد خروج ${PersianFormat.isolate(PersianFormat.digits(progress.exitCode ?: -1))})؛ لاگ پایین را ببین."
+                        return@launch
+                    }
+                    else -> status = "${action.label} در حال انجام است…"
+                }
+            }
+            running = null
+            failed = true
+            status = "هنوز تمام نشده؛ کار روی سرور ادامه دارد و لاگش در ${PersianFormat.isolate(PasarGuardManage.logPath(action))} است."
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            PersianFormat.mixed("PasarGuard روی این سرور نصب است؛ از اینجا مدیریتش کن."),
+            color = Color(0xFF34D399), fontSize = 12.sp
+        )
+        val actions = PasarGuardAction.values()
+        for (row in actions.chunked(2)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { action ->
+                    OutlinedButton(
+                        onClick = {
+                            if (action.needsConfirmation) confirm = action else runLogs()
+                        },
+                        enabled = running == null,
+                        modifier = Modifier.weight(1f).height(46.dp)
+                    ) {
+                        if (running == action) {
+                            CircularProgressIndicator(
+                                Modifier.size(16.dp), color = Color.White, strokeWidth = 2.dp
+                            )
+                            Spacer(Modifier.width(6.dp))
+                        }
+                        Text(action.label, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    }
+                }
+            }
+        }
+        status?.let {
+            Text(
+                it,
+                color = if (failed) Color(0xFFFCA5A5) else Color(0xFFA7F3D0),
+                fontSize = 12.sp
+            )
+        }
+        if (log.isNotBlank()) {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Text(
+                    log,
+                    color = Color(0xFFA7F3D0), fontSize = 10.sp,
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 190.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color.Black.copy(alpha = .35f))
+                        .verticalScroll(rememberScrollState())
+                        .padding(10.dp)
+                )
+            }
+        }
+    }
+
+    confirm?.let { action ->
+        AlertDialog(
+            onDismissRequest = { confirm = null },
+            title = { Text(action.label, fontWeight = FontWeight.Bold) },
+            text = { Text(PersianFormat.mixed(action.confirmText)) },
+            confirmButton = {
+                Button(
+                    onClick = { confirm = null; runDetached(action) },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Violet, contentColor = Color.White
+                    )
+                ) { Text("انجام بده", color = Color.White, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { confirm = null }) {
+                    Text("لغو", color = Color.White)
+                }
+            }
+        )
     }
 }
 
@@ -1294,10 +1511,10 @@ private fun PrecheckResult(panel: PanelInfo, precheck: PanelPrecheck) {
             )
         }
         precheck.blockers(panel).forEach {
-            Text("✕ $it", color = Color(0xFFFCA5A5), fontSize = 12.sp)
+            Text(PersianFormat.mixed("✕ $it"), color = Color(0xFFFCA5A5), fontSize = 12.sp)
         }
         precheck.warnings(panel).forEach {
-            Text("⚠ $it", color = Color(0xFFFBBF24), fontSize = 12.sp)
+            Text(PersianFormat.mixed("⚠ $it"), color = Color(0xFFFBBF24), fontSize = 12.sp)
         }
         if (precheck.blockers(panel).isEmpty()) {
             Text("✓ پیش‌بررسی رد شد؛ مانعی برای نصب نیست.", color = Color(0xFF34D399), fontSize = 12.sp)

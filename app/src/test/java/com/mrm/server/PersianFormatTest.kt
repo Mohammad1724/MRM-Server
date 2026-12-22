@@ -68,6 +68,23 @@ class PersianFormatTest {
         assertEquals("کد خروج: ${lri}۱۲۷$pdi", PersianFormat.exitCode(127))
     }
 
+    @Test fun mixedDescriptionTokensAreIsolated() {
+        // Phone defects: ۸۰۰۰ / ۲۰۹۵ reversed, Ubuntu range flipped.
+        assertEquals(
+            "داشبورد روی پورت ${lri}۸۰۰۰$pdi با ${lri}SSL$pdi.",
+            PersianFormat.mixed("داشبورد روی پورت ۸۰۰۰ با SSL.")
+        )
+        assertEquals(
+            "پنل ${lri}sing-box$pdi؛ پورت ${lri}۲۰۹۵$pdi و مسیر ${lri}/app/$pdi است.",
+            PersianFormat.mixed("پنل sing-box؛ پورت ۲۰۹۵ و مسیر /app/ است.")
+        )
+        assertEquals(
+            "اوبونتو ${lri}۲۲٫۰۴$pdi تا ${lri}۲۶٫۰۴$pdi، حداقل ${lri}۱$pdi گیگ رم.",
+            PersianFormat.mixed("اوبونتو ۲۲٫۰۴ تا ۲۶٫۰۴، حداقل ۱ گیگ رم.")
+        )
+        assertEquals("متن فارسی ساده", PersianFormat.mixed("متن فارسی ساده"))
+    }
+
     @Test fun coresAndClockTokensAreIsolated() {
         assertEquals("$rlm${lri}۴$pdi هسته", PersianFormat.cores(4))
         assertEquals(null, PersianFormat.cores(null))

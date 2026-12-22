@@ -19,6 +19,21 @@ object PersianFormat {
     /** Wrap a numeric token in an LTR isolate so bidi cannot reorder it. */
     fun isolate(token: String): String = "$LRI$token$PDI"
 
+    // Latin words, paths and Persian/Latin digit runs inside a Persian
+    // sentence. On the phone the panel descriptions rendered port
+    // numbers and the Ubuntu version range reversed, because bare
+    // Persian digits are weak (AN) and separators are neutral. Isolate
+    // every such token; the Persian words around them keep RTL order.
+    private val mixedToken = Regex(
+        "(?:/[A-Za-z0-9._-]+/?)" +
+            "|(?:[A-Za-z]+(?:[-._][A-Za-z0-9]+)*)" +
+            "|(?:[۰-۹0-9]+(?:[\u066B·.:/-][۰-۹0-9]+)*)"
+    )
+
+    /** Isolate Latin/digit tokens inside mixed Persian text. */
+    fun mixed(text: String): String =
+        mixedToken.replace(text) { isolate(it.value) }
+
     fun digits(value: Int): String = value.toString().map { ch ->
         if (ch in '0'..'9') digits[ch - '0'] else ch
     }.joinToString("")

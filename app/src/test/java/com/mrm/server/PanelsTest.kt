@@ -5,7 +5,9 @@ import com.mrm.server.model.PanelCatalog
 import com.mrm.server.model.PanelPrecheckProbe
 import com.mrm.server.model.PasarGuardDatabase
 import com.mrm.server.model.PasarGuardInstall
+import com.mrm.server.model.PasarGuardAction
 import com.mrm.server.model.PasarGuardInstallOptions
+import com.mrm.server.model.PasarGuardManage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -110,6 +112,38 @@ class PanelsTest {
             options.copy(database = PasarGuardDatabase.SQLITE)
         )
         assertFalse(sqlite.contains("--database"))
+    }
+
+    @Test
+    fun manageActionsUseOfficialCommandsSafely() {
+        assertEquals(
+            listOf("restart", "logs", "update", "backup"),
+            PasarGuardAction.values().map { it.id }
+        )
+        // Official management-script commands; sudo -n never prompts.
+        assertEquals("sudo -n pasarguard restart", PasarGuardAction.RESTART.command)
+        assertEquals("sudo -n pasarguard update", PasarGuardAction.UPDATE.command)
+        assertEquals("sudo -n pasarguard backup", PasarGuardAction.BACKUP.command)
+        assertTrue(PasarGuardAction.LOGS.command.contains("pasarguard logs"))
+        assertTrue(PasarGuardAction.LOGS.command.contains("timeout"))
+        assertTrue(PasarGuardAction.LOGS.command.contains("tail -n 120"))
+        // Destructive/long actions confirm first; logs are read-only.
+        assertTrue(PasarGuardAction.RESTART.needsConfirmation)
+        assertTrue(PasarGuardAction.UPDATE.needsConfirmation)
+        assertTrue(PasarGuardAction.BACKUP.needsConfirmation)
+        assertFalse(PasarGuardAction.LOGS.needsConfirmation)
+        // Detached background runner with log/status + polling.
+        val script = PasarGuardManage.script(PasarGuardAction.UPDATE)
+        assertTrue(script.contains("sudo -n pasarguard update"))
+        assertTrue(script.contains(PasarGuardManage.statusPath(PasarGuardAction.UPDATE)))
+        assertTrue(script.contains(PasarGuardManage.logPath(PasarGuardAction.UPDATE)))
+        val launch = PasarGuardManage.launchCommand(PasarGuardAction.BACKUP)
+        assertTrue(launch.contains("nohup"))
+        assertTrue(PasarGuardManage.pollCommand(PasarGuardAction.RESTART).contains("---LOG---"))
+        assertEquals(
+            PasarGuardInstall.InstallState.DONE,
+            PasarGuardManage.parseProgress("done\n---LOG---\nok").state
+        )
     }
 
     @Test
