@@ -168,7 +168,7 @@ if "ExpandMore" not in panels_screen or "openPanelId" not in panels_screen:
     errors.append("panels must be a compact one-expanded accordion with chevrons")
 if "showCommand" not in main or "heightIn(max = 110.dp)" not in main:
     errors.append("official command block must stay collapsed and height-capped")
-for required in ("PasarGuardManageActions", "PasarGuardAction.values()",
+for required in ("PasarGuardManageActions", "PasarGuardAction.entries.chunked(2)",
                  "PasarGuardManage.launchCommand", "PasarGuardManage.pollCommand",
                  "needsConfirmation", "AlertDialog"):
     if required not in main:

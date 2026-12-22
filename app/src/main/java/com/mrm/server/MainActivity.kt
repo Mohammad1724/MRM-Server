@@ -1417,10 +1417,9 @@ private fun PasarGuardManageActions(server: ServerProfile, vault: CredentialVaul
             PersianFormat.mixed("PasarGuard روی این سرور نصب است؛ از اینجا مدیریتش کن."),
             color = Color(0xFF34D399), fontSize = 12.sp
         )
-        val actions = PasarGuardAction.values()
-        for (row in actions.chunked(2)) {
+        for (row in PasarGuardAction.entries.chunked(2)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                row.forEach { action ->
+                for (action in row) {
                     OutlinedButton(
                         onClick = {
                             if (action.needsConfirmation) confirm = action else runLogs()
