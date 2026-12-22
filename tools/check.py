@@ -349,5 +349,19 @@ if "۱۵ دقیقه" not in main or "مدیریت باتری سامسونگ" not
     errors.append("honest Android background limits must be stated in settings")
 
 
+# Phone defect 2026-12-22: terminal tab showed the empty «add first
+# server» card titled «سرورها» while tunnels/settings still showed the
+# saved server. Root cause: selection started null and only the terminal
+# required it. Selection must resolve to a persisted server, and the
+# empty-state title must match the tapped tab.
+for required in ("servers.resolveSelected(null)",
+                 "updated.resolveSelected(selected?.id)",
+                 'EmptyServersScreen("ترمینال")',
+                 "title: String = \"سرورها\""):
+    if required not in main:
+        errors.append(f"selection/terminal empty-state fix missing: {required}")
+if "mutableStateOf<ServerProfile?>(null)" in main:
+    errors.append("selection must not start null when servers are persisted")
+
 print("\n".join(errors) if errors else "gates OK")
 sys.exit(1 if errors else 0)

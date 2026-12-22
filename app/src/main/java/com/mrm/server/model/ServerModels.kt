@@ -63,6 +63,15 @@ data class ServerProfile(
   get() = panel ?: if (panelChecked) "پنلی پیدا نشد" else "پنل بررسی نشده"
 }
 
+/**
+ * The active server for tabs that need one (terminal/detail). A persisted
+ * list must never look empty just because nothing was tapped yet: fall
+ * back to the first saved server, and only return null when the list is
+ * truly empty.
+ */
+fun List<ServerProfile>.resolveSelected(selectedId: String?): ServerProfile? =
+ firstOrNull { it.id == selectedId } ?: firstOrNull()
+
 object ServerValidation {
  // Keys are stable field ids the form maps to inline error messages.
  fun validateFields(

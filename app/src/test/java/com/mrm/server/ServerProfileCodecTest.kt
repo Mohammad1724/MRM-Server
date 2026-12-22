@@ -38,6 +38,19 @@ class ServerProfileCodecTest {
         assertEquals(ProxyType.NONE, decoded.proxy.type)
     }
 
+    @Test fun selectionFallsBackToFirstPersistedServer() {
+        val world = ServerProfile(id = "id-world", name = "world", host = "example.com")
+        val other = ServerProfile(id = "id-other", name = "other", host = "example.org")
+        val servers = listOf(world, other)
+        // Nothing tapped yet (fresh start / terminal tab): the saved
+        // server must be selected, not an empty state.
+        assertEquals(world, servers.resolveSelected(null))
+        assertEquals(other, servers.resolveSelected("id-other"))
+        // After deleting the selected server, selection moves on.
+        assertEquals(other, listOf(other).resolveSelected("id-world"))
+        assertNull(emptyList<ServerProfile>().resolveSelected(null))
+    }
+
     @Test fun persianDecimalUsesMiddleDot() {
         assertEquals("\u200F\u2066۷·۸\u2069 گیگ", PersianFormat.gib(8_189_768))
         assertFalse(PersianFormat.gib(8_189_768).contains('٫'))

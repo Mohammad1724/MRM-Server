@@ -93,7 +93,10 @@ fun MrmServerApp(vault: CredentialVault) {
     var servers by remember {
         mutableStateOf(ServerProfileCodec.decode(vault.get(PROFILE_STORE_ID)))
     }
-    var selected by remember { mutableStateOf<ServerProfile?>(null) }
+    // Start on the first persisted server: panels/tunnels/settings read
+    // the list directly, so a null selection made only the terminal tab
+    // claim no server exists while the saved server was right there.
+    var selected by remember { mutableStateOf(servers.resolveSelected(null)) }
     val appContext = LocalContext.current
     LaunchedEffect(Unit) {
         HealthScheduler.apply(
@@ -102,6 +105,9 @@ fun MrmServerApp(vault: CredentialVault) {
     }
     fun persist(updated: List<ServerProfile>) {
         servers = updated
+        // Keep the selection pointing at the fresh copy, or at another
+        // saved server after a delete; null only when none remain.
+        selected = updated.resolveSelected(selected?.id)
         vault.put(PROFILE_STORE_ID, ServerProfileCodec.encode(updated))
     }
     fun upsert(profile: ServerProfile) {
@@ -142,15 +148,17 @@ fun MrmServerApp(vault: CredentialVault) {
                                 vault.remove(HealthKeys.history(current.id))
                                 vault.remove(HealthKeys.latest(current.id))
                                 vault.remove(HealthKeys.alerts(current.id))
+                                // persist() re-resolves the selection to a
+                                // remaining server (or null if none remain).
                                 persist(servers.filterNot { it.id == current.id })
-                                selected = null
                                 screen = Screen.SERVERS
                             },
                             onTerminal = { screen = Screen.TERMINAL }
                         )
                     } ?: EmptyServersScreen { screen = Screen.ADD }
-                    Screen.TERMINAL -> selected?.let { TerminalScreen(it, vault) { screen = Screen.DETAIL } }
-                        ?: EmptyServersScreen { screen = Screen.ADD }
+                    Screen.TERMINAL -> servers.resolveSelected(selected?.id)?.let {
+                        TerminalScreen(it, vault) { screen = Screen.DETAIL }
+                    } ?: EmptyServersScreen("ترمینال") { screen = Screen.ADD }
                     Screen.PANELS -> PanelsScreen(
                         servers = servers,
                         initialServer = selected,
@@ -174,7 +182,12 @@ fun MrmServerApp(vault: CredentialVault) {
             // it never covers fields or the submit button.
             val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
             if (screen != Screen.ADD && screen != Screen.EDIT && !imeVisible) {
-                HorizontalDock(screen) { screen = it }
+                HorizontalDock(screen) { destination ->
+                    if (destination == Screen.TERMINAL) {
+                        selected = servers.resolveSelected(selected?.id)
+                    }
+                    screen = destination
+                }
             }
         }
     }
@@ -348,12 +361,15 @@ private fun EmptyServersCard(onAdd: () -> Unit) {
 }
 
 @Composable
-private fun EmptyServersScreen(onAdd: () -> Unit) {
+private fun EmptyServersScreen(title: String = "سرورها", onAdd: () -> Unit) {
     Column(
         Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text("سرورها", color = TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        // Title must match the tapped tab: the terminal tab used to show
+        // «سرورها» over the empty card, which read as the servers tab
+        // having lost the saved server.
+        Text(title, color = TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
         EmptyServersCard(onAdd)
     }
 }
