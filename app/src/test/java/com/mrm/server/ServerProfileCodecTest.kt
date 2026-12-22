@@ -26,6 +26,18 @@ class ServerProfileCodecTest {
         assertTrue(ServerProfileCodec.decode("v1\nbroken").isEmpty())
     }
 
+    @Test fun proxyTypeWithoutHostDecodesAsOff() {
+        val profile = ServerProfile(
+            id = "id-2", name = "x", host = "example.com",
+            proxy = ProxyConfig(ProxyType.SOCKS5, "", 1080)
+        )
+        val decoded = ServerProfileCodec.decode(
+            ServerProfileCodec.encode(listOf(profile))
+        ).single()
+        assertFalse(decoded.proxy.enabled)
+        assertEquals(ProxyType.NONE, decoded.proxy.type)
+    }
+
     @Test fun persianDecimalUsesMiddleDot() {
         assertEquals("\u200F\u2066۷·۸\u2069 گیگ", PersianFormat.gib(8_189_768))
         assertFalse(PersianFormat.gib(8_189_768).contains('٫'))

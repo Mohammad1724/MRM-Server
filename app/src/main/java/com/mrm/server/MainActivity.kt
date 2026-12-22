@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -33,6 +34,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -231,6 +233,24 @@ private fun ServersScreen(servers: List<ServerProfile>, onAdd: () -> Unit, onOpe
                 }
             }
         }
+        if (servers.isNotEmpty()) {
+            // Honest fleet summary derived only from saved profiles, so a
+            // single-server list does not leave half the screen blank.
+            val online = servers.count { it.status == ServerStatus.ONLINE }
+            val panels = servers.count { it.panel != null }
+            val warnings = servers.count {
+                it.status == ServerStatus.WARNING || it.status == ServerStatus.OFFLINE ||
+                    (it.diskPercent ?: 0) >= 90 || (it.ramPercent ?: 0) >= 90
+            }
+            SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 12) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MiniMetric("سرورها", PersianFormat.isolate(PersianFormat.digits(servers.size)), Modifier.weight(1f))
+                    MiniMetric("آنلاین", PersianFormat.isolate(PersianFormat.digits(online)), Modifier.weight(1f))
+                    MiniMetric("پنل", PersianFormat.isolate(PersianFormat.digits(panels)), Modifier.weight(1f))
+                    MiniMetric("هشدار", PersianFormat.isolate(PersianFormat.digits(warnings)), Modifier.weight(1f))
+                }
+            }
+        }
         if (servers.isEmpty()) {
             // Centre the one useful card instead of leaving the lower half
             // of the screen as a single blank block.
@@ -244,7 +264,7 @@ private fun ServersScreen(servers: List<ServerProfile>, onAdd: () -> Unit, onOpe
             ) {
                 items(servers, key = { it.id }) { server ->
                     SurfaceCard(Modifier.fillMaxWidth().clickable { onOpen(server) }, contentPadding = 12) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             StatusDot(server.status)
                             Spacer(Modifier.width(8.dp))
                             Column(Modifier.weight(1f)) {
@@ -277,7 +297,7 @@ private fun ServersScreen(servers: List<ServerProfile>, onAdd: () -> Unit, onOpe
 private fun MiniMetric(label: String, value: String, modifier: Modifier) {
     Column(
         modifier.clip(RoundedCornerShape(8.dp)).background(Raised)
-            .padding(horizontal = 8.dp, vertical = 8.dp)
+            .padding(horizontal = 8.dp, vertical = 4.dp)
     ) {
         Text(label, color = Muted, fontSize = 10.sp)
         Text(value, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold, fontFamily = Mono)
@@ -370,7 +390,7 @@ private fun AddServerScreen(
     var password by remember(initial?.id) {
         mutableStateOf(initial?.let { vault.get(it.id) } ?: "")
     }
-    var useProxy by remember(initial?.id) { mutableStateOf(initial?.proxy?.enabled == true) }
+    var useProxy by remember(initial?.id) { mutableStateOf(initial?.proxy?.let { it.enabled && it.host.isNotBlank() } == true) }
     var proxyType by remember(initial?.id) {
         mutableStateOf(initial?.proxy?.type?.takeIf { it != ProxyType.NONE } ?: ProxyType.SOCKS5)
     }
@@ -422,7 +442,7 @@ private fun AddServerScreen(
             .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(
                 onClick = onBack,
                 enabled = !testing,
@@ -434,7 +454,7 @@ private fun AddServerScreen(
             }
             Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
-                Text(if (initial == null) "افزودن سرور" else "ویرایش سرور", color = TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Text(if (initial == null) "افزودن سرور" else "ویرایش سرور", color = TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
                     if (initial == null) "IP و رمز را بده؛ اتصال را همان‌جا تست می‌کنیم." else "تغییرها بعد از تست اتصال ذخیره می‌شوند.",
                     color = Muted, fontSize = 12.sp
@@ -473,7 +493,7 @@ private fun AddServerScreen(
         ) { password = it; connectionError = null }
 
         SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 12) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("اتصال از طریق پروکسی", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                     Text(
@@ -755,7 +775,7 @@ private fun ServerDetailScreen(
             .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(
                 onClick = onBack,
                 modifier = Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(Surface)
@@ -764,7 +784,7 @@ private fun ServerDetailScreen(
             Spacer(Modifier.width(8.dp))
             StatusDot(server.status); Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
-                Text(server.name, color = TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                Text(server.name, color = TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
                     "\u200F${PersianFormat.isolate(server.host)} · ${server.panelLabel}",
                     color = Muted, fontSize = 12.sp
@@ -812,11 +832,11 @@ private fun ServerDetailScreen(
                 PersianFormat.usedOfTotal(server.diskUsedKb, server.diskTotalKb),
                 Modifier.weight(1f)
             )
-            SurfaceCard(Modifier.weight(1f), contentPadding = 12) {
+            SurfaceCard(Modifier.weight(1f), contentPadding = 8) {
                 Text("تأخیر SSH", color = Muted, fontSize = 11.sp)
                 Text(
                     PersianFormat.latencyNumber(server.latencyMs),
-                    color = TextPrimary, fontSize = 26.sp, fontWeight = FontWeight.Bold, fontFamily = Mono
+                    color = TextPrimary, fontSize = 22.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold, fontFamily = Mono
                 )
                 Text("میلی‌ثانیه", color = Faint, fontSize = 11.sp)
             }
@@ -906,11 +926,11 @@ private fun DetailRow(label: String, value: String, ltr: Boolean = false) {
 
 @Composable
 private fun StatTile(label: String, percent: Int?, detail: String?, modifier: Modifier) {
-    SurfaceCard(modifier, contentPadding = 12) {
+    SurfaceCard(modifier, contentPadding = 8) {
         Text(label, color = Muted, fontSize = 11.sp)
         Text(
             PersianFormat.percent(percent),
-            color = TextPrimary, fontSize = 26.sp, fontWeight = FontWeight.Bold, fontFamily = Mono
+            color = TextPrimary, fontSize = 22.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold, fontFamily = Mono
         )
         if (percent != null) ResourceBar("", percent)
         Text(
@@ -969,7 +989,7 @@ private fun TerminalScreen(server: ServerProfile, vault: CredentialVault, onBack
         Modifier.fillMaxSize().imePadding().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(
                 onClick = onBack, enabled = !running,
                 modifier = Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(Surface)
@@ -977,7 +997,7 @@ private fun TerminalScreen(server: ServerProfile, vault: CredentialVault, onBack
             ) { Icon(Icons.Default.ArrowForward, "برگشت به سرور", tint = TextPrimary) }
             Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
-                Text("ترمینال ${PersianFormat.isolate(server.name)}", color = TextPrimary, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                Text("ترمینال ${PersianFormat.isolate(server.name)}", color = TextPrimary, fontSize = 21.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
                     "اجرای واقعی دستور با ${PersianFormat.isolate("SSH")}؛ با احتیاط، مخصوصاً با کاربر ${PersianFormat.isolate("root")}",
                     color = Danger, fontSize = 11.sp
@@ -1003,14 +1023,14 @@ private fun TerminalScreen(server: ServerProfile, vault: CredentialVault, onBack
                 }
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("uptime", "df -h /", "free -h", "systemctl --failed").forEach { preset ->
                 FilterChip(
                     selected = false, enabled = !running,
                     onClick = { command = preset; run(preset) },
                     // Isolate: in the RTL chip the trailing "/" of
                     // "df -h /" is neutral and jumped to the left.
-                    label = { Text(PersianFormat.isolate(preset), fontSize = 11.sp, fontFamily = Mono) }, colors = chipColors()
+                    label = { Text(PersianFormat.isolate(preset), fontSize = 11.sp, fontFamily = Mono, maxLines = 1, softWrap = false) }, colors = chipColors()
                 )
             }
         }
@@ -1028,12 +1048,15 @@ private fun TerminalScreen(server: ServerProfile, vault: CredentialVault, onBack
             Button(
                 onClick = { run(command) }, enabled = !running && command.isNotBlank(),
                 modifier = Modifier.height(52.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = AccentInk)
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Accent, contentColor = AccentInk,
+                    disabledContainerColor = Raised, disabledContentColor = Muted
+                )
             ) {
                 if (running) {
-                    CircularProgressIndicator(Modifier.size(18.dp), color = AccentInk, strokeWidth = 2.dp)
+                    CircularProgressIndicator(Modifier.size(18.dp), color = Muted, strokeWidth = 2.dp)
                 } else {
-                    Text("اجرا", color = AccentInk, fontWeight = FontWeight.Bold)
+                    Text("اجرا", fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -1098,7 +1121,7 @@ private fun PanelsScreen(
             }
         }
         SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 12) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 StatusDot(server.status)
                 Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f)) {
@@ -1648,7 +1671,7 @@ private fun PasarGuardWizard(
     }
 
     SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 16) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(
                 onClick = {
                     when (step) {
@@ -1686,7 +1709,7 @@ private fun PasarGuardWizard(
         when (step) {
             WizardStep.PRECHECK -> {
                 if (checking) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(Modifier.size(20.dp), color = AccentInk, strokeWidth = 2.dp)
                         Spacer(Modifier.width(8.dp))
                         Text(PersianFormat.loading("در حال پیش‌بررسی…"), color = TextPrimary, fontSize = 13.sp)
@@ -1701,10 +1724,10 @@ private fun PasarGuardWizard(
                         modifier = Modifier.fillMaxWidth().height(48.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = Accent, contentColor = AccentInk,
-                            disabledContainerColor = Accent.copy(alpha = .45f),
-                            disabledContentColor = AccentInk
+                            disabledContainerColor = Raised,
+                            disabledContentColor = Muted
                         )
-                    ) { Text("ادامه", color = AccentInk, fontWeight = FontWeight.Bold, fontSize = 15.sp) }
+                    ) { Text("ادامه", fontWeight = FontWeight.Bold, fontSize = 15.sp) }
                 }
                 if (!checking && precheck == null) {
                     OutlinedButton(
@@ -1753,7 +1776,7 @@ private fun PasarGuardWizard(
                         },
                         modifier = Modifier.fillMaxWidth().height(48.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = AccentInk)
-                    ) { Text("ادامه", color = AccentInk, fontWeight = FontWeight.Bold, fontSize = 15.sp) }
+                    ) { Text("ادامه", fontWeight = FontWeight.Bold, fontSize = 15.sp) }
                 }
             }
             WizardStep.CONFIRM -> {
@@ -1779,7 +1802,7 @@ private fun PasarGuardWizard(
             }
             WizardStep.INSTALLING -> {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(Modifier.size(20.dp), color = AccentInk, strokeWidth = 2.dp)
                         Spacer(Modifier.width(8.dp))
                         Text(
@@ -1984,7 +2007,7 @@ private fun ThreeXUiWizard(
     }
 
     SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 16) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(
                 onClick = {
                     when (step) {
@@ -2025,7 +2048,7 @@ private fun ThreeXUiWizard(
         when (step) {
             WizardStep.PRECHECK -> {
                 if (checking) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(Modifier.size(20.dp), color = AccentInk, strokeWidth = 2.dp)
                         Spacer(Modifier.width(8.dp))
                         Text(
@@ -2043,10 +2066,10 @@ private fun ThreeXUiWizard(
                         modifier = Modifier.fillMaxWidth().height(48.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = Accent, contentColor = AccentInk,
-                            disabledContainerColor = Accent.copy(alpha = .45f),
-                            disabledContentColor = AccentInk
+                            disabledContainerColor = Raised,
+                            disabledContentColor = Muted
                         )
-                    ) { Text("ادامه", color = AccentInk, fontWeight = FontWeight.Bold, fontSize = 15.sp) }
+                    ) { Text("ادامه", fontWeight = FontWeight.Bold, fontSize = 15.sp) }
                 }
                 if (!checking && precheck == null) {
                     OutlinedButton(
@@ -2092,7 +2115,7 @@ private fun ThreeXUiWizard(
                         },
                         modifier = Modifier.fillMaxWidth().height(48.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = AccentInk)
-                    ) { Text("ادامه", color = AccentInk, fontWeight = FontWeight.Bold, fontSize = 15.sp) }
+                    ) { Text("ادامه", fontWeight = FontWeight.Bold, fontSize = 15.sp) }
                 }
             }
             WizardStep.CONFIRM -> {
@@ -2122,7 +2145,7 @@ private fun ThreeXUiWizard(
             }
             WizardStep.INSTALLING -> {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(Modifier.size(20.dp), color = AccentInk, strokeWidth = 2.dp)
                         Spacer(Modifier.width(8.dp))
                         Text(

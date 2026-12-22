@@ -41,8 +41,12 @@ object ServerProfileCodec {
         return ServerProfile(
             id = f[0], name = f[1], host = f[2], port = f[3].toInt(),
             username = f[4],
+            // A proxy type with no host is unusable legacy/corrupt state;
+            // never resurrect it as an ON switch with empty fields.
             proxy = ProxyConfig(
-                type = ProxyType.valueOf(f[5]), host = f[6],
+                type = ProxyType.valueOf(f[5]).takeIf { f[6].isNotBlank() }
+                    ?: ProxyType.NONE,
+                host = f[6],
                 port = f[7].toInt(), username = f[8], password = f[9]
             ),
             status = ServerStatus.valueOf(f[10]),
