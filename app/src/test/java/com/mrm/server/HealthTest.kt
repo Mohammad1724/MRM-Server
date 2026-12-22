@@ -81,7 +81,7 @@ class HealthTest {
     @Test
     fun thresholdsAreRespected() {
         val snapshot = healthy().copy(
-            stats = healthy().stats.copy(cpuPercent = 80, diskPercent = 84)
+            stats = healthy().stats.copy(cpuPercent = 75, diskPercent = 84)
         )
         val relaxed = HealthDiagnosis.evaluate(
             snapshot, HealthSettings(cpuWarnPercent = 85, diskWarnPercent = 85), now
