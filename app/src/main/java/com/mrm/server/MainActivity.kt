@@ -4,7 +4,6 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -22,11 +21,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -48,11 +43,23 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.UUID
 
-private val DeepPurple = Color(0xFF120826)
-private val Violet = Color(0xFF7C3AED)
-private val NeonBlue = Color(0xFF38BDF8)
-private val Glass = Color(0x33FFFFFF)
-private val GlassBorder = Color(0x55C4B5FD)
+// Approved redesign (2026-12-22): neutral dark, one green accent,
+// flat surfaces with hairline borders. No purple, glass, gradients,
+// stars or orbs anywhere in the UI.
+private val Bg = Color(0xFF0E0F12)
+private val Surface = Color(0xFF141519)
+private val Raised = Color(0xFF1A1B20)
+private val Line = Color(0xFF24262E)
+private val LineSoft = Color(0xFF1C1E24)
+private val TextPrimary = Color(0xFFF4F5F7)
+private val Muted = Color(0xFFA1A7B3)
+private val Faint = Color(0xFF6E7482)
+private val Accent = Color(0xFF3ECF8E)
+private val AccentInk = Color(0xFF06281A)
+private val Warn = Color(0xFFF5B544)
+private val Danger = Color(0xFFF26D6D)
+private val TermText = Color(0xFFC9D1D9)
+private val Mono = androidx.compose.ui.text.font.FontFamily.Monospace
 private const val PROFILE_STORE_ID = "server_profiles_v1"
 
 enum class Screen { SERVERS, ADD, EDIT, DETAIL, TERMINAL, PANELS, TUNNELS, SETTINGS }
@@ -62,7 +69,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val vault = CredentialVault(this)
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(primary = Violet, background = DeepPurple)) {
+            MaterialTheme(colorScheme = darkColorScheme(primary = Accent, onPrimary = AccentInk, background = Bg, surface = Surface, onSurface = TextPrimary, outline = Line, error = Danger)) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                     MrmServerApp(vault)
                 }
@@ -92,8 +99,7 @@ fun MrmServerApp(vault: CredentialVault) {
         selected = profile
     }
 
-    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF1B0B3B), DeepPurple, Color(0xFF070313))))) {
-        CosmicBackground()
+    Box(Modifier.fillMaxSize().background(Bg)) {
         // Keep every screen title below the phone status bar.
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -142,25 +148,13 @@ fun MrmServerApp(vault: CredentialVault) {
                     Screen.SETTINGS -> PlaceholderScreen("تنظیمات", "قفل اثر انگشت، بکاپ رمزگذاری‌شده و هشدارها.")
                 }
             }
-            // User direction: horizontal bottom glass dock ONLY. It hides
+            // Horizontal bottom dock ONLY (flat bar, hairline top border). It hides
             // on the add-server form and whenever the keyboard is open, so
             // it never covers fields or the submit button.
             val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
             if (screen != Screen.ADD && screen != Screen.EDIT && !imeVisible) {
                 HorizontalDock(screen) { screen = it }
             }
-        }
-    }
-}
-
-@Composable
-private fun CosmicBackground() {
-    Canvas(Modifier.fillMaxSize()) {
-        // Glossy orbs + stars, echoing the approved purple-glass reference.
-        drawCircle(Brush.radialGradient(listOf(Color(0xFFA78BFA), Color(0xFF4C1D95), Color.Transparent)), radius = size.minDimension * .42f, center = Offset(size.width * .82f, size.height * .12f))
-        drawCircle(Brush.radialGradient(listOf(Color(0xFF60A5FA), Color.Transparent)), radius = size.minDimension * .34f, center = Offset(size.width * .08f, size.height * .86f))
-        repeat(70) { i ->
-            drawCircle(Color.White.copy(alpha = .25f + (i % 5) * .1f), radius = 1.6f, center = Offset((i * 137 % 1000) / 1000f * size.width, (i * 251 % 1000) / 1000f * size.height))
         }
     }
 }
@@ -177,10 +171,9 @@ private fun HorizontalDock(current: Screen, onSelect: (Screen) -> Unit) {
         Triple(Screen.SETTINGS, Icons.Default.Settings, "تنظیمات")
     )
     Row(
-        Modifier.padding(horizontal = 14.dp, vertical = 10.dp).fillMaxWidth()
-            .clip(RoundedCornerShape(32.dp)).background(Glass)
-            .border(1.dp, GlassBorder, RoundedCornerShape(32.dp))
-            .padding(horizontal = 8.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().background(Bg)
+            .border(1.dp, LineSoft)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
@@ -188,28 +181,27 @@ private fun HorizontalDock(current: Screen, onSelect: (Screen) -> Unit) {
             val active = current == screen ||
                 (screen == Screen.SERVERS && current in listOf(Screen.ADD, Screen.EDIT, Screen.DETAIL))
             Column(
-                Modifier.weight(1f).clip(RoundedCornerShape(24.dp))
-                    .background(if (active) Color.White else Color.Transparent)
+                Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
                     .clickable { onSelect(screen) }
-                    .padding(vertical = 7.dp),
+                    .padding(vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Icon(icon, label, tint = if (active) Violet else Color.White, modifier = Modifier.size(22.dp))
-                Text(label, color = if (active) Violet else Color.White, fontSize = 10.sp, fontWeight = if (active) FontWeight.Bold else FontWeight.Normal)
+                Icon(icon, label, tint = if (active) Accent else Faint, modifier = Modifier.size(22.dp))
+                Text(label, color = if (active) Accent else Faint, fontSize = 11.sp, fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold)
             }
         }
     }
 }
 
 @Composable
-private fun GlassCard(
+private fun SurfaceCard(
     modifier: Modifier = Modifier,
     contentPadding: Int = 12,
     content: @Composable ColumnScope.() -> Unit
 ) {
     Column(
-        modifier.clip(RoundedCornerShape(20.dp)).background(Glass).border(1.dp, GlassBorder, RoundedCornerShape(20.dp)).padding(contentPadding.dp),
+        modifier.clip(RoundedCornerShape(12.dp)).background(Surface).border(1.dp, LineSoft, RoundedCornerShape(12.dp)).padding(contentPadding.dp),
         content = content
     )
 }
@@ -217,13 +209,13 @@ private fun GlassCard(
 @Composable
 private fun ServersScreen(servers: List<ServerProfile>, onAdd: () -> Unit, onOpen: (ServerProfile) -> Unit) {
     Column(
-        Modifier.fillMaxSize().padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 "سرورها",
-                color = Color.White,
+                color = TextPrimary,
                 fontSize = 24.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f)
@@ -233,9 +225,9 @@ private fun ServersScreen(servers: List<ServerProfile>, onAdd: () -> Unit, onOpe
             if (servers.isNotEmpty()) {
                 IconButton(
                     onClick = onAdd,
-                    modifier = Modifier.size(44.dp).clip(CircleShape).background(Violet)
+                    modifier = Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(Accent)
                 ) {
-                    Icon(Icons.Default.Add, "افزودن سرور", tint = Color.White)
+                    Icon(Icons.Default.Add, "افزودن سرور", tint = AccentInk)
                 }
             }
         }
@@ -248,20 +240,20 @@ private fun ServersScreen(servers: List<ServerProfile>, onAdd: () -> Unit, onOpe
         } else {
             LazyColumn(
                 Modifier.weight(1f).fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(servers, key = { it.id }) { server ->
-                    GlassCard(Modifier.fillMaxWidth().clickable { onOpen(server) }, contentPadding = 12) {
+                    SurfaceCard(Modifier.fillMaxWidth().clickable { onOpen(server) }, contentPadding = 12) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             StatusDot(server.status)
                             Spacer(Modifier.width(8.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(server.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                                Text(server.panelLabel, color = Color(0xFFC4B5FD), fontSize = 11.sp)
+                                Text(server.name, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                                Text(server.panelLabel, color = Muted, fontSize = 11.sp)
                             }
                             Column(horizontalAlignment = Alignment.End) {
-                                Text(PersianFormat.latency(server.latencyMs), color = Color.White, fontSize = 12.sp)
-                                Text(server.lastCheckedLabel, color = Color(0xFFA5B4FC), fontSize = 11.sp)
+                                Text(PersianFormat.latency(server.latencyMs), color = Muted, fontSize = 12.sp, fontFamily = Mono)
+                                Text(server.lastCheckedLabel, color = Faint, fontSize = 11.sp)
                             }
                         }
                         Spacer(Modifier.height(8.dp))
@@ -271,7 +263,7 @@ private fun ServersScreen(servers: List<ServerProfile>, onAdd: () -> Unit, onOpe
                             MiniMetric("دیسک", PersianFormat.percent(server.diskPercent), Modifier.weight(1f))
                         }
                         if (server.diskPercent != null) {
-                            Spacer(Modifier.height(6.dp))
+                            Spacer(Modifier.height(8.dp))
                             ResourceBar("", server.diskPercent)
                         }
                     }
@@ -284,46 +276,45 @@ private fun ServersScreen(servers: List<ServerProfile>, onAdd: () -> Unit, onOpe
 @Composable
 private fun MiniMetric(label: String, value: String, modifier: Modifier) {
     Column(
-        modifier.clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = .07f))
-            .padding(horizontal = 8.dp, vertical = 6.dp)
+        modifier.clip(RoundedCornerShape(8.dp)).background(Raised)
+            .padding(horizontal = 8.dp, vertical = 8.dp)
     ) {
-        Text(label, color = Color(0xFFC4B5FD), fontSize = 10.sp)
-        Text(value, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        Text(label, color = Muted, fontSize = 10.sp)
+        Text(value, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold, fontFamily = Mono)
     }
 }
 
 @Composable
 private fun EmptyServersCard(onAdd: () -> Unit) {
-    GlassCard(Modifier.fillMaxWidth(), contentPadding = 14) {
+    SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 16) {
         Box(Modifier.fillMaxWidth().height(72.dp), contentAlignment = Alignment.Center) {
-            Canvas(Modifier.size(64.dp)) {
-                listOf(.48f, .35f).forEachIndexed { i, r ->
-                    drawCircle(Color(0xFFA78BFA).copy(alpha = .3f + i * .25f), radius = size.minDimension * r, style = Stroke(3f))
-                }
-                drawCircle(Brush.radialGradient(listOf(Color.White, Violet, Color(0xFF2E1065))), radius = size.minDimension * .15f)
-            }
+            Box(
+                Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)).background(Raised)
+                    .border(1.dp, Line, RoundedCornerShape(12.dp)),
+                contentAlignment = Alignment.Center
+            ) { Icon(Icons.Default.Storage, null, tint = Accent, modifier = Modifier.size(24.dp)) }
         }
-        Text("اولین سرورت را اضافه کن", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        Text("اولین سرورت را اضافه کن", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
         Text(
             "نشانی و رمز سرور را بده؛ اتصال را همان‌جا تست می‌کنیم.",
-            color = Color(0xFFDDD6FE), fontSize = 13.sp
+            color = Muted, fontSize = 13.sp
         )
         Spacer(Modifier.height(8.dp))
         Button(
             onClick = onAdd,
-            modifier = Modifier.fillMaxWidth().height(48.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = Violet, contentColor = Color.White)
-        ) { Text("افزودن سرور", color = Color.White, fontWeight = FontWeight.Bold) }
+            modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(10.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = AccentInk)
+        ) { Text("افزودن سرور", color = AccentInk, fontWeight = FontWeight.Bold) }
     }
 }
 
 @Composable
 private fun EmptyServersScreen(onAdd: () -> Unit) {
     Column(
-        Modifier.fillMaxSize().padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text("سرورها", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        Text("سرورها", color = TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
         EmptyServersCard(onAdd)
     }
 }
@@ -331,10 +322,10 @@ private fun EmptyServersScreen(onAdd: () -> Unit) {
 @Composable
 private fun StatusDot(status: ServerStatus) {
     val color = when (status) {
-        ServerStatus.ONLINE -> Color(0xFF34D399)
-        ServerStatus.WARNING -> Color(0xFFFBBF24)
-        ServerStatus.OFFLINE -> Color(0xFFF87171)
-        ServerStatus.UNKNOWN -> Color.Gray
+        ServerStatus.ONLINE -> Accent
+        ServerStatus.WARNING -> Warn
+        ServerStatus.OFFLINE -> Danger
+        ServerStatus.UNKNOWN -> Faint
     }
     Box(Modifier.size(12.dp).clip(CircleShape).background(color))
 }
@@ -344,22 +335,22 @@ private fun ResourceBar(label: String, percent: Int) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (label.isNotEmpty()) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(label, color = Color(0xFFDDD6FE), fontSize = 12.sp)
-                Text(PersianFormat.percent(percent), color = Color.White, fontSize = 12.sp)
+                Text(label, color = Muted, fontSize = 12.sp)
+                Text(PersianFormat.percent(percent), color = TextPrimary, fontSize = 12.sp, fontFamily = Mono)
             }
         }
         // Custom bar instead of LinearProgressIndicator: in this RTL layout
         // Alignment.CenterStart is the right edge, so the fill grows from
         // the right (start) towards the left, matching reading direction.
         Box(
-            Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp))
-                .background(Color.White.copy(alpha = .15f))
+            Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp))
+                .background(Raised)
         ) {
             Box(
                 Modifier.fillMaxWidth(percent.coerceIn(0, 100) / 100f).fillMaxHeight()
                     .align(Alignment.CenterStart)
-                    .clip(RoundedCornerShape(3.dp))
-                    .background(if (percent >= 90) Color(0xFFF87171) else NeonBlue)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(if (percent >= 90) Danger else Accent)
             )
         }
     }
@@ -428,32 +419,26 @@ private fun AddServerScreen(
 
     Column(
         Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState())
-            .padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(
                 onClick = onBack,
                 enabled = !testing,
-                modifier = Modifier.size(44.dp).clip(CircleShape).background(Glass)
-                    .border(1.dp, GlassBorder, CircleShape)
+                modifier = Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(Surface)
+                    .border(1.dp, Line, RoundedCornerShape(10.dp))
             ) {
                 // RTL: back points right, towards the start edge.
-                Icon(Icons.Default.ArrowForward, "برگشت", tint = Color.White)
+                Icon(Icons.Default.ArrowForward, "برگشت", tint = TextPrimary)
             }
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
-                Text(if (initial == null) "افزودن سرور" else "ویرایش سرور", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Text(if (initial == null) "افزودن سرور" else "ویرایش سرور", color = TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                 Text(
                     if (initial == null) "IP و رمز را بده؛ اتصال را همان‌جا تست می‌کنیم." else "تغییرها بعد از تست اتصال ذخیره می‌شوند.",
-                    color = Color(0xFFC4B5FD), fontSize = 12.sp
+                    color = Muted, fontSize = 12.sp
                 )
-            }
-            // Small orb keeps the approved identity without the old
-            // screen-eating TAP hero card.
-            Canvas(Modifier.size(40.dp)) {
-                drawCircle(Color(0xFFA78BFA).copy(alpha = .45f), radius = size.minDimension * .48f, style = Stroke(2.5f))
-                drawCircle(Brush.radialGradient(listOf(Color.White, Violet, Color(0xFF2E1065))), radius = size.minDimension * .22f)
             }
         }
 
@@ -467,7 +452,7 @@ private fun AddServerScreen(
             supporting = "بدون http و بدون مسیر",
             error = error("host"), keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next
         ) { host = it; connectionError = null }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Field(
                 label = "پورت SSH", value = port, placeholder = "22",
                 supporting = "معمولاً ${PersianFormat.isolate("۲۲")}", error = error("port"),
@@ -487,16 +472,16 @@ private fun AddServerScreen(
             error = error("password"), imeAction = ImeAction.Done
         ) { password = it; connectionError = null }
 
-        GlassCard(Modifier.fillMaxWidth(), contentPadding = 12) {
+        SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 12) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("اتصال از طریق پروکسی", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Text("اتصال از طریق پروکسی", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                     Text(
                         "فقط وقتی اتصال مستقیم به سرور نمی‌رسد",
-                        color = Color(0xFFC4B5FD), fontSize = 12.sp
+                        color = Muted, fontSize = 12.sp
                     )
                 }
-                Switch(useProxy, { useProxy = it; connectionError = null })
+                Switch(useProxy, { useProxy = it; connectionError = null }, colors = SwitchDefaults.colors(checkedThumbColor = AccentInk, checkedTrackColor = Accent, uncheckedThumbColor = Muted, uncheckedTrackColor = Raised, uncheckedBorderColor = Line))
             }
             if (useProxy) {
                 Spacer(Modifier.height(8.dp))
@@ -505,15 +490,17 @@ private fun AddServerScreen(
                         proxyType == ProxyType.SOCKS5,
                         { proxyType = ProxyType.SOCKS5; connectionError = null },
                         { Text("SOCKS5") }
+                    , colors = chipColors()
                     )
                     FilterChip(
                         proxyType == ProxyType.HTTP,
                         { proxyType = ProxyType.HTTP; connectionError = null },
                         { Text("HTTP") }
+                    , colors = chipColors()
                     )
                 }
                 Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Field(
                         label = "نشانی پروکسی", value = proxyHost,
                         placeholder = "مثلاً 127.0.0.1", error = error("proxyHost"),
@@ -527,7 +514,7 @@ private fun AddServerScreen(
                     ) { proxyPort = it.filter(Char::isDigit).take(5); connectionError = null }
                 }
                 Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Field(
                         label = "نام کاربری پروکسی (اختیاری)", value = proxyUsername,
                         modifier = Modifier.weight(1f),
@@ -545,16 +532,16 @@ private fun AddServerScreen(
         if (submitted && errors.isNotEmpty()) {
             Text(
                 "چند فیلد ناقص یا اشتباه است؛ زیر هر فیلد نوشتم چه چیزی را اصلاح کنی.",
-                color = Color(0xFFFCA5A5), fontSize = 13.sp
+                color = Danger, fontSize = 13.sp
             )
         }
         connectionError?.let {
-            GlassCard(Modifier.fillMaxWidth(), contentPadding = 12) {
-                Text("اتصال برقرار نشد", color = Color(0xFFFCA5A5), fontWeight = FontWeight.Bold)
-                Text(it, color = Color(0xFFDDD6FE), fontSize = 13.sp)
+            SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 12) {
+                Text("اتصال برقرار نشد", color = Danger, fontWeight = FontWeight.Bold)
+                Text(it, color = Muted, fontSize = 13.sp)
                 Text(
                     "نشانی، پورت، رمز و پروکسی را بررسی کن و دوباره بزن؛ یا سرور را بدون تست ذخیره کن.",
-                    color = Color(0xFFC4B5FD), fontSize = 12.sp
+                    color = Muted, fontSize = 12.sp
                 )
             }
         }
@@ -586,23 +573,23 @@ private fun AddServerScreen(
                 }
             },
             enabled = !testing,
-            modifier = Modifier.fillMaxWidth().height(52.dp),
+            modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(10.dp),
             colors = ButtonDefaults.buttonColors(
-                containerColor = Violet, contentColor = Color.White,
-                disabledContainerColor = Violet.copy(alpha = .65f),
-                disabledContentColor = Color.White
+                containerColor = Accent, contentColor = AccentInk,
+                disabledContainerColor = Accent.copy(alpha = .65f),
+                disabledContentColor = AccentInk
             )
         ) {
             if (testing) {
                 CircularProgressIndicator(
-                    Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp
+                    Modifier.size(20.dp), color = AccentInk, strokeWidth = 2.dp
                 )
-                Spacer(Modifier.width(10.dp))
-                Text(PersianFormat.loading("در حال اتصال و گرفتن آمار…"), color = Color.White, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.width(8.dp))
+                Text(PersianFormat.loading("در حال اتصال و گرفتن آمار…"), color = AccentInk, fontWeight = FontWeight.Bold)
             } else {
                 Text(
                     if (connectionError == null) "اتصال و شناسایی خودکار" else "تلاش دوباره",
-                    color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold
+                    color = AccentInk, fontSize = 16.sp, fontWeight = FontWeight.Bold
                 )
             }
         }
@@ -613,29 +600,38 @@ private fun AddServerScreen(
                     if (errors.isEmpty()) save(ServerStatus.UNKNOWN, "بدون تست اتصال ذخیره شد")
                 },
                 enabled = !testing,
-                modifier = Modifier.fillMaxWidth().height(48.dp)
+                modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(10.dp)
             ) {
-                Text("ذخیره بدون تست", color = Color.White, fontWeight = FontWeight.Bold)
+                Text("ذخیره بدون تست", color = TextPrimary, fontWeight = FontWeight.Bold)
             }
         }
     }
 }
 
 @Composable
+private fun chipColors() = FilterChipDefaults.filterChipColors(
+    containerColor = Surface, labelColor = Muted,
+    selectedContainerColor = Raised, selectedLabelColor = TextPrimary,
+    disabledContainerColor = Surface, disabledLabelColor = Faint
+)
+
+@Composable
 private fun fieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedTextColor = Color.White, unfocusedTextColor = Color.White,
-    focusedBorderColor = Violet, unfocusedBorderColor = GlassBorder,
-    focusedLabelColor = Color(0xFFC4B5FD), unfocusedLabelColor = Color(0xFFA5B4FC),
-    focusedPlaceholderColor = Color.White.copy(alpha = .38f),
-    unfocusedPlaceholderColor = Color.White.copy(alpha = .38f),
-    focusedSupportingTextColor = Color(0xFFA5B4FC),
-    unfocusedSupportingTextColor = Color(0xFFA5B4FC),
-    errorTextColor = Color.White,
-    errorBorderColor = Color(0xFFF87171),
-    errorLabelColor = Color(0xFFFCA5A5),
-    errorSupportingTextColor = Color(0xFFFCA5A5),
-    errorCursorColor = Color(0xFFF87171),
-    cursorColor = NeonBlue
+    focusedTextColor = TextPrimary, unfocusedTextColor = TextPrimary,
+    focusedBorderColor = Accent, unfocusedBorderColor = Line,
+    focusedLabelColor = Accent, unfocusedLabelColor = Muted,
+    focusedPlaceholderColor = Faint,
+    unfocusedPlaceholderColor = Faint,
+    focusedSupportingTextColor = Faint,
+    unfocusedSupportingTextColor = Faint,
+    errorTextColor = TextPrimary,
+    errorBorderColor = Danger,
+    errorLabelColor = Danger,
+    errorSupportingTextColor = Danger,
+    errorCursorColor = Danger,
+    focusedContainerColor = Surface, unfocusedContainerColor = Surface,
+    errorContainerColor = Surface, disabledContainerColor = Surface,
+    cursorColor = Accent
 )
 
 @Composable
@@ -694,7 +690,7 @@ private fun PasswordField(
                 Icon(
                     if (visible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
                     contentDescription = if (visible) "پنهان کردن رمز" else "نمایش رمز",
-                    tint = Color(0xFFC4B5FD)
+                    tint = Muted
                 )
             }
         }
@@ -756,44 +752,44 @@ private fun ServerDetailScreen(
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 12.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(
                 onClick = onBack,
-                modifier = Modifier.size(44.dp).clip(CircleShape).background(Glass)
-                    .border(1.dp, GlassBorder, CircleShape)
-            ) { Icon(Icons.Default.ArrowForward, "برگشت به سرورها", tint = Color.White) }
+                modifier = Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(Surface)
+                    .border(1.dp, Line, RoundedCornerShape(10.dp))
+            ) { Icon(Icons.Default.ArrowForward, "برگشت به سرورها", tint = TextPrimary) }
             Spacer(Modifier.width(8.dp))
             StatusDot(server.status); Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
-                Text(server.name, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                Text(server.name, color = TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
                 Text(
                     "\u200F${PersianFormat.isolate(server.host)} · ${server.panelLabel}",
-                    color = Color(0xFFC4B5FD), fontSize = 12.sp
+                    color = Muted, fontSize = 12.sp
                 )
-                Text(server.lastCheckedLabel, color = Color(0xFFA5B4FC), fontSize = 11.sp)
+                Text(server.lastCheckedLabel, color = Faint, fontSize = 11.sp)
             }
             IconButton(
                 onClick = { refresh() },
                 enabled = !refreshing,
-                modifier = Modifier.size(44.dp).clip(CircleShape).background(Glass)
-                    .border(1.dp, GlassBorder, CircleShape)
+                modifier = Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(Surface)
+                    .border(1.dp, Line, RoundedCornerShape(10.dp))
             ) {
                 if (refreshing) {
                     CircularProgressIndicator(
-                        Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp
+                        Modifier.size(20.dp), color = TextPrimary, strokeWidth = 2.dp
                     )
                 } else {
-                    Icon(Icons.Default.Refresh, "تازه‌سازی آمار", tint = Color.White)
+                    Icon(Icons.Default.Refresh, "تازه‌سازی آمار", tint = TextPrimary)
                 }
             }
         }
 
         refreshError?.let {
-            GlassCard(Modifier.fillMaxWidth(), contentPadding = 10) {
-                Text(it, color = Color(0xFFFCA5A5), fontSize = 12.sp)
+            SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 12) {
+                Text(it, color = Danger, fontSize = 12.sp)
             }
         }
 
@@ -816,17 +812,17 @@ private fun ServerDetailScreen(
                 PersianFormat.usedOfTotal(server.diskUsedKb, server.diskTotalKb),
                 Modifier.weight(1f)
             )
-            GlassCard(Modifier.weight(1f), contentPadding = 10) {
-                Text("تأخیر SSH", color = Color(0xFFC4B5FD), fontSize = 11.sp)
+            SurfaceCard(Modifier.weight(1f), contentPadding = 12) {
+                Text("تأخیر SSH", color = Muted, fontSize = 11.sp)
                 Text(
                     PersianFormat.latencyNumber(server.latencyMs),
-                    color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold
+                    color = TextPrimary, fontSize = 26.sp, fontWeight = FontWeight.Bold, fontFamily = Mono
                 )
-                Text("میلی‌ثانیه", color = Color(0xFFA5B4FC), fontSize = 11.sp)
+                Text("میلی‌ثانیه", color = Faint, fontSize = 11.sp)
             }
         }
 
-        GlassCard(Modifier.fillMaxWidth(), contentPadding = 10) {
+        SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 12) {
             DetailRow("سیستم‌عامل", server.osName ?: "بررسی نشده", ltr = true)
             DetailRow("کرنل", server.kernel ?: "بررسی نشده", ltr = true)
             DetailRow("آپتایم", PersianFormat.uptime(server.uptimeSeconds))
@@ -835,24 +831,25 @@ private fun ServerDetailScreen(
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = onEdit, modifier = Modifier.weight(1f).height(46.dp)) {
-                Icon(Icons.Default.Edit, null, tint = Color.White, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("ویرایش", color = Color.White, fontWeight = FontWeight.Bold)
+            OutlinedButton(onClick = onEdit, modifier = Modifier.weight(1f).height(48.dp)) {
+                Icon(Icons.Default.Edit, null, tint = TextPrimary, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("ویرایش", color = TextPrimary, fontWeight = FontWeight.Bold)
             }
-            OutlinedButton(onClick = { confirmDelete = true }, modifier = Modifier.weight(1f).height(46.dp)) {
-                Icon(Icons.Default.Delete, null, tint = Color(0xFFFCA5A5), modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("حذف سرور", color = Color(0xFFFCA5A5), fontWeight = FontWeight.Bold)
+            OutlinedButton(onClick = { confirmDelete = true }, modifier = Modifier.weight(1f).height(48.dp)) {
+                Icon(Icons.Default.Delete, null, tint = Danger, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("حذف سرور", color = Danger, fontWeight = FontWeight.Bold)
             }
         }
         if (confirmDelete) {
             AlertDialog(
+                containerColor = Surface, titleContentColor = TextPrimary, textContentColor = Muted,
                 onDismissRequest = { confirmDelete = false },
                 title = { Text("سرور حذف شود؟") },
                 text = { Text("«${PersianFormat.isolate(server.name)}» و رمز ذخیره‌شده‌اش از این گوشی حذف می‌شوند. خود سرور و پنلش دست نمی‌خورند.") },
                 confirmButton = {
-                    TextButton(onClick = onDelete) { Text("حذف", color = Color(0xFFF87171)) }
+                    TextButton(onClick = onDelete) { Text("حذف", color = Danger) }
                 },
                 dismissButton = {
                     TextButton(onClick = { confirmDelete = false }) { Text("انصراف") }
@@ -865,14 +862,14 @@ private fun ServerDetailScreen(
         // as coming-soon clutter.
         Button(
             onClick = onTerminal,
-            modifier = Modifier.fillMaxWidth().height(48.dp),
+            modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(10.dp),
             colors = ButtonDefaults.buttonColors(
-                containerColor = Violet, contentColor = Color.White
+                containerColor = Accent, contentColor = AccentInk
             )
         ) {
-            Icon(Icons.Default.Terminal, null, tint = Color.White, modifier = Modifier.size(20.dp))
+            Icon(Icons.Default.Terminal, null, tint = AccentInk, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
-            Text("ترمینال", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+            Text("ترمینال", color = AccentInk, fontWeight = FontWeight.Bold, fontSize = 15.sp)
         }
     }
 }
@@ -880,10 +877,10 @@ private fun ServerDetailScreen(
 @Composable
 private fun DetailRow(label: String, value: String, ltr: Boolean = false) {
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 3.dp),
+        Modifier.fillMaxWidth().padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(label, color = Color(0xFFC4B5FD), fontSize = 12.sp, modifier = Modifier.width(92.dp))
+        Text(label, color = Muted, fontSize = 12.sp, modifier = Modifier.width(92.dp))
         if (ltr) {
             // Kernel/OS/panel strings are Latin: force LTR so bidi cannot
             // turn 6.8.0-147-generic into generic-6.8.0-147, and let long
@@ -892,14 +889,14 @@ private fun DetailRow(label: String, value: String, ltr: Boolean = false) {
             // phrase on the phone («روز و ۱۵ ساعت ۱۶»).
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Text(
-                    value, color = Color.White, fontSize = 13.sp,
+                    value, color = TextPrimary, fontSize = 13.sp, fontFamily = Mono,
                     softWrap = true, textAlign = TextAlign.Start,
                     modifier = Modifier.weight(1f)
                 )
             }
         } else {
             Text(
-                value, color = Color.White, fontSize = 13.sp,
+                value, color = TextPrimary, fontSize = 13.sp,
                 softWrap = true, textAlign = TextAlign.End,
                 modifier = Modifier.weight(1f)
             )
@@ -909,16 +906,16 @@ private fun DetailRow(label: String, value: String, ltr: Boolean = false) {
 
 @Composable
 private fun StatTile(label: String, percent: Int?, detail: String?, modifier: Modifier) {
-    GlassCard(modifier, contentPadding = 10) {
-        Text(label, color = Color(0xFFC4B5FD), fontSize = 11.sp)
+    SurfaceCard(modifier, contentPadding = 12) {
+        Text(label, color = Muted, fontSize = 11.sp)
         Text(
             PersianFormat.percent(percent),
-            color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold
+            color = TextPrimary, fontSize = 26.sp, fontWeight = FontWeight.Bold, fontFamily = Mono
         )
         if (percent != null) ResourceBar("", percent)
         Text(
             detail ?: "بررسی نشده",
-            color = Color(0xFFA5B4FC), fontSize = 11.sp
+            color = Faint, fontSize = 11.sp
         )
     }
 }
@@ -969,51 +966,51 @@ private fun TerminalScreen(server: ServerProfile, vault: CredentialVault, onBack
     }
 
     Column(
-        Modifier.fillMaxSize().imePadding().padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 10.dp),
+        Modifier.fillMaxSize().imePadding().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(
                 onClick = onBack, enabled = !running,
-                modifier = Modifier.size(44.dp).clip(CircleShape).background(Glass)
-                    .border(1.dp, GlassBorder, CircleShape)
-            ) { Icon(Icons.Default.ArrowForward, "برگشت به سرور", tint = Color.White) }
-            Spacer(Modifier.width(10.dp))
+                modifier = Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(Surface)
+                    .border(1.dp, Line, RoundedCornerShape(10.dp))
+            ) { Icon(Icons.Default.ArrowForward, "برگشت به سرور", tint = TextPrimary) }
+            Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
-                Text("ترمینال ${PersianFormat.isolate(server.name)}", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                Text("ترمینال ${PersianFormat.isolate(server.name)}", color = TextPrimary, fontSize = 21.sp, fontWeight = FontWeight.Bold)
                 Text(
                     "اجرای واقعی دستور با ${PersianFormat.isolate("SSH")}؛ با احتیاط، مخصوصاً با کاربر ${PersianFormat.isolate("root")}",
-                    color = Color(0xFFFCA5A5), fontSize = 11.sp
+                    color = Danger, fontSize = 11.sp
                 )
             }
         }
-        GlassCard(Modifier.fillMaxWidth().weight(1f), contentPadding = 10) {
+        SurfaceCard(Modifier.fillMaxWidth().weight(1f), contentPadding = 12) {
             Column(
                 Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 if (output.isNotEmpty()) {
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                         Text(
                             output,
-                            color = Color(0xFFA7F3D0), fontSize = 12.sp,
+                            color = TermText, fontSize = 12.sp, fontFamily = Mono, lineHeight = 18.sp,
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
                 }
                 notice?.let {
-                    Text(it, color = Color(0xFFA7F3D0), fontSize = 12.sp)
+                    Text(it, color = TermText, fontSize = 12.sp)
                 }
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("uptime", "df -h /", "free -h", "systemctl --failed").forEach { preset ->
                 FilterChip(
                     selected = false, enabled = !running,
                     onClick = { command = preset; run(preset) },
                     // Isolate: in the RTL chip the trailing "/" of
                     // "df -h /" is neutral and jumped to the left.
-                    label = { Text(PersianFormat.isolate(preset), fontSize = 11.sp) }
+                    label = { Text(PersianFormat.isolate(preset), fontSize = 11.sp, fontFamily = Mono) }, colors = chipColors()
                 )
             }
         }
@@ -1031,12 +1028,12 @@ private fun TerminalScreen(server: ServerProfile, vault: CredentialVault, onBack
             Button(
                 onClick = { run(command) }, enabled = !running && command.isNotBlank(),
                 modifier = Modifier.height(52.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Violet, contentColor = Color.White)
+                colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = AccentInk)
             ) {
                 if (running) {
-                    CircularProgressIndicator(Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
+                    CircularProgressIndicator(Modifier.size(18.dp), color = AccentInk, strokeWidth = 2.dp)
                 } else {
-                    Text("اجرا", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text("اجرا", color = AccentInk, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -1064,28 +1061,28 @@ private fun PanelsScreen(
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text("پنل‌ها", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        Text("پنل‌ها", color = TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
         if (server == null) {
-            GlassCard(Modifier.fillMaxWidth(), contentPadding = 14) {
-                Text("اول یک سرور اضافه کن", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 16) {
+                Text("اول یک سرور اضافه کن", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                 Text(
                     "پنل روی سرور نصب می‌شود؛ بدون سرور چیزی برای نصب نیست.",
-                    color = Color(0xFFDDD6FE), fontSize = 13.sp
+                    color = Muted, fontSize = 13.sp
                 )
                 Spacer(Modifier.height(8.dp))
                 Button(
                     onClick = onAddServer,
-                    modifier = Modifier.fillMaxWidth().height(48.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Violet, contentColor = Color.White)
-                ) { Text("افزودن سرور", color = Color.White, fontWeight = FontWeight.Bold) }
+                    modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = AccentInk)
+                ) { Text("افزودن سرور", color = AccentInk, fontWeight = FontWeight.Bold) }
             }
             return@Column
         }
         if (servers.size > 1) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 servers.forEach { candidate ->
                     FilterChip(
                         selected = candidate.id == server.id,
@@ -1095,23 +1092,23 @@ private fun PanelsScreen(
                             openPanelId = null
                             wizardPanelId = null
                         },
-                        label = { Text(PersianFormat.isolate(candidate.name), fontSize = 12.sp) }
+                        label = { Text(PersianFormat.isolate(candidate.name), fontSize = 12.sp) }, colors = chipColors()
                     )
                 }
             }
         }
-        GlassCard(Modifier.fillMaxWidth(), contentPadding = 12) {
+        SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 12) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 StatusDot(server.status)
                 Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(server.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Text(server.name, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     Text(
                         "\u200F${PersianFormat.isolate(server.host)} · ${server.panelLabel}",
-                        color = Color(0xFFC4B5FD), fontSize = 12.sp
+                        color = Muted, fontSize = 12.sp
                     )
                 }
-                Text(server.lastCheckedLabel, color = Color(0xFFA5B4FC), fontSize = 11.sp)
+                Text(server.lastCheckedLabel, color = Faint, fontSize = 11.sp)
             }
         }
 
@@ -1139,11 +1136,11 @@ private fun PanelsScreen(
         PanelCatalog.all.forEach { panel ->
             val detected = server.panel?.equals(panel.name, ignoreCase = true) == true
             val open = openPanelId == panel.id
-            GlassCard(
+            SurfaceCard(
                 Modifier.fillMaxWidth().clickable {
                     openPanelId = if (open) null else panel.id
                 },
-                contentPadding = 10
+                contentPadding = 12
             ) {
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = 40.dp),
@@ -1151,25 +1148,25 @@ private fun PanelsScreen(
                 ) {
                     Text(
                         PersianFormat.isolate(panel.name),
-                        color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp,
+                        color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp,
                         modifier = Modifier.weight(1f)
                     )
                     if (detected) {
                         Text(
-                            "نصب است", color = Color(0xFF34D399),
+                            "نصب است", color = Accent,
                             fontSize = 12.sp, fontWeight = FontWeight.Bold
                         )
-                        Spacer(Modifier.width(6.dp))
+                        Spacer(Modifier.width(8.dp))
                     } else if (!open) {
                         Text(
-                            panel.availabilityLabel, color = Color(0xFFA5B4FC), fontSize = 11.sp
+                            panel.availabilityLabel, color = Faint, fontSize = 11.sp
                         )
-                        Spacer(Modifier.width(6.dp))
+                        Spacer(Modifier.width(8.dp))
                     }
                     Icon(
                         if (open) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                         if (open) "بستن" else "باز کردن",
-                        tint = Color(0xFFC4B5FD), modifier = Modifier.size(22.dp)
+                        tint = Muted, modifier = Modifier.size(22.dp)
                     )
                 }
                 if (open) {
@@ -1177,7 +1174,7 @@ private fun PanelsScreen(
                     // tokens isolated (۸۰۰۰ / ۲۰۹۵ / ۲۲٫۰۴ reversed raw).
                     Text(
                         PersianFormat.mixed(panel.description),
-                        color = Color(0xFFDDD6FE), fontSize = 12.sp
+                        color = Muted, fontSize = 12.sp
                     )
                     Spacer(Modifier.height(8.dp))
                     PanelDetail(
@@ -1238,7 +1235,7 @@ private fun PanelDetail(
     if (panel.id == "3x-ui" && detected) {
         Text(
             PersianFormat.mixed("3x-ui روی این سرور نصب است؛ نصب دوباره انجام نمی‌شود."),
-            color = Color(0xFF34D399), fontSize = 12.sp
+            color = Accent, fontSize = 12.sp
         )
         return
     }
@@ -1250,23 +1247,23 @@ private fun PanelDetail(
                     if (detected) "این پنل روی سرور هست. نصب تازه‌اش را انجام نمی‌دهیم؛ برای ادامه، مهاجرت به PasarGuard مسیر درست است."
                     else "نصب تازهٔ این پنل را انجام نمی‌دهیم؛ پروژه‌اش نگهداری نمی‌شود. PasarGuard جایگزین زنده‌اش است."
                 ),
-                color = Color(0xFFFBBF24), fontSize = 12.sp
+                color = Warn, fontSize = 12.sp
             )
         }
         OutlinedButton(
             onClick = { runPrecheck() },
             enabled = !checking,
-            modifier = Modifier.fillMaxWidth().height(46.dp)
+            modifier = Modifier.fillMaxWidth().height(48.dp)
         ) {
             if (checking) {
-                CircularProgressIndicator(Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
+                CircularProgressIndicator(Modifier.size(18.dp), color = Accent, strokeWidth = 2.dp)
                 Spacer(Modifier.width(8.dp))
-                Text(PersianFormat.loading("در حال پیش‌بررسی…"), color = Color.White, fontWeight = FontWeight.Bold)
+                Text(PersianFormat.loading("در حال پیش‌بررسی…"), color = TextPrimary, fontWeight = FontWeight.Bold)
             } else {
-                Text("پیش‌بررسی سرور", color = Color.White, fontWeight = FontWeight.Bold)
+                Text("پیش‌بررسی سرور", color = TextPrimary, fontWeight = FontWeight.Bold)
             }
         }
-        error?.let { Text(it, color = Color(0xFFFCA5A5), fontSize = 12.sp) }
+        error?.let { Text(it, color = Danger, fontSize = 12.sp) }
         precheck?.let { PrecheckResult(panel, it) }
 
         panel.officialCommand?.let { command ->
@@ -1279,26 +1276,26 @@ private fun PanelDetail(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    "دستور رسمی نصب", color = Color(0xFFC4B5FD),
+                    "دستور رسمی نصب", color = Muted,
                     fontSize = 12.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f)
                 )
                 Icon(
                     if (showCommand) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                     if (showCommand) "پنهان کردن دستور" else "نمایش دستور",
-                    tint = Color(0xFFC4B5FD), modifier = Modifier.size(20.dp)
+                    tint = Muted, modifier = Modifier.size(20.dp)
                 )
             }
             if (showCommand) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     Text(
                         command,
-                        color = Color(0xFFA7F3D0), fontSize = 10.sp,
+                        color = TermText, fontSize = 10.sp,
                         modifier = Modifier.fillMaxWidth().heightIn(max = 110.dp)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(Color.Black.copy(alpha = .35f))
+                            .background(Color(0xFF0A0B0D)).border(1.dp, LineSoft, RoundedCornerShape(12.dp))
                             .verticalScroll(rememberScrollState())
-                            .padding(10.dp)
+                            .padding(12.dp)
                     )
                 }
                 OutlinedButton(
@@ -1310,7 +1307,7 @@ private fun PanelDetail(
                 ) {
                     Text(
                         if (copied) "کپی شد" else "کپی دستور",
-                        color = Color.White, fontWeight = FontWeight.Bold
+                        color = TextPrimary, fontWeight = FontWeight.Bold
                     )
                 }
             }
@@ -1320,16 +1317,16 @@ private fun PanelDetail(
             if (!detected) {
                 Button(
                     onClick = onStartWizard,
-                    modifier = Modifier.fillMaxWidth().height(50.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Violet, contentColor = Color.White)
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = AccentInk)
                 ) {
-                    Text(PersianFormat.mixed("شروع نصب ${panel.name}"), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Text(PersianFormat.mixed("شروع نصب ${panel.name}"), color = AccentInk, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                 }
             }
         } else if (panel.availability == PanelAvailability.PREVIEW_ONLY) {
             Text(
                 "نصب خودکار این پنل هنوز داخل اپ نیست؛ فعلاً پیش‌بررسی و دستور رسمی را داری و می‌توانی در ترمینال اجراش کنی.",
-                color = Color(0xFFA5B4FC), fontSize = 12.sp
+                color = Faint, fontSize = 12.sp
             )
         }
     }
@@ -1436,7 +1433,7 @@ private fun PasarGuardManageActions(server: ServerProfile, vault: CredentialVaul
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             PersianFormat.mixed("PasarGuard روی این سرور نصب است؛ از اینجا مدیریتش کن."),
-            color = Color(0xFF34D399), fontSize = 12.sp
+            color = Accent, fontSize = 12.sp
         )
         for (row in PasarGuardAction.entries.chunked(2)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1446,15 +1443,15 @@ private fun PasarGuardManageActions(server: ServerProfile, vault: CredentialVaul
                             if (action.needsConfirmation) confirm = action else runLogs()
                         },
                         enabled = running == null,
-                        modifier = Modifier.weight(1f).height(46.dp)
+                        modifier = Modifier.weight(1f).height(48.dp)
                     ) {
                         if (running == action) {
                             CircularProgressIndicator(
-                                Modifier.size(16.dp), color = Color.White, strokeWidth = 2.dp
+                                Modifier.size(16.dp), color = TextPrimary, strokeWidth = 2.dp
                             )
-                            Spacer(Modifier.width(6.dp))
+                            Spacer(Modifier.width(8.dp))
                         }
-                        Text(action.label, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Text(action.label, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     }
                 }
             }
@@ -1462,7 +1459,7 @@ private fun PasarGuardManageActions(server: ServerProfile, vault: CredentialVaul
         status?.let {
             Text(
                 it,
-                color = if (failed) Color(0xFFFCA5A5) else Color(0xFFA7F3D0),
+                color = if (failed) Danger else TermText,
                 fontSize = 12.sp
             )
         }
@@ -1470,12 +1467,12 @@ private fun PasarGuardManageActions(server: ServerProfile, vault: CredentialVaul
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Text(
                     log,
-                    color = Color(0xFFA7F3D0), fontSize = 10.sp,
+                    color = TermText, fontSize = 10.sp,
                     modifier = Modifier.fillMaxWidth().heightIn(max = 190.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(Color.Black.copy(alpha = .35f))
+                        .background(Color(0xFF0A0B0D)).border(1.dp, LineSoft, RoundedCornerShape(12.dp))
                         .verticalScroll(rememberScrollState())
-                        .padding(10.dp)
+                        .padding(12.dp)
                 )
             }
         }
@@ -1483,6 +1480,7 @@ private fun PasarGuardManageActions(server: ServerProfile, vault: CredentialVaul
 
     confirm?.let { action ->
         AlertDialog(
+            containerColor = Surface, titleContentColor = TextPrimary, textContentColor = Muted,
             onDismissRequest = { confirm = null },
             title = { Text(action.label, fontWeight = FontWeight.Bold) },
             text = { Text(PersianFormat.mixed(action.confirmText)) },
@@ -1490,13 +1488,13 @@ private fun PasarGuardManageActions(server: ServerProfile, vault: CredentialVaul
                 Button(
                     onClick = { confirm = null; runDetached(action) },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = Violet, contentColor = Color.White
+                        containerColor = Accent, contentColor = AccentInk
                     )
-                ) { Text("انجام بده", color = Color.White, fontWeight = FontWeight.Bold) }
+                ) { Text("انجام بده", color = AccentInk, fontWeight = FontWeight.Bold) }
             },
             dismissButton = {
                 OutlinedButton(onClick = { confirm = null }) {
-                    Text("لغو", color = Color.White)
+                    Text("لغو", color = TextPrimary)
                 }
             }
         )
@@ -1505,7 +1503,7 @@ private fun PasarGuardManageActions(server: ServerProfile, vault: CredentialVaul
 
 @Composable
 private fun PrecheckResult(panel: PanelInfo, precheck: PanelPrecheck) {
-    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         DetailRow("سیستم‌عامل", precheck.osName ?: "نامعلوم", ltr = true)
         DetailRow("معماری", precheck.arch ?: "نامعلوم", ltr = true)
         DetailRow(
@@ -1531,13 +1529,13 @@ private fun PrecheckResult(panel: PanelInfo, precheck: PanelPrecheck) {
             )
         }
         precheck.blockers(panel).forEach {
-            Text(PersianFormat.mixed("✕ $it"), color = Color(0xFFFCA5A5), fontSize = 12.sp)
+            Text(PersianFormat.mixed("✕ $it"), color = Danger, fontSize = 12.sp)
         }
         precheck.warnings(panel).forEach {
-            Text(PersianFormat.mixed("⚠ $it"), color = Color(0xFFFBBF24), fontSize = 12.sp)
+            Text(PersianFormat.mixed("⚠ $it"), color = Warn, fontSize = 12.sp)
         }
         if (precheck.blockers(panel).isEmpty()) {
-            Text("✓ پیش‌بررسی رد شد؛ مانعی برای نصب نیست.", color = Color(0xFF34D399), fontSize = 12.sp)
+            Text("✓ پیش‌بررسی رد شد؛ مانعی برای نصب نیست.", color = Accent, fontSize = 12.sp)
         }
     }
 }
@@ -1649,7 +1647,7 @@ private fun PasarGuardWizard(
         }
     }
 
-    GlassCard(Modifier.fillMaxWidth(), contentPadding = 14) {
+    SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 16) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(
                 onClick = {
@@ -1661,12 +1659,12 @@ private fun PasarGuardWizard(
                     }
                 },
                 enabled = step != WizardStep.INSTALLING,
-                modifier = Modifier.size(40.dp).clip(CircleShape).background(Glass)
-                    .border(1.dp, GlassBorder, CircleShape)
-            ) { Icon(Icons.Default.ArrowForward, "برگشت", tint = Color.White) }
-            Spacer(Modifier.width(10.dp))
+                modifier = Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(Surface)
+                    .border(1.dp, Line, RoundedCornerShape(10.dp))
+            ) { Icon(Icons.Default.ArrowForward, "برگشت", tint = TextPrimary) }
+            Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
-                Text("نصب PasarGuard", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                Text("نصب PasarGuard", color = TextPrimary, fontSize = 19.sp, fontWeight = FontWeight.Bold)
                 Text(
                     when (step) {
                         WizardStep.PRECHECK -> "گام ۱ از ۳: پیش‌بررسی سرور"
@@ -1675,13 +1673,13 @@ private fun PasarGuardWizard(
                         WizardStep.INSTALLING -> PersianFormat.loading("در حال نصب روی سرور…")
                         WizardStep.RESULT -> "نتیجهٔ نصب"
                     },
-                    color = Color(0xFFC4B5FD), fontSize = 12.sp
+                    color = Muted, fontSize = 12.sp
                 )
             }
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
         error?.let {
-            Text(it, color = Color(0xFFFCA5A5), fontSize = 12.sp)
+            Text(it, color = Danger, fontSize = 12.sp)
             Spacer(Modifier.height(8.dp))
         }
 
@@ -1689,34 +1687,34 @@ private fun PasarGuardWizard(
             WizardStep.PRECHECK -> {
                 if (checking) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
-                        Spacer(Modifier.width(10.dp))
-                        Text(PersianFormat.loading("در حال پیش‌بررسی…"), color = Color.White, fontSize = 13.sp)
+                        CircularProgressIndicator(Modifier.size(20.dp), color = AccentInk, strokeWidth = 2.dp)
+                        Spacer(Modifier.width(8.dp))
+                        Text(PersianFormat.loading("در حال پیش‌بررسی…"), color = TextPrimary, fontSize = 13.sp)
                     }
                 }
                 precheck?.let { result ->
                     PrecheckResult(panel, result)
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(8.dp))
                     Button(
                         onClick = { step = WizardStep.FORM },
                         enabled = result.blockers(panel).isEmpty(),
-                        modifier = Modifier.fillMaxWidth().height(50.dp),
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = Violet, contentColor = Color.White,
-                            disabledContainerColor = Violet.copy(alpha = .45f),
-                            disabledContentColor = Color.White
+                            containerColor = Accent, contentColor = AccentInk,
+                            disabledContainerColor = Accent.copy(alpha = .45f),
+                            disabledContentColor = AccentInk
                         )
-                    ) { Text("ادامه", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp) }
+                    ) { Text("ادامه", color = AccentInk, fontWeight = FontWeight.Bold, fontSize = 15.sp) }
                 }
                 if (!checking && precheck == null) {
                     OutlinedButton(
                         onClick = { runPrecheck() },
-                        modifier = Modifier.fillMaxWidth().height(46.dp)
-                    ) { Text("تلاش دوباره", color = Color.White, fontWeight = FontWeight.Bold) }
+                        modifier = Modifier.fillMaxWidth().height(48.dp)
+                    ) { Text("تلاش دوباره", color = TextPrimary, fontWeight = FontWeight.Bold) }
                 }
             }
             WizardStep.FORM -> {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Field(
                         label = "دامنهٔ پنل (اختیاری)", value = domain,
                         placeholder = "مثلاً panel.example.com",
@@ -1724,13 +1722,13 @@ private fun PasarGuardWizard(
                         error = fieldError("domain"),
                         keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next
                     ) { domain = it }
-                    Text("پایگاه داده", color = Color(0xFFC4B5FD), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("پایگاه داده", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         PasarGuardDatabase.entries.forEach { db ->
                             FilterChip(
                                 selected = database == db,
                                 onClick = { database = db },
-                                label = { Text(db.label, fontSize = 11.sp) }
+                                label = { Text(db.label, fontSize = 11.sp) }, colors = chipColors()
                             )
                         }
                     }
@@ -1753,9 +1751,9 @@ private fun PasarGuardWizard(
                             submitted = true
                             if (errors.isEmpty()) step = WizardStep.CONFIRM
                         },
-                        modifier = Modifier.fillMaxWidth().height(50.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = Violet, contentColor = Color.White)
-                    ) { Text("ادامه", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp) }
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = AccentInk)
+                    ) { Text("ادامه", color = AccentInk, fontWeight = FontWeight.Bold, fontSize = 15.sp) }
                 }
             }
             WizardStep.CONFIRM -> {
@@ -1766,47 +1764,47 @@ private fun PasarGuardWizard(
                     DetailRow("پایگاه داده", options.database.label)
                     DetailRow("مدیر پنل", options.adminUsername, ltr = true)
                     DetailRow("رمز مدیر", "••••••••")
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(8.dp))
                     Text(
                         "نصب‌کنندهٔ رسمی PasarGuard روی سرور اجرا می‌شود و داکر و پنل را نصب می‌کند. نصب در پس‌زمینهٔ سرور ادامه پیدا می‌کند؛ بستن اپ آن را قطع نمی‌کند. چند دقیقه طول می‌کشد.",
-                        color = Color(0xFFFBBF24), fontSize = 12.sp
+                        color = Warn, fontSize = 12.sp
                     )
                     Spacer(Modifier.height(8.dp))
                     Button(
                         onClick = { startInstall() },
-                        modifier = Modifier.fillMaxWidth().height(52.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = Violet, contentColor = Color.White)
-                    ) { Text("شروع نصب", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp) }
+                        modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = AccentInk)
+                    ) { Text("شروع نصب", color = AccentInk, fontWeight = FontWeight.Bold, fontSize = 16.sp) }
                 }
             }
             WizardStep.INSTALLING -> {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
-                        Spacer(Modifier.width(10.dp))
+                        CircularProgressIndicator(Modifier.size(20.dp), color = AccentInk, strokeWidth = 2.dp)
+                        Spacer(Modifier.width(8.dp))
                         Text(
                             "نصب در پس‌زمینهٔ سرور در حال انجام است؛ هر چند ثانیه وضعیت را می‌گیریم.",
-                            color = Color.White, fontSize = 13.sp
+                            color = TextPrimary, fontSize = 13.sp
                         )
                     }
                     if (progress.logTail.isNotBlank()) {
                         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                             Text(
                                 progress.logTail.takeLast(3_000),
-                                color = Color(0xFFA7F3D0), fontSize = 11.sp,
+                                color = TermText, fontSize = 11.sp,
                                 modifier = Modifier.fillMaxWidth()
                                     .clip(RoundedCornerShape(12.dp))
-                                    .background(Color.Black.copy(alpha = .35f))
-                                    .padding(10.dp)
+                                    .background(Color(0xFF0A0B0D)).border(1.dp, LineSoft, RoundedCornerShape(12.dp))
+                                    .padding(12.dp)
                             )
                         }
                     }
                 }
             }
             WizardStep.RESULT -> {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (progress.state == PasarGuardInstall.InstallState.DONE) {
-                        Text("✓ نصب تمام شد", color = Color(0xFF34D399), fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        Text("✓ نصب تمام شد", color = Accent, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                         health?.let { h ->
                             DetailRow("فایل‌های پنل", if (h.filesPresent) "هست" else "پیدا نشد")
                             DetailRow("داشبورد", if (h.dashboardReachable) "پاسخ می‌دهد" else "هنوز پاسخ نمی‌دهد")
@@ -1815,7 +1813,7 @@ private fun PasarGuardWizard(
                             }
                         }
                         Spacer(Modifier.height(4.dp))
-                        Text("اطلاعات ورود مدیر", color = Color(0xFFC4B5FD), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Text("اطلاعات ورود مدیر", color = Muted, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                         DetailRow("نشانی داشبورد", PasarGuardInstall.dashboardUrl(options, server.host), ltr = true)
                         DetailRow("نام کاربری", options.adminUsername, ltr = true)
                         DetailRow("رمز", options.adminPassword, ltr = true)
@@ -1823,44 +1821,44 @@ private fun PasarGuardWizard(
                             DetailRow("کلید ساخت مالک", key, ltr = true)
                             Text(
                                 "در صفحهٔ ورود داشبورد «Owner access» و بعد «Create owner» را بزن و این کلید یک‌بارمصرف را با نام کاربری و رمز بالا وارد کن. کلید فقط ۵ دقیقه اعتبار دارد.",
-                                color = Color(0xFFFBBF24), fontSize = 12.sp
+                                color = Warn, fontSize = 12.sp
                             )
                         } ?: Text(
                             "کلید ساخت مالک گرفته نشد؛ در ترمینال سرور دستور pasarguard cli generate-temp-key را اجرا کن و با همان نام کاربری و رمز، مالک را بساز.",
-                            color = Color(0xFFFBBF24), fontSize = 12.sp
+                            color = Warn, fontSize = 12.sp
                         )
                         Text(
                             "نام کاربری و رمز مدیر رمزگذاری‌شده روی گوشی ذخیره شد.",
-                            color = Color(0xFFA5B4FC), fontSize = 12.sp
+                            color = Faint, fontSize = 12.sp
                         )
                     } else {
-                        Text("✕ نصب کامل نشد", color = Color(0xFFFCA5A5), fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        Text("✕ نصب کامل نشد", color = Danger, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                         progress.exitCode?.let {
-                            Text(PersianFormat.exitCode(it), color = Color(0xFFDDD6FE), fontSize = 12.sp)
+                            Text(PersianFormat.exitCode(it), color = Muted, fontSize = 12.sp)
                         }
                         if (progress.logTail.isNotBlank()) {
                             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                                 Text(
                                     progress.logTail.takeLast(3_000),
-                                    color = Color(0xFFFCA5A5), fontSize = 11.sp,
+                                    color = Danger, fontSize = 11.sp,
                                     modifier = Modifier.fillMaxWidth()
                                         .clip(RoundedCornerShape(12.dp))
-                                        .background(Color.Black.copy(alpha = .35f))
-                                        .padding(10.dp)
+                                        .background(Color(0xFF0A0B0D)).border(1.dp, LineSoft, RoundedCornerShape(12.dp))
+                                        .padding(12.dp)
                                 )
                             }
                         }
                         Text(
                             "لاگ کامل روی سرور در ${PersianFormat.isolate(PasarGuardInstall.LOG_PATH)} است.",
-                            color = Color(0xFFA5B4FC), fontSize = 12.sp
+                            color = Faint, fontSize = 12.sp
                         )
                     }
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(8.dp))
                     Button(
                         onClick = onClose,
-                        modifier = Modifier.fillMaxWidth().height(50.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = Violet, contentColor = Color.White)
-                    ) { Text("بستن", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp) }
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = AccentInk)
+                    ) { Text("بستن", color = AccentInk, fontWeight = FontWeight.Bold, fontSize = 15.sp) }
                 }
             }
         }
@@ -1985,7 +1983,7 @@ private fun ThreeXUiWizard(
         }
     }
 
-    GlassCard(Modifier.fillMaxWidth(), contentPadding = 14) {
+    SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 16) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(
                 onClick = {
@@ -1997,14 +1995,14 @@ private fun ThreeXUiWizard(
                     }
                 },
                 enabled = step != WizardStep.INSTALLING,
-                modifier = Modifier.size(40.dp).clip(CircleShape).background(Glass)
-                    .border(1.dp, GlassBorder, CircleShape)
-            ) { Icon(Icons.Default.ArrowForward, "برگشت", tint = Color.White) }
-            Spacer(Modifier.width(10.dp))
+                modifier = Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(Surface)
+                    .border(1.dp, Line, RoundedCornerShape(10.dp))
+            ) { Icon(Icons.Default.ArrowForward, "برگشت", tint = TextPrimary) }
+            Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
                 Text(
                     PersianFormat.mixed("نصب 3x-ui"),
-                    color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold
+                    color = TextPrimary, fontSize = 19.sp, fontWeight = FontWeight.Bold
                 )
                 Text(
                     when (step) {
@@ -2014,13 +2012,13 @@ private fun ThreeXUiWizard(
                         WizardStep.INSTALLING -> PersianFormat.loading("در حال نصب روی سرور…")
                         WizardStep.RESULT -> "نتیجهٔ نصب"
                     },
-                    color = Color(0xFFC4B5FD), fontSize = 12.sp
+                    color = Muted, fontSize = 12.sp
                 )
             }
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
         error?.let {
-            Text(it, color = Color(0xFFFCA5A5), fontSize = 12.sp)
+            Text(it, color = Danger, fontSize = 12.sp)
             Spacer(Modifier.height(8.dp))
         }
 
@@ -2028,37 +2026,37 @@ private fun ThreeXUiWizard(
             WizardStep.PRECHECK -> {
                 if (checking) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
-                        Spacer(Modifier.width(10.dp))
+                        CircularProgressIndicator(Modifier.size(20.dp), color = AccentInk, strokeWidth = 2.dp)
+                        Spacer(Modifier.width(8.dp))
                         Text(
                             PersianFormat.loading("در حال پیش‌بررسی…"),
-                            color = Color.White, fontSize = 13.sp
+                            color = TextPrimary, fontSize = 13.sp
                         )
                     }
                 }
                 precheck?.let { result ->
                     PrecheckResult(panel, result)
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(8.dp))
                     Button(
                         onClick = { step = WizardStep.FORM },
                         enabled = result.blockers(panel).isEmpty(),
-                        modifier = Modifier.fillMaxWidth().height(50.dp),
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = Violet, contentColor = Color.White,
-                            disabledContainerColor = Violet.copy(alpha = .45f),
-                            disabledContentColor = Color.White
+                            containerColor = Accent, contentColor = AccentInk,
+                            disabledContainerColor = Accent.copy(alpha = .45f),
+                            disabledContentColor = AccentInk
                         )
-                    ) { Text("ادامه", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp) }
+                    ) { Text("ادامه", color = AccentInk, fontWeight = FontWeight.Bold, fontSize = 15.sp) }
                 }
                 if (!checking && precheck == null) {
                     OutlinedButton(
                         onClick = { runPrecheck() },
-                        modifier = Modifier.fillMaxWidth().height(46.dp)
-                    ) { Text("تلاش دوباره", color = Color.White, fontWeight = FontWeight.Bold) }
+                        modifier = Modifier.fillMaxWidth().height(48.dp)
+                    ) { Text("تلاش دوباره", color = TextPrimary, fontWeight = FontWeight.Bold) }
                 }
             }
             WizardStep.FORM -> {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Field(
                         label = "پورت پنل", value = portText,
                         placeholder = "مثلاً 2053",
@@ -2092,9 +2090,9 @@ private fun ThreeXUiWizard(
                             submitted = true
                             if (errors.isEmpty() && portBlocker == null) step = WizardStep.CONFIRM
                         },
-                        modifier = Modifier.fillMaxWidth().height(50.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = Violet, contentColor = Color.White)
-                    ) { Text("ادامه", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp) }
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = AccentInk)
+                    ) { Text("ادامه", color = AccentInk, fontWeight = FontWeight.Bold, fontSize = 15.sp) }
                 }
             }
             WizardStep.CONFIRM -> {
@@ -2109,47 +2107,47 @@ private fun ThreeXUiWizard(
                         "نشانی پنل",
                         ThreeXUiInstall.dashboardUrl(options, server.host), ltr = true
                     )
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(8.dp))
                     Text(
                         PersianFormat.mixed("نصب‌کنندهٔ رسمی 3x-ui روی سرور اجرا می‌شود و سرویس x-ui را نصب می‌کند. نصب در پس‌زمینهٔ سرور ادامه پیدا می‌کند؛ بستن اپ آن را قطع نمی‌کند. چند دقیقه طول می‌کشد."),
-                        color = Color(0xFFFBBF24), fontSize = 12.sp
+                        color = Warn, fontSize = 12.sp
                     )
                     Spacer(Modifier.height(8.dp))
                     Button(
                         onClick = { startInstall() },
-                        modifier = Modifier.fillMaxWidth().height(52.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = Violet, contentColor = Color.White)
-                    ) { Text("شروع نصب", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp) }
+                        modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = AccentInk)
+                    ) { Text("شروع نصب", color = AccentInk, fontWeight = FontWeight.Bold, fontSize = 16.sp) }
                 }
             }
             WizardStep.INSTALLING -> {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
-                        Spacer(Modifier.width(10.dp))
+                        CircularProgressIndicator(Modifier.size(20.dp), color = AccentInk, strokeWidth = 2.dp)
+                        Spacer(Modifier.width(8.dp))
                         Text(
                             "نصب در پس‌زمینهٔ سرور در حال انجام است؛ هر چند ثانیه وضعیت را می‌گیریم.",
-                            color = Color.White, fontSize = 13.sp
+                            color = TextPrimary, fontSize = 13.sp
                         )
                     }
                     if (progress.logTail.isNotBlank()) {
                         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                             Text(
                                 progress.logTail.takeLast(3_000),
-                                color = Color(0xFFA7F3D0), fontSize = 11.sp,
+                                color = TermText, fontSize = 11.sp,
                                 modifier = Modifier.fillMaxWidth()
                                     .clip(RoundedCornerShape(12.dp))
-                                    .background(Color.Black.copy(alpha = .35f))
-                                    .padding(10.dp)
+                                    .background(Color(0xFF0A0B0D)).border(1.dp, LineSoft, RoundedCornerShape(12.dp))
+                                    .padding(12.dp)
                             )
                         }
                     }
                 }
             }
             WizardStep.RESULT -> {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (progress.state == PasarGuardInstall.InstallState.DONE) {
-                        Text("✓ نصب تمام شد", color = Color(0xFF34D399), fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        Text("✓ نصب تمام شد", color = Accent, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                         health?.let { h ->
                             DetailRow("فایل‌های پنل", if (h.filesPresent) "هست" else "پیدا نشد")
                             DetailRow(
@@ -2159,7 +2157,7 @@ private fun ThreeXUiWizard(
                             DetailRow("داشبورد", if (h.dashboardReachable) "پاسخ می‌دهد" else "هنوز پاسخ نمی‌دهد")
                         }
                         Spacer(Modifier.height(4.dp))
-                        Text("اطلاعات ورود مدیر", color = Color(0xFFC4B5FD), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Text("اطلاعات ورود مدیر", color = Muted, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                         DetailRow(
                             "نشانی پنل",
                             ThreeXUiInstall.dashboardUrl(options, server.host), ltr = true
@@ -2168,36 +2166,36 @@ private fun ThreeXUiWizard(
                         DetailRow("رمز", options.adminPassword, ltr = true)
                         Text(
                             "نام کاربری، رمز، پورت و مسیر مخفی رمزگذاری‌شده روی گوشی ذخیره شد. پنل فعلاً روی HTTP است؛ برای امنیت، داخل پنل گواهی SSL بگیر و ورود دومرحله‌ای را روشن کن.",
-                            color = Color(0xFFFBBF24), fontSize = 12.sp
+                            color = Warn, fontSize = 12.sp
                         )
                     } else {
-                        Text("✕ نصب کامل نشد", color = Color(0xFFFCA5A5), fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        Text("✕ نصب کامل نشد", color = Danger, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                         progress.exitCode?.let {
-                            Text(PersianFormat.exitCode(it), color = Color(0xFFDDD6FE), fontSize = 12.sp)
+                            Text(PersianFormat.exitCode(it), color = Muted, fontSize = 12.sp)
                         }
                         if (progress.logTail.isNotBlank()) {
                             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                                 Text(
                                     progress.logTail.takeLast(3_000),
-                                    color = Color(0xFFFCA5A5), fontSize = 11.sp,
+                                    color = Danger, fontSize = 11.sp,
                                     modifier = Modifier.fillMaxWidth()
                                         .clip(RoundedCornerShape(12.dp))
-                                        .background(Color.Black.copy(alpha = .35f))
-                                        .padding(10.dp)
+                                        .background(Color(0xFF0A0B0D)).border(1.dp, LineSoft, RoundedCornerShape(12.dp))
+                                        .padding(12.dp)
                                 )
                             }
                         }
                         Text(
                             "لاگ کامل روی سرور در ${PersianFormat.isolate(ThreeXUiInstall.LOG_PATH)} است.",
-                            color = Color(0xFFA5B4FC), fontSize = 12.sp
+                            color = Faint, fontSize = 12.sp
                         )
                     }
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(8.dp))
                     Button(
                         onClick = onClose,
-                        modifier = Modifier.fillMaxWidth().height(50.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = Violet, contentColor = Color.White)
-                    ) { Text("بستن", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp) }
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = AccentInk)
+                    ) { Text("بستن", color = AccentInk, fontWeight = FontWeight.Bold, fontSize = 15.sp) }
                 }
             }
         }
@@ -2207,7 +2205,7 @@ private fun ThreeXUiWizard(
 @Composable
 private fun PlaceholderScreen(title: String, body: String) {
     Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(title, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-        GlassCard(Modifier.fillMaxWidth()) { Text(body, color = Color(0xFFDDD6FE)) }
+        Text(title, color = TextPrimary, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+        SurfaceCard(Modifier.fillMaxWidth()) { Text(body, color = Muted) }
     }
 }

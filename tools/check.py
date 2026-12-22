@@ -34,7 +34,7 @@ if "statusBarsPadding()" not in main:
     errors.append("root content must apply statusBarsPadding() so titles clear the status bar")
 if "Screen.HOME" in main or "Icons.Default.Home" in main:
     errors.append("duplicate home destination in dock; servers is the home screen")
-dock = main.split("private fun HorizontalDock", 1)[1].split("private fun GlassCard", 1)[0]
+dock = main.split("private fun HorizontalDock", 1)[1].split("private fun SurfaceCard", 1)[0]
 dock_labels = re.findall(r'Triple\(Screen\.\w+, Icons\.Default\.\w+, "([^"]+)"\)', dock)
 if dock_labels != ["سرورها", "پنل‌ها", "تانل‌ها", "ترمینال", "تنظیمات"]:
     errors.append(f"dock must be servers/panels/tunnels/terminal/settings only, got {dock_labels}")
@@ -46,9 +46,9 @@ if "contentAlignment = Alignment.Center" not in servers_screen:
     errors.append("empty state must be centred instead of leaving a blank lower half")
 empty_card = main.split("private fun EmptyServersCard", 1)[1].split("private fun EmptyServersScreen", 1)[0]
 if "height(72.dp)" not in empty_card or "height(104.dp)" in empty_card:
-    errors.append("empty-state card must stay compact (72dp orb area)")
-if "contentColor = Color.White" not in empty_card or 'Text("افزودن سرور", color = Color.White' not in empty_card:
-    errors.append("add-server button text must be explicitly white")
+    errors.append("empty-state card must stay compact (72dp icon-tile area)")
+if "contentColor = AccentInk" not in empty_card or 'Text("افزودن سرور", color = AccentInk' not in empty_card:
+    errors.append("add-server button text must be AccentInk on the green accent")
 # Add-server form defects fixed 2026-12-21 from the on-phone screenshot:
 # no TAP hero eating the screen, a back button, examples, password
 # show/hide, proxy fields only when enabled, dock hidden on the form /
@@ -203,3 +203,15 @@ if "adminPassword" in threex.split("fun installScript")[1].split("fun launchComm
 
 print("\n".join(errors) if errors else "gates OK")
 sys.exit(1 if errors else 0)
+
+# Approved redesign 2026-12-22: neutral dark + one green accent.
+# No purple, glass, gradients, stars or orbs may return.
+for banned in ("0xFF7C3AED", "0xFFA78BFA", "0xFF38BDF8", "GlassCard",
+               "CosmicBackground", "Brush.", "verticalGradient",
+               "radialGradient", "DeepPurple", "Violet"):
+    if banned in main:
+        errors.append(f"pre-redesign purple/glass element returned: {banned}")
+for required in ("Color(0xFF0E0F12)", "Color(0xFF141519)", "Color(0xFF24262E)",
+                 "Color(0xFF3ECF8E)", "AccentInk", "SurfaceCard", "chipColors()"):
+    if required not in main:
+        errors.append(f"redesign token/component missing: {required}")
