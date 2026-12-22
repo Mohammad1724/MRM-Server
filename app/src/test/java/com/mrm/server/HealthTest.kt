@@ -112,6 +112,30 @@ class HealthTest {
     }
 
     @Test
+    fun extremeNumericValuesStayBounded() {
+        val report = HealthDiagnosis.evaluate(
+            healthy().copy(
+                stats = healthy().stats.copy(
+                    cpuPercent = Int.MAX_VALUE,
+                    ramPercent = Int.MAX_VALUE,
+                    diskPercent = Int.MIN_VALUE,
+                    cpuCores = Int.MAX_VALUE,
+                    loadAverage = Double.POSITIVE_INFINITY
+                ),
+                newestBackupEpochSeconds = 1L,
+                swapTotalKb = -1L
+            ),
+            HealthSettings(),
+            now
+        )
+        assertTrue(report.score in 0..100)
+        assertTrue(report.coveragePercent in 0..100)
+        assertTrue(report.issues.any { it.id == "cpu" && it.severity == HealthSeverity.CRITICAL })
+        assertTrue(report.issues.none { it.id == "load" || it.id == "no-swap" })
+        assertTrue(report.issues.any { it.id == "backup-old" })
+    }
+
+    @Test
     fun unreachableScoresZero() {
         val report = HealthDiagnosis.unreachable("timeout", now)
         assertEquals(0, report.score)

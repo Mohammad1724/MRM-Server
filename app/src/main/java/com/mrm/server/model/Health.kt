@@ -170,7 +170,7 @@ object HealthProbe {
             timeSyncActive = when (values["ntp"]?.lowercase()) {
                 "yes" -> true; "no" -> false; else -> null
             },
-            swapTotalKb = values["swap_kb"]?.toLongOrNull()
+            swapTotalKb = values["swap_kb"]?.toLongOrNull()?.takeIf { it >= 0 }
         )
     }
 }
@@ -209,18 +209,19 @@ object HealthDiagnosis {
         ) {
             check(percent != null)
             if (percent == null) return
+            val safePercent = percent.coerceIn(0, 100)
             val criticalAt = minOf(97, warn + 10)
             when {
-                percent >= criticalAt -> issues += HealthIssue(
+                safePercent >= criticalAt -> issues += HealthIssue(
                     id, HealthSeverity.CRITICAL,
                     "$label بحرانی است",
-                    "$label روی ${PersianFormat.percent(percent)} است.",
+                    "$label روی ${PersianFormat.percent(safePercent)} است.",
                     recommendation
                 )
-                percent >= warn -> issues += HealthIssue(
+                safePercent >= warn -> issues += HealthIssue(
                     id, HealthSeverity.WARNING,
                     "$label بالاست",
-                    "$label روی ${PersianFormat.percent(percent)} است و از آستانهٔ ${PersianFormat.percent(warn)} رد شده.",
+                    "$label روی ${PersianFormat.percent(safePercent)} است و از آستانهٔ ${PersianFormat.percent(warn)} رد شده.",
                     recommendation
                 )
             }
@@ -238,17 +239,17 @@ object HealthDiagnosis {
             "از بخش آپدیت و اپتیمایز پاک‌سازی بسته‌ها، سقف لاگ و پاک‌سازی داکر را اجرا کن و بکاپ‌های قدیمی را حذف کن."
         )
 
-        check(stats.loadAverage != null && stats.cpuCores != null)
-        val load = stats.loadAverage
-        val cores = stats.cpuCores
-        if (load != null && cores != null && cores > 0) {
+        val load = stats.loadAverage?.takeIf { it.isFinite() && it >= 0.0 }
+        val cores = stats.cpuCores?.takeIf { it > 0 }
+        check(load != null && cores != null)
+        if (load != null && cores != null) {
             when {
-                load >= cores * 2 -> issues += HealthIssue(
+                load >= cores.toDouble() * 2.0 -> issues += HealthIssue(
                     "load", HealthSeverity.CRITICAL, "بار سیستم خیلی بالاست",
                     "Load روی ${PersianFormat.isolate(PersianFormat.digits(load.toString()))} با ${PersianFormat.cores(cores)} است.",
                     "صف پردازش‌ها شلوغ است؛ در ترمینال top و لاگ سرویس‌ها را ببین."
                 )
-                load >= cores -> issues += HealthIssue(
+                load >= cores.toDouble() -> issues += HealthIssue(
                     "load", HealthSeverity.WARNING, "بار سیستم بالاست",
                     "Load روی ${PersianFormat.isolate(PersianFormat.digits(load.toString()))} با ${PersianFormat.cores(cores)} است.",
                     "اگر ادامه‌دار شد، فرایند پرمصرف را در ترمینال با top پیدا کن."
@@ -340,10 +341,10 @@ object HealthDiagnosis {
                     "در پوشه‌های بکاپ MRM و پاسارگارد آرشیوی نیست.",
                     "از بخش بکاپ و ریستور یک بکاپ بساز، دانلودش کن و بکاپ خودکار را روشن کن."
                 )
-                serverNow - newest > s.backupMaxAgeDays * DAY -> issues += HealthIssue(
+                serverNow - newest > s.backupMaxAgeDays.toLong() * DAY -> issues += HealthIssue(
                     "backup-old", HealthSeverity.WARNING,
                     "بکاپ قدیمی است",
-                    "آخرین بکاپ ${PersianFormat.digits(((serverNow - newest) / DAY).toInt())} روز پیش گرفته شده و سقف تو ${PersianFormat.digits(s.backupMaxAgeDays)} روز است.",
+                    "آخرین بکاپ ${PersianFormat.digits(((serverNow - newest) / DAY).coerceAtMost(Int.MAX_VALUE.toLong()).toInt())} روز پیش گرفته شده و سقف تو ${PersianFormat.digits(s.backupMaxAgeDays)} روز است.",
                     "بکاپ تازه بگیر و بکاپ خودکار روزانه را از بخش بکاپ و ریستور روشن کن."
                 )
             }
@@ -359,8 +360,11 @@ object HealthDiagnosis {
             )
         }
 
-        check(snapshot.swapTotalKb != null)
-        if ((stats.ramPercent ?: 0) >= s.ramWarnPercent && snapshot.swapTotalKb == 0L) {
+        val swapTotalKb = snapshot.swapTotalKb?.takeIf { it >= 0 }
+        check(swapTotalKb != null)
+        if ((stats.ramPercent?.coerceIn(0, 100) ?: 0) >= s.ramWarnPercent &&
+            swapTotalKb == 0L
+        ) {
             issues += HealthIssue(
                 "no-swap", HealthSeverity.INFO,
                 "سرور Swap ندارد",
@@ -372,8 +376,10 @@ object HealthDiagnosis {
         val sorted = issues.sortedWith(
             compareBy<HealthIssue> { it.severity.ordinal }.thenBy { it.id }
         )
-        val deduction = sorted.sumOf {
-            when (it.severity) {
+        // Explicit Int fold: sumOf's numeric overloads are ambiguous here
+        // because the lambda has no expected result type.
+        val deduction: Int = sorted.fold(0) { totalDeduction, issue ->
+            totalDeduction + when (issue.severity) {
                 HealthSeverity.CRITICAL -> 25
                 HealthSeverity.WARNING -> 10
                 HealthSeverity.INFO -> 3
@@ -429,9 +435,11 @@ object HealthHistoryCodec {
                 val f = line.split("|").map { URLDecoder.decode(it, "UTF-8") }
                 require(f.size == 7)
                 HealthHistoryRecord(
-                    epochSeconds = f[0].toLong(), score = f[1].toInt(),
-                    issueCount = f[2].toInt(), cpuPercent = f[3].toIntOrNull(),
-                    ramPercent = f[4].toIntOrNull(), diskPercent = f[5].toIntOrNull(),
+                    epochSeconds = f[0].toLong(), score = f[1].toInt().coerceIn(0, 100),
+                    issueCount = f[2].toInt().coerceAtLeast(0),
+                    cpuPercent = f[3].toIntOrNull()?.coerceIn(0, 100),
+                    ramPercent = f[4].toIntOrNull()?.coerceIn(0, 100),
+                    diskPercent = f[5].toIntOrNull()?.coerceIn(0, 100),
                     worstSeverity = f[6]
                 )
             }.getOrNull()
@@ -440,11 +448,11 @@ object HealthHistoryCodec {
     fun recordOf(report: HealthReport, snapshot: HealthSnapshot?): HealthHistoryRecord =
         HealthHistoryRecord(
             epochSeconds = report.checkedAtEpochSeconds,
-            score = report.score,
+            score = report.score.coerceIn(0, 100),
             issueCount = report.issues.size,
-            cpuPercent = snapshot?.stats?.cpuPercent,
-            ramPercent = snapshot?.stats?.ramPercent,
-            diskPercent = snapshot?.stats?.diskPercent,
+            cpuPercent = snapshot?.stats?.cpuPercent?.coerceIn(0, 100),
+            ramPercent = snapshot?.stats?.ramPercent?.coerceIn(0, 100),
+            diskPercent = snapshot?.stats?.diskPercent?.coerceIn(0, 100),
             worstSeverity = report.worst?.name ?: "OK"
         )
 }
@@ -464,8 +472,8 @@ object HealthLatestCodec {
         if (f.size < 3 || (f.size - 3) % 5 != 0) return null
         return runCatching {
             HealthReport(
-                score = f[1].toInt(),
-                coveragePercent = f[2].toInt(),
+                score = f[1].toInt().coerceIn(0, 100),
+                coveragePercent = f[2].toInt().coerceIn(0, 100),
                 issues = (3 until f.size step 5).map { i ->
                     HealthIssue(
                         f[i], HealthSeverity.valueOf(f[i + 1]), f[i + 2], f[i + 3], f[i + 4]
