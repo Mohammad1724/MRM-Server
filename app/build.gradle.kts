@@ -1,11 +1,14 @@
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
 
-// Stable signing, secret-driven only: CI decodes the keystore from GitHub
-// Actions secrets into a runner temp file and passes these env vars.
-// Nothing secret lives in the repo. Without them (local dev) builds fall
-// back to the ephemeral debug key and will not install over CI builds.
+// Stable signing: CI decrypts signing/keystore.enc (or generates and
+// commits it on first run) into a runner temp file and passes its path
+// plus ANDROID_KEYSTORE_PASSWORD. Alias defaults to mrm-server and the
+// key password defaults to the store password. Without them (local dev)
+// builds fall back to the ephemeral debug key and will not install over
+// CI builds.
 val stableKeystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
 val hasStableSigning = !stableKeystorePath.isNullOrBlank() && file(stableKeystorePath).exists()
+val stableStorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
 
 android {
  namespace="com.mrm.server"; compileSdk=35
@@ -14,9 +17,9 @@ android {
   if (hasStableSigning) {
    create("stable") {
     storeFile = file(stableKeystorePath!!)
-    storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
-    keyAlias = System.getenv("ANDROID_KEY_ALIAS")
-    keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+    storePassword = stableStorePassword
+    keyAlias = System.getenv("ANDROID_KEY_ALIAS")?.takeIf { it.isNotBlank() } ?: "mrm-server"
+    keyPassword = System.getenv("ANDROID_KEY_PASSWORD")?.takeIf { it.isNotBlank() } ?: stableStorePassword
    }
   }
  }
