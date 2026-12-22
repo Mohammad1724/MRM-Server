@@ -1,0 +1,485 @@
+package com.mrm.server.model
+
+import java.net.URLDecoder
+import java.net.URLEncoder
+import kotlin.math.roundToInt
+
+/**
+ * Intelligence / alerts stage (2026-12-22). Everything here is derived
+ * from one read-only SSH probe of the real server: resource use, failed
+ * systemd units, panel/tunnel service states, pending updates, reboot
+ * flag and the newest backup archive. Unknown values stay unknown and
+ * lower the reported coverage instead of being invented. Nothing in
+ * this file runs in tests; the probe is only generated and asserted.
+ */
+data class HealthSettings(
+    val enabled: Boolean = false,
+    val intervalMinutes: Int = 30,
+    val cpuWarnPercent: Int = 85,
+    val ramWarnPercent: Int = 85,
+    val diskWarnPercent: Int = 85,
+    val backupMaxAgeDays: Int = 7,
+    val updatesWarnCount: Int = 20,
+    val notifyRecovery: Boolean = true
+) {
+    fun sanitized(): HealthSettings = copy(
+        intervalMinutes = intervalMinutes.coerceIn(15, 24 * 60),
+        cpuWarnPercent = cpuWarnPercent.coerceIn(50, 99),
+        ramWarnPercent = ramWarnPercent.coerceIn(50, 99),
+        diskWarnPercent = diskWarnPercent.coerceIn(50, 99),
+        backupMaxAgeDays = backupMaxAgeDays.coerceIn(1, 90),
+        updatesWarnCount = updatesWarnCount.coerceIn(1, 500)
+    )
+}
+
+object HealthSettingsCodec {
+    fun encode(s: HealthSettings): String = listOf(
+        s.enabled, s.intervalMinutes, s.cpuWarnPercent, s.ramWarnPercent,
+        s.diskWarnPercent, s.backupMaxAgeDays, s.updatesWarnCount, s.notifyRecovery
+    ).joinToString("|")
+
+    fun decode(text: String?): HealthSettings {
+        val f = text?.split("|") ?: return HealthSettings()
+        if (f.size != 8) return HealthSettings()
+        return HealthSettings(
+            enabled = f[0].toBooleanStrictOrNull() ?: false,
+            intervalMinutes = f[1].toIntOrNull() ?: 30,
+            cpuWarnPercent = f[2].toIntOrNull() ?: 85,
+            ramWarnPercent = f[3].toIntOrNull() ?: 85,
+            diskWarnPercent = f[4].toIntOrNull() ?: 85,
+            backupMaxAgeDays = f[5].toIntOrNull() ?: 7,
+            updatesWarnCount = f[6].toIntOrNull() ?: 20,
+            notifyRecovery = f[7].toBooleanStrictOrNull() ?: true
+        ).sanitized()
+    }
+}
+
+enum class HealthSeverity { CRITICAL, WARNING, INFO }
+
+data class HealthIssue(
+    val id: String,
+    val severity: HealthSeverity,
+    val title: String,
+    val detail: String,
+    val recommendation: String
+) {
+    val fingerprint: String get() = "$id:${severity.name}"
+}
+
+data class ServiceState(val name: String, val state: String, val kind: String)
+
+data class HealthSnapshot(
+    val stats: ServerStats,
+    val serverEpochSeconds: Long? = null,
+    val failedServices: List<String>? = null,
+    val updatesAvailable: Int? = null,
+    val rebootRequired: Boolean? = null,
+    val newestBackupEpochSeconds: Long? = null,
+    val backupChecked: Boolean = false,
+    val panelServices: List<ServiceState> = emptyList(),
+    val tunnelServices: List<ServiceState> = emptyList(),
+    val containers: List<ServiceState> = emptyList(),
+    val timeSyncActive: Boolean? = null,
+    val swapTotalKb: Long? = null
+)
+
+data class HealthReport(
+    val score: Int,
+    val coveragePercent: Int,
+    val issues: List<HealthIssue>,
+    val checkedAtEpochSeconds: Long
+) {
+    val worst: HealthSeverity? get() = issues.minByOrNull { it.severity.ordinal }?.severity
+    val summary: String
+        get() = when {
+            issues.any { it.severity == HealthSeverity.CRITICAL } -> "مشکل جدی دارد"
+            issues.any { it.severity == HealthSeverity.WARNING } -> "نیاز به توجه دارد"
+            issues.isNotEmpty() -> "سالم است، چند نکتهٔ کوچک دارد"
+            else -> "سالم است"
+        }
+}
+
+object HealthProbe {
+    // Read-only: stats probe + systemctl/docker listing + stat of backup
+    // archives + package cache count. Writes, installs and restarts
+    // nothing; apt list reads the existing cache only.
+    val command: String = ServerStatsProbe.command + "\n" + """
+        printf 'now=%s\n' "${'$'}(date +%s 2>/dev/null)"
+        printf 'failed=%s\n' "${'$'}(systemctl --failed --no-legend --plain 2>/dev/null | awk '{print ${'$'}1}' | tr '\n' ',' | sed 's/,$//')"
+        echo 'failed_checked=1'
+        updates=""
+        if [ -x /usr/lib/update-notifier/apt-check ]; then
+          updates=${'$'}(/usr/lib/update-notifier/apt-check 2>&1 | cut -d';' -f1)
+        elif command -v apt >/dev/null 2>&1; then
+          updates=${'$'}(apt list --upgradable 2>/dev/null | tail -n +2 | wc -l)
+        elif command -v dnf >/dev/null 2>&1; then
+          updates=${'$'}(dnf -q check-update 2>/dev/null | grep -cE '^[A-Za-z0-9]')
+        fi
+        printf 'updates=%s\n' "${'$'}updates"
+        if [ -f /var/run/reboot-required ]; then echo 'reboot=1'; else echo 'reboot=0'; fi
+        printf 'backup_epoch=%s\n' "${'$'}(find /var/backups/mrm /var/lib/pasarguard/backups -maxdepth 1 -type f -printf '%T@\n' 2>/dev/null | sort -n | tail -n 1 | cut -d. -f1)"
+        echo 'backup_checked=1'
+        printf 'swap_kb=%s\n' "${'$'}(awk '/^SwapTotal:/{print ${'$'}2}' /proc/meminfo 2>/dev/null)"
+        printf 'ntp=%s\n' "${'$'}(timedatectl show -p NTPSynchronized --value 2>/dev/null)"
+        for unit in pasarguard x-ui s-ui rebecca hiddify-panel marzban marzneshin; do
+          if systemctl cat "${'$'}unit" >/dev/null 2>&1; then
+            printf 'panel_unit=%s:%s\n' "${'$'}unit" "${'$'}(systemctl is-active "${'$'}unit" 2>/dev/null)"
+          fi
+        done
+        for f in /etc/systemd/system/mrm-tunnel-*.service; do
+          [ -e "${'$'}f" ] || continue
+          unit=${'$'}(basename "${'$'}f" .service)
+          printf 'tunnel_unit=%s:%s\n' "${'$'}unit" "${'$'}(systemctl is-active "${'$'}unit" 2>/dev/null)"
+        done
+        docker ps -a --format 'container={{.Names}}={{.Status}}' 2>/dev/null
+    """.trimIndent()
+
+    fun parse(output: String, latencyMs: Int? = null): HealthSnapshot {
+        val values = linkedMapOf<String, String>()
+        val panelServices = mutableListOf<ServiceState>()
+        val tunnelServices = mutableListOf<ServiceState>()
+        val containers = mutableListOf<ServiceState>()
+        output.lineSequence().forEach { line ->
+            val sep = line.indexOf('=')
+            if (sep <= 0) return@forEach
+            val key = line.substring(0, sep).trim()
+            val value = line.substring(sep + 1).trim()
+            when (key) {
+                "panel_unit" -> value.split(":", limit = 2).takeIf { it.size == 2 }
+                    ?.let { panelServices += ServiceState(it[0], it[1], "پنل") }
+                "tunnel_unit" -> value.split(":", limit = 2).takeIf { it.size == 2 }
+                    ?.let { tunnelServices += ServiceState(it[0], it[1], "تانل") }
+                "container" -> value.split("=", limit = 2).takeIf { it.size == 2 }
+                    ?.let { containers += ServiceState(it[0], it[1], "کانتینر") }
+                else -> values[key] = value
+            }
+        }
+        return HealthSnapshot(
+            stats = ServerStatsParser.parse(output, latencyMs),
+            serverEpochSeconds = values["now"]?.toLongOrNull()?.takeIf { it > 0 },
+            failedServices = if (values["failed_checked"] == "1") {
+                values["failed"].orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }
+            } else null,
+            updatesAvailable = values["updates"]?.trim()?.toIntOrNull()?.takeIf { it >= 0 },
+            rebootRequired = when (values["reboot"]) { "1" -> true; "0" -> false; else -> null },
+            newestBackupEpochSeconds = values["backup_epoch"]?.toLongOrNull()?.takeIf { it > 0 },
+            backupChecked = values["backup_checked"] == "1",
+            panelServices = panelServices,
+            tunnelServices = tunnelServices,
+            containers = containers,
+            timeSyncActive = when (values["ntp"]?.lowercase()) {
+                "yes" -> true; "no" -> false; else -> null
+            },
+            swapTotalKb = values["swap_kb"]?.toLongOrNull()
+        )
+    }
+}
+
+object HealthDiagnosis {
+    private const val DAY = 86_400L
+
+    fun unreachable(error: String?, nowEpochSeconds: Long): HealthReport = HealthReport(
+        score = 0,
+        coveragePercent = 100,
+        issues = listOf(
+            HealthIssue(
+                "unreachable", HealthSeverity.CRITICAL,
+                "سرور در دسترس نیست",
+                "اتصال SSH برقرار نشد" + (error?.takeIf { it.isNotBlank() }?.let { ": $it" } ?: "."),
+                "اول اینترنت گوشی و پروکسی را چک کن؛ بعد از پنل ارائه‌دهنده وضعیت سرور و فایروال را ببین."
+            )
+        ),
+        checkedAtEpochSeconds = nowEpochSeconds
+    )
+
+    fun evaluate(
+        snapshot: HealthSnapshot,
+        settings: HealthSettings,
+        nowEpochSeconds: Long
+    ): HealthReport {
+        val s = settings.sanitized()
+        val stats = snapshot.stats
+        val issues = mutableListOf<HealthIssue>()
+        var known = 0
+        var total = 0
+        fun check(present: Boolean) { total++; if (present) known++ }
+
+        fun resource(
+            id: String, label: String, percent: Int?, warn: Int, recommendation: String
+        ) {
+            check(percent != null)
+            if (percent == null) return
+            val criticalAt = minOf(97, warn + 10)
+            when {
+                percent >= criticalAt -> issues += HealthIssue(
+                    id, HealthSeverity.CRITICAL,
+                    "$label بحرانی است",
+                    "$label روی ${PersianFormat.percent(percent)} است.",
+                    recommendation
+                )
+                percent >= warn -> issues += HealthIssue(
+                    id, HealthSeverity.WARNING,
+                    "$label بالاست",
+                    "$label روی ${PersianFormat.percent(percent)} است و از آستانهٔ ${PersianFormat.percent(warn)} رد شده.",
+                    recommendation
+                )
+            }
+        }
+        resource(
+            "cpu", "پردازنده", stats.cpuPercent, s.cpuWarnPercent,
+            "در ترمینال با top ببین چه فرایندی پردازنده را گرفته؛ اگر پنل یا تانل است لاگش را در همان تب ببین."
+        )
+        resource(
+            "ram", "رم", stats.ramPercent, s.ramWarnPercent,
+            "اگر Swap ندارد از بخش آپدیت و اپتیمایز Swap بساز؛ سرویس پرمصرف را از لاگ پنل و تانل پیدا کن."
+        )
+        resource(
+            "disk", "دیسک", stats.diskPercent, s.diskWarnPercent,
+            "از بخش آپدیت و اپتیمایز پاک‌سازی بسته‌ها، سقف لاگ و پاک‌سازی داکر را اجرا کن و بکاپ‌های قدیمی را حذف کن."
+        )
+
+        check(stats.loadAverage != null && stats.cpuCores != null)
+        val load = stats.loadAverage
+        val cores = stats.cpuCores
+        if (load != null && cores != null && cores > 0) {
+            when {
+                load >= cores * 2 -> issues += HealthIssue(
+                    "load", HealthSeverity.CRITICAL, "بار سیستم خیلی بالاست",
+                    "Load روی ${PersianFormat.isolate(PersianFormat.digits(load.toString()))} با ${PersianFormat.cores(cores)} است.",
+                    "صف پردازش‌ها شلوغ است؛ در ترمینال top و لاگ سرویس‌ها را ببین."
+                )
+                load >= cores -> issues += HealthIssue(
+                    "load", HealthSeverity.WARNING, "بار سیستم بالاست",
+                    "Load روی ${PersianFormat.isolate(PersianFormat.digits(load.toString()))} با ${PersianFormat.cores(cores)} است.",
+                    "اگر ادامه‌دار شد، فرایند پرمصرف را در ترمینال با top پیدا کن."
+                )
+            }
+        }
+
+        check(snapshot.failedServices != null)
+        snapshot.failedServices?.takeIf { it.isNotEmpty() }?.let { failed ->
+            issues += HealthIssue(
+                "failed-services", HealthSeverity.CRITICAL,
+                "${PersianFormat.digits(failed.size)} سرویس خراب شده",
+                "سرویس‌های failed: ${failed.joinToString("، ")}",
+                "در ترمینال journalctl -u <نام سرویس> -n 50 لاگش را ببین؛ بعد از رفع علت ری‌استارتش کن."
+            )
+        }
+
+        fun downServices(services: List<ServiceState>, id: String, kind: String, recommendation: String) {
+            val down = services.filter { it.state != "active" }
+            if (down.isNotEmpty()) {
+                issues += HealthIssue(
+                    id, HealthSeverity.CRITICAL,
+                    "$kind پایین است",
+                    down.joinToString("، ") { "${it.name} (${it.state})" },
+                    recommendation
+                )
+            }
+        }
+        check(snapshot.panelServices.isNotEmpty() || stats.panelChecked)
+        downServices(
+            snapshot.panelServices, "panel-down", "پنل",
+            "از تب پنل‌ها لاگ پنل را ببین و اگر لازم بود ری‌استارتش کن."
+        )
+        check(true) // tunnel units are listed exhaustively by the probe
+        downServices(
+            snapshot.tunnelServices, "tunnel-down", "تانل",
+            "از تب تانل‌ها لاگ همان تانل را ببین و ری‌استارتش کن؛ سمت مقابل را هم چک کن."
+        )
+
+        val stoppedContainers = snapshot.containers.filter {
+            it.state.startsWith("Exited") || it.state.contains("unhealthy", ignoreCase = true)
+        }
+        if (stoppedContainers.isNotEmpty()) {
+            issues += HealthIssue(
+                "containers-down", HealthSeverity.WARNING,
+                "کانتینر متوقف یا ناسالم هست",
+                stoppedContainers.joinToString("، ") { "${it.name} (${it.state})" },
+                "اگر پنل داکری است از تب پنل‌ها لاگ بگیر؛ کانتینر عمداً متوقف را می‌شود نادیده گرفت."
+            )
+        }
+
+        check(snapshot.updatesAvailable != null)
+        snapshot.updatesAvailable?.let { updates ->
+            if (updates >= s.updatesWarnCount) {
+                issues += HealthIssue(
+                    "updates", HealthSeverity.WARNING,
+                    "${PersianFormat.digits(updates)} آپدیت آماده است",
+                    "بسته‌های سیستم از مخزن رسمی عقب‌اند.",
+                    "از بخش آپدیت و اپتیمایز آپدیت سیستم را اجرا کن؛ آپدیت خودکار امنیتی را هم روشن کن."
+                )
+            } else if (updates > 0) {
+                issues += HealthIssue(
+                    "updates", HealthSeverity.INFO,
+                    "${PersianFormat.digits(updates)} آپدیت آماده است",
+                    "تعداد آپدیت‌ها کم است و فوری نیست.",
+                    "در فرصت مناسب از بخش آپدیت و اپتیمایز آپدیت کن."
+                )
+            }
+        }
+
+        check(snapshot.rebootRequired != null)
+        if (snapshot.rebootRequired == true) {
+            issues += HealthIssue(
+                "reboot", HealthSeverity.WARNING,
+                "ری‌استارت لازم است",
+                "کرنل یا کتابخانهٔ تازه نصب شده ولی هنوز فعال نشده.",
+                "در ساعت خلوت از بخش آپدیت و اپتیمایز سرور را ری‌استارت کن."
+            )
+        }
+
+        check(snapshot.backupChecked)
+        if (snapshot.backupChecked) {
+            val newest = snapshot.newestBackupEpochSeconds
+            val serverNow = snapshot.serverEpochSeconds ?: nowEpochSeconds
+            when {
+                newest == null -> issues += HealthIssue(
+                    "backup-missing", HealthSeverity.WARNING,
+                    "بکاپی روی سرور پیدا نشد",
+                    "در پوشه‌های بکاپ MRM و پاسارگارد آرشیوی نیست.",
+                    "از بخش بکاپ و ریستور یک بکاپ بساز، دانلودش کن و بکاپ خودکار را روشن کن."
+                )
+                serverNow - newest > s.backupMaxAgeDays * DAY -> issues += HealthIssue(
+                    "backup-old", HealthSeverity.WARNING,
+                    "بکاپ قدیمی است",
+                    "آخرین بکاپ ${PersianFormat.digits(((serverNow - newest) / DAY).toInt())} روز پیش گرفته شده و سقف تو ${PersianFormat.digits(s.backupMaxAgeDays)} روز است.",
+                    "بکاپ تازه بگیر و بکاپ خودکار روزانه را از بخش بکاپ و ریستور روشن کن."
+                )
+            }
+        }
+
+        check(snapshot.timeSyncActive != null)
+        if (snapshot.timeSyncActive == false) {
+            issues += HealthIssue(
+                "time-sync", HealthSeverity.WARNING,
+                "ساعت سرور همگام نیست",
+                "ساعت غلط گواهی SSL و توکن‌ها را خراب می‌کند.",
+                "از بخش آپدیت و اپتیمایز همگام‌سازی ساعت را اجرا کن."
+            )
+        }
+
+        check(snapshot.swapTotalKb != null)
+        if ((stats.ramPercent ?: 0) >= s.ramWarnPercent && snapshot.swapTotalKb == 0L) {
+            issues += HealthIssue(
+                "no-swap", HealthSeverity.INFO,
+                "سرور Swap ندارد",
+                "زیر فشار رم، پنل یا تانل ممکن است کشته شود.",
+                "از بخش آپدیت و اپتیمایز Swap دو گیگی بساز."
+            )
+        }
+
+        val sorted = issues.sortedWith(
+            compareBy<HealthIssue> { it.severity.ordinal }.thenBy { it.id }
+        )
+        val deduction = sorted.sumOf {
+            when (it.severity) {
+                HealthSeverity.CRITICAL -> 25
+                HealthSeverity.WARNING -> 10
+                HealthSeverity.INFO -> 3
+            }
+        }
+        return HealthReport(
+            score = (100 - deduction).coerceIn(0, 100),
+            coveragePercent = if (total == 0) 0 else (known * 100.0 / total).roundToInt(),
+            issues = sorted,
+            checkedAtEpochSeconds = nowEpochSeconds
+        )
+    }
+
+    /** Issues that are new or worsened versus the previous fingerprints. */
+    fun newIssues(previousFingerprints: Set<String>, report: HealthReport): List<HealthIssue> =
+        report.issues.filter {
+            it.severity != HealthSeverity.INFO && it.fingerprint !in previousFingerprints
+        }
+
+    fun recovered(previousFingerprints: Set<String>, report: HealthReport): Boolean =
+        previousFingerprints.isNotEmpty() &&
+            report.issues.none { it.severity != HealthSeverity.INFO }
+}
+
+data class HealthHistoryRecord(
+    val epochSeconds: Long,
+    val score: Int,
+    val issueCount: Int,
+    val cpuPercent: Int?,
+    val ramPercent: Int?,
+    val diskPercent: Int?,
+    val worstSeverity: String
+)
+
+object HealthHistoryCodec {
+    const val MAX_RECORDS = 200
+
+    fun append(existing: List<HealthHistoryRecord>, record: HealthHistoryRecord): List<HealthHistoryRecord> =
+        (existing + record).sortedBy { it.epochSeconds }.takeLast(MAX_RECORDS)
+
+    fun encode(records: List<HealthHistoryRecord>): String =
+        records.joinToString("\n") { r ->
+            listOf(
+                r.epochSeconds.toString(), r.score.toString(), r.issueCount.toString(),
+                r.cpuPercent?.toString().orEmpty(), r.ramPercent?.toString().orEmpty(),
+                r.diskPercent?.toString().orEmpty(), r.worstSeverity
+            ).joinToString("|") { URLEncoder.encode(it, "UTF-8") }
+        }
+
+    fun decode(text: String?): List<HealthHistoryRecord> =
+        text?.lineSequence()?.filter { it.isNotBlank() }?.mapNotNull { line ->
+            runCatching {
+                val f = line.split("|").map { URLDecoder.decode(it, "UTF-8") }
+                require(f.size == 7)
+                HealthHistoryRecord(
+                    epochSeconds = f[0].toLong(), score = f[1].toInt(),
+                    issueCount = f[2].toInt(), cpuPercent = f[3].toIntOrNull(),
+                    ramPercent = f[4].toIntOrNull(), diskPercent = f[5].toIntOrNull(),
+                    worstSeverity = f[6]
+                )
+            }.getOrNull()
+        }?.toList() ?: emptyList()
+
+    fun recordOf(report: HealthReport, snapshot: HealthSnapshot?): HealthHistoryRecord =
+        HealthHistoryRecord(
+            epochSeconds = report.checkedAtEpochSeconds,
+            score = report.score,
+            issueCount = report.issues.size,
+            cpuPercent = snapshot?.stats?.cpuPercent,
+            ramPercent = snapshot?.stats?.ramPercent,
+            diskPercent = snapshot?.stats?.diskPercent,
+            worstSeverity = report.worst?.name ?: "OK"
+        )
+}
+
+/** Latest report summary persisted per server for the detail screen. */
+object HealthLatestCodec {
+    fun encode(report: HealthReport): String =
+        (listOf(
+            report.checkedAtEpochSeconds.toString(), report.score.toString(),
+            report.coveragePercent.toString()
+        ) + report.issues.flatMap {
+            listOf(it.id, it.severity.name, it.title, it.detail, it.recommendation)
+        }).joinToString("|") { URLEncoder.encode(it, "UTF-8") }
+
+    fun decode(text: String?): HealthReport? {
+        val f = text?.split("|")?.map { URLDecoder.decode(it, "UTF-8") } ?: return null
+        if (f.size < 3 || (f.size - 3) % 5 != 0) return null
+        return runCatching {
+            HealthReport(
+                score = f[1].toInt(),
+                coveragePercent = f[2].toInt(),
+                issues = (3 until f.size step 5).map { i ->
+                    HealthIssue(
+                        f[i], HealthSeverity.valueOf(f[i + 1]), f[i + 2], f[i + 3], f[i + 4]
+                    )
+                },
+                checkedAtEpochSeconds = f[0].toLong()
+            )
+        }.getOrNull()
+    }
+}
+
+object HealthKeys {
+    const val SETTINGS = "health_settings_v1"
+    fun history(serverId: String) = "health_history_$serverId"
+    fun latest(serverId: String) = "health_latest_$serverId"
+    fun alerts(serverId: String) = "health_alerts_$serverId"
+}

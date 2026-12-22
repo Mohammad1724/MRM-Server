@@ -313,5 +313,41 @@ for banned in ("mkdir", "rm -", "tar -c", "systemctl enable", "openssl enc", "ch
     if banned in probe:
         errors.append(f"backup probe must stay read-only: {banned}")
 
+# Intelligence / alerts stage (2026-12-22): real-data health score,
+# diagnosis, thresholds, WorkManager background checks, deduped
+# notifications, history; honest Android background limits in the UI.
+health_src = (root/"app/src/main/java/com/mrm/server/model/Health.kt").read_text()
+worker_src = (root/"app/src/main/java/com/mrm/server/health/HealthWorker.kt").read_text()
+for required in ("HealthSection", "SettingsScreen", "سلامت و تشخیص",
+                 "هشدارهای سلامت", "آستانه‌های هشدار", "تاریخچهٔ سلامت",
+                 "HealthScheduler.apply", "HealthScheduler.checkNow",
+                 "POST_NOTIFICATIONS"):
+    if required not in main:
+        errors.append(f"health UI missing: {required}")
+if 'PlaceholderScreen("تنظیمات"' in main:
+    errors.append("settings placeholder must be replaced by real alert settings")
+for required in ("object HealthProbe", "object HealthDiagnosis",
+                 "failedServices", "newestBackupEpochSeconds",
+                 "panel-down", "tunnel-down", "backup-old",
+                 "coveragePercent", "fun newIssues", "fun recovered"):
+    if required not in health_src:
+        errors.append(f"health model missing: {required}")
+probe = health_src.split("object HealthProbe")[1].split("object HealthDiagnosis")[0]
+for banned in ("systemctl restart", "systemctl start", "apt-get update", "rm -", "mkdir"):
+    if banned in probe:
+        errors.append(f"health probe must stay read-only: {banned}")
+for required in ("CoroutineWorker", "PeriodicWorkRequestBuilder",
+                 "ExistingPeriodicWorkPolicy.UPDATE", "NetworkType.CONNECTED",
+                 "NotificationChannel", "newIssues", "recovered"):
+    if required not in worker_src:
+        errors.append(f"health worker missing: {required}")
+if "work-runtime-ktx" not in gradle:
+    errors.append("WorkManager dependency missing")
+if "POST_NOTIFICATIONS" not in manifest:
+    errors.append("notification permission missing from manifest")
+if "۱۵ دقیقه" not in main or "مدیریت باتری سامسونگ" not in main:
+    errors.append("honest Android background limits must be stated in settings")
+
+
 print("\n".join(errors) if errors else "gates OK")
 sys.exit(1 if errors else 0)

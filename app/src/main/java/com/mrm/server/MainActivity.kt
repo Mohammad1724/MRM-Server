@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mrm.server.model.*
+import com.mrm.server.health.HealthScheduler
 import com.mrm.server.security.CredentialVault
 import com.mrm.server.ssh.JschSshClient
 import kotlinx.coroutines.delay
@@ -93,6 +94,12 @@ fun MrmServerApp(vault: CredentialVault) {
         mutableStateOf(ServerProfileCodec.decode(vault.get(PROFILE_STORE_ID)))
     }
     var selected by remember { mutableStateOf<ServerProfile?>(null) }
+    val appContext = LocalContext.current
+    LaunchedEffect(Unit) {
+        HealthScheduler.apply(
+            appContext, HealthSettingsCodec.decode(vault.get(HealthKeys.SETTINGS))
+        )
+    }
     fun persist(updated: List<ServerProfile>) {
         servers = updated
         vault.put(PROFILE_STORE_ID, ServerProfileCodec.encode(updated))
@@ -132,6 +139,9 @@ fun MrmServerApp(vault: CredentialVault) {
                             onEdit = { screen = Screen.EDIT },
                             onDelete = {
                                 vault.remove(current.id)
+                                vault.remove(HealthKeys.history(current.id))
+                                vault.remove(HealthKeys.latest(current.id))
+                                vault.remove(HealthKeys.alerts(current.id))
                                 persist(servers.filterNot { it.id == current.id })
                                 selected = null
                                 screen = Screen.SERVERS
@@ -156,7 +166,7 @@ fun MrmServerApp(vault: CredentialVault) {
                         onSelectServer = { selected = it },
                         onAddServer = { screen = Screen.ADD }
                     )
-                    Screen.SETTINGS -> PlaceholderScreen("تنظیمات", "قفل اثر انگشت و هشدارها.")
+                    Screen.SETTINGS -> SettingsScreen(servers, vault)
                 }
             }
             // Horizontal bottom dock ONLY (flat bar, hairline top border). It hides
@@ -900,6 +910,8 @@ private fun ServerDetailScreen(
             Spacer(Modifier.width(8.dp))
             Text("ترمینال", color = AccentInk, fontWeight = FontWeight.Bold, fontSize = 15.sp)
         }
+
+        HealthSection(server, vault, onUpdated)
 
         MaintenanceSection(server, vault)
 
@@ -4825,10 +4837,423 @@ private fun TunnelWizard(
     }
 }
 
+/**
+ * Intelligence / alerts stage: real health score and diagnosis for this
+ * server from the read-only probe, with history. Background checks and
+ * thresholds live in Settings; manual checks here also refresh the
+ * alert fingerprints so the worker does not re-notify the same problem.
+ */
 @Composable
-private fun PlaceholderScreen(title: String, body: String) {
-    Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(title, color = TextPrimary, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-        SurfaceCard(Modifier.fillMaxWidth()) { Text(body, color = Muted) }
+private fun HealthSection(
+    server: ServerProfile,
+    vault: CredentialVault,
+    onUpdated: (ServerProfile) -> Unit
+) {
+    var report by remember(server.id) {
+        mutableStateOf(HealthLatestCodec.decode(vault.get(HealthKeys.latest(server.id))))
+    }
+    var history by remember(server.id) {
+        mutableStateOf(HealthHistoryCodec.decode(vault.get(HealthKeys.history(server.id))))
+    }
+    var snapshot by remember(server.id) { mutableStateOf<HealthSnapshot?>(null) }
+    var checking by remember(server.id) { mutableStateOf(false) }
+    var status by remember(server.id) { mutableStateOf<String?>(null) }
+    var failed by remember(server.id) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    fun check() {
+        val password = vault.get(server.id)
+        if (password == null) {
+            failed = true
+            status = "رمز این سرور روی گوشی پیدا نشد؛ سرور را ویرایش و رمز را دوباره وارد کن."
+            return
+        }
+        checking = true
+        failed = false
+        status = PersianFormat.loading("در حال بررسی سلامت سرور…")
+        scope.launch {
+            val settings = HealthSettingsCodec.decode(vault.get(HealthKeys.SETTINGS))
+            val now = System.currentTimeMillis() / 1000
+            val started = System.nanoTime()
+            val result = JschSshClient().exec(server, password, HealthProbe.command)
+            checking = false
+            val (snap, rep) = result.fold(
+                { r ->
+                    val latency = ((System.nanoTime() - started) / 1_000_000 - 700)
+                        .coerceAtLeast(0).toInt()
+                    val s = HealthProbe.parse(r.stdout, latency)
+                    s to HealthDiagnosis.evaluate(s, settings, now)
+                },
+                { e -> null to HealthDiagnosis.unreachable(e.message, now) }
+            )
+            snapshot = snap
+            report = rep
+            history = HealthHistoryCodec.append(
+                history, HealthHistoryCodec.recordOf(rep, snap)
+            )
+            vault.put(HealthKeys.history(server.id), HealthHistoryCodec.encode(history))
+            vault.put(HealthKeys.latest(server.id), HealthLatestCodec.encode(rep))
+            vault.put(
+                HealthKeys.alerts(server.id),
+                rep.issues.filter { it.severity != HealthSeverity.INFO }
+                    .joinToString(",") { it.fingerprint }
+            )
+            status = null
+            if (snap != null) {
+                onUpdated(
+                    server.withStats(snap.stats, checkedNowLabel()).copy(
+                        status = if (rep.issues.any { it.severity == HealthSeverity.CRITICAL }) {
+                            ServerStatus.WARNING
+                        } else ServerStatus.ONLINE
+                    )
+                )
+            } else {
+                failed = true
+                onUpdated(server.copy(status = ServerStatus.OFFLINE, lastCheckedLabel = checkedNowLabel()))
+            }
+        }
+    }
+
+    SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 12) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("سلامت و تشخیص", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text(
+                "امتیاز از دادهٔ واقعی همین سرور حساب می‌شود: منابع، سرویس‌های خراب، پنل و تانل، آپدیت و سن بکاپ. چیزی که سرور گزارش ندهد حدس زده نمی‌شود و پوشش بررسی کمتر می‌شود.",
+                color = Muted, fontSize = 12.sp
+            )
+            OutlinedButton(
+                onClick = { check() },
+                enabled = !checking,
+                modifier = Modifier.fillMaxWidth().height(48.dp)
+            ) {
+                if (checking) {
+                    CircularProgressIndicator(Modifier.size(16.dp), color = TextPrimary, strokeWidth = 2.dp)
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text(
+                    if (report == null) "بررسی سلامت" else "بررسی دوبارهٔ سلامت",
+                    color = TextPrimary, fontWeight = FontWeight.Bold
+                )
+            }
+            status?.let { Text(it, color = if (failed) Danger else TermText, fontSize = 12.sp) }
+
+            report?.let { rep ->
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column {
+                        Text(
+                            PersianFormat.isolate(PersianFormat.digits(rep.score)),
+                            color = when {
+                                rep.score >= 85 -> Accent
+                                rep.score >= 60 -> Warn
+                                else -> Danger
+                            },
+                            fontSize = 34.sp, lineHeight = 36.sp,
+                            fontWeight = FontWeight.Bold, fontFamily = Mono
+                        )
+                        Text("امتیاز سلامت از ۱۰۰", color = Faint, fontSize = 11.sp)
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(rep.summary, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            "پوشش بررسی: ${PersianFormat.percent(rep.coveragePercent)}",
+                            color = Muted, fontSize = 11.sp
+                        )
+                    }
+                }
+                if (rep.issues.isEmpty()) {
+                    Text("مشکلی پیدا نشد.", color = Accent, fontSize = 13.sp)
+                }
+                for (issue in rep.issues) {
+                    val color = when (issue.severity) {
+                        HealthSeverity.CRITICAL -> Danger
+                        HealthSeverity.WARNING -> Warn
+                        HealthSeverity.INFO -> Muted
+                    }
+                    Column(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                            .background(Raised).border(1.dp, LineSoft, RoundedCornerShape(12.dp))
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                PersianFormat.mixed(issue.title), color = TextPrimary,
+                                fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                                modifier = Modifier.weight(1f)
+                            )
+                            PanelBadge(
+                                when (issue.severity) {
+                                    HealthSeverity.CRITICAL -> "جدی"
+                                    HealthSeverity.WARNING -> "هشدار"
+                                    HealthSeverity.INFO -> "نکته"
+                                },
+                                color
+                            )
+                        }
+                        Text(PersianFormat.mixed(issue.detail), color = Muted, fontSize = 12.sp)
+                        Text(
+                            PersianFormat.mixed("راه‌حل: ${issue.recommendation}"),
+                            color = color, fontSize = 12.sp
+                        )
+                    }
+                }
+            }
+
+            snapshot?.let { snap ->
+                val services = snap.panelServices + snap.tunnelServices
+                if (services.isNotEmpty()) {
+                    Text("وضعیت سرویس‌ها", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    for (service in services) {
+                        DetailRow(
+                            "${service.kind}: ${service.name}",
+                            if (service.state == "active") "فعال" else service.state,
+                            ltr = service.state != "active"
+                        )
+                    }
+                }
+                snap.updatesAvailable?.let {
+                    DetailRow("آپدیت آماده", PersianFormat.digits(it))
+                }
+                if (snap.backupChecked) {
+                    val newest = snap.newestBackupEpochSeconds
+                    val serverNow = snap.serverEpochSeconds ?: (System.currentTimeMillis() / 1000)
+                    DetailRow(
+                        "آخرین بکاپ",
+                        if (newest == null) "پیدا نشد" else {
+                            val days = ((serverNow - newest) / 86_400).toInt()
+                            if (days <= 0) "امروز" else "${PersianFormat.digits(days)} روز پیش"
+                        }
+                    )
+                }
+            }
+
+            if (history.isNotEmpty()) {
+                Text("تاریخچهٔ سلامت", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Row(
+                    Modifier.fillMaxWidth().height(56.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.Bottom
+                ) {
+                    for (record in history.takeLast(24)) {
+                        Box(
+                            Modifier.weight(1f)
+                                .height((8 + record.score * 44 / 100).dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(
+                                    when {
+                                        record.score >= 85 -> Accent
+                                        record.score >= 60 -> Warn
+                                        else -> Danger
+                                    }
+                                )
+                        )
+                    }
+                }
+                for (record in history.takeLast(5).reversed()) {
+                    val cal = java.util.Calendar.getInstance().apply {
+                        timeInMillis = record.epochSeconds * 1000
+                    }
+                    DetailRow(
+                        PersianFormat.checkedAt(
+                            cal.get(java.util.Calendar.HOUR_OF_DAY),
+                            cal.get(java.util.Calendar.MINUTE)
+                        ).removePrefix("آخرین بررسی "),
+                        "امتیاز ${PersianFormat.digits(record.score)} · ${PersianFormat.digits(record.issueCount)} مشکل"
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsScreen(servers: List<ServerProfile>, vault: CredentialVault) {
+    val context = LocalContext.current
+    var settings by remember {
+        mutableStateOf(HealthSettingsCodec.decode(vault.get(HealthKeys.SETTINGS)))
+    }
+    var status by remember { mutableStateOf<String?>(null) }
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        status = if (granted) "اجازهٔ نوتیفیکیشن داده شد."
+        else "بدون اجازهٔ نوتیفیکیشن، هشدارها فقط داخل اپ دیده می‌شوند."
+    }
+
+    fun save(updated: HealthSettings) {
+        settings = updated.sanitized()
+        vault.put(HealthKeys.SETTINGS, HealthSettingsCodec.encode(settings))
+        HealthScheduler.apply(context, settings)
+    }
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text("تنظیمات", color = TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+
+        SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 12) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("هشدارهای سلامت", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    "اپ در پس‌زمینه سرورها را با SSH بررسی می‌کند و برای مشکل تازه نوتیفیکیشن می‌فرستد؛ همان مشکل دوباره هشدار نمی‌دهد و وقتی رفع شد خبر می‌دهد.",
+                    color = Muted, fontSize = 12.sp
+                )
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("بررسی پس‌زمینه", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Switch(
+                        checked = settings.enabled,
+                        onCheckedChange = { enabled ->
+                            save(settings.copy(enabled = enabled))
+                            if (enabled && android.os.Build.VERSION.SDK_INT >= 33) {
+                                permissionLauncher.launch(
+                                    android.Manifest.permission.POST_NOTIFICATIONS
+                                )
+                            }
+                            status = if (enabled) {
+                                "بررسی پس‌زمینه روشن شد؛ اولین بررسی در بازهٔ بعدی انجام می‌شود."
+                            } else "بررسی پس‌زمینه خاموش شد."
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = AccentInk, checkedTrackColor = Accent,
+                            uncheckedThumbColor = Muted, uncheckedTrackColor = Raised
+                        )
+                    )
+                }
+                Text("هر چند دقیقه بررسی شود؟", color = Muted, fontSize = 12.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (minutes in listOf(15, 30, 60, 180)) {
+                        FilterChip(
+                            selected = settings.intervalMinutes == minutes,
+                            onClick = { save(settings.copy(intervalMinutes = minutes)) },
+                            label = {
+                                Text(
+                                    if (minutes < 60) "${PersianFormat.digits(minutes)} دقیقه"
+                                    else "${PersianFormat.digits(minutes / 60)} ساعت"
+                                )
+                            },
+                            colors = chipColors()
+                        )
+                    }
+                }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("خبر سالم شدن", color = TextPrimary, fontSize = 14.sp)
+                    Switch(
+                        checked = settings.notifyRecovery,
+                        onCheckedChange = { save(settings.copy(notifyRecovery = it)) },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = AccentInk, checkedTrackColor = Accent,
+                            uncheckedThumbColor = Muted, uncheckedTrackColor = Raised
+                        )
+                    )
+                }
+                OutlinedButton(
+                    onClick = {
+                        HealthScheduler.checkNow(context)
+                        status = "بررسی همهٔ سرورها در صف قرار گرفت؛ نتیجه در جزئیات هر سرور و تاریخچه دیده می‌شود."
+                    },
+                    enabled = servers.isNotEmpty(),
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                ) {
+                    Text("بررسی همهٔ سرورها همین حالا", color = TextPrimary, fontWeight = FontWeight.Bold)
+                }
+                status?.let { Text(it, color = TermText, fontSize = 12.sp) }
+                Text(
+                    "محدودیت صادقانهٔ اندروید: کمترین بازه ۱۵ دقیقه است و سیستم‌عامل، مخصوصاً مدیریت باتری سامسونگ، ممکن است بررسی را دیرتر انجام دهد. اگر گوشی خاموش یا بی‌اینترنت باشد بررسی‌ای انجام نمی‌شود؛ عامل جداگانه‌ای روی سرور نصب نمی‌شود.",
+                    color = Warn, fontSize = 11.sp
+                )
+            }
+        }
+
+        SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 12) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("آستانه‌های هشدار", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                ThresholdRow("پردازنده", PersianFormat.percent(settings.cpuWarnPercent)) { delta ->
+                    save(settings.copy(cpuWarnPercent = settings.cpuWarnPercent + delta * 5))
+                }
+                ThresholdRow("رم", PersianFormat.percent(settings.ramWarnPercent)) { delta ->
+                    save(settings.copy(ramWarnPercent = settings.ramWarnPercent + delta * 5))
+                }
+                ThresholdRow("دیسک", PersianFormat.percent(settings.diskWarnPercent)) { delta ->
+                    save(settings.copy(diskWarnPercent = settings.diskWarnPercent + delta * 5))
+                }
+                ThresholdRow(
+                    "سن بکاپ",
+                    "${PersianFormat.digits(settings.backupMaxAgeDays)} روز"
+                ) { delta ->
+                    save(settings.copy(backupMaxAgeDays = settings.backupMaxAgeDays + delta))
+                }
+                ThresholdRow(
+                    "آپدیت آماده",
+                    PersianFormat.digits(settings.updatesWarnCount)
+                ) { delta ->
+                    save(settings.copy(updatesWarnCount = settings.updatesWarnCount + delta * 5))
+                }
+                Text(
+                    "رسیدن به آستانه هشدار است و ۱۰ درصد بالاتر از آن مشکل جدی حساب می‌شود.",
+                    color = Faint, fontSize = 11.sp
+                )
+            }
+        }
+
+        SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 12) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("تاریخچهٔ بررسی‌ها", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                if (servers.isEmpty()) {
+                    Text("هنوز سروری اضافه نشده است.", color = Muted, fontSize = 12.sp)
+                }
+                for (server in servers) {
+                    val records = HealthHistoryCodec.decode(
+                        vault.get(HealthKeys.history(server.id))
+                    )
+                    val latest = HealthLatestCodec.decode(vault.get(HealthKeys.latest(server.id)))
+                    DetailRow(
+                        server.name,
+                        if (latest == null) "بررسی نشده" else
+                            "امتیاز ${PersianFormat.digits(latest.score)} · ${PersianFormat.digits(records.size)} بررسی"
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThresholdRow(label: String, value: String, onDelta: (Int) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(label, color = TextPrimary, fontSize = 14.sp, modifier = Modifier.weight(1f))
+        IconButton(
+            onClick = { onDelta(-1) },
+            modifier = Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(Raised)
+        ) { Icon(Icons.Default.Remove, "کم کردن $label", tint = TextPrimary) }
+        Text(
+            value, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+            fontFamily = Mono, modifier = Modifier.width(72.dp), textAlign = TextAlign.Center
+        )
+        IconButton(
+            onClick = { onDelta(1) },
+            modifier = Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(Raised)
+        ) { Icon(Icons.Default.Add, "زیاد کردن $label", tint = TextPrimary) }
     }
 }
