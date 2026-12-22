@@ -23,6 +23,8 @@ jobs:
           gradle-version: "8.7"
       - name: Generate Gradle wrapper
         run: gradle wrapper --gradle-version 8.7
+      - name: Fetch Vazirmatn font
+        run: python3 tools/fetch_vazirmatn.py
       - name: Repository gates
         run: python3 tools/check.py
       - name: Stable signing keystore (decrypt or bootstrap)
