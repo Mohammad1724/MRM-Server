@@ -897,6 +897,236 @@ private fun ServerDetailScreen(
             Spacer(Modifier.width(8.dp))
             Text("ترمینال", color = AccentInk, fontWeight = FontWeight.Bold, fontSize = 15.sp)
         }
+
+        MaintenanceSection(server, vault)
+    }
+}
+
+/**
+ * Update / optimize stage: read-only precheck first, then per-task
+ * confirmation naming the risk, detached background run with live log,
+ * and a fresh precheck when it finishes. Nothing runs without the
+ * explicit «انجام بده» tap.
+ */
+@Composable
+private fun MaintenanceSection(server: ServerProfile, vault: CredentialVault) {
+    var state by remember(server.id) { mutableStateOf<MaintenanceState?>(null) }
+    var probing by remember(server.id) { mutableStateOf(false) }
+    var confirm by remember(server.id) { mutableStateOf<MaintenanceTask?>(null) }
+    var running by remember(server.id) { mutableStateOf<MaintenanceTask?>(null) }
+    var status by remember(server.id) { mutableStateOf<String?>(null) }
+    var log by remember(server.id) { mutableStateOf("") }
+    var failed by remember(server.id) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    fun sshPassword(): String? = vault.get(server.id).also {
+        if (it == null) {
+            failed = true
+            status = "رمز این سرور روی گوشی پیدا نشد؛ سرور را ویرایش و رمز را دوباره وارد کن."
+        }
+    }
+
+    fun probe(afterTask: Boolean = false) {
+        val password = sshPassword() ?: return
+        probing = true
+        if (!afterTask) {
+            failed = false
+            status = PersianFormat.loading("در حال بررسی وضعیت سیستم…")
+        }
+        scope.launch {
+            val result = JschSshClient().exec(server, password, MaintenanceProbe.command)
+            probing = false
+            result.fold(
+                { r ->
+                    state = MaintenanceProbe.parse(r.stdout)
+                    if (!afterTask) status = null
+                },
+                { e ->
+                    failed = true
+                    status = "بررسی انجام نشد: ${PersianFormat.isolate(e.message ?: e.javaClass.simpleName)}"
+                }
+            )
+        }
+    }
+
+    fun run(task: MaintenanceTask) {
+        val current = state ?: return
+        val password = sshPassword() ?: return
+        running = task
+        failed = false
+        log = ""
+        status = PersianFormat.loading("${task.actionLabel(current)} در پس‌زمینهٔ سرور شروع شد…")
+        scope.launch {
+            val launched = JschSshClient().exec(
+                server, password, MaintenanceRun.launchCommand(task, current, server.port)
+            )
+            if (launched.isFailure) {
+                running = null
+                failed = true
+                status = "شروع نشد: ${PersianFormat.isolate(launched.exceptionOrNull()?.message ?: "خطای SSH")}"
+                return@launch
+            }
+            var polls = 0
+            while (polls < 200) {
+                delay(3_000)
+                polls++
+                val poll = JschSshClient().exec(server, password, MaintenanceRun.pollCommand(task))
+                val progress = poll.getOrNull()
+                    ?.let { MaintenanceRun.parseProgress(it.stdout) } ?: continue
+                log = progress.logTail.takeLast(8_000)
+                when (progress.state) {
+                    PasarGuardInstall.InstallState.DONE -> {
+                        running = null
+                        failed = false
+                        status = if (task == MaintenanceTask.REBOOT) {
+                            "سرور در حال ری‌استارت است؛ چند دقیقه صبر کن و بعد آمار را تازه کن."
+                        } else {
+                            "${task.actionLabel(current)} انجام شد."
+                        }
+                        if (task != MaintenanceTask.REBOOT) probe(afterTask = true)
+                        return@launch
+                    }
+                    PasarGuardInstall.InstallState.FAILED -> {
+                        running = null
+                        failed = true
+                        status = "${task.actionLabel(current)} ناموفق بود (کد خروج ${PersianFormat.isolate(PersianFormat.digits(progress.exitCode ?: -1))})؛ لاگ پایین را ببین."
+                        probe(afterTask = true)
+                        return@launch
+                    }
+                    else -> status = PersianFormat.loading("${task.actionLabel(current)} در حال انجام است…")
+                }
+            }
+            running = null
+            failed = true
+            status = "هنوز تمام نشده؛ کار روی سرور ادامه دارد و لاگش در ${PersianFormat.isolate(MaintenanceRun.logPath(task))} است."
+        }
+    }
+
+    SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 12) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("آپدیت و اپتیمایز", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text(
+                "اول وضعیت واقعی سیستم بررسی می‌شود؛ هیچ تغییری بدون تأیید تو انجام نمی‌شود و هر کار در پس‌زمینهٔ سرور اجرا می‌شود.",
+                color = Muted, fontSize = 12.sp
+            )
+            OutlinedButton(
+                onClick = { probe() },
+                enabled = !probing && running == null,
+                modifier = Modifier.fillMaxWidth().height(48.dp)
+            ) {
+                if (probing) {
+                    CircularProgressIndicator(Modifier.size(16.dp), color = TextPrimary, strokeWidth = 2.dp)
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text(
+                    if (state == null) "بررسی وضعیت سیستم" else "بررسی دوباره",
+                    color = TextPrimary, fontWeight = FontWeight.Bold
+                )
+            }
+
+            state?.let { current ->
+                if (current.rebootRequired == true) {
+                    Text(
+                        PersianFormat.mixed("⚠ این سرور به ری‌استارت نیاز دارد تا آپدیت‌ها کامل فعال شوند."),
+                        color = Warn, fontSize = 12.sp
+                    )
+                }
+                for (task in MaintenanceTask.entries) {
+                    val blocker = task.blocker(current)
+                    Column(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                            .background(Raised).border(1.dp, LineSoft, RoundedCornerShape(12.dp))
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(task.label, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                            PanelBadge(
+                                PersianFormat.mixed(task.stateLabel(current)),
+                                when {
+                                    task == MaintenanceTask.REBOOT && current.rebootRequired == true -> Warn
+                                    task == MaintenanceTask.UPDATE && (current.updatesAvailable ?: 0) > 0 -> Warn
+                                    else -> Muted
+                                }
+                            )
+                        }
+                        Text(PersianFormat.mixed(task.description), color = Muted, fontSize = 12.sp)
+                        Text(PersianFormat.mixed("خطر: ${task.risk}"), color = Warn, fontSize = 11.sp)
+                        Text(PersianFormat.mixed("برگشت: ${task.reversible}"), color = Faint, fontSize = 11.sp)
+                        if (blocker != null) {
+                            Text(PersianFormat.mixed(blocker), color = Danger, fontSize = 12.sp)
+                        } else {
+                            OutlinedButton(
+                                onClick = { confirm = task },
+                                enabled = running == null && !probing,
+                                modifier = Modifier.fillMaxWidth().height(44.dp)
+                            ) {
+                                if (running == task) {
+                                    CircularProgressIndicator(
+                                        Modifier.size(16.dp), color = TextPrimary, strokeWidth = 2.dp
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                }
+                                Text(
+                                    task.actionLabel(current),
+                                    color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            status?.let {
+                Text(it, color = if (failed) Danger else TermText, fontSize = 12.sp)
+            }
+            if (log.isNotBlank()) {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    Text(
+                        log,
+                        color = TermText, fontSize = 10.sp, fontFamily = Mono,
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 190.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFF0A0B0D)).border(1.dp, LineSoft, RoundedCornerShape(12.dp))
+                            .verticalScroll(rememberScrollState())
+                            .padding(12.dp)
+                    )
+                }
+            }
+        }
+    }
+
+    confirm?.let { task ->
+        val current = state
+        AlertDialog(
+            containerColor = Surface, titleContentColor = TextPrimary, textContentColor = Muted,
+            onDismissRequest = { confirm = null },
+            title = { Text(current?.let { task.actionLabel(it) } ?: task.label, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    PersianFormat.mixed(
+                        "${task.description}\n\nخطر: ${task.risk}\n\nبرگشت: ${task.reversible}"
+                    )
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = { confirm = null; run(task) },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Accent, contentColor = AccentInk
+                    )
+                ) { Text("انجام بده", color = AccentInk, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { confirm = null }) {
+                    Text("لغو", color = TextPrimary)
+                }
+            }
+        )
     }
 }
 

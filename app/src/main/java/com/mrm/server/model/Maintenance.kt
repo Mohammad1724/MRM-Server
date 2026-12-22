@@ -1,0 +1,481 @@
+package com.mrm.server.model
+
+import java.util.Base64
+
+/**
+ * Update / optimize stage (2026-12-22). Every task follows the same
+ * contract as panels and tunnels: a read-only precheck first, an explicit
+ * confirmation that names the risk, a detached background script with a
+ * live log, and a fresh precheck afterwards. Nothing here runs in tests;
+ * scripts are only generated and asserted as text.
+ *
+ * Safety rules baked in:
+ *  - SSH hardening never touches password/root login: this app itself
+ *    logs in with a password, so disabling it would lock the user out.
+ *  - UFW allows the SSH port and every currently-listening port BEFORE
+ *    it is enabled, so panel/tunnel ports keep working.
+ *  - Config files we add are separate drop-ins (sysctl.d, sshd_config.d,
+ *    journald.conf.d) so every change is reversible by removing one file.
+ *  - Docker cleanup never prunes volumes or tagged images.
+ */
+enum class MaintenanceTask(
+    val id: String,
+    val label: String,
+    val description: String,
+    val risk: String,
+    val reversible: String
+) {
+    UPDATE(
+        "update", "آپدیت سیستم",
+        "همهٔ بسته‌های سیستم به آخرین نسخهٔ مخزن رسمی توزیع می‌رسند؛ در پس‌زمینه اجرا می‌شود و بستن اپ قطعش نمی‌کند.",
+        "سرویس‌ها ممکن است هنگام آپدیت لحظه‌ای ری‌استارت شوند. اگر کرنل تازه بیاید، برای فعال‌شدنش ری‌استارت لازم است.",
+        "آپدیت برگشت‌پذیر نیست؛ نسخهٔ قبلی بسته‌ها برنمی‌گردد."
+    ),
+    REBOOT(
+        "reboot", "ری‌استارت سرور",
+        "سرور یک بار ری‌استارت می‌شود تا کرنل یا کتابخانه‌های تازه فعال شوند.",
+        "همهٔ سرویس‌ها چند دقیقه قطع می‌شوند؛ پنل و تانل‌ها بعد از بالا آمدن خودکار برمی‌گردند، اگر سرویس‌شان فعال باشد.",
+        "ری‌استارت برگشت ندارد، ولی چیزی حذف نمی‌شود."
+    ),
+    CLEANUP(
+        "cleanup", "پاک‌سازی بسته‌ها",
+        "بسته‌های یتیم و کش قدیمی مدیر بسته پاک می‌شود؛ فایل‌های کاربر و پنل دست نمی‌خورند.",
+        "بستهٔ یتیم یعنی دیگر هیچ برنامه‌ای به آن نیاز ندارد؛ حذفش امن است.",
+        "بستهٔ حذف‌شده را می‌شود دوباره نصب کرد."
+    ),
+    BBR(
+        "bbr", "فعال‌سازی BBR",
+        "الگوریتم کنترل ازدحام BBR و صف fq برای سرعت و پایداری بهتر تانل‌ها فعال می‌شود.",
+        "روی بعضی شبکه‌ها BBR بدتر از پیش‌فرض جواب می‌دهد؛ اگر بد شد از همین‌جا خاموشش کن.",
+        "کاملاً برگشت‌پذیر: فایل تنظیم ما حذف و پیش‌فرض کرنل برگردانده می‌شود."
+    ),
+    SWAP(
+        "swap", "ساخت Swap",
+        "اگر سرور Swap ندارد، یک فایل Swap دو گیگی ساخته می‌شود تا زیر فشار رم، پنل و تانل کشته نشوند.",
+        "Swap روی دیسک کندتر از رم است و جای رم واقعی را نمی‌گیرد؛ فقط جلوی کرش را می‌گیرد.",
+        "با swapoff و حذف فایل و خط fstab برمی‌گردد؛ از ترمینال قابل انجام است."
+    ),
+    FAIL2BAN(
+        "fail2ban", "نصب Fail2Ban",
+        "تلاش‌های ورود ناموفق SSH بعد از چند بار، موقتاً مسدود می‌شوند.",
+        "اگر خودت رمز را چند بار اشتباه بزنی، IP تو هم موقتاً مسدود می‌شود.",
+        "سرویس را می‌شود متوقف یا حذف کرد؛ تنظیم ما یک فایل جداست."
+    ),
+    UFW(
+        "ufw", "فایروال UFW",
+        "فایروال روشن می‌شود؛ اول پورت SSH و همهٔ پورت‌هایی که همین حالا شنود می‌شوند باز می‌مانند، بعد فعال می‌شود.",
+        "پورت تازه‌ای که بعداً باز کنی تا وقتی در UFW اجازه ندهی از بیرون دیده نمی‌شود. فایروال ارائه‌دهندهٔ سرور جدا از این است.",
+        "از همین‌جا خاموش می‌شود و قانون‌ها می‌مانند."
+    ),
+    SSH_HARDEN(
+        "ssh-harden", "سخت‌سازی امن SSH",
+        "تعداد تلاش ورود، مهلت ورود و نشست‌های بی‌کار محدود می‌شود. ورود با رمز و root دست نمی‌خورد، چون خود این اپ با رمز وصل می‌شود و بستنش یعنی قفل شدن خودت.",
+        "نشست SSH بی‌کار بعد از چند دقیقه بسته می‌شود.",
+        "کاملاً برگشت‌پذیر: فایل تنظیم ما حذف و SSH ری‌لود می‌شود."
+    ),
+    UNATTENDED(
+        "unattended", "آپدیت خودکار امنیتی",
+        "وصله‌های امنیتی خودکار نصب می‌شوند تا سرور بی‌خبر عقب نماند.",
+        "ممکن است سرویس‌ها بی‌خبر ری‌استارت شوند؛ ری‌استارت خودکار سرور فعال نمی‌شود.",
+        "تایمرش را می‌شود خاموش کرد."
+    ),
+    TIME_SYNC(
+        "time-sync", "همگام‌سازی ساعت",
+        "ساعت سرور با NTP همگام می‌شود؛ ساعت غلط، گواهی SSL و توکن‌ها را خراب می‌کند.",
+        "اگر ساعت خیلی عقب بوده، لاگ‌ها و زمان انقضاها جابه‌جا دیده می‌شوند.",
+        "همگام‌سازی را می‌شود خاموش کرد، ولی دلیلی ندارد."
+    ),
+    JOURNAL(
+        "journal", "محدود کردن لاگ سیستم",
+        "حجم لاگ systemd سقف می‌گیرد و لاگ‌های قدیمی‌تر از سقف پاک می‌شوند تا دیسک پر نشود.",
+        "لاگ قدیمی پاک‌شده برنمی‌گردد.",
+        "سقف با حذف فایل تنظیم ما برداشته می‌شود."
+    ),
+    DOCKER_CLEANUP(
+        "docker-cleanup", "پاک‌سازی داکر",
+        "کانتینرهای متوقف، ایمیج‌های بی‌نام و کش ساخت پاک می‌شوند؛ ایمیج‌های در حال استفاده و Volumeها دست نمی‌خورند.",
+        "کانتینر متوقف حذف می‌شود؛ اگر چیزی را دستی متوقف کرده‌ای و می‌خواهی برگردانی، اول روشنش کن.",
+        "ایمیج پاک‌شده دوباره دانلود می‌شود؛ کانتینر حذف‌شده از روی ایمیج و تنظیمش دوباره ساخته می‌شود."
+    );
+
+    /** Dynamic button label: toggles read as their undo where we own the file. */
+    fun actionLabel(state: MaintenanceState): String = when (this) {
+        BBR -> if (state.mrmBbrApplied == true) "خاموش کردن BBR" else "فعال‌سازی BBR"
+        UFW -> if (state.ufwActive == true) "خاموش کردن فایروال" else "روشن کردن فایروال"
+        SSH_HARDEN -> if (state.mrmSshHardening == true) "برداشتن سخت‌سازی" else "اعمال سخت‌سازی"
+        JOURNAL -> if (state.mrmJournalLimit == true) "برداشتن سقف لاگ" else "اعمال سقف لاگ"
+        UPDATE -> "شروع آپدیت"
+        REBOOT -> "ری‌استارت"
+        else -> label
+    }
+
+    /** Hard blocker text, or null when the task may run. */
+    fun blocker(state: MaintenanceState): String? {
+        if (!state.canElevate) {
+            return "کاربر SSH نه root است و نه sudo بدون رمز دارد؛ تغییر سیستم ممکن نیست."
+        }
+        return when (this) {
+            UPDATE, CLEANUP, FAIL2BAN, UFW, UNATTENDED ->
+                if (state.packageManager == null)
+                    "مدیر بستهٔ شناخته‌شده‌ای (apt یا dnf) پیدا نشد."
+                else null
+            SWAP -> when {
+                (state.swapTotalKb ?: 0) > 0 ->
+                    "این سرور همین حالا ${PersianFormat.gib(state.swapTotalKb)} Swap دارد."
+                (state.diskFreeKb ?: Long.MAX_VALUE) < 4L * 1024 * 1024 ->
+                    "فضای آزاد دیسک کمتر از ۴ گیگ است؛ ساخت Swap امن نیست."
+                else -> null
+            }
+            DOCKER_CLEANUP ->
+                if (state.dockerVersion == null) "داکر روی این سرور نصب نیست." else null
+            TIME_SYNC ->
+                if (state.timeSyncActive == true) "ساعت همین حالا همگام است." else null
+            else -> null
+        }
+    }
+
+    /** One-line current-state badge from the precheck, honest about unknowns. */
+    fun stateLabel(state: MaintenanceState): String = when (this) {
+        UPDATE -> when {
+            state.updatesAvailable == null -> "نامعلوم"
+            state.updatesAvailable == 0 -> "به‌روز است"
+            else -> "${PersianFormat.digits(state.updatesAvailable ?: 0)} آپدیت آماده"
+        }
+        REBOOT -> if (state.rebootRequired == true) "ری‌استارت لازم است" else "لازم نیست"
+        CLEANUP -> "آمادهٔ پاک‌سازی"
+        BBR -> when {
+            state.congestionControl == "bbr" -> "BBR فعال است"
+            state.congestionControl != null -> "فعلی: ${state.congestionControl}"
+            else -> "نامعلوم"
+        }
+        SWAP -> if ((state.swapTotalKb ?: 0) > 0) PersianFormat.gib(state.swapTotalKb) else "ندارد"
+        FAIL2BAN -> when {
+            state.fail2banActive == true -> "فعال است"
+            state.fail2banInstalled == true -> "نصب است، خاموش"
+            else -> "نصب نیست"
+        }
+        UFW -> when {
+            state.ufwActive == true -> "روشن است"
+            state.ufwInstalled == true -> "نصب است، خاموش"
+            else -> "نصب نیست"
+        }
+        SSH_HARDEN -> if (state.mrmSshHardening == true) "اعمال شده" else "اعمال نشده"
+        UNATTENDED -> if (state.unattendedActive == true) "فعال است" else "فعال نیست"
+        TIME_SYNC -> when {
+            state.timeSyncActive == true -> "همگام است"
+            state.timeSyncActive == false -> "همگام نیست"
+            else -> "نامعلوم"
+        }
+        JOURNAL -> state.journalUsage?.let { "حجم فعلی: $it" } ?: "نامعلوم"
+        DOCKER_CLEANUP -> if (state.dockerVersion == null) "داکر نیست" else "آمادهٔ پاک‌سازی"
+    }
+}
+
+/** Read-only maintenance snapshot; null = the server did not report it. */
+data class MaintenanceState(
+    val osName: String? = null,
+    val packageManager: String? = null, // "apt" | "dnf"
+    val isRoot: Boolean? = null,
+    val passwordlessSudo: Boolean? = null,
+    val updatesAvailable: Int? = null,
+    val rebootRequired: Boolean? = null,
+    val congestionControl: String? = null,
+    val mrmBbrApplied: Boolean? = null,
+    val swapTotalKb: Long? = null,
+    val diskFreeKb: Long? = null,
+    val fail2banInstalled: Boolean? = null,
+    val fail2banActive: Boolean? = null,
+    val ufwInstalled: Boolean? = null,
+    val ufwActive: Boolean? = null,
+    val mrmSshHardening: Boolean? = null,
+    val unattendedActive: Boolean? = null,
+    val timeSyncActive: Boolean? = null,
+    val timezone: String? = null,
+    val journalUsage: String? = null,
+    val mrmJournalLimit: Boolean? = null,
+    val dockerVersion: String? = null,
+    val listeningTcpPorts: Set<Int> = emptySet()
+) {
+    val canElevate: Boolean get() = isRoot == true || passwordlessSudo == true
+}
+
+object MaintenanceProbe {
+    // Read-only: reads os-release, package cache, sysctl, /proc, service
+    // states and listening sockets. Writes nothing, installs nothing.
+    // apt list uses the existing cache only; it never refreshes the cache.
+    val command: String = """
+        LC_ALL=C; export LC_ALL
+        os_name=""
+        if [ -r /etc/os-release ]; then
+          os_name=${'$'}(sed -n 's/^PRETTY_NAME=//p' /etc/os-release | head -n 1 | tr -d '"')
+        fi
+        printf 'os=%s\n' "${'$'}os_name"
+        if command -v apt-get >/dev/null 2>&1; then echo 'pkg=apt';
+        elif command -v dnf >/dev/null 2>&1; then echo 'pkg=dnf';
+        else echo 'pkg='; fi
+        printf 'uid=%s\n' "${'$'}(id -u 2>/dev/null)"
+        if sudo -n true 2>/dev/null; then echo 'sudo=1'; else echo 'sudo=0'; fi
+        updates=""
+        if [ -x /usr/lib/update-notifier/apt-check ]; then
+          updates=${'$'}(/usr/lib/update-notifier/apt-check 2>&1 | cut -d';' -f1)
+        elif command -v apt >/dev/null 2>&1; then
+          updates=${'$'}(apt list --upgradable 2>/dev/null | tail -n +2 | wc -l)
+        elif command -v dnf >/dev/null 2>&1; then
+          updates=${'$'}(dnf -q check-update 2>/dev/null | grep -cE '^[A-Za-z0-9]')
+        fi
+        printf 'updates=%s\n' "${'$'}updates"
+        if [ -f /var/run/reboot-required ]; then echo 'reboot=1'; else echo 'reboot=0'; fi
+        printf 'cc=%s\n' "${'$'}(sysctl -n net.ipv4.tcp_congestion_control 2>/dev/null)"
+        if [ -f /etc/sysctl.d/99-mrm-bbr.conf ]; then echo 'mrm_bbr=1'; else echo 'mrm_bbr=0'; fi
+        printf 'swap_kb=%s\n' "${'$'}(awk '/^SwapTotal:/{print ${'$'}2}' /proc/meminfo 2>/dev/null)"
+        df -Pk / 2>/dev/null | awk 'NR==2{printf "disk_free_kb=%s\n", ${'$'}4}'
+        if command -v fail2ban-client >/dev/null 2>&1; then echo 'f2b_installed=1'; else echo 'f2b_installed=0'; fi
+        if systemctl is-active --quiet fail2ban 2>/dev/null; then echo 'f2b_active=1'; else echo 'f2b_active=0'; fi
+        if command -v ufw >/dev/null 2>&1; then echo 'ufw_installed=1'; else echo 'ufw_installed=0'; fi
+        ufw_status=${'$'}((ufw status 2>/dev/null || sudo -n ufw status 2>/dev/null) | head -n 1)
+        case "${'$'}ufw_status" in *active*) echo 'ufw_active=1';; *) echo 'ufw_active=0';; esac
+        if [ -f /etc/ssh/sshd_config.d/99-mrm-hardening.conf ]; then echo 'mrm_ssh=1'; else echo 'mrm_ssh=0'; fi
+        if systemctl is-enabled --quiet apt-daily-upgrade.timer 2>/dev/null || systemctl is-enabled --quiet dnf-automatic.timer 2>/dev/null; then echo 'unattended=1'; else echo 'unattended=0'; fi
+        printf 'ntp=%s\n' "${'$'}(timedatectl show -p NTPSynchronized --value 2>/dev/null)"
+        printf 'tz=%s\n' "${'$'}(timedatectl show -p Timezone --value 2>/dev/null)"
+        printf 'journal=%s\n' "${'$'}(journalctl --disk-usage 2>/dev/null | sed -n 's/.*take up \(.*\) in.*/\1/p')"
+        if [ -f /etc/systemd/journald.conf.d/99-mrm.conf ]; then echo 'mrm_journal=1'; else echo 'mrm_journal=0'; fi
+        printf 'docker=%s\n' "${'$'}(docker --version 2>/dev/null | head -n 1)"
+        printf 'ports=%s\n' "${'$'}(ss -tlnH 2>/dev/null | awk '{print ${'$'}4}' | sed 's/.*://' | sort -un | tr '\n' ',')"
+    """.trimIndent()
+
+    fun parse(output: String): MaintenanceState {
+        val values = linkedMapOf<String, String>()
+        output.lineSequence().forEach { line ->
+            val sep = line.indexOf('=')
+            if (sep > 0) values[line.substring(0, sep).trim()] = line.substring(sep + 1).trim()
+        }
+        fun bool(key: String) = when (values[key]) { "1" -> true; "0" -> false; else -> null }
+        return MaintenanceState(
+            osName = values["os"]?.takeIf { it.isNotBlank() },
+            packageManager = values["pkg"]?.takeIf { it.isNotBlank() },
+            isRoot = values["uid"]?.toIntOrNull()?.let { it == 0 },
+            passwordlessSudo = bool("sudo"),
+            updatesAvailable = values["updates"]?.trim()?.toIntOrNull()?.takeIf { it >= 0 },
+            rebootRequired = bool("reboot"),
+            congestionControl = values["cc"]?.takeIf { it.isNotBlank() },
+            mrmBbrApplied = bool("mrm_bbr"),
+            swapTotalKb = values["swap_kb"]?.toLongOrNull(),
+            diskFreeKb = values["disk_free_kb"]?.toLongOrNull(),
+            fail2banInstalled = bool("f2b_installed"),
+            fail2banActive = bool("f2b_active"),
+            ufwInstalled = bool("ufw_installed"),
+            ufwActive = bool("ufw_active"),
+            mrmSshHardening = bool("mrm_ssh"),
+            unattendedActive = bool("unattended"),
+            timeSyncActive = when (values["ntp"]?.lowercase()) {
+                "yes" -> true; "no" -> false; else -> null
+            },
+            timezone = values["tz"]?.takeIf { it.isNotBlank() },
+            journalUsage = values["journal"]?.takeIf { it.isNotBlank() },
+            mrmJournalLimit = bool("mrm_journal"),
+            dockerVersion = values["docker"]?.takeIf { it.isNotBlank() },
+            listeningTcpPorts = values["ports"].orEmpty().split(',')
+                .mapNotNull { it.trim().toIntOrNull() }.toSet()
+        )
+    }
+}
+
+object MaintenanceRun {
+    // /tmp so a sudo (non-root) SSH user can still launch and poll; the
+    // script self-elevates with sudo -n before touching the system.
+    fun logPath(task: MaintenanceTask) = "/tmp/.mrm-maint-${task.id}.log"
+    fun statusPath(task: MaintenanceTask) = "/tmp/.mrm-maint-${task.id}.status"
+    private fun scriptPath(task: MaintenanceTask) = "/tmp/.mrm-maint-${task.id}.sh"
+
+    /**
+     * Detached background script. [sshPort] is only used by UFW (allow it
+     * before enabling) and [state] only to pick apply-vs-undo for toggles.
+     * No secret ever enters the script.
+     */
+    fun script(task: MaintenanceTask, state: MaintenanceState, sshPort: Int): String {
+        val body = when (task) {
+            MaintenanceTask.UPDATE -> """
+                if command -v apt-get >/dev/null 2>&1; then
+                  export DEBIAN_FRONTEND=noninteractive
+                  apt-get update || exit 11
+                  apt-get -y -o Dpkg::Options::=--force-confold upgrade || exit 12
+                elif command -v dnf >/dev/null 2>&1; then
+                  dnf -y upgrade || exit 12
+                else echo "[mrm] no apt/dnf"; exit 13; fi
+                if [ -f /var/run/reboot-required ]; then echo "[mrm] reboot required"; fi
+            """.trimIndent()
+            MaintenanceTask.REBOOT -> """
+                echo "[mrm] rebooting in 5 seconds"
+                sync
+                (sleep 5; systemctl reboot || reboot) >/dev/null 2>&1 &
+            """.trimIndent()
+            MaintenanceTask.CLEANUP -> """
+                if command -v apt-get >/dev/null 2>&1; then
+                  export DEBIAN_FRONTEND=noninteractive
+                  apt-get -y autoremove || exit 11
+                  apt-get -y autoclean || exit 12
+                elif command -v dnf >/dev/null 2>&1; then
+                  dnf -y autoremove || exit 11
+                  dnf -y clean packages || exit 12
+                else echo "[mrm] no apt/dnf"; exit 13; fi
+                df -h / | tail -n 1
+            """.trimIndent()
+            MaintenanceTask.BBR -> if (state.mrmBbrApplied == true) """
+                rm -f /etc/sysctl.d/99-mrm-bbr.conf
+                sysctl -w net.core.default_qdisc=fq_codel >/dev/null 2>&1 || true
+                sysctl -w net.ipv4.tcp_congestion_control=cubic || exit 11
+                sysctl -n net.ipv4.tcp_congestion_control
+            """.trimIndent() else """
+                modprobe tcp_bbr 2>/dev/null || true
+                avail=${'$'}(sysctl -n net.ipv4.tcp_available_congestion_control 2>/dev/null)
+                case " ${'$'}avail " in *" bbr "*) ;; *) echo "[mrm] kernel has no BBR: ${'$'}avail"; exit 11;; esac
+                printf 'net.core.default_qdisc=fq\nnet.ipv4.tcp_congestion_control=bbr\n' > /etc/sysctl.d/99-mrm-bbr.conf
+                sysctl -p /etc/sysctl.d/99-mrm-bbr.conf || exit 12
+                sysctl -n net.ipv4.tcp_congestion_control
+            """.trimIndent()
+            MaintenanceTask.SWAP -> """
+                if [ "${'$'}(awk '/^SwapTotal:/{print ${'$'}2}' /proc/meminfo)" -gt 0 ]; then
+                  echo "[mrm] swap already exists"; exit 0; fi
+                if [ ! -f /swapfile ]; then
+                  fallocate -l 2G /swapfile 2>/dev/null || dd if=/dev/zero of=/swapfile bs=1M count=2048 || exit 11
+                fi
+                chmod 600 /swapfile
+                mkswap /swapfile || exit 12
+                swapon /swapfile || exit 13
+                cp -a /etc/fstab /etc/fstab.mrm-backup 2>/dev/null || true
+                grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
+                free -h | tail -n 1
+            """.trimIndent()
+            MaintenanceTask.FAIL2BAN -> """
+                if ! command -v fail2ban-client >/dev/null 2>&1; then
+                  if command -v apt-get >/dev/null 2>&1; then
+                    export DEBIAN_FRONTEND=noninteractive
+                    apt-get update && apt-get -y install fail2ban || exit 11
+                  elif command -v dnf >/dev/null 2>&1; then
+                    dnf -y install fail2ban || exit 11
+                  else echo "[mrm] no apt/dnf"; exit 13; fi
+                fi
+                mkdir -p /etc/fail2ban
+                if [ -f /etc/fail2ban/jail.local ]; then cp -a /etc/fail2ban/jail.local /etc/fail2ban/jail.local.mrm-backup; fi
+                printf '[sshd]\nenabled = true\nport = %s\nbackend = systemd\nmaxretry = 5\nbantime = 1h\n' "$sshPort" > /etc/fail2ban/jail.local
+                systemctl enable --now fail2ban || exit 12
+                fail2ban-client status sshd || true
+            """.trimIndent()
+            MaintenanceTask.UFW -> if (state.ufwActive == true) """
+                ufw --force disable || exit 11
+                ufw status | head -n 1
+            """.trimIndent() else """
+                if ! command -v ufw >/dev/null 2>&1; then
+                  if command -v apt-get >/dev/null 2>&1; then
+                    export DEBIAN_FRONTEND=noninteractive
+                    apt-get update && apt-get -y install ufw || exit 11
+                  elif command -v dnf >/dev/null 2>&1; then
+                    dnf -y install ufw || exit 11
+                  else echo "[mrm] no apt/dnf"; exit 13; fi
+                fi
+                # Allow SSH and every currently-listening port BEFORE
+                # enabling, so this can never lock the user out or
+                # silently break the panel/tunnels already running.
+                ufw allow $sshPort/tcp || exit 12
+                for p in ${'$'}(ss -tlnH 2>/dev/null | awk '{print ${'$'}4}' | sed 's/.*://' | sort -un); do
+                  ufw allow "${'$'}p/tcp" >/dev/null 2>&1 || true
+                done
+                for p in ${'$'}(ss -ulnH 2>/dev/null | awk '{print ${'$'}4}' | sed 's/.*://' | sort -un); do
+                  ufw allow "${'$'}p/udp" >/dev/null 2>&1 || true
+                done
+                ufw --force enable || exit 13
+                ufw status verbose | head -n 20
+            """.trimIndent()
+            MaintenanceTask.SSH_HARDEN -> if (state.mrmSshHardening == true) """
+                rm -f /etc/ssh/sshd_config.d/99-mrm-hardening.conf
+                sshd -t || exit 11
+                systemctl reload ssh 2>/dev/null || systemctl reload sshd || exit 12
+                echo "[mrm] hardening removed"
+            """.trimIndent() else """
+                # Password/root login intentionally untouched: this app
+                # logs in with a password; disabling it locks the user out.
+                mkdir -p /etc/ssh/sshd_config.d
+                printf 'MaxAuthTries 3\nLoginGraceTime 30\nX11Forwarding no\nClientAliveInterval 300\nClientAliveCountMax 2\n' > /etc/ssh/sshd_config.d/99-mrm-hardening.conf
+                if ! sshd -t; then
+                  rm -f /etc/ssh/sshd_config.d/99-mrm-hardening.conf
+                  echo "[mrm] sshd config invalid, rolled back"; exit 11
+                fi
+                systemctl reload ssh 2>/dev/null || systemctl reload sshd || exit 12
+                echo "[mrm] hardening applied"
+            """.trimIndent()
+            MaintenanceTask.UNATTENDED -> """
+                if command -v apt-get >/dev/null 2>&1; then
+                  export DEBIAN_FRONTEND=noninteractive
+                  apt-get update && apt-get -y install unattended-upgrades || exit 11
+                  printf 'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";\n' > /etc/apt/apt.conf.d/20auto-upgrades
+                  systemctl enable --now apt-daily.timer apt-daily-upgrade.timer || exit 12
+                elif command -v dnf >/dev/null 2>&1; then
+                  dnf -y install dnf-automatic || exit 11
+                  sed -i 's/^apply_updates.*/apply_updates = yes/' /etc/dnf/automatic.conf
+                  systemctl enable --now dnf-automatic.timer || exit 12
+                else echo "[mrm] no apt/dnf"; exit 13; fi
+            """.trimIndent()
+            MaintenanceTask.TIME_SYNC -> """
+                if command -v timedatectl >/dev/null 2>&1; then
+                  timedatectl set-ntp true || exit 11
+                elif systemctl list-unit-files chronyd.service >/dev/null 2>&1; then
+                  systemctl enable --now chronyd || exit 11
+                else echo "[mrm] no timedatectl/chrony"; exit 12; fi
+                sleep 2
+                timedatectl status 2>/dev/null | head -n 6 || true
+            """.trimIndent()
+            MaintenanceTask.JOURNAL -> if (state.mrmJournalLimit == true) """
+                rm -f /etc/systemd/journald.conf.d/99-mrm.conf
+                systemctl restart systemd-journald || exit 11
+                echo "[mrm] journal limit removed"
+            """.trimIndent() else """
+                mkdir -p /etc/systemd/journald.conf.d
+                printf '[Journal]\nSystemMaxUse=200M\n' > /etc/systemd/journald.conf.d/99-mrm.conf
+                systemctl restart systemd-journald || exit 11
+                journalctl --vacuum-size=200M || true
+                journalctl --disk-usage || true
+            """.trimIndent()
+            MaintenanceTask.DOCKER_CLEANUP -> """
+                command -v docker >/dev/null 2>&1 || { echo "[mrm] docker not installed"; exit 11; }
+                docker system df || true
+                # No all-images and no volume pruning: tagged images and data volumes
+                # are never deleted by this task.
+                docker system prune -f || exit 12
+                docker system df || true
+            """.trimIndent()
+        }
+        return """
+            #!/bin/bash
+            umask 077
+            if [ "${'$'}(id -u)" != "0" ]; then exec sudo -n bash "${'$'}0" "${'$'}@"; fi
+            echo running > ${statusPath(task)}
+            {
+              echo "[mrm] ${task.id} started"
+              (
+            ${body.prependIndent("    ")}
+              )
+              code=${'$'}?
+              echo "[mrm] exit code: ${'$'}code"
+              if [ "${'$'}code" -eq 0 ]; then echo done > ${statusPath(task)}; else echo "failed:${'$'}code" > ${statusPath(task)}; fi
+              exit ${'$'}code
+            } >> ${logPath(task)} 2>&1
+        """.trimIndent()
+    }
+
+    /** One SSH command that uploads (base64) and launches detached. */
+    fun launchCommand(task: MaintenanceTask, state: MaintenanceState, sshPort: Int): String {
+        val encoded = Base64.getEncoder()
+            .encodeToString(script(task, state, sshPort).toByteArray(Charsets.UTF_8))
+        return "printf '%s' '$encoded' | base64 -d > ${scriptPath(task)}" +
+            " && chmod 700 ${scriptPath(task)}" +
+            " && : > ${logPath(task)}" +
+            " && nohup bash ${scriptPath(task)} >/dev/null 2>&1 & echo launched"
+    }
+
+    fun pollCommand(task: MaintenanceTask): String =
+        "cat ${statusPath(task)} 2>/dev/null; echo ---LOG---; tail -n 60 ${logPath(task)} 2>/dev/null"
+
+    fun parseProgress(output: String): PasarGuardInstall.InstallProgress =
+        PasarGuardInstall.parseProgress(output)
+}

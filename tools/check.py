@@ -264,5 +264,29 @@ if "MRM_SECRET='" in tunnel_install_src.split("fun credentialsFile")[0]:
     errors.append("tunnel secret must only travel in the credentials file")
 
 
+# Update/optimize stage (2026-12-22): precheck first, confirm with risk,
+# detached background run; SSH hardening must never lock out password
+# login and UFW must allow SSH before enabling.
+maint_src = (root/"app/src/main/java/com/mrm/server/model/Maintenance.kt").read_text()
+for name in ("UPDATE", "REBOOT", "CLEANUP", "BBR", "SWAP", "FAIL2BAN", "UFW",
+             "SSH_HARDEN", "UNATTENDED", "TIME_SYNC", "JOURNAL", "DOCKER_CLEANUP"):
+    if name not in maint_src:
+        errors.append(f"maintenance task missing: {name}")
+for required in ("MaintenanceSection", "MaintenanceProbe.command",
+                 "MaintenanceRun.launchCommand", "MaintenanceRun.pollCommand",
+                 "آپدیت و اپتیمایز", "بررسی وضعیت سیستم"):
+    if required not in main:
+        errors.append(f"maintenance UI missing: {required}")
+for banned in ("PasswordAuthentication no", "PermitRootLogin no",
+               "docker system prune -a", "--volumes", "dist-upgrade"):
+    if banned in maint_src:
+        errors.append(f"maintenance safety rule broken: {banned}")
+if maint_src.index("ufw allow $sshPort/tcp") > maint_src.index("ufw --force enable"):
+    errors.append("UFW must allow the SSH port before enabling")
+probe = maint_src.split("object MaintenanceProbe")[1].split("object MaintenanceRun")[0]
+for banned in ("apt-get update", "systemctl restart", "ufw enable", "sysctl -w"):
+    if banned in probe:
+        errors.append(f"maintenance probe must stay read-only: {banned}")
+
 print("\n".join(errors) if errors else "gates OK")
 sys.exit(1 if errors else 0)

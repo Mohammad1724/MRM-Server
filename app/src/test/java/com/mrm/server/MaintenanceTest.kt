@@ -1,0 +1,208 @@
+package com.mrm.server
+
+import com.mrm.server.model.MaintenanceProbe
+import com.mrm.server.model.MaintenanceRun
+import com.mrm.server.model.MaintenanceState
+import com.mrm.server.model.MaintenanceTask
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class MaintenanceTest {
+
+    private fun rootState() = MaintenanceState(
+        osName = "Ubuntu 24.04.5 LTS",
+        packageManager = "apt",
+        isRoot = true,
+        passwordlessSudo = true,
+        updatesAvailable = 12,
+        rebootRequired = true,
+        congestionControl = "cubic",
+        mrmBbrApplied = false,
+        swapTotalKb = 0,
+        diskFreeKb = 50L * 1024 * 1024,
+        fail2banInstalled = false,
+        fail2banActive = false,
+        ufwInstalled = false,
+        ufwActive = false,
+        mrmSshHardening = false,
+        unattendedActive = false,
+        timeSyncActive = false,
+        journalUsage = "1.2G",
+        mrmJournalLimit = false,
+        dockerVersion = "Docker version 27.0.0",
+        listeningTcpPorts = setOf(22, 8000, 2097)
+    )
+
+    @Test
+    fun catalogCoversWholeStageWithHonestRisks() {
+        assertEquals(12, MaintenanceTask.entries.size)
+        for (task in MaintenanceTask.entries) {
+            assertTrue(task.description.isNotBlank())
+            assertTrue(task.risk.isNotBlank())
+            assertTrue(task.reversible.isNotBlank())
+        }
+    }
+
+    @Test
+    fun probeParsesSnapshot() {
+        val state = MaintenanceProbe.parse(
+            """
+            os=Ubuntu 24.04.5 LTS
+            pkg=apt
+            uid=0
+            sudo=1
+            updates=12
+            reboot=1
+            cc=cubic
+            mrm_bbr=0
+            swap_kb=0
+            disk_free_kb=52428800
+            f2b_installed=0
+            f2b_active=0
+            ufw_installed=1
+            ufw_active=0
+            mrm_ssh=0
+            unattended=0
+            ntp=no
+            tz=Europe/Berlin
+            journal=1.2G
+            mrm_journal=0
+            docker=Docker version 27.0.0
+            ports=22,8000,2097,
+            """.trimIndent()
+        )
+        assertEquals("apt", state.packageManager)
+        assertTrue(state.canElevate)
+        assertEquals(12, state.updatesAvailable)
+        assertEquals(true, state.rebootRequired)
+        assertEquals("cubic", state.congestionControl)
+        assertEquals(false, state.timeSyncActive)
+        assertEquals(setOf(22, 8000, 2097), state.listeningTcpPorts)
+    }
+
+    @Test
+    fun probeIsReadOnly() {
+        val cmd = MaintenanceProbe.command
+        for (banned in listOf(
+            "apt-get update", "apt-get install", "dnf -y", "systemctl restart",
+            "systemctl enable", "ufw enable", "rm -", "sed -i", "sysctl -w"
+        )) {
+            assertFalse("probe must stay read-only: $banned", cmd.contains(banned))
+        }
+    }
+
+    @Test
+    fun blockersAreHonest() {
+        val noAccess = rootState().copy(isRoot = false, passwordlessSudo = false)
+        for (task in MaintenanceTask.entries) {
+            assertNotNull("$task must block without root/sudo", task.blocker(noAccess))
+        }
+        val state = rootState()
+        assertNull(MaintenanceTask.UPDATE.blocker(state))
+        assertNull(MaintenanceTask.DOCKER_CLEANUP.blocker(state))
+        assertNotNull(
+            MaintenanceTask.DOCKER_CLEANUP.blocker(state.copy(dockerVersion = null))
+        )
+        assertNotNull(
+            MaintenanceTask.SWAP.blocker(state.copy(swapTotalKb = 2L * 1024 * 1024))
+        )
+        assertNotNull(
+            MaintenanceTask.SWAP.blocker(state.copy(diskFreeKb = 1024))
+        )
+        assertNotNull(
+            MaintenanceTask.TIME_SYNC.blocker(state.copy(timeSyncActive = true))
+        )
+        assertNotNull(
+            MaintenanceTask.UPDATE.blocker(state.copy(packageManager = null))
+        )
+    }
+
+    @Test
+    fun scriptsAreDetachedAndSafe() {
+        val state = rootState()
+        for (task in MaintenanceTask.entries) {
+            val script = MaintenanceRun.script(task, state, sshPort = 22)
+            assertTrue(script.contains("echo running >"))
+            assertTrue(script.contains("failed:"))
+            assertFalse(script.contains("rm -rf /"))
+            val launch = MaintenanceRun.launchCommand(task, state, sshPort = 22)
+            assertTrue(launch.contains("nohup"))
+            assertTrue(MaintenanceRun.pollCommand(task).contains("---LOG---"))
+        }
+        val update = MaintenanceRun.script(MaintenanceTask.UPDATE, state, 22)
+        assertTrue(update.contains("DEBIAN_FRONTEND=noninteractive"))
+        assertTrue(update.contains("--force-confold"))
+        assertFalse(update.contains("dist-upgrade"))
+    }
+
+    @Test
+    fun ufwAllowsSshAndListeningPortsBeforeEnabling() {
+        val script = MaintenanceRun.script(MaintenanceTask.UFW, rootState(), sshPort = 2222)
+        val allowSsh = script.indexOf("ufw allow 2222/tcp")
+        val enable = script.indexOf("ufw --force enable")
+        assertTrue(allowSsh in 0 until enable)
+        assertTrue(script.contains("ss -tlnH"))
+        assertTrue(script.contains("ss -ulnH"))
+        // Undo path only disables; rules stay.
+        val undo = MaintenanceRun.script(
+            MaintenanceTask.UFW, rootState().copy(ufwActive = true), sshPort = 22
+        )
+        assertTrue(undo.contains("ufw --force disable"))
+        assertFalse(undo.contains("--force enable"))
+    }
+
+    @Test
+    fun sshHardeningNeverLocksOutPasswordLogin() {
+        val script = MaintenanceRun.script(MaintenanceTask.SSH_HARDEN, rootState(), 22)
+        assertFalse(script.contains("PasswordAuthentication"))
+        assertFalse(script.contains("PermitRootLogin"))
+        assertTrue(script.contains("99-mrm-hardening.conf"))
+        assertTrue(script.contains("sshd -t"))
+        assertTrue(script.contains("rolled back"))
+    }
+
+    @Test
+    fun togglesAreReversibleDropIns() {
+        val applied = rootState().copy(
+            mrmBbrApplied = true, congestionControl = "bbr",
+            mrmSshHardening = true, mrmJournalLimit = true
+        )
+        assertTrue(
+            MaintenanceRun.script(MaintenanceTask.BBR, applied, 22)
+                .contains("rm -f /etc/sysctl.d/99-mrm-bbr.conf")
+        )
+        assertTrue(
+            MaintenanceRun.script(MaintenanceTask.BBR, rootState(), 22)
+                .contains("tcp_available_congestion_control")
+        )
+        assertTrue(
+            MaintenanceRun.script(MaintenanceTask.JOURNAL, applied, 22)
+                .contains("rm -f /etc/systemd/journald.conf.d/99-mrm.conf")
+        )
+        assertEquals("خاموش کردن BBR", MaintenanceTask.BBR.actionLabel(applied))
+    }
+
+    @Test
+    fun dockerCleanupNeverPrunesVolumesOrTaggedImages() {
+        val script = MaintenanceRun.script(MaintenanceTask.DOCKER_CLEANUP, rootState(), 22)
+        assertTrue(script.contains("docker system prune -f"))
+        assertFalse(script.contains("--volumes"))
+        assertFalse(script.contains("prune -a"))
+        assertFalse(script.contains("volume prune"))
+    }
+
+    @Test
+    fun swapAndFail2banAreGuarded() {
+        val swap = MaintenanceRun.script(MaintenanceTask.SWAP, rootState(), 22)
+        assertTrue(swap.contains("chmod 600 /swapfile"))
+        assertTrue(swap.contains("fstab.mrm-backup"))
+        val f2b = MaintenanceRun.script(MaintenanceTask.FAIL2BAN, rootState(), sshPort = 2222)
+        assertTrue(f2b.contains("port = %s"))
+        assertTrue(f2b.contains("\"2222\""))
+        assertTrue(f2b.contains("jail.local.mrm-backup"))
+    }
+}
