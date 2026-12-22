@@ -18,7 +18,7 @@ data class PanelInfo(
     val availabilityLabel: String
         get() = when (availability) {
             PanelAvailability.FULL_INSTALL -> "نصب کامل داخل اپ"
-            PanelAvailability.FULL_INSTALL -> "پیش‌بررسی و دستور رسمی"
+            PanelAvailability.PREVIEW_ONLY -> "پیش‌بررسی و دستور رسمی"
             PanelAvailability.MANAGE_ONLY -> "فقط مدیریت؛ نصب تازه پیشنهاد نمی‌شود"
         }
 }
