@@ -1154,6 +1154,19 @@ private fun PanelsScreen(
                 )
                 return@Column
             }
+            else -> {
+                val wizardPanel = wizardPanelId?.let { PanelCatalog.byId(it) }
+                if (wizardPanel != null && wizardPanel.id in GenericPanelInstall.supportedIds) {
+                    GenericPanelWizard(
+                        panel = wizardPanel,
+                        server = server,
+                        vault = vault,
+                        onClose = { wizardPanelId = null },
+                        onInstalled = { updated -> onServerUpdated(updated) }
+                    )
+                    return@Column
+                }
+            }
         }
 
         PanelCatalog.all.forEach { panel ->
@@ -1255,9 +1268,9 @@ private fun PanelDetail(
         PasarGuardManageActions(server = server, vault = vault)
         return
     }
-    if (panel.id == "3x-ui" && detected) {
+    if (detected) {
         Text(
-            PersianFormat.mixed("3x-ui روی این سرور نصب است؛ نصب دوباره انجام نمی‌شود."),
+            PersianFormat.mixed("${panel.name} روی این سرور نصب است؛ نصب دوباره انجام نمی‌شود."),
             color = Accent, fontSize = 12.sp
         )
         return
@@ -2219,6 +2232,568 @@ private fun ThreeXUiWizard(
                         modifier = Modifier.fillMaxWidth().height(48.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = AccentInk)
                     ) { Text("بستن", color = AccentInk, fontWeight = FontWeight.Bold, fontSize = 15.sp) }
+                }
+            }
+        }
+    }
+}
+
+
+/**
+ * Generic full install wizard for every catalog panel besides
+ * PasarGuard/3x-ui (which keep their dedicated wizards). Form fields
+ * follow GenericPanelInstall's per-panel requirements; the install
+ * itself runs detached on the server with a polled log, then health
+ * and credential handover are shown and vault-stored.
+ */
+@Composable
+private fun GenericPanelWizard(
+    panel: PanelInfo,
+    server: ServerProfile,
+    vault: CredentialVault,
+    onClose: () -> Unit,
+    onInstalled: (ServerProfile) -> Unit
+) {
+    var step by remember(server.id, panel.id) { mutableStateOf(WizardStep.PRECHECK) }
+    var precheck by remember(server.id, panel.id) { mutableStateOf<PanelPrecheck?>(null) }
+    var checking by remember(server.id, panel.id) { mutableStateOf(false) }
+    var domain by remember(server.id, panel.id) { mutableStateOf("") }
+    var email by remember(server.id, panel.id) { mutableStateOf("") }
+    var portText by remember(server.id, panel.id) {
+        mutableStateOf(
+            when (panel.id) {
+                "wg-easy" -> "51820"
+                else -> (10000..60000).random().toString()
+            }
+        )
+    }
+    var secondaryPortText by remember(server.id, panel.id) {
+        mutableStateOf((10000..60000).random().toString())
+    }
+    var path by remember(server.id, panel.id) {
+        mutableStateOf(
+            (1..14).map {
+                "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".random()
+            }.joinToString("")
+        )
+    }
+    var adminUsername by remember(server.id, panel.id) { mutableStateOf("") }
+    var adminPassword by remember(server.id, panel.id) { mutableStateOf("") }
+    var confirmPassword by remember(server.id, panel.id) { mutableStateOf("") }
+    var submitted by remember(server.id, panel.id) { mutableStateOf(false) }
+    var error by remember(server.id, panel.id) { mutableStateOf<String?>(null) }
+    var progress by remember(server.id, panel.id) {
+        mutableStateOf(
+            PasarGuardInstall.InstallProgress(
+                PasarGuardInstall.InstallState.NOT_STARTED, null, ""
+            )
+        )
+    }
+    var health by remember(server.id, panel.id) {
+        mutableStateOf<GenericPanelInstall.Health?>(null)
+    }
+    var handover by remember(server.id, panel.id) { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val options = GenericPanelInstallOptions(
+        domain = domain.trim(),
+        email = email.trim(),
+        port = portText.trim().toIntOrNull() ?: -1,
+        secondaryPort = secondaryPortText.trim().toIntOrNull() ?: -1,
+        path = path,
+        adminUsername = adminUsername.trim(),
+        adminPassword = adminPassword
+    )
+    val errors = GenericPanelInstall.validate(panel, options, confirmPassword).toMutableMap()
+    if (GenericPanelInstall.needsPort(panel) && portText.trim().toIntOrNull() == null) {
+        errors["port"] = "پورت فقط عدد باشد؛ بین ۱۰۲۴ تا ۶۵۵۳۵."
+    }
+    if (GenericPanelInstall.needsSecondaryPort(panel) &&
+        secondaryPortText.trim().toIntOrNull() == null
+    ) {
+        errors["secondaryPort"] = "پورت دوم فقط عدد باشد؛ بین ۱۰۲۴ تا ۶۵۵۳۵."
+    }
+    // Chosen ports must be free, checked against the precheck snapshot.
+    val chosenPorts = buildList {
+        if (GenericPanelInstall.needsPort(panel)) add(options.port)
+        if (GenericPanelInstall.needsSecondaryPort(panel)) add(options.secondaryPort)
+    }
+    val portBlocker = precheck?.let { result ->
+        chosenPorts.firstOrNull { it in result.listeningPorts }
+            ?.let { "پورت ${PersianFormat.isolate(it.toString())} روی سرور اشغال است؛ پورت دیگری انتخاب کن." }
+    }
+    fun fieldError(key: String) = if (submitted) errors[key] else null
+
+    fun sshPassword(): String? = vault.get(server.id).also {
+        if (it == null) {
+            error = "رمز این سرور روی گوشی پیدا نشد؛ سرور را ویرایش و رمز را دوباره وارد کن."
+        }
+    }
+
+    fun runPrecheck() {
+        if (checking) return
+        val password = sshPassword() ?: return
+        checking = true
+        error = null
+        scope.launch {
+            val result = JschSshClient().exec(server, password, PanelPrecheckProbe.command)
+            checking = false
+            result.fold(
+                { precheck = PanelPrecheckProbe.parse(it.stdout) },
+                {
+                    error = "پیش‌بررسی انجام نشد؛ سرور پاسخ نداد یا ورود رد شد. جزئیات فنی: " +
+                        (it.message ?: it.javaClass.simpleName)
+                }
+            )
+        }
+    }
+
+    LaunchedEffect(server.id, panel.id) { runPrecheck() }
+    BackHandler(enabled = step != WizardStep.INSTALLING) {
+        when (step) {
+            WizardStep.PRECHECK -> onClose()
+            WizardStep.FORM -> step = WizardStep.PRECHECK
+            WizardStep.CONFIRM -> step = WizardStep.FORM
+            WizardStep.RESULT -> onClose()
+            WizardStep.INSTALLING -> Unit
+        }
+    }
+
+    fun finishChecks(password: String) {
+        scope.launch {
+            JschSshClient().exec(
+                server, password, GenericPanelInstall.healthCommand(panel, options)
+            ).onSuccess { health = GenericPanelInstall.parseHealth(it.stdout) }
+            GenericPanelInstall.handoverCommand(panel)?.let { command ->
+                JschSshClient().exec(server, password, command).onSuccess { result ->
+                    handover = result.stdout.trim().takeIf { it.isNotBlank() }
+                        ?.lineSequence()?.map { it.trim() }
+                        ?.lastOrNull { it.isNotBlank() }
+                }
+            }
+            // Encrypted handover record for every panel.
+            vault.put(
+                "panel_admin_${panel.id}_${server.id}",
+                listOf(
+                    GenericPanelInstall.dashboardUrl(panel, options, server.host),
+                    options.adminUsername,
+                    options.adminPassword,
+                    handover.orEmpty()
+                ).joinToString("\n")
+            )
+            onInstalled(server.copy(panel = panel.name, panelChecked = true))
+            step = WizardStep.RESULT
+        }
+    }
+
+    fun startInstall() {
+        val password = sshPassword() ?: return
+        error = null
+        step = WizardStep.INSTALLING
+        progress = PasarGuardInstall.InstallProgress(
+            PasarGuardInstall.InstallState.RUNNING, null, ""
+        )
+        scope.launch {
+            val launched = JschSshClient().exec(
+                server, password,
+                GenericPanelInstall.launchCommand(panel, options, server.host)
+            )
+            if (launched.isFailure) {
+                error = "نصب شروع نشد؛ سرور پاسخ نداد. جزئیات فنی: " +
+                    (launched.exceptionOrNull()?.message ?: "")
+                step = WizardStep.CONFIRM
+                return@launch
+            }
+            while (true) {
+                delay(5_000)
+                val poll = JschSshClient().exec(
+                    server, password, GenericPanelInstall.pollCommand(panel)
+                )
+                val parsed = poll.getOrNull()
+                    ?.let { GenericPanelInstall.parseProgress(it.stdout) }
+                if (parsed != null) progress = parsed
+                when (parsed?.state) {
+                    PasarGuardInstall.InstallState.DONE -> {
+                        finishChecks(password); break
+                    }
+                    PasarGuardInstall.InstallState.FAILED -> {
+                        step = WizardStep.RESULT; break
+                    }
+                    else -> Unit
+                }
+            }
+        }
+    }
+
+    SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 16) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(
+                onClick = {
+                    when (step) {
+                        WizardStep.PRECHECK, WizardStep.RESULT -> onClose()
+                        WizardStep.FORM -> step = WizardStep.PRECHECK
+                        WizardStep.CONFIRM -> step = WizardStep.FORM
+                        WizardStep.INSTALLING -> Unit
+                    }
+                },
+                enabled = step != WizardStep.INSTALLING,
+                modifier = Modifier.size(40.dp).clip(RoundedCornerShape(10.dp))
+                    .background(Surface)
+                    .border(1.dp, Line, RoundedCornerShape(10.dp))
+            ) { Icon(Icons.Default.ArrowForward, "برگشت", tint = TextPrimary) }
+            Spacer(Modifier.width(8.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    PersianFormat.mixed("نصب ${panel.name}"),
+                    color = TextPrimary, fontSize = 19.sp, fontWeight = FontWeight.Bold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    when (step) {
+                        WizardStep.PRECHECK -> "گام ۱ از ۳: پیش‌بررسی سرور"
+                        WizardStep.FORM -> "گام ۲ از ۳: تنظیمات نصب"
+                        WizardStep.CONFIRM -> "گام ۳ از ۳: تأیید نهایی"
+                        WizardStep.INSTALLING -> PersianFormat.loading("در حال نصب روی سرور…")
+                        WizardStep.RESULT -> "نتیجهٔ نصب"
+                    },
+                    color = Muted, fontSize = 12.sp
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        error?.let {
+            Text(it, color = Danger, fontSize = 12.sp)
+            Spacer(Modifier.height(8.dp))
+        }
+
+        when (step) {
+            WizardStep.PRECHECK -> {
+                if (checking) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(
+                            Modifier.size(20.dp), color = Accent, strokeWidth = 2.dp
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            PersianFormat.loading("در حال پیش‌بررسی…"),
+                            color = TextPrimary, fontSize = 13.sp
+                        )
+                    }
+                }
+                precheck?.let { result ->
+                    PrecheckResult(panel, result)
+                    Spacer(Modifier.height(8.dp))
+                    Button(
+                        onClick = { step = WizardStep.FORM },
+                        enabled = result.blockers(panel).isEmpty(),
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Accent, contentColor = AccentInk,
+                            disabledContainerColor = Raised,
+                            disabledContentColor = Muted
+                        )
+                    ) { Text("ادامه", fontWeight = FontWeight.Bold, fontSize = 15.sp) }
+                }
+                if (!checking && precheck == null) {
+                    OutlinedButton(
+                        onClick = { runPrecheck() },
+                        modifier = Modifier.fillMaxWidth().height(48.dp)
+                    ) { Text("تلاش دوباره", color = TextPrimary, fontWeight = FontWeight.Bold) }
+                }
+            }
+            WizardStep.FORM -> {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (GenericPanelInstall.needsDomain(panel) ||
+                        GenericPanelInstall.optionalDomain(panel)
+                    ) {
+                        Field(
+                            label = if (GenericPanelInstall.needsDomain(panel)) {
+                                "دامنهٔ پنل"
+                            } else {
+                                "دامنهٔ پنل (اختیاری)"
+                            },
+                            value = domain,
+                            placeholder = "مثلاً panel.example.com",
+                            supporting = when {
+                                GenericPanelInstall.needsDomain(panel) ->
+                                    "رکورد دامنه باید به همین سرور اشاره کند تا گواهی SSL گرفته شود."
+                                panel.id == "wg-easy" || panel.id == "outline" ->
+                                    "خالی بماند، نشانی سرور استفاده می‌شود."
+                                else -> "با دامنه، داشبورد با SSL باز می‌شود."
+                            },
+                            error = fieldError("domain"),
+                            keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next
+                        ) { domain = it }
+                    }
+                    if (GenericPanelInstall.needsEmail(panel)) {
+                        Field(
+                            label = if (GenericPanelInstall.emailRequired(panel)) {
+                                "ایمیل گواهی SSL"
+                            } else {
+                                "ایمیل گواهی SSL (اختیاری)"
+                            },
+                            value = email,
+                            placeholder = "مثلاً admin@example.com",
+                            supporting = if (panel.id == "rebecca") {
+                                "با ایمیل و دامنه، گواهی SSL خودکار گرفته می‌شود؛ بدون آن داشبورد فقط با تونل SSH باز می‌شود."
+                            } else {
+                                "برای گواهی Let's Encrypt استفاده می‌شود."
+                            },
+                            error = fieldError("email"),
+                            keyboardType = KeyboardType.Email, imeAction = ImeAction.Next
+                        ) { email = it }
+                    }
+                    if (GenericPanelInstall.needsPort(panel)) {
+                        Field(
+                            label = GenericPanelInstall.portLabel(panel), value = portText,
+                            placeholder = "مثلاً 2053",
+                            supporting = "پورت تصادفی امن‌تر است؛ اگر اشغال باشد جلوتر نمی‌رویم.",
+                            error = fieldError("port") ?: if (submitted) portBlocker else null,
+                            keyboardType = KeyboardType.Number, imeAction = ImeAction.Next
+                        ) { portText = it.filter(Char::isDigit).take(5) }
+                    }
+                    if (GenericPanelInstall.needsSecondaryPort(panel)) {
+                        Field(
+                            label = GenericPanelInstall.secondaryPortLabel(panel),
+                            value = secondaryPortText,
+                            placeholder = "مثلاً 2096",
+                            error = fieldError("secondaryPort"),
+                            keyboardType = KeyboardType.Number, imeAction = ImeAction.Next
+                        ) { secondaryPortText = it.filter(Char::isDigit).take(5) }
+                    }
+                    if (GenericPanelInstall.needsPath(panel)) {
+                        Field(
+                            label = "مسیر مخفی پنل", value = path,
+                            placeholder = "مثلاً aB3xY9kLmN2p",
+                            supporting = "نشانی پنل همین مسیر را دارد؛ طولانی و تصادفی نگهش دار.",
+                            error = fieldError("path"),
+                            keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next
+                        ) { path = it }
+                    }
+                    if (GenericPanelInstall.needsCredentials(panel)) {
+                        Field(
+                            label = "نام کاربری مدیر پنل", value = adminUsername,
+                            placeholder = "مثلاً admin",
+                            error = fieldError("adminUsername"),
+                            keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next
+                        ) { adminUsername = it }
+                        PasswordField(
+                            label = "رمز مدیر پنل", value = adminPassword,
+                            supporting = "رمزگذاری‌شده روی همین گوشی ذخیره می‌شود و روی سرور فقط در فایل موقت ۶۰۰ می‌ماند که بعد از نصب پاک می‌شود.",
+                            error = fieldError("adminPassword"), imeAction = ImeAction.Next
+                        ) { adminPassword = it }
+                        PasswordField(
+                            label = "تکرار رمز مدیر پنل", value = confirmPassword,
+                            error = fieldError("confirmPassword"), imeAction = ImeAction.Done
+                        ) { confirmPassword = it }
+                    }
+                    if (!GenericPanelInstall.needsCredentials(panel)) {
+                        Text(
+                            PersianFormat.mixed(GenericPanelInstall.resultNote(panel)),
+                            color = Warn, fontSize = 12.sp
+                        )
+                    }
+                    Button(
+                        onClick = {
+                            submitted = true
+                            if (errors.isEmpty() && portBlocker == null) {
+                                step = WizardStep.CONFIRM
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Accent, contentColor = AccentInk
+                        )
+                    ) { Text("ادامه", fontWeight = FontWeight.Bold, fontSize = 15.sp) }
+                }
+            }
+            WizardStep.CONFIRM -> {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    DetailRow("سرور", server.name, ltr = true)
+                    DetailRow("نشانی", server.host, ltr = true)
+                    if (options.domain.isNotBlank()) {
+                        DetailRow("دامنه", options.domain, ltr = true)
+                    }
+                    if (options.email.isNotBlank()) {
+                        DetailRow("ایمیل", options.email, ltr = true)
+                    }
+                    if (GenericPanelInstall.needsPort(panel)) {
+                        DetailRow(
+                            GenericPanelInstall.portLabel(panel),
+                            PersianFormat.isolate(options.port.toString())
+                        )
+                    }
+                    if (GenericPanelInstall.needsSecondaryPort(panel)) {
+                        DetailRow(
+                            GenericPanelInstall.secondaryPortLabel(panel),
+                            PersianFormat.isolate(options.secondaryPort.toString())
+                        )
+                    }
+                    if (GenericPanelInstall.needsPath(panel)) {
+                        DetailRow("مسیر مخفی", "/${options.normalizedPath}/", ltr = true)
+                    }
+                    if (GenericPanelInstall.needsCredentials(panel)) {
+                        DetailRow("مدیر پنل", options.adminUsername, ltr = true)
+                        DetailRow("رمز مدیر", "••••••••")
+                    }
+                    DetailRow(
+                        "نشانی پنل",
+                        GenericPanelInstall.dashboardUrl(panel, options, server.host),
+                        ltr = true
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        PersianFormat.mixed(
+                            "روش رسمی نصب ${panel.name} روی سرور اجرا می‌شود. نصب در پس‌زمینهٔ سرور ادامه پیدا می‌کند؛ بستن اپ آن را قطع نمی‌کند. چند دقیقه طول می‌کشد."
+                        ),
+                        color = Warn, fontSize = 12.sp
+                    )
+                    Text(
+                        PersianFormat.mixed(panel.description),
+                        color = Muted, fontSize = 12.sp
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Button(
+                        onClick = { startInstall() },
+                        modifier = Modifier.fillMaxWidth().height(52.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Accent, contentColor = AccentInk
+                        )
+                    ) {
+                        Text(
+                            "شروع نصب", color = AccentInk,
+                            fontWeight = FontWeight.Bold, fontSize = 16.sp
+                        )
+                    }
+                }
+            }
+            WizardStep.INSTALLING -> {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(
+                            Modifier.size(20.dp), color = Accent, strokeWidth = 2.dp
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            "نصب در پس‌زمینهٔ سرور در حال انجام است؛ هر چند ثانیه وضعیت را می‌گیریم.",
+                            color = TextPrimary, fontSize = 13.sp
+                        )
+                    }
+                    if (progress.logTail.isNotBlank()) {
+                        CompositionLocalProvider(
+                            LocalLayoutDirection provides LayoutDirection.Ltr
+                        ) {
+                            Text(
+                                progress.logTail.takeLast(3_000),
+                                color = TermText, fontSize = 11.sp, fontFamily = Mono,
+                                modifier = Modifier.fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color(0xFF0A0B0D))
+                                    .border(1.dp, LineSoft, RoundedCornerShape(12.dp))
+                                    .padding(12.dp)
+                            )
+                        }
+                    }
+                }
+            }
+            WizardStep.RESULT -> {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (progress.state == PasarGuardInstall.InstallState.DONE) {
+                        Text(
+                            "✓ نصب تمام شد", color = Accent,
+                            fontWeight = FontWeight.Bold, fontSize = 16.sp
+                        )
+                        health?.let { h ->
+                            DetailRow(
+                                "فایل‌های پنل",
+                                if (h.filesPresent) "هست" else "پیدا نشد"
+                            )
+                            if (h.containers.isNotEmpty()) {
+                                DetailRow(
+                                    "کانتینرها", h.containers.joinToString("، "),
+                                    ltr = true
+                                )
+                            } else {
+                                DetailRow(
+                                    "سرویس پنل",
+                                    if (h.serviceActive) "فعال است" else "فعال نیست"
+                                )
+                            }
+                            DetailRow(
+                                "داشبورد",
+                                if (h.dashboardReachable) "پاسخ می‌دهد"
+                                else "هنوز پاسخ نمی‌دهد"
+                            )
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "اطلاعات تحویل", color = Muted,
+                            fontWeight = FontWeight.Bold, fontSize = 13.sp
+                        )
+                        DetailRow(
+                            "نشانی پنل",
+                            GenericPanelInstall.dashboardUrl(panel, options, server.host),
+                            ltr = true
+                        )
+                        if (GenericPanelInstall.needsCredentials(panel)) {
+                            DetailRow("نام کاربری", options.adminUsername, ltr = true)
+                            DetailRow("رمز", options.adminPassword, ltr = true)
+                        }
+                        handover?.let { secret ->
+                            DetailRow(
+                                GenericPanelInstall.handoverLabel(panel), secret,
+                                ltr = true
+                            )
+                        }
+                        Text(
+                            PersianFormat.mixed(GenericPanelInstall.resultNote(panel)),
+                            color = Warn, fontSize = 12.sp
+                        )
+                        Text(
+                            "اطلاعات تحویل رمزگذاری‌شده روی گوشی ذخیره شد.",
+                            color = Faint, fontSize = 12.sp
+                        )
+                    } else {
+                        Text(
+                            "✕ نصب کامل نشد", color = Danger,
+                            fontWeight = FontWeight.Bold, fontSize = 16.sp
+                        )
+                        progress.exitCode?.let {
+                            Text(PersianFormat.exitCode(it), color = Muted, fontSize = 12.sp)
+                        }
+                        if (progress.logTail.isNotBlank()) {
+                            CompositionLocalProvider(
+                                LocalLayoutDirection provides LayoutDirection.Ltr
+                            ) {
+                                Text(
+                                    progress.logTail.takeLast(3_000),
+                                    color = Danger, fontSize = 11.sp, fontFamily = Mono,
+                                    modifier = Modifier.fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(Color(0xFF0A0B0D))
+                                        .border(1.dp, LineSoft, RoundedCornerShape(12.dp))
+                                        .padding(12.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            "لاگ کامل روی سرور در ${PersianFormat.isolate(GenericPanelInstall.logPath(panel))} است.",
+                            color = Faint, fontSize = 12.sp
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Button(
+                        onClick = onClose,
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Accent, contentColor = AccentInk
+                        )
+                    ) {
+                        Text(
+                            "بستن", color = AccentInk,
+                            fontWeight = FontWeight.Bold, fontSize = 15.sp
+                        )
+                    }
                 }
             }
         }

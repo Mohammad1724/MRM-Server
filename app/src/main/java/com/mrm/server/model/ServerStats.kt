@@ -67,6 +67,10 @@ object ServerStatsProbe {
         elif [ -d /opt/hiddify-manager ] || [ -d /opt/hiddify ] || has_container 'hiddify'; then panel="Hiddify";
         elif [ -d /opt/remnawave ] || has_container 'remnawave'; then panel="Remnawave";
         elif [ -d /opt/rebecca ] || has_container 'rebecca'; then panel="Rebecca";
+        elif [ -d /etc/opt/marzneshin ] || has_container 'marzneshin'; then panel="Marzneshin";
+        elif [ -d /opt/outline ] || has_container 'shadowbox'; then panel="Outline";
+        elif [ -d /opt/wg-easy ] || has_container 'wg-easy'; then panel="wg-easy";
+        elif [ -d /opt/netbird ] || has_container 'netbird'; then panel="NetBird";
         fi
         printf 'panel=%s\n' "${'$'}panel"
         printf 'panel_checked=1\n'

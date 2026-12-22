@@ -10,6 +10,8 @@ import com.mrm.server.model.PasarGuardInstallOptions
 import com.mrm.server.model.PasarGuardManage
 import com.mrm.server.model.ThreeXUiInstall
 import com.mrm.server.model.ThreeXUiInstallOptions
+import com.mrm.server.model.GenericPanelInstall
+import com.mrm.server.model.GenericPanelInstallOptions
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -19,17 +21,27 @@ class PanelsTest {
     @Test
     fun catalogHasAllPanelsWithHonestAvailability() {
         assertEquals(
-            listOf("PasarGuard", "3x-ui", "S-UI", "Rebecca", "Marzban", "Hiddify", "Remnawave"),
+            listOf(
+                "PasarGuard", "3x-ui", "S-UI", "Rebecca", "Marzban", "Hiddify",
+                "Remnawave", "Marzneshin", "TX-UI", "Outline", "wg-easy", "NetBird"
+            ),
             PanelCatalog.all.map { it.name }
         )
-        val full = PanelCatalog.all.filter { it.availability == PanelAvailability.FULL_INSTALL }
-        assertEquals(listOf("PasarGuard", "3x-ui"), full.map { it.name })
-        val marzban = PanelCatalog.byId("marzban")!!
-        assertEquals(PanelAvailability.MANAGE_ONLY, marzban.availability)
-        assertEquals(null, marzban.officialCommand)
-        PanelCatalog.all
-            .filter { it.availability == PanelAvailability.PREVIEW_ONLY }
-            .forEach { assertTrue(it.name, !it.officialCommand.isNullOrBlank()) }
+        // Every catalog panel has a full in-app wizard; legacy/category
+        // limits are stated in descriptions, not hidden behind preview.
+        assertTrue(
+            PanelCatalog.all.all { it.availability == PanelAvailability.FULL_INSTALL }
+        )
+        PanelCatalog.all.forEach {
+            assertTrue(it.name, !it.officialCommand.isNullOrBlank())
+        }
+        assertEquals(
+            setOf(
+                "s-ui", "rebecca", "marzban", "hiddify", "remnawave",
+                "marzneshin", "tx-ui", "outline", "wg-easy", "netbird"
+            ),
+            GenericPanelInstall.supportedIds
+        )
         assertEquals("3x-ui", PanelCatalog.byDetectedName("3x-ui")?.name)
         assertEquals(null, PanelCatalog.byDetectedName("nope"))
     }
@@ -244,5 +256,133 @@ class PanelsTest {
         val down = ThreeXUiInstall.parseHealth("files=0\nservice=inactive\nhttp=000\n")
         assertFalse(down.dashboardReachable)
         assertTrue(ThreeXUiInstall.healthCommand(options).contains("24567/aB3xY9kLmN2p/"))
+    }
+
+    @Test
+    fun genericValidationPerPanel() {
+        fun panel(id: String) = PanelCatalog.byId(id)!!
+        val creds = GenericPanelInstallOptions(
+            port = 24567, secondaryPort = 24568, path = "aB3xY9kLmN2p",
+            adminUsername = "admin", adminPassword = "secret123"
+        )
+        assertTrue(GenericPanelInstall.validate(panel("s-ui"), creds, "secret123").isEmpty())
+        assertTrue(GenericPanelInstall.validate(panel("tx-ui"), creds, "secret123").isEmpty())
+        assertTrue(
+            GenericPanelInstall.validate(panel("s-ui"), creds.copy(port = 80), "secret123")
+                .containsKey("port")
+        )
+        assertTrue(
+            GenericPanelInstall.validate(
+                panel("s-ui"), creds.copy(secondaryPort = 24567), "secret123"
+            ).containsKey("secondaryPort")
+        )
+        // Domain-gated panels refuse blank domain; NetBird also email.
+        val noDomain = GenericPanelInstallOptions()
+        assertTrue(
+            GenericPanelInstall.validate(panel("remnawave"), noDomain, "")
+                .containsKey("domain")
+        )
+        assertTrue(
+            GenericPanelInstall.validate(panel("netbird"), noDomain, "")
+                .containsKey("email")
+        )
+        assertTrue(
+            GenericPanelInstall.validate(
+                panel("netbird"),
+                GenericPanelInstallOptions(
+                    domain = "netbird.example.com", email = "admin@example.com"
+                ), ""
+            ).isEmpty()
+        )
+        assertTrue(
+            GenericPanelInstall.validate(
+                panel("hiddify"), GenericPanelInstallOptions(), ""
+            ).isEmpty()
+        )
+        assertTrue(
+            GenericPanelInstall.validate(
+                panel("rebecca"),
+                creds.copy(domain = "panel.example.com"), "secret123"
+            ).isEmpty()
+        )
+    }
+
+    @Test
+    fun genericScriptsAreOfficialBackgroundAndPasswordSafe() {
+        val options = GenericPanelInstallOptions(
+            domain = "panel.example.com", email = "admin@example.com",
+            port = 24567, secondaryPort = 24568, path = "aB3xY9kLmN2p",
+            adminUsername = "admin", adminPassword = "secret123"
+        )
+        val markers = mapOf(
+            "s-ui" to "alireza0/s-ui/v1.6.12/install.sh",
+            "rebecca" to "rebecca-binary.sh",
+            "marzban" to "--version v0.8.4",
+            "hiddify" to "i.hiddify.com/v14.2.0",
+            "remnawave" to "remnawave/backend",
+            "marzneshin" to "marzneshin/marzneshin/raw/master/script.sh",
+            "tx-ui" to "Incognito-Coder/tx-ui/master/install.sh",
+            "outline" to "OutlineFoundation/outline-apps",
+            "wg-easy" to "ghcr.io/wg-easy/wg-easy:15.5.0",
+            "netbird" to "netbirdio/netbird/releases/latest/download/getting-started.sh"
+        )
+        for ((id, marker) in markers) {
+            val panel = PanelCatalog.byId(id)!!
+            val script = GenericPanelInstall.installScript(panel)
+            assertTrue(id, script.contains(marker))
+            assertTrue(id, script.contains(GenericPanelInstall.statusPath(panel)))
+            assertTrue(id, script.contains("trap cleanup EXIT"))
+            assertFalse(id, script.contains("secret123"))
+            val launch = GenericPanelInstall.launchCommand(panel, options, "server.example.com")
+            assertTrue(id, launch.contains("nohup"))
+            assertTrue(id, launch.contains("chmod 600 ${GenericPanelInstall.credentialsPath(panel)}"))
+            assertFalse(id, launch.contains("secret123"))
+        }
+        // Log-following installers are health-polled, not waited on forever.
+        for (id in listOf("rebecca", "marzban", "marzneshin")) {
+            assertTrue(
+                id,
+                GenericPanelInstall.installScript(PanelCatalog.byId(id)!!)
+                    .contains("run_until_healthy")
+            )
+        }
+        val health = GenericPanelInstall.parseHealth(
+            "files=1\ncontainers=remnawave,caddy,\nhttp=200\n"
+        )
+        assertTrue(health.filesPresent)
+        assertTrue(health.dashboardReachable)
+        assertEquals(listOf("remnawave", "caddy"), health.containers)
+        assertEquals(
+            "https://panel.example.com/setup",
+            GenericPanelInstall.dashboardUrl(
+                PanelCatalog.byId("netbird")!!, options, "server.example.com"
+            )
+        )
+    }
+
+    @Test
+    fun genericPrecheckBlockers() {
+        val debian = PanelPrecheckProbe.parse(
+            "os=Debian GNU/Linux 12\narch=x86_64\nuid=0\nsudo=0\ncurl=1\njq=1\n" +
+                "mem_total_kb=1048576\ndisk_free_kb=62914560\nports=22,443,\npanels=\n"
+        )
+        val hiddify = PanelCatalog.byId("hiddify")!!
+        assertTrue(debian.blockers(hiddify).any { it.contains("اوبونتو") })
+        assertTrue(debian.blockers(hiddify).any { it.contains("۴۴۳") })
+        val remnawave = PanelCatalog.byId("remnawave")!!
+        assertTrue(debian.blockers(remnawave).any { it.contains("۲ گیگ") })
+        val ubuntu = PanelPrecheckProbe.parse(
+            "os=Ubuntu 24.04.5 LTS\narch=x86_64\nuid=0\nsudo=0\ncurl=1\njq=1\n" +
+                "mem_total_kb=8075264\ndisk_free_kb=62914560\nports=22,\npanels=\n"
+        )
+        assertTrue(ubuntu.blockers(hiddify).isEmpty())
+        assertTrue(ubuntu.blockers(remnawave).isEmpty())
+        // x-ui paths mean 3x-ui/TX-UI ambiguity: both block reinstall.
+        val xui = PanelPrecheckProbe.parse(
+            "os=Ubuntu\nuid=0\ncurl=1\nports=22,\npanels= 3x-ui TX-UI\n"
+        )
+        assertTrue(
+            xui.blockers(PanelCatalog.byId("tx-ui")!!).any { it.contains("نصب است") }
+        )
     }
 }

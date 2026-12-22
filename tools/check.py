@@ -136,7 +136,7 @@ if "[کد خروج:" in main:
 # Panels stage (2026-12-22): real catalog + PasarGuard wizard, honest
 # availability for the rest, admin password never in the install script.
 panels_src = (root/"app/src/main/java/com/mrm/server/model/Panels.kt").read_text()
-for name in ("PasarGuard", "3x-ui", "S-UI", "Rebecca", "Marzban", "Hiddify", "Remnawave"):
+for name in ("PasarGuard", "3x-ui", "S-UI", "Rebecca", "Marzban", "Hiddify", "Remnawave", "Marzneshin", "TX-UI", "Outline", "wg-easy", "NetBird"):
     if name not in panels_src:
         errors.append(f"panel catalog missing: {name}")
 for required in ("FULL_INSTALL", "PREVIEW_ONLY", "MANAGE_ONLY",
@@ -201,9 +201,6 @@ threex = panels_src.split("object ThreeXUiInstall")[1].split("object PasarGuardM
 if "adminPassword" in threex.split("fun installScript")[1].split("fun launchCommand")[0]:
     errors.append("3x-ui admin password must never enter the install script")
 
-print("\n".join(errors) if errors else "gates OK")
-sys.exit(1 if errors else 0)
-
 # Approved redesign 2026-12-22: neutral dark + one green accent.
 # No purple, glass, gradients, stars or orbs may return.
 for banned in ("0xFF7C3AED", "0xFFA78BFA", "0xFF38BDF8", "GlassCard",
@@ -215,3 +212,20 @@ for required in ("Color(0xFF0E0F12)", "Color(0xFF141519)", "Color(0xFF24262E)",
                  "Color(0xFF3ECF8E)", "AccentInk", "SurfaceCard", "chipColors()"):
     if required not in main:
         errors.append(f"redesign token/component missing: {required}")
+
+# All-panels stage (2026-12-22): every catalog panel has a full wizard.
+for required in ("object GenericPanelInstall", "GenericPanelWizard",
+                 "panel_admin_${panel.id}_", "run_until_healthy",
+                 "alireza0/s-ui/v1.6.12", "rebecca-binary.sh",
+                 "i.hiddify.com/v14.2.0", "remnawave/backend",
+                 "marzneshin/marzneshin/raw/master/script.sh",
+                 "Incognito-Coder/tx-ui", "OutlineFoundation/outline-apps",
+                 "ghcr.io/wg-easy/wg-easy:15.5.0", "netbirdio/netbird"):
+    if required not in panels_src and required not in main:
+        errors.append(f"all-panels wizard missing: {required}")
+generic = panels_src.split("object GenericPanelInstall")[1].split("object PasarGuardManage")[0]
+if "adminPassword" in generic.split("fun installScript")[1].split("fun launchCommand")[0]:
+    errors.append("generic admin password must never enter the install script")
+
+print("\n".join(errors) if errors else "gates OK")
+sys.exit(1 if errors else 0)
