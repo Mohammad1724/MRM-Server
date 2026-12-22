@@ -107,13 +107,15 @@ class FileManagerTest {
 
     @Test fun commandsQuotePathsAndGuardRoot() {
         val list = FileManager.listCommand("/root/a'b;id")
-        assertTrue(list.contains("'/root/a'\\''b;id'"))
+        // The path is quoted inside the script, then the whole script is
+        // quoted again for bash -c, so its quote is escaped twice.
+        assertTrue(list.contains("dir='\\''/root/a'\\''\\'\\'''\\''b;id'\\''"))
         assertTrue(list.contains("find . -mindepth 1 -maxdepth 1"))
         val copy = FileManager.copyMoveCommand(
             "/root/a'b", "/opt", move = false,
             conflict = FileConflictMode.KEEP_BOTH, useSudo = true
         )
-        assertTrue(copy.startsWith("sudo -n /bin/sh -c "))
+        assertTrue(copy.startsWith("sudo -n /bin/bash -c "))
         assertTrue(copy.contains("cp -a"))
         assertTrue(copy.contains("(کپی)"))
         assertTrue(copy.contains(".mrm-stage-"))
