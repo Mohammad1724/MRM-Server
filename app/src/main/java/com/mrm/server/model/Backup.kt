@@ -392,6 +392,7 @@ object BackupRun {
             NAME='${file.name}'
             SRC="${'$'}BDIR/${'$'}NAME"
             [ -f "${'$'}SRC" ] || { echo "[mrm] backup file not found"; exit 11; }
+            [ -s "${'$'}SRC" ] || { echo "[mrm] backup file is empty, refusing restore"; exit 11; }
             if [ -f "${'$'}SRC.sha256" ]; then
               (cd "${'$'}BDIR" && sha256sum -c "${'$'}NAME.sha256") || { echo "[mrm] checksum mismatch, refusing restore"; exit 12; }
             else
@@ -410,6 +411,7 @@ object BackupRun {
             ARCH="${'$'}SRC"
             """.trimIndent()}
             tar -tzf "${'$'}ARCH" > "${'$'}TMP/list.txt" || { echo "[mrm] archive is not a readable tar.gz"; exit 17; }
+            [ -s "${'$'}TMP/list.txt" ] || { echo "[mrm] archive is empty, refusing restore"; exit 17; }
             while IFS= read -r entry; do
               case "${'$'}entry" in
                 *..*|/*) echo "[mrm] unsafe entry: ${'$'}entry"; exit 18;;
@@ -597,7 +599,8 @@ object BackupRun {
     /** Move a fully uploaded archive into the backup dir, root-owned. */
     fun finalizeUploadCommand(name: String): String {
         require(BackupNames.isValid(name)) { "invalid backup name" }
-        return "mkdir -p $BACKUP_DIR 2>/dev/null; " +
+        return "if [ ! -s /tmp/$name.part ]; then echo empty; exit 11; fi; " +
+            "mkdir -p $BACKUP_DIR 2>/dev/null; " +
             "if install -m 600 /tmp/$name.part $BACKUP_DIR/$name 2>/dev/null; then rm -f /tmp/$name.part; echo done;" +
             " else sudo -n mkdir -p $BACKUP_DIR && sudo -n chmod 700 $BACKUP_DIR" +
             " && sudo -n install -m 600 /tmp/$name.part $BACKUP_DIR/$name" +

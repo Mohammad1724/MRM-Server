@@ -148,6 +148,29 @@ class BackupTest {
     }
 
     @Test
+    fun restoreScript_usesStagedUpload_andGuardsEmpty() {
+        // Uploads land in a staged .part file first; an empty staged
+        // file must never be promoted into the backup dir.
+        val finalize = BackupRun.finalizeUploadCommand("mrm-backup-a.tar.gz")
+        assertTrue(finalize.contains("[ ! -s /tmp/mrm-backup-a.tar.gz.part ]"))
+        assertTrue(
+            finalize.indexOf("[ ! -s /tmp/mrm-backup-a.tar.gz.part ]") <
+                finalize.indexOf("install -m 600")
+        )
+        // Restore likewise refuses an empty source file and an archive
+        // with no entries, before any safety backup or service stop.
+        val body = BackupRun.restoreBody(
+            BackupFile("mrm-backup-20261222-033000.tar.gz", 1024, 1798000000)
+        )
+        assertTrue(body.contains("[ -s \"\$SRC\" ]"))
+        assertTrue(body.contains("backup file is empty"))
+        assertTrue(body.contains("[ -s \"\$TMP/list.txt\" ]"))
+        assertTrue(body.contains("archive is empty"))
+        assertTrue(body.indexOf("archive is empty") < body.indexOf("mrm-backup-prerestore-"))
+        assertTrue(body.indexOf("archive is empty") < body.indexOf("systemctl stop"))
+    }
+
+    @Test
     fun restorePlainArchiveSkipsDecrypt() {
         val body = BackupRun.restoreBody(
             BackupFile("mrm-backup-20261222-033000.tar.gz", 1024, 1798000000)
