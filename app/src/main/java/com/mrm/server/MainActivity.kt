@@ -1204,8 +1204,8 @@ private fun ServerDetailScreen(
     var refreshError by remember(server.id) { mutableStateOf<String?>(null) }
     var maintenanceState by remember(server.id) { mutableStateOf<MaintenanceState?>(null) }
     var maintenanceChecking by remember(server.id) { mutableStateOf(false) }
-    val latestHealth = remember(server.id) {
-        HealthLatestCodec.decode(vault.get(HealthKeys.latest(server.id)))
+    var latestHealth by remember(server.id) {
+        mutableStateOf(HealthLatestCodec.decode(vault.get(HealthKeys.latest(server.id))))
     }
     val scrollState = rememberScrollState()
     val sectionOffsets = remember(server.id) { mutableStateMapOf<String, Int>() }

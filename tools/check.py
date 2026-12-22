@@ -611,6 +611,14 @@ for required in ("ChannelSftp", "SftpProgressMonitor", "downloadFile",
         errors.append(f"SFTP streaming missing: {required}")
 if "fun uptimeParts" not in fmt or "fun bytes" not in fmt:
     errors.append("PersianFormat living-core/file helpers missing")
+# A remembered value that a callback reassigns must be delegated state
+# (var ... by remember { mutableStateOf(...) }); a plain val remember
+# breaks compilation at the assignment site (latestHealth, 1.2.0).
+if "var latestHealth by remember(server.id)" not in main:
+    errors.append("latestHealth must be mutable delegated state")
+if "val latestHealth = remember" in main:
+    errors.append("latestHealth is reassigned by HealthSection; "
+                  "it cannot be a val")
 
 # Warn-only: signing/keystore.enc is bot-committed on remote main and
 # may be absent in a local checkout; that must not fail local gates.
