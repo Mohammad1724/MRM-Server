@@ -12,6 +12,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.background
@@ -37,14 +39,14 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -182,7 +184,10 @@ private fun secureRandomPath(length: Int = 14): String {
     }
 }
 
-enum class Screen { HOME, SERVERS, ADD, EDIT, DETAIL, FILES, TERMINAL, PANELS, TUNNELS, SETTINGS }
+enum class Screen {
+    HOME, SERVERS, ADD, EDIT, DETAIL, FILES, TERMINAL, PANELS, TUNNELS, SETTINGS,
+    HEALTH, SERVICES, MAINTENANCE, BACKUP
+}
 
 class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -294,6 +299,17 @@ fun MrmServerApp(vault: CredentialVault) {
         )
     }
     LaunchedEffect(screen) { savedScreenName = screen.name }
+    // A section page running a server task locks visible navigation
+    // (header back + dock), matching the sections' system-Back guard:
+    // leaving mid-upgrade/restore would lose polling and status while
+    // the detached task keeps running.
+    var sectionBusy by remember { mutableStateOf(false) }
+    LaunchedEffect(screen) {
+        if (screen !in listOf(
+                Screen.HEALTH, Screen.SERVICES, Screen.MAINTENANCE, Screen.BACKUP
+            )
+        ) sectionBusy = false
+    }
     var savedSelectedId by rememberSaveable { mutableStateOf<String?>(null) }
     // Persistent list: profiles (including proxy credentials) are stored
     // only as CredentialVault ciphertext; SSH passwords stay per-server
@@ -363,6 +379,18 @@ fun MrmServerApp(vault: CredentialVault) {
         vault.put(PROFILE_STORE_ID, ServerProfileCodec.encode(updated))
     }
     fun upsert(profile: ServerProfile) {
+        val previous = servers.firstOrNull { it.id == profile.id }
+        if (previous != null && (previous.host != profile.host ||
+                previous.port != profile.port || previous.username != profile.username)
+        ) {
+            // The shared update count and health report belonged to
+            // the old endpoint; keeping either would resurrect the
+            // two-different-numbers defect after an edit.
+            vault.remove(UpdateCountKeys.vaultId(profile.id))
+            vault.remove(HealthKeys.latest(profile.id))
+            vault.remove(HealthKeys.history(profile.id))
+            vault.remove(HealthKeys.alerts(profile.id))
+        }
         persist(if (servers.any { it.id == profile.id }) {
             servers.map { if (it.id == profile.id) profile else it }
         } else servers + profile)
@@ -415,6 +443,10 @@ fun MrmServerApp(vault: CredentialVault) {
                             onFiles = { selected = current; screen = Screen.FILES },
                             onPanels = { selected = current; screen = Screen.PANELS },
                             onTunnels = { selected = current; screen = Screen.TUNNELS },
+                            onHealth = { selected = current; screen = Screen.HEALTH },
+                            onServices = { selected = current; screen = Screen.SERVICES },
+                            onMaintenance = { selected = current; screen = Screen.MAINTENANCE },
+                            onBackup = { selected = current; screen = Screen.BACKUP },
                             onDelete = {
                                 vault.remove(current.id)
                                 vault.remove(HostKeys.vaultId(current.id))
@@ -423,6 +455,7 @@ fun MrmServerApp(vault: CredentialVault) {
                                 vault.remove(HealthKeys.history(current.id))
                                 vault.remove(HealthKeys.latest(current.id))
                                 vault.remove(HealthKeys.alerts(current.id))
+                                vault.remove(UpdateCountKeys.vaultId(current.id))
                                 // Panel/tunnel handovers whose ids embed
                                 // a panel/tunnel name must not orphan.
                                 vault.purgeServerSecrets(current.id)
@@ -437,6 +470,76 @@ fun MrmServerApp(vault: CredentialVault) {
                     Screen.FILES -> servers.resolveSelected(selected?.id)?.let {
                         FileManagerScreen(it, vault) { screen = Screen.HOME }
                     } ?: EmptyServersScreen("فایل‌ها") { screen = Screen.ADD }
+                    Screen.HEALTH -> servers.resolveSelected(selected?.id)?.let { current ->
+                        HealthPage(
+                            server = current,
+                            vault = vault,
+                            onUpdated = { updated -> upsert(updated) },
+                            backEnabled = !sectionBusy,
+                            onBusyChange = { sectionBusy = it },
+                            onBack = { screen = Screen.HOME }
+                        )
+                    } ?: EmptyServersScreen("سلامت") { screen = Screen.ADD }
+                    Screen.SERVICES -> servers.resolveSelected(selected?.id)?.let { current ->
+                        ServerSectionPage(
+                            title = "سرویس‌ها و لاگ‌ها",
+                            subtitle = current.name,
+                            icon = Icons.Default.Apps,
+                            backEnabled = !sectionBusy,
+                            onBack = { screen = Screen.HOME }
+                        ) {
+                            ServicesLogsSection(
+                                current, vault, autoLoad = true,
+                                onBusyChange = { sectionBusy = it }
+                            )
+                        }
+                    } ?: EmptyServersScreen("سرویس‌ها") { screen = Screen.ADD }
+                    Screen.MAINTENANCE -> servers.resolveSelected(selected?.id)?.let { current ->
+                        ServerSectionPage(
+                            title = "کارهای گرافیکی سرور",
+                            subtitle = current.name,
+                            icon = Icons.Default.SystemUpdate,
+                            backEnabled = !sectionBusy,
+                            onBack = { screen = Screen.HOME }
+                        ) {
+                            MaintenanceSection(
+                                server = current,
+                                vault = vault,
+                                autoLoad = true,
+                                sharedUpdates = UpdateCountCodec.decode(
+                                    vault.get(UpdateCountKeys.vaultId(current.id))
+                                )?.count,
+                                onBusyChange = { sectionBusy = it },
+                                onUpdatesChange = { updates, startedAt ->
+                                    val existing = UpdateCountCodec.decode(
+                                        vault.get(UpdateCountKeys.vaultId(current.id))
+                                    )
+                                    val winner = UpdateCountCodec.newer(
+                                        existing,
+                                        UpdateCountSnapshot(updates, startedAt)
+                                    )
+                                    vault.put(
+                                        UpdateCountKeys.vaultId(current.id),
+                                        UpdateCountCodec.encode(winner)
+                                    )
+                                }
+                            )
+                        }
+                    } ?: EmptyServersScreen("کارهای سرور") { screen = Screen.ADD }
+                    Screen.BACKUP -> servers.resolveSelected(selected?.id)?.let { current ->
+                        ServerSectionPage(
+                            title = "بکاپ و ریستور",
+                            subtitle = current.name,
+                            icon = Icons.Default.Backup,
+                            backEnabled = !sectionBusy,
+                            onBack = { screen = Screen.HOME }
+                        ) {
+                            BackupSection(
+                                current, vault, autoLoad = true,
+                                onBusyChange = { sectionBusy = it }
+                            )
+                        }
+                    } ?: EmptyServersScreen("بکاپ") { screen = Screen.ADD }
                     Screen.TERMINAL -> servers.resolveSelected(selected?.id)?.let {
                         TerminalScreen(it, vault) { screen = Screen.HOME }
                     } ?: EmptyServersScreen("ترمینال") { screen = Screen.ADD }
@@ -463,7 +566,7 @@ fun MrmServerApp(vault: CredentialVault) {
             // it never covers fields or the submit button.
             val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
             if (screen != Screen.ADD && screen != Screen.EDIT && !imeVisible) {
-                HorizontalDock(screen) { destination ->
+                HorizontalDock(screen, enabled = !sectionBusy) { destination ->
                     if (destination == Screen.HOME || destination == Screen.FILES) {
                         selected = servers.resolveSelected(selected?.id)
                     }
@@ -475,7 +578,11 @@ fun MrmServerApp(vault: CredentialVault) {
 }
 
 @Composable
-private fun HorizontalDock(current: Screen, onSelect: (Screen) -> Unit) {
+private fun HorizontalDock(
+    current: Screen,
+    enabled: Boolean = true,
+    onSelect: (Screen) -> Unit
+) {
     // Design 1 dock: home and files replace the old server-list and
     // terminal destinations. Terminal stays advanced-only inside home.
     val items = listOf(
@@ -500,14 +607,19 @@ private fun HorizontalDock(current: Screen, onSelect: (Screen) -> Unit) {
             items.forEach { (screen, icon, label) ->
                 val active = current == screen ||
                     (screen == Screen.HOME && current in listOf(
-                        Screen.SERVERS, Screen.ADD, Screen.EDIT, Screen.DETAIL, Screen.TERMINAL
+                        Screen.SERVERS, Screen.ADD, Screen.EDIT, Screen.DETAIL, Screen.TERMINAL,
+                        Screen.HEALTH, Screen.SERVICES, Screen.MAINTENANCE, Screen.BACKUP
                     ))
                 Column(
                     Modifier.weight(1f).heightIn(min = 56.dp)
                         .clip(RoundedCornerShape(20.dp))
                         .background(if (active) AccentSoft else Color.Transparent)
                         .semantics { selected = active }
-                        .clickable(onClickLabel = label, role = Role.Tab) {
+                        .clickable(
+                            enabled = enabled,
+                            onClickLabel = label,
+                            role = Role.Tab
+                        ) {
                             onSelect(screen)
                         }
                         .padding(vertical = 6.dp),
@@ -1186,6 +1298,140 @@ private fun checkedNowLabel(): String {
     )
 }
 
+/** «۱۴:۵۵» in Persian digits for a stored epoch-second timestamp. */
+private fun epochTimeLabel(epochSeconds: Long): String {
+    val cal = java.util.Calendar.getInstance().apply {
+        timeInMillis = epochSeconds * 1000
+    }
+    return PersianFormat.isolate(
+        PersianFormat.digits(
+            "%02d:%02d".format(
+                cal.get(java.util.Calendar.HOUR_OF_DAY),
+                cal.get(java.util.Calendar.MINUTE)
+            )
+        )
+    )
+}
+
+/**
+ * One living-core node, one page. Health, services, maintenance and
+ * backup used to stack under the home core and made it endless; each
+ * now opens as its own page (uispace drawer/page reference, rebuilt
+ * natively) and home keeps only core, pulse, stats and update.
+ */
+@Composable
+private fun ServerSectionPage(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    backEnabled: Boolean = true,
+    onBack: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    BackHandler(enabled = backEnabled) { onBack() }
+    Box(
+        Modifier.fillMaxSize().background(
+            Brush.radialGradient(
+                colors = listOf(Color(0xFF123324), Color(0xFF0A1712), LivingBg),
+                center = Offset(540f, 240f),
+                radius = 820f
+            )
+        )
+    ) {
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                IconButton(
+                    onClick = onBack,
+                    enabled = backEnabled,
+                    modifier = Modifier.size(48.dp).clip(RoundedCornerShape(16.dp))
+                        .background(LivingRaised)
+                        .border(1.dp, LivingLine, RoundedCornerShape(16.dp))
+                ) {
+                    Icon(
+                        Icons.Default.ArrowForward, "برگشت به خانه",
+                        tint = if (backEnabled) TextPrimary else Faint
+                    )
+                }
+                Box(
+                    Modifier.size(48.dp).clip(RoundedCornerShape(16.dp))
+                        .background(AccentSoft)
+                        .border(1.dp, Color(0xFF2B6B4B), RoundedCornerShape(16.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(icon, null, tint = LivingBright, modifier = Modifier.size(25.dp))
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        title, color = TextPrimary, fontSize = 21.sp,
+                        fontWeight = FontWeight.Bold, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        PersianFormat.isolate(subtitle), color = LivingMuted,
+                        fontSize = 12.sp, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            content()
+        }
+    }
+}
+
+@Composable
+private fun HealthPage(
+    server: ServerProfile,
+    vault: CredentialVault,
+    onUpdated: (ServerProfile) -> Unit,
+    backEnabled: Boolean = true,
+    onBusyChange: (Boolean) -> Unit = {},
+    onBack: () -> Unit
+) {
+    var sharedUpdates by remember(server.id) {
+        mutableStateOf(
+            UpdateCountCodec.decode(
+                vault.get(UpdateCountKeys.vaultId(server.id))
+            )?.count
+        )
+    }
+    ServerSectionPage(
+        title = "سلامت و تشخیص",
+        subtitle = server.name,
+        icon = Icons.Default.Favorite,
+        backEnabled = backEnabled,
+        onBack = onBack
+    ) {
+        HealthSection(
+            server = server,
+            vault = vault,
+            onUpdated = onUpdated,
+            sharedUpdates = sharedUpdates,
+            onBusyChange = onBusyChange,
+            onUpdatesChange = { updates, startedAt ->
+                val existing = UpdateCountCodec.decode(
+                    vault.get(UpdateCountKeys.vaultId(server.id))
+                )
+                val winner = UpdateCountCodec.newer(
+                    existing, UpdateCountSnapshot(updates, startedAt)
+                )
+                sharedUpdates = winner.count
+                vault.put(
+                    UpdateCountKeys.vaultId(server.id),
+                    UpdateCountCodec.encode(winner)
+                )
+            }
+        )
+    }
+}
+
 @Composable
 private fun ServerDetailScreen(
     server: ServerProfile,
@@ -1196,6 +1442,10 @@ private fun ServerDetailScreen(
     onFiles: () -> Unit,
     onPanels: () -> Unit,
     onTunnels: () -> Unit,
+    onHealth: () -> Unit,
+    onServices: () -> Unit,
+    onMaintenance: () -> Unit,
+    onBackup: () -> Unit,
     onDelete: () -> Unit,
     onTerminal: () -> Unit
 ) {
@@ -1204,17 +1454,19 @@ private fun ServerDetailScreen(
     var refreshError by remember(server.id) { mutableStateOf<String?>(null) }
     var maintenanceState by remember(server.id) { mutableStateOf<MaintenanceState?>(null) }
     var maintenanceChecking by remember(server.id) { mutableStateOf(false) }
+    // One shared pending-update count: loaded from the vault, refreshed
+    // by this probe, and written back for health/maintenance/worker.
+    var sharedUpdates by remember(server.id) {
+        mutableStateOf(
+            UpdateCountCodec.decode(vault.get(UpdateCountKeys.vaultId(server.id)))
+        )
+    }
+    var showServerMenu by remember(server.id) { mutableStateOf(false) }
+    var updateCountStale by remember(server.id) { mutableStateOf(false) }
     var latestHealth by remember(server.id) {
         mutableStateOf(HealthLatestCodec.decode(vault.get(HealthKeys.latest(server.id))))
     }
-    val scrollState = rememberScrollState()
-    val sectionOffsets = remember(server.id) { mutableStateMapOf<String, Int>() }
     val scope = rememberCoroutineScope()
-
-    fun scrollToSection(name: String) {
-        val offset = sectionOffsets[name] ?: return
-        scope.launch { scrollState.animateScrollTo(offset) }
-    }
 
     fun refresh() {
         if (refreshing) return
@@ -1239,15 +1491,34 @@ private fun ServerDetailScreen(
     }
 
     // Real update count for the orange card: one read-only maintenance
-    // probe when home opens. Failure stays honest («بررسی نشده») and
-    // never invents a number like the mockup's sample.
+    // probe when home opens, written to the shared count every other
+    // surface reads. Failure keeps the last shared count (labelled by
+    // its check time) and never invents a number.
     LaunchedEffect(server.id) {
         if (server.cpuPercent == null && server.osName == null) refresh()
         val password = vault.get(server.id) ?: return@LaunchedEffect
         maintenanceChecking = true
+        val probeStartedAt = System.currentTimeMillis() / 1000
         val result = JschSshClient().exec(server, password, MaintenanceProbe.command)
         maintenanceChecking = false
-        result.getOrNull()?.let { maintenanceState = MaintenanceProbe.parse(it.stdout) }
+        val parsed = result.getOrNull()?.let { MaintenanceProbe.parse(it.stdout) }
+        maintenanceState = parsed
+        val freshCount = parsed?.updatesAvailable
+        if (freshCount != null) {
+            val winner = UpdateCountCodec.newer(
+                sharedUpdates, UpdateCountSnapshot(freshCount, probeStartedAt)
+            )
+            sharedUpdates = winner
+            updateCountStale = winner.count != freshCount
+            vault.put(
+                UpdateCountKeys.vaultId(server.id),
+                UpdateCountCodec.encode(winner)
+            )
+        } else {
+            // Probe failed or reported no count: the shared number is
+            // the last recorded one and is labelled as such below.
+            updateCountStale = sharedUpdates != null
+        }
     }
 
     Box(
@@ -1260,7 +1531,7 @@ private fun ServerDetailScreen(
         )
     ) {
         Column(
-            Modifier.fillMaxSize().verticalScroll(scrollState)
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                 .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -1276,19 +1547,29 @@ private fun ServerDetailScreen(
                             listOfNotNull(
                                 server.osName,
                                 if (server.status == ServerStatus.ONLINE) "آنلاین" else server.lastCheckedLabel,
-                                server.uptimeSeconds?.let { PersianFormat.uptime(it) + " روشن" }
+                                server.panel?.let { "پنل $it" },
+                                server.latencyMs?.let { "تأخیر " + PersianFormat.latency(it) }
                             ).joinToString(" · ")
                         ),
                         color = LivingMuted, fontSize = 12.sp,
                         maxLines = 1, overflow = TextOverflow.Ellipsis
                     )
                 }
-                val healthScore = latestHealth?.score
+                // Chip score reconciles with the same shared count as
+                // the update card, never the stale stored report alone.
+                val healthScore = latestHealth?.let { report ->
+                    sharedUpdates?.count?.let { count ->
+                        HealthDiagnosis.withUpdateCount(
+                            report, count,
+                            HealthSettingsCodec.decode(vault.get(HealthKeys.SETTINGS))
+                        ).score
+                    } ?: report.score
+                }
                 Box(
                     Modifier.clip(RoundedCornerShape(999.dp))
                         .background(Color(0xFF123324))
                         .border(1.dp, Color(0xFF2B6B4B), RoundedCornerShape(999.dp))
-                        .clickable { scrollToSection("health") }
+                        .clickable { onHealth() }
                         .padding(horizontal = 12.dp, vertical = 8.dp)
                 ) {
                     Text(
@@ -1309,14 +1590,6 @@ private fun ServerDetailScreen(
                 }
                 Spacer(Modifier.width(6.dp))
                 IconButton(
-                    onClick = onBack,
-                    modifier = Modifier.size(48.dp).clip(RoundedCornerShape(16.dp))
-                        .background(LivingRaised)
-                        .border(1.dp, LivingLine, RoundedCornerShape(16.dp))
-                ) {
-                    Icon(Icons.Default.Storage, "انتخاب سرور", tint = TextPrimary)
-                }
-                IconButton(
                     onClick = { refresh() },
                     enabled = !refreshing,
                     modifier = Modifier.size(48.dp).clip(RoundedCornerShape(16.dp))
@@ -1329,6 +1602,53 @@ private fun ServerDetailScreen(
                         )
                     } else {
                         Icon(Icons.Default.Refresh, "تازه‌سازی آمار", tint = TextPrimary)
+                    }
+                }
+                Box {
+                    IconButton(
+                        onClick = { showServerMenu = true },
+                        modifier = Modifier.size(48.dp).clip(RoundedCornerShape(16.dp))
+                            .background(LivingRaised)
+                            .border(1.dp, LivingLine, RoundedCornerShape(16.dp))
+                    ) {
+                        Icon(Icons.Default.MoreVert, "گزینه‌های سرور", tint = TextPrimary)
+                    }
+                    DropdownMenu(
+                        expanded = showServerMenu,
+                        onDismissRequest = { showServerMenu = false },
+                        containerColor = Surface
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("انتخاب سرور", color = TextPrimary) },
+                            leadingIcon = {
+                                Icon(Icons.Default.Storage, null, tint = Muted)
+                            },
+                            onClick = { showServerMenu = false; onBack() }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("ویرایش سرور", color = TextPrimary) },
+                            leadingIcon = {
+                                Icon(Icons.Default.Edit, null, tint = Muted)
+                            },
+                            onClick = { showServerMenu = false; onEdit() }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("ترمینال پیشرفته", color = TextPrimary) },
+                            leadingIcon = {
+                                Icon(Icons.Default.Terminal, null, tint = Muted)
+                            },
+                            onClick = { showServerMenu = false; onTerminal() }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("حذف سرور", color = Muted) },
+                            leadingIcon = {
+                                Icon(Icons.Default.Delete, null, tint = Muted)
+                            },
+                            onClick = {
+                                showServerMenu = false
+                                confirmDelete = true
+                            }
+                        )
                     }
                 }
             }
@@ -1344,9 +1664,9 @@ private fun ServerDetailScreen(
                 onFiles = onFiles,
                 onPanels = onPanels,
                 onTunnels = onTunnels,
-                onBackup = { scrollToSection("backup") },
-                onServices = { scrollToSection("services") },
-                onHealth = { scrollToSection("health") }
+                onBackup = onBackup,
+                onServices = onServices,
+                onHealth = onHealth
             )
 
             ServerPulse(server)
@@ -1368,15 +1688,7 @@ private fun ServerDetailScreen(
                 )
             }
 
-            SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 12) {
-                DetailRow("سیستم‌عامل", server.osName ?: "بررسی نشده", ltr = true)
-                DetailRow("کرنل", server.kernel ?: "بررسی نشده", ltr = true)
-                DetailRow("پنل", server.panelLabel.removePrefix("پنل "), ltr = true)
-                DetailRow("تأخیر اتصال", PersianFormat.latency(server.latencyMs))
-                DetailRow("آخرین بررسی", server.lastCheckedLabel)
-            }
-
-            val updates = maintenanceState?.updatesAvailable
+            val updates = sharedUpdates?.count
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
                     .background(
@@ -1398,7 +1710,8 @@ private fun ServerDetailScreen(
                 Column(Modifier.weight(1f)) {
                     Text(
                         when {
-                            maintenanceChecking -> "در حال بررسی آپدیت‌ها…"
+                            maintenanceChecking && updates == null ->
+                                "در حال بررسی آپدیت‌ها…"
                             updates == null -> "آپدیت سرور بررسی نشده"
                             updates == 0 -> "سرور به‌روز است"
                             else -> "${PersianFormat.digits(updates)} آپدیت آماده است"
@@ -1409,10 +1722,15 @@ private fun ServerDetailScreen(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        if (maintenanceState?.rebootRequired == true) {
-                            "ری‌استارت لازم است؛ آپدیت یا آپگرید با یک دکمه"
-                        } else {
-                            "آپدیت یا آپگرید، با یک دکمه"
+                        when {
+                            maintenanceState?.rebootRequired == true ->
+                                "ری‌استارت لازم است؛ آپدیت یا آپگرید با یک دکمه"
+                            updateCountStale && updates != null ->
+                                "آخرین شمار ثبت‌شده" +
+                                    (sharedUpdates?.let {
+                                        " ساعت " + epochTimeLabel(it.checkedAtEpochSeconds)
+                                    } ?: "") + "؛ برای جزئیات بزن"
+                            else -> "آپدیت یا آپگرید، با یک دکمه"
                         },
                         color = if (updates != null && updates > 0) {
                             Color(0xFF5A3A12)
@@ -1420,7 +1738,7 @@ private fun ServerDetailScreen(
                     )
                 }
                 Button(
-                    onClick = { scrollToSection("maintenance") },
+                    onClick = onMaintenance,
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = Color(0xFF201304),
@@ -1434,21 +1752,6 @@ private fun ServerDetailScreen(
                 }
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onEdit, modifier = Modifier.weight(1f).height(48.dp)) {
-                    Icon(Icons.Default.Edit, null, tint = TextPrimary, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("ویرایش سرور", color = TextPrimary, fontWeight = FontWeight.Bold)
-                }
-                OutlinedButton(
-                    onClick = { confirmDelete = true },
-                    modifier = Modifier.weight(1f).height(48.dp)
-                ) {
-                    Icon(Icons.Default.Delete, null, tint = Danger, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("حذف سرور", color = Danger, fontWeight = FontWeight.Bold)
-                }
-            }
             if (confirmDelete) {
                 AlertDialog(
                     containerColor = Surface, titleContentColor = TextPrimary,
@@ -1469,47 +1772,6 @@ private fun ServerDetailScreen(
                 )
             }
 
-            Box(
-                Modifier.fillMaxWidth().onGloballyPositioned {
-                    sectionOffsets["health"] = it.positionInParent().y.toInt()
-                }
-            ) {
-                HealthSection(server, vault, onUpdated) { latestHealth = it }
-            }
-
-            Box(
-                Modifier.fillMaxWidth().onGloballyPositioned {
-                    sectionOffsets["services"] = it.positionInParent().y.toInt()
-                }
-            ) { ServicesLogsSection(server, vault) }
-
-            Box(
-                Modifier.fillMaxWidth().onGloballyPositioned {
-                    sectionOffsets["maintenance"] = it.positionInParent().y.toInt()
-                }
-            ) {
-                MaintenanceSection(
-                    server, vault,
-                    initialState = maintenanceState,
-                    onStateChange = { maintenanceState = it }
-                )
-            }
-
-            Box(
-                Modifier.fillMaxWidth().onGloballyPositioned {
-                    sectionOffsets["backup"] = it.positionInParent().y.toInt()
-                }
-            ) { BackupSection(server, vault) }
-
-            OutlinedButton(
-                onClick = onTerminal,
-                modifier = Modifier.fillMaxWidth().height(48.dp),
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                Icon(Icons.Default.Terminal, null, tint = Muted, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("ترمینال پیشرفته", color = Muted, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-            }
         }
     }
 }
@@ -1643,8 +1905,22 @@ private fun CoreNode(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val nodeScale by animateFloatAsState(
+        targetValue = if (pressed) 0.92f else 1f,
+        animationSpec = spring(dampingRatio = 0.55f, stiffness = 420f),
+        label = "core-node-press"
+    )
     Column(
-        modifier.width(64.dp).clickable(onClickLabel = label, role = Role.Button) { onClick() },
+        modifier.width(64.dp)
+            .graphicsLayer { scaleX = nodeScale; scaleY = nodeScale }
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClickLabel = label,
+                role = Role.Button
+            ) { onClick() },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
@@ -1761,6 +2037,10 @@ private fun MaintenanceSection(
     server: ServerProfile,
     vault: CredentialVault,
     initialState: MaintenanceState? = null,
+    autoLoad: Boolean = false,
+    sharedUpdates: Int? = null,
+    onBusyChange: (Boolean) -> Unit = {},
+    onUpdatesChange: (Int, Long) -> Unit = { _, _ -> },
     onStateChange: (MaintenanceState?) -> Unit = {}
 ) {
     var state by remember(server.id, initialState) { mutableStateOf(initialState) }
@@ -1772,6 +2052,8 @@ private fun MaintenanceSection(
     var failed by remember(server.id) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     BackHandler(enabled = running != null || probing) { /* consume while busy */ }
+    LaunchedEffect(probing, running) { onBusyChange(probing || running != null) }
+    DisposableEffect(Unit) { onDispose { onBusyChange(false) } }
 
     fun sshPassword(): String? = vault.get(server.id).also {
         if (it == null) {
@@ -1787,6 +2069,7 @@ private fun MaintenanceSection(
             failed = false
             status = PersianFormat.loading("در حال بررسی وضعیت سیستم…")
         }
+        val probeStartedAt = System.currentTimeMillis() / 1000
         scope.launch {
             val result = JschSshClient().exec(server, password, MaintenanceProbe.command)
             probing = false
@@ -1794,6 +2077,7 @@ private fun MaintenanceSection(
                 { r ->
                     state = MaintenanceProbe.parse(r.stdout)
                     onStateChange(state)
+                    state?.updatesAvailable?.let { onUpdatesChange(it, probeStartedAt) }
                     if (!afterTask) status = null
                 },
                 { e ->
@@ -1802,6 +2086,12 @@ private fun MaintenanceSection(
                 }
             )
         }
+    }
+
+    // Opening the maintenance page is the intent: run the read-only
+    // precheck so the graphical buttons arrive ready.
+    LaunchedEffect(server.id) {
+        if (autoLoad && state == null) probe()
     }
 
     fun run(task: MaintenanceTask) {
@@ -1859,11 +2149,19 @@ private fun MaintenanceSection(
 
     SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 12) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("کارهای گرافیکی سرور", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             Text(
                 "آپدیت، آپگرید، ری‌استارت و بهینه‌سازی با دکمه انجام می‌شوند؛ بدون نوشتن دستور. اول وضعیت واقعی بررسی می‌شود و هیچ تغییری بدون تأیید تو انجام نمی‌شود.",
                 color = Muted, fontSize = 12.sp
             )
+            if (state?.updatesAvailable == null && sharedUpdates != null) {
+                Text(
+                    PersianFormat.mixed(
+                        "آخرین شمار مشترک: ${PersianFormat.digits(sharedUpdates)} آپدیت آماده است" +
+                            if (probing) "؛ در حال بررسی تازه…" else "؛ بررسی تازه عددی نداد."
+                    ),
+                    color = Warn, fontSize = 12.sp, fontWeight = FontWeight.Bold
+                )
+            }
             OutlinedButton(
                 onClick = { probe() },
                 enabled = !probing && running == null,
@@ -1989,7 +2287,12 @@ private fun MaintenanceSection(
  * DB, forgotten passphrase) are stated in the UI, not hidden.
  */
 @Composable
-private fun BackupSection(server: ServerProfile, vault: CredentialVault) {
+private fun BackupSection(
+    server: ServerProfile,
+    vault: CredentialVault,
+    autoLoad: Boolean = false,
+    onBusyChange: (Boolean) -> Unit = {}
+) {
     var state by remember(server.id) { mutableStateOf<BackupState?>(null) }
     var probing by remember(server.id) { mutableStateOf(false) }
     var busyOp by remember(server.id) { mutableStateOf<BackupOp?>(null) }
@@ -2018,6 +2321,8 @@ private fun BackupSection(server: ServerProfile, vault: CredentialVault) {
     val context = LocalContext.current
     val busy = busyOp != null || transferring || probing
     BackHandler(enabled = busy) { /* consume while busy */ }
+    LaunchedEffect(busy) { onBusyChange(busy) }
+    DisposableEffect(Unit) { onDispose { onBusyChange(false) } }
 
     fun sshPassword(): String? = vault.get(server.id).also {
         if (it == null) {
@@ -2047,6 +2352,10 @@ private fun BackupSection(server: ServerProfile, vault: CredentialVault) {
                 }
             )
         }
+    }
+
+    LaunchedEffect(server.id) {
+        if (autoLoad && state == null) probe()
     }
 
     fun runOp(op: BackupOp, body: String, pass: String?, successMessage: String) {
@@ -2220,7 +2529,6 @@ private fun BackupSection(server: ServerProfile, vault: CredentialVault) {
 
     SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 12) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("بکاپ و ریستور", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             Text(
                 PersianFormat.mixed(
                     "از کانفیگ و دادهٔ پنل‌ها و تانل‌های روی همین سرور آرشیو گرفته می‌شود و روی خود سرور در ${BackupRun.BACKUP_DIR} می‌ماند؛ دانلودش کن تا بیرون سرور هم نسخه داشته باشی."
@@ -2880,7 +3188,12 @@ private fun taskIcon(task: MaintenanceTask): ImageVector = when (task) {
  * in the model so the user cannot cut this app's own access.
  */
 @Composable
-private fun ServicesLogsSection(server: ServerProfile, vault: CredentialVault) {
+private fun ServicesLogsSection(
+    server: ServerProfile,
+    vault: CredentialVault,
+    autoLoad: Boolean = false,
+    onBusyChange: (Boolean) -> Unit = {}
+) {
     var services by remember(server.id) { mutableStateOf<List<ServiceUnit>?>(null) }
     var loading by remember(server.id) { mutableStateOf(false) }
     var busyUnit by remember(server.id) { mutableStateOf<String?>(null) }
@@ -2893,6 +3206,8 @@ private fun ServicesLogsSection(server: ServerProfile, vault: CredentialVault) {
     var failed by remember(server.id) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     BackHandler(enabled = loading || busyUnit != null) { /* consume while busy */ }
+    LaunchedEffect(loading, busyUnit) { onBusyChange(loading || busyUnit != null) }
+    DisposableEffect(Unit) { onDispose { onBusyChange(false) } }
 
     fun password(): String? = vault.get(server.id).also {
         if (it == null) { failed = true; status = "رمز این سرور روی گوشی پیدا نشد." }
@@ -2914,6 +3229,10 @@ private fun ServicesLogsSection(server: ServerProfile, vault: CredentialVault) {
                 { e -> failed = true; status = "سرویس‌ها گرفته نشد: ${PersianFormat.isolate(e.message ?: e.javaClass.simpleName)}" }
             )
         }
+    }
+
+    LaunchedEffect(server.id) {
+        if (autoLoad && services == null) load()
     }
 
     fun showLog(unit: ServiceUnit?) {
@@ -2964,7 +3283,6 @@ private fun ServicesLogsSection(server: ServerProfile, vault: CredentialVault) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Default.Apps, null, tint = Accent, modifier = Modifier.size(22.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("سرویس‌ها و لاگ‌ها", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     Text("روشن، خاموش و ری‌استارت سرویس‌ها با دکمه؛ بدون دستور.", color = Muted, fontSize = 12.sp)
                 }
             }
@@ -7558,6 +7876,9 @@ private fun HealthSection(
     server: ServerProfile,
     vault: CredentialVault,
     onUpdated: (ServerProfile) -> Unit,
+    sharedUpdates: Int? = null,
+    onBusyChange: (Boolean) -> Unit = {},
+    onUpdatesChange: (Int, Long) -> Unit = { _, _ -> },
     onReportChange: (HealthReport?) -> Unit = {}
 ) {
     var report by remember(server.id) {
@@ -7572,6 +7893,8 @@ private fun HealthSection(
     var failed by remember(server.id) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     BackHandler(enabled = checking) { /* consume while busy */ }
+    LaunchedEffect(checking) { onBusyChange(checking) }
+    DisposableEffect(Unit) { onDispose { onBusyChange(false) } }
 
     fun check() {
         val password = vault.get(server.id)
@@ -7601,6 +7924,9 @@ private fun HealthSection(
             snapshot = snap
             report = rep
             onReportChange(rep)
+            // Publish to the one shared count home/maintenance read,
+            // timestamped by when this check started.
+            snap?.updatesAvailable?.let { onUpdatesChange(it, now) }
             history = HealthHistoryCodec.append(
                 history, HealthHistoryCodec.recordOf(rep, snap)
             )
@@ -7629,7 +7955,6 @@ private fun HealthSection(
 
     SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 12) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("سلامت و تشخیص", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             Text(
                 "امتیاز از دادهٔ واقعی همین سرور حساب می‌شود: منابع، سرویس‌های خراب، پنل و تانل، آپدیت و سن بکاپ. چیزی که سرور گزارش ندهد حدس زده نمی‌شود و پوشش بررسی کمتر می‌شود.",
                 color = Muted, fontSize = 12.sp
@@ -7650,7 +7975,15 @@ private fun HealthSection(
             }
             status?.let { Text(it, color = if (failed) Danger else TermText, fontSize = 12.sp) }
 
-            report?.let { rep ->
+            val displayReport = report?.let { stored ->
+                sharedUpdates?.let { count ->
+                    HealthDiagnosis.withUpdateCount(
+                        stored, count,
+                        HealthSettingsCodec.decode(vault.get(HealthKeys.SETTINGS))
+                    )
+                } ?: stored
+            }
+            displayReport?.let { rep ->
                 Row(
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -7721,6 +8054,14 @@ private fun HealthSection(
             }
 
             snapshot?.let { snap ->
+                DetailRow("سیستم‌عامل", snap.stats.osName ?: "بررسی نشده", ltr = true)
+                DetailRow("کرنل", snap.stats.kernel ?: "بررسی نشده", ltr = true)
+                DetailRow(
+                    "پنل",
+                    snap.stats.panel ?: if (snap.stats.panelChecked) "پیدا نشد" else "بررسی نشده",
+                    ltr = snap.stats.panel != null
+                )
+                DetailRow("تأخیر اتصال", PersianFormat.latency(snap.stats.latencyMs))
                 val services = snap.panelServices + snap.tunnelServices
                 if (services.isNotEmpty()) {
                     Text("وضعیت سرویس‌ها", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
@@ -7732,8 +8073,13 @@ private fun HealthSection(
                         )
                     }
                 }
-                snap.updatesAvailable?.let {
-                    DetailRow("آپدیت آماده", PersianFormat.isolate(PersianFormat.digits(it)))
+                (sharedUpdates ?: snap.updatesAvailable)?.let {
+                    DetailRow(
+                        if (sharedUpdates != null &&
+                            sharedUpdates != snap.updatesAvailable
+                        ) "آپدیت آماده (آخرین شمار مشترک)" else "آپدیت آماده",
+                        PersianFormat.isolate(PersianFormat.digits(it))
+                    )
                 }
                 if (snap.backupChecked) {
                     val newest = snap.newestBackupEpochSeconds
@@ -7972,7 +8318,16 @@ private fun SettingsScreen(
                     val records = HealthHistoryCodec.decode(
                         vault.get(HealthKeys.history(server.id))
                     )
-                    val latest = HealthLatestCodec.decode(vault.get(HealthKeys.latest(server.id)))
+                    val storedLatest = HealthLatestCodec.decode(
+                        vault.get(HealthKeys.latest(server.id))
+                    )
+                    val latest = storedLatest?.let { report ->
+                        UpdateCountCodec.decode(
+                            vault.get(UpdateCountKeys.vaultId(server.id))
+                        )?.count?.let { count ->
+                            HealthDiagnosis.withUpdateCount(report, count, settings)
+                        } ?: report
+                    }
                     DetailRow(
                         server.name,
                         if (latest == null) "بررسی نشده" else

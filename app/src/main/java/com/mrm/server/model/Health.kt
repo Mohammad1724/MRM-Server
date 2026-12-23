@@ -337,21 +337,7 @@ object HealthDiagnosis {
 
         check(snapshot.updatesAvailable != null)
         snapshot.updatesAvailable?.let { updates ->
-            if (updates >= s.updatesWarnCount) {
-                issues += HealthIssue(
-                    "updates", HealthSeverity.WARNING,
-                    "${PersianFormat.digits(updates)} آپدیت آماده است",
-                    "بسته‌های سیستم از مخزن رسمی عقب‌اند.",
-                    "از بخش آپدیت و اپتیمایز آپدیت سیستم را اجرا کن؛ آپدیت خودکار امنیتی را هم روشن کن."
-                )
-            } else if (updates > 0) {
-                issues += HealthIssue(
-                    "updates", HealthSeverity.INFO,
-                    "${PersianFormat.digits(updates)} آپدیت آماده است",
-                    "تعداد آپدیت‌ها کم است و فوری نیست.",
-                    "در فرصت مناسب از بخش آپدیت و اپتیمایز آپدیت کن."
-                )
-            }
+            updatesIssue(updates, s)?.let { issues += it }
         }
 
         check(snapshot.rebootRequired != null)
@@ -424,6 +410,57 @@ object HealthDiagnosis {
             coveragePercent = if (total == 0) 0 else (known * 100.0 / total).roundToInt(),
             issues = sorted,
             checkedAtEpochSeconds = nowEpochSeconds
+        )
+    }
+
+    /** The one updates issue, shared by diagnosis and reconciliation. */
+    fun updatesIssue(updates: Int, settings: HealthSettings): HealthIssue? {
+        val safeUpdates = updates.coerceIn(0, UpdateCountCodec.MAX_COUNT)
+        val warnAt = settings.sanitized().updatesWarnCount
+        return when {
+            safeUpdates >= warnAt -> HealthIssue(
+                "updates", HealthSeverity.WARNING,
+                "${PersianFormat.digits(safeUpdates)} آپدیت آماده است",
+                "بسته‌های سیستم از مخزن رسمی عقب‌اند.",
+                "از بخش آپدیت و اپتیمایز آپدیت سیستم را اجرا کن؛ آپدیت خودکار امنیتی را هم روشن کن."
+            )
+            safeUpdates > 0 -> HealthIssue(
+                "updates", HealthSeverity.INFO,
+                "${PersianFormat.digits(safeUpdates)} آپدیت آماده است",
+                "تعداد آپدیت‌ها کم است و فوری نیست.",
+                "در فرصت مناسب از بخش آپدیت و اپتیمایز آپدیت کن."
+            )
+            else -> null
+        }
+    }
+
+    /**
+     * Reconcile a stored health report with the shared update count.
+     * Home, maintenance, manual health and the background worker all
+     * write that one count; without this, an older health report could
+     * keep showing a different number from the home update card.
+     * An unreachable report stays untouched: its score is about the
+     * failed connection, not a stale package count.
+     */
+    fun withUpdateCount(
+        report: HealthReport,
+        updates: Int,
+        settings: HealthSettings
+    ): HealthReport {
+        if (report.issues.any { it.id == "unreachable" }) return report
+        val reconciled = (report.issues.filterNot { it.id == "updates" } +
+            listOfNotNull(updatesIssue(updates, settings)))
+            .sortedWith(compareBy<HealthIssue> { it.severity.ordinal }.thenBy { it.id })
+        val deduction: Int = reconciled.fold(0) { total, issue ->
+            total + when (issue.severity) {
+                HealthSeverity.CRITICAL -> 25
+                HealthSeverity.WARNING -> 10
+                HealthSeverity.INFO -> 3
+            }
+        }
+        return report.copy(
+            score = (100 - deduction).coerceIn(0, 100),
+            issues = reconciled
         )
     }
 
@@ -556,4 +593,48 @@ object HealthKeys {
     fun history(serverId: String) = "health_history_$serverId"
     fun latest(serverId: String) = "health_latest_$serverId"
     fun alerts(serverId: String) = "health_alerts_$serverId"
+}
+
+/**
+ * The single pending-update count for a server. Every probe that
+ * learns the count (home, maintenance page, manual health check and
+ * the background worker) writes here, and every surface that shows
+ * it reads here, so the app can never show two different numbers.
+ */
+data class UpdateCountSnapshot(
+    val count: Int,
+    val checkedAtEpochSeconds: Long
+)
+
+object UpdateCountKeys {
+    fun vaultId(serverId: String) = "updates_count_$serverId"
+}
+
+object UpdateCountCodec {
+    const val MAX_COUNT = 100_000
+
+    fun encode(snapshot: UpdateCountSnapshot): String =
+        "${snapshot.count.coerceIn(0, MAX_COUNT)}|${snapshot.checkedAtEpochSeconds.coerceAtLeast(0)}"
+
+    /**
+     * Writers timestamp a count by when its probe STARTED. A slow
+     * background check that began before an upgrade therefore cannot
+     * resurrect the pre-upgrade count by finishing after the fresh
+     * post-upgrade probe.
+     */
+    fun newer(
+        existing: UpdateCountSnapshot?,
+        candidate: UpdateCountSnapshot
+    ): UpdateCountSnapshot =
+        if (existing == null ||
+            candidate.checkedAtEpochSeconds >= existing.checkedAtEpochSeconds
+        ) candidate else existing
+
+    fun decode(text: String?): UpdateCountSnapshot? {
+        val fields = text?.split("|") ?: return null
+        if (fields.size != 2) return null
+        val count = fields[0].toIntOrNull()?.takeIf { it in 0..MAX_COUNT } ?: return null
+        val checkedAt = fields[1].toLongOrNull()?.takeIf { it >= 0 } ?: return null
+        return UpdateCountSnapshot(count, checkedAt)
+    }
 }

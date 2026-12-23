@@ -124,7 +124,7 @@ for required in (r"\u2066", r"\u2069", r"\u200F", "fun isolate", "fun usedOfTota
         errors.append(f"PersianFormat bidi isolate missing: {required}")
 if "PersianFormat.uptimeParts(server.uptimeSeconds)" not in main:
     errors.append("living-core uptime must use PersianFormat.uptimeParts")
-if 'DetailRow("کرنل", server.kernel ?: "بررسی نشده", ltr = true)' not in main:
+if 'DetailRow("کرنل", snap.stats.kernel ?: "بررسی نشده", ltr = true)' not in main:
     errors.append("kernel DetailRow must force LTR")
 if "PersianFormat.cores" not in main or "تأخیر" not in main:
     errors.append("latency / cores must go through isolated PersianFormat helpers")
@@ -492,8 +492,8 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=25" not in gradle or 'versionName="1.2.0"' not in gradle:
-    errors.append("1.2.0 version (versionCode 25, versionName 1.2.0) missing")
+if "versionCode=26" not in gradle or 'versionName="1.2.1"' not in gradle:
+    errors.append("1.2.1 version (versionCode 26, versionName 1.2.1) missing")
 for required in ("isDebuggable = false", "isMinifyEnabled = false",
                  "isShrinkResources = false"):
     if required not in gradle:
@@ -611,14 +611,70 @@ for required in ("ChannelSftp", "SftpProgressMonitor", "downloadFile",
         errors.append(f"SFTP streaming missing: {required}")
 if "fun uptimeParts" not in fmt or "fun bytes" not in fmt:
     errors.append("PersianFormat living-core/file helpers missing")
-# A remembered value that a callback reassigns must be delegated state
-# (var ... by remember { mutableStateOf(...) }); a plain val remember
-# breaks compilation at the assignment site (latestHealth, 1.2.0).
+# latestHealth stays delegated mutable state (it was reassigned by
+# the old stacked HealthSection; a plain val broke compilation).
 if "var latestHealth by remember(server.id)" not in main:
     errors.append("latestHealth must be mutable delegated state")
 if "val latestHealth = remember" in main:
     errors.append("latestHealth is reassigned by HealthSection; "
                   "it cannot be a val")
+
+# 1.2.1 home declutter (phone screenshot 2026-12-23): health,
+# services, maintenance and backup are separate pages opened from the
+# living-core nodes; home is only core + pulse + stats + update.
+# One shared pending-update count feeds home/health/maintenance/
+# worker, and delete moved into the overflow menu, muted.
+home = main.split("private fun ServerDetailScreen", 1)[1].split(
+    "private fun LivingCore", 1)[0]
+for banned in ("HealthSection(", "ServicesLogsSection(", "MaintenanceSection(",
+               "BackupSection(", "scrollToSection", "sectionOffsets",
+               'DetailRow("سیستم‌عامل"', 'Text("حذف سرور", color = Danger'):
+    if banned in home:
+        errors.append(f"home must stay decluttered, found: {banned}")
+for required in ("LivingCore(", "ServerPulse(server)", "LivingStat(",
+                 "sharedUpdates?.count", "onMaintenance", "DropdownMenu(",
+                 "Icons.Default.MoreVert", 'Text("حذف سرور", color = Muted)'):
+    if required not in home:
+        errors.append(f"decluttered home missing: {required}")
+for required in ("Screen.HEALTH", "Screen.SERVICES", "Screen.MAINTENANCE",
+                 "Screen.BACKUP", "fun ServerSectionPage",
+                 "autoLoad = true,\n                                onBusyChange = { sectionBusy = it }",
+                 "onBusyChange = { sectionBusy = it }",
+                 "autoLoad = true,", "spring(dampingRatio = 0.55f"):
+    if required not in main:
+        errors.append(f"section-page navigation missing: {required}")
+health_src2 = (root/"app/src/main/java/com/mrm/server/model/Health.kt").read_text()
+for required in ("object UpdateCountKeys", "object UpdateCountCodec",
+                 "data class UpdateCountSnapshot", "fun withUpdateCount",
+                 "fun updatesIssue"):
+    if required not in health_src2:
+        errors.append(f"shared update count model missing: {required}")
+for required in ("UpdateCountCodec.decode(vault.get(UpdateCountKeys.vaultId(server.id)))",
+                 "UpdateCountCodec.newer(",
+                 "HealthDiagnosis.withUpdateCount(",
+                 "snap?.updatesAvailable?.let { onUpdatesChange(it, now) }",
+                 "vault.remove(UpdateCountKeys.vaultId(current.id))"):
+    if required not in main:
+        errors.append(f"shared update count UI wiring missing: {required}")
+worker_src3 = (root/"app/src/main/java/com/mrm/server/health/HealthWorker.kt").read_text()
+if "UpdateCountKeys.vaultId(server.id)" not in worker_src3:
+    errors.append("background worker must write the shared update count")
+
+# Audit fixes: busy section pages lock visible navigation, maintenance
+# reads the shared count, endpoint edits clear health, stale probes
+# cannot overwrite fresher counts.
+for required in ("var sectionBusy", "backEnabled = !sectionBusy",
+                 "enabled = !sectionBusy", "onBusyChange",
+                 "sharedUpdates = UpdateCountCodec.decode(",
+                 "آخرین شمار مشترک", "آخرین شمار ثبت‌شده",
+                 "vault.remove(HealthKeys.latest(profile.id))",
+                 "UpdateCountCodec.newer("):
+    if required not in main:
+        errors.append(f"1.2.1 audit fix missing: {required}")
+if "fun newer(" not in health_src2:
+    errors.append("shared count must reject stale-probe overwrites")
+if "current.host != server.host" not in worker_src3:
+    errors.append("worker must re-validate endpoint identity before persisting")
 
 # Warn-only: signing/keystore.enc is bot-committed on remote main and
 # may be absent in a local checkout; that must not fail local gates.

@@ -10,6 +10,8 @@ import com.mrm.server.model.HealthSeverity
 import com.mrm.server.model.HealthSnapshot
 import com.mrm.server.model.ServerStats
 import com.mrm.server.model.ServiceState
+import com.mrm.server.model.UpdateCountCodec
+import com.mrm.server.model.UpdateCountSnapshot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -285,5 +287,51 @@ class HealthTest {
         assertEquals(
             history, HealthHistoryCodec.decode(HealthHistoryCodec.encode(history))
         )
+    }
+
+    @Test
+    fun sharedUpdateCountReconcilesStoredReport() {
+        // The phone defect: home said 29 updates, the older stored
+        // health report still said 17. One shared count must win.
+        val stored = HealthDiagnosis.evaluate(
+            healthy().copy(updatesAvailable = 17), HealthSettings(), now
+        )
+        assertTrue(stored.issues.any {
+            it.id == "updates" && it.severity == HealthSeverity.INFO
+        })
+        val reconciled = HealthDiagnosis.withUpdateCount(
+            stored, 29, HealthSettings()
+        )
+        val issue = reconciled.issues.single { it.id == "updates" }
+        assertEquals(HealthSeverity.WARNING, issue.severity)
+        assertTrue(issue.title.contains("۲۹"))
+        // Warning deduction replaces the old info deduction.
+        assertEquals(stored.score - 7, reconciled.score)
+
+        val cleared = HealthDiagnosis.withUpdateCount(
+            reconciled, 0, HealthSettings()
+        )
+        assertTrue(cleared.issues.none { it.id == "updates" })
+        assertEquals(100, cleared.score)
+
+        // Unreachable reports are about the connection, not packages.
+        val unreachable = HealthDiagnosis.unreachable("timeout", now)
+        assertEquals(
+            unreachable,
+            HealthDiagnosis.withUpdateCount(unreachable, 29, HealthSettings())
+        )
+
+        val snapshot = UpdateCountSnapshot(29, now)
+        assertEquals(snapshot, UpdateCountCodec.decode(UpdateCountCodec.encode(snapshot)))
+        assertEquals(null, UpdateCountCodec.decode("29"))
+        assertEquals(null, UpdateCountCodec.decode("-1|$now"))
+        assertEquals(null, UpdateCountCodec.decode("999999999|$now"))
+        assertEquals(null, UpdateCountCodec.decode("garbage"))
+        // A probe that started earlier cannot overwrite a fresher count
+        // just by finishing later.
+        val fresh = UpdateCountSnapshot(0, now + 100)
+        val stale = UpdateCountSnapshot(29, now)
+        assertEquals(fresh, UpdateCountCodec.newer(fresh, stale))
+        assertEquals(stale, UpdateCountCodec.newer(null, stale))
     }
 }

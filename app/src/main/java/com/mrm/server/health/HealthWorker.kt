@@ -33,6 +33,9 @@ import com.mrm.server.model.PersianFormat
 import com.mrm.server.model.ServerProfile
 import com.mrm.server.model.ServerProfileCodec
 import com.mrm.server.model.ServerStatus
+import com.mrm.server.model.UpdateCountCodec
+import com.mrm.server.model.UpdateCountKeys
+import com.mrm.server.model.UpdateCountSnapshot
 import com.mrm.server.security.CredentialVault
 import com.mrm.server.security.VaultRead
 import com.mrm.server.model.HostKeys
@@ -178,8 +181,12 @@ class HealthCheckWorker(
             )
         }
         val (snapshot, report) = snapshotAndReport
-        persist(vault, server, report, snapshot)
-        notifyIfNeeded(vault, settings, server, report)
+        // If the server was edited to another endpoint or deleted
+        // while this check ran, its results belong to the old identity:
+        // persist nothing and notify nothing.
+        if (persist(vault, server, report, snapshot)) {
+            notifyIfNeeded(vault, settings, server, report)
+        }
         val cal = Calendar.getInstance()
         val label = PersianFormat.checkedAt(
             cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE)
@@ -201,7 +208,12 @@ class HealthCheckWorker(
         server: ServerProfile,
         report: HealthReport,
         snapshot: com.mrm.server.model.HealthSnapshot?
-    ) {
+    ): Boolean {
+        val current = ServerProfileCodec.decode(vault.get(PROFILE_STORE_ID))
+            .firstOrNull { it.id == server.id } ?: return false
+        if (current.host != server.host || current.port != server.port ||
+            current.username != server.username
+        ) return false
         val history = HealthHistoryCodec.decode(vault.get(HealthKeys.history(server.id)))
         vault.put(
             HealthKeys.history(server.id),
@@ -212,6 +224,21 @@ class HealthCheckWorker(
             )
         )
         vault.put(HealthKeys.latest(server.id), HealthLatestCodec.encode(report))
+        // Same shared count the home card and health page read.
+        snapshot?.updatesAvailable?.let { updates ->
+            val existing = UpdateCountCodec.decode(
+                vault.get(UpdateCountKeys.vaultId(server.id))
+            )
+            val winner = UpdateCountCodec.newer(
+                existing,
+                UpdateCountSnapshot(updates, report.checkedAtEpochSeconds)
+            )
+            vault.put(
+                UpdateCountKeys.vaultId(server.id),
+                UpdateCountCodec.encode(winner)
+            )
+        }
+        return true
     }
 
     private fun notifyIfNeeded(
