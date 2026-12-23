@@ -20,8 +20,8 @@ class PersianFormatTest {
     }
 
     @Test fun percentTokenIsIsolated() {
-        assertEquals("${lri}۴۱٪$pdi", PersianFormat.percent(41))
-        assertEquals("${lri}۱۸٪$pdi", PersianFormat.percent(18))
+        assertEquals("$rlm${lri}٪۴۱$pdi", PersianFormat.percent(41))
+        assertEquals("$rlm${lri}٪۱۸$pdi", PersianFormat.percent(18))
         assertEquals("—", PersianFormat.percent(null))
     }
 
@@ -38,11 +38,11 @@ class PersianFormatTest {
         val gib = 1_048_576L
         assertEquals("$rlm${lri}۱·۴$pdi گیگ", PersianFormat.gib(1468006))
         assertEquals(
-            "$rlm${lri}۱·۴$pdi گیگ از $rlm${lri}۷·۷$pdi گیگ",
+            "مصرف $rlm${lri}۱·۴$pdi گیگ از $rlm${lri}۷·۷$pdi گیگ",
             PersianFormat.usedOfTotal(1468006, 8074035)
         )
         assertEquals(
-            "$rlm${lri}۷·۰$pdi گیگ از $rlm${lri}۷۶·۴$pdi گیگ",
+            "مصرف $rlm${lri}۷·۰$pdi گیگ از $rlm${lri}۷۶·۴$pdi گیگ",
             PersianFormat.usedOfTotal(7 * gib, 80111206)
         )
         assertEquals("بررسی نشده", PersianFormat.usedOfTotal(null, 7 * gib))
@@ -104,8 +104,8 @@ class PersianFormatTest {
     }
 
     @Test fun boundsClampAndLoadingEllipsisOnce() {
-        assertEquals("${lri}۱۰۰٪$pdi", PersianFormat.percent(250))
-        assertEquals("${lri}۰٪$pdi", PersianFormat.percent(-5))
+        assertEquals("$rlm${lri}٪۱۰۰$pdi", PersianFormat.percent(250))
+        assertEquals("$rlm${lri}٪۰$pdi", PersianFormat.percent(-5))
         assertEquals("$rlm${lri}۰$pdi میلی‌ثانیه", PersianFormat.latency(-10))
         assertEquals(null, PersianFormat.cores(0))
         assertEquals(null, PersianFormat.cores(-2))
@@ -129,5 +129,14 @@ class PersianFormatTest {
             "داشبورد با ${lri}SSL$pdi روی پورت ${lri}۸۰۰۰$pdi است.",
             PersianFormat.mixed("داشبورد با SSL روی پورت ۸۰۰۰ است.")
         )
+    }
+
+    @Test fun fileListMetaIsDateOnly() {
+        // Phone defect: owner uid «0» + mode «700» in every row read
+        // as a folder size of zero.
+        val meta = PersianFormat.fileListMeta(1_700_000_000)
+        assertEquals(true, meta.startsWith("ویرایش "))
+        assertEquals(false, meta.contains("700"))
+        assertEquals("تاریخ نامشخص", PersianFormat.fileListMeta(null))
     }
 }

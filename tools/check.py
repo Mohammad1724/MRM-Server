@@ -492,8 +492,8 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=26" not in gradle or 'versionName="1.2.1"' not in gradle:
-    errors.append("1.2.1 version (versionCode 26, versionName 1.2.1) missing")
+if "versionCode=27" not in gradle or 'versionName="1.2.2"' not in gradle:
+    errors.append("1.2.2 version (versionCode 27, versionName 1.2.2) missing")
 for required in ("isDebuggable = false", "isMinifyEnabled = false",
                  "isShrinkResources = false"):
     if required not in gradle:
@@ -585,7 +585,7 @@ for required in ("fun LivingCore", "fun CoreNode", "fun ServerPulse",
                  "Brush.radialGradient", "PathEffect.dashPathEffect",
                  "updatesAvailable", "آپدیت آماده است",
                  "fun FileManagerScreen", "فایل‌های سرور", "فضای ذخیره‌سازی",
-                 "چسباندن", "پوشهٔ تازه", "فایل‌های مخفی",
+                 "چسباندن", "پوشهٔ تازه", "مخفی‌ها",
                  "ModalBottomSheet", "combinedClickable",
                  "CreateDocument", "OpenDocument",
                  "downloadFile", "uploadFile", "cancelTransfer"):
@@ -675,6 +675,18 @@ if "fun newer(" not in health_src2:
     errors.append("shared count must reject stale-probe overwrites")
 if "current.host != server.host" not in worker_src3:
     errors.append("worker must re-validate endpoint identity before persisting")
+
+# 1.2.2 screenshot round (2026-12-24): online not clipped, metric
+# order, sort chips fit, file rows date-only, graphical catalogs.
+for required in ("● آنلاین", "fun CatalogTile", "panelIcon(panel.id)",
+                 "tunnelIcon(tunnel.category)", "روی این سرور فعال است",
+                 "روی این سرور نصب است", "fileListMeta("):
+    if required not in main:
+        errors.append(f"1.2.2 screenshot fix missing: {required}")
+if "مرتب‌سازی: $label" in main:
+    errors.append("sort chips must use short labels so they cannot clip")
+if "entry.owner} · ${entry.modeOctal}" in main:
+    errors.append("file rows must not show owner uid/mode as pseudo-size")
 
 # Warn-only: signing/keystore.enc is bot-committed on remote main and
 # may be absent in a local checkout; that must not fail local gates.

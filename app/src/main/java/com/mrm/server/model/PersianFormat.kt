@@ -57,8 +57,11 @@ object PersianFormat {
     /** Terminal exit line, rendered in its own RTL paragraph (never inside the LTR output). No brackets: neutral brackets flip sides in RTL. */
     fun exitCode(value: Int): String = "کد خروج: ${isolate(digits(value))}"
 
+    // Persian percent sign belongs before the number visually
+    // («٪۴۱»); the old number-first token rendered as «۴۱٪» flipped
+    // beside the digits on the phone. RLM + isolate keep it stable.
     fun percent(value: Int?): String =
-        value?.let { isolate("${digits(it.coerceIn(0, 100))}٪") } ?: "—"
+        value?.let { "$RLM${isolate("٪${digits(it.coerceIn(0, 100))}")}" } ?: "—"
 
     fun latency(valueMs: Int?): String =
         valueMs?.let { "$RLM${isolate(digits(it.coerceAtLeast(0)))} میلی‌ثانیه" } ?: "بررسی نشده"
@@ -99,9 +102,11 @@ object PersianFormat {
         return "$RLM${isolate("${digits(tenths / 10)}·${digits((tenths % 10).toInt())}")} گیگ"
     }
 
+    // Label-first so RTL order cannot swap used/total (the phone
+    // showed total first): «مصرف ۷·۰ از ۷۶·۴ گیگ».
     fun usedOfTotal(usedKb: Long?, totalKb: Long?): String =
         if (usedKb == null || totalKb == null) "بررسی نشده"
-        else "${gib(usedKb)} از ${gib(totalKb)}"
+        else "مصرف ${gib(usedKb)} از ${gib(totalKb)}"
 
     /** Living-core orb text: big primary duration + smaller remainder. */
     fun uptimeParts(totalSeconds: Long?): Pair<String, String> {
@@ -143,6 +148,13 @@ object PersianFormat {
 
     fun kibibytes(valueKb: Long?): String =
         if (valueKb == null || valueKb < 0) "—" else bytes(valueKb * 1024)
+
+    /** Short list metadata: date only. Owner uid «0» and octal mode
+     *  in every row read as a misleading folder size on the phone;
+     *  full owner/permissions live in the properties sheet. */
+    fun fileListMeta(epochSeconds: Long?): String =
+        if (epochSeconds == null || epochSeconds <= 0) "تاریخ نامشخص"
+        else "ویرایش ${fileDate(epochSeconds)}"
 
     /** Gregorian file date, labelled as such by callers where needed. */
     fun fileDate(epochSeconds: Long?): String {

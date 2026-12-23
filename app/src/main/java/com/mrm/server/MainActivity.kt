@@ -1542,18 +1542,28 @@ private fun ServerDetailScreen(
                         fontWeight = FontWeight.Bold, maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    // Status first and on its own short line: the old
+                    // one-line OS+online+panel+latency string truncated
+                    // «آنلاین» behind the health chip on the phone.
                     Text(
-                        PersianFormat.mixed(
-                            listOfNotNull(
-                                server.osName,
-                                if (server.status == ServerStatus.ONLINE) "آنلاین" else server.lastCheckedLabel,
-                                server.panel?.let { "پنل $it" },
-                                server.latencyMs?.let { "تأخیر " + PersianFormat.latency(it) }
-                            ).joinToString(" · ")
-                        ),
-                        color = LivingMuted, fontSize = 12.sp,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                        if (server.status == ServerStatus.ONLINE) {
+                            "● آنلاین"
+                        } else {
+                            server.lastCheckedLabel
+                        },
+                        color = if (server.status == ServerStatus.ONLINE) {
+                            LivingBright
+                        } else LivingMuted,
+                        fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                        maxLines = 1
                     )
+                    server.osName?.let { os ->
+                        Text(
+                            PersianFormat.mixed(os),
+                            color = LivingMuted, fontSize = 11.sp,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
                 // Chip score reconciles with the same shared count as
                 // the update card, never the stale stored report alone.
@@ -2021,7 +2031,8 @@ private fun LivingStat(
         if (percent != null) ResourceBar("", percent)
         Text(
             detail ?: "بررسی نشده", color = Faint, fontSize = 10.sp,
-            lineHeight = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis
+            lineHeight = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            style = TextStyle(textDirection = TextDirection.Rtl)
         )
     }
 }
@@ -4065,14 +4076,14 @@ private fun FileManagerScreen(
                 ) {
                     Text(
                         current.diskPercent?.let {
-                            "${PersianFormat.percent(it)} دیسک پر است"
+                            "دیسک ${PersianFormat.percent(it)} پر است"
                         } ?: "فضای دیسک بررسی نشده",
                         color = TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold
                     )
                     Text(
                         if (current.diskAvailableKb != null && current.diskTotalKb != null) {
-                            "${PersianFormat.kibibytes(current.diskAvailableKb)} از " +
-                                "${PersianFormat.kibibytes(current.diskTotalKb)} آزاد مانده"
+                            "آزاد: ${PersianFormat.kibibytes(current.diskAvailableKb)}" +
+                                " از ${PersianFormat.kibibytes(current.diskTotalKb)}"
                         } else {
                             "حجم آزاد از سرور گرفته نشد."
                         },
@@ -4162,9 +4173,11 @@ private fun FileManagerScreen(
                 colors = fieldColors(),
                 shape = RoundedCornerShape(16.dp)
             )
+            // Four equal chips, short labels, no horizontal scroll:
+            // the long «مرتب‌سازی: …» chips clipped at the screen edge.
             Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 listOf(
                     "name" to "نام",
@@ -4174,14 +4187,28 @@ private fun FileManagerScreen(
                     FilterChip(
                         selected = sortMode == id,
                         onClick = { sortMode = id },
-                        label = { Text("مرتب‌سازی: $label", fontSize = 11.sp) },
+                        modifier = Modifier.weight(1f),
+                        label = {
+                            Text(
+                                label, fontSize = 11.sp, maxLines = 1,
+                                modifier = Modifier.fillMaxWidth(),
+                                textAlign = TextAlign.Center
+                            )
+                        },
                         colors = chipColors()
                     )
                 }
                 FilterChip(
                     selected = showHidden,
                     onClick = { showHidden = !showHidden },
-                    label = { Text("فایل‌های مخفی", fontSize = 11.sp) },
+                    modifier = Modifier.weight(1f),
+                    label = {
+                        Text(
+                            "مخفی‌ها", fontSize = 11.sp, maxLines = 1,
+                            modifier = Modifier.fillMaxWidth(),
+                            textAlign = TextAlign.Center
+                        )
+                    },
                     colors = chipColors()
                 )
             }
@@ -4330,8 +4357,8 @@ private fun FileManagerScreen(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
-                                            PersianFormat.mixed(
-                                                "${PersianFormat.fileDate(entry.modifiedEpochSeconds)} · ${entry.owner} · ${entry.modeOctal}"
+                                            PersianFormat.fileListMeta(
+                                                entry.modifiedEpochSeconds
                                             ),
                                             color = LivingMuted, fontSize = 11.sp,
                                             maxLines = 2, overflow = TextOverflow.Ellipsis
@@ -4381,8 +4408,8 @@ private fun FileManagerScreen(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
-                                            PersianFormat.mixed(
-                                                "${PersianFormat.fileDate(entry.modifiedEpochSeconds)} · ${entry.owner} · ${entry.modeOctal}"
+                                            PersianFormat.fileListMeta(
+                                                entry.modifiedEpochSeconds
                                             ),
                                             color = LivingMuted, fontSize = 11.sp,
                                             maxLines = 1, overflow = TextOverflow.Ellipsis
@@ -5005,7 +5032,48 @@ private fun TerminalScreen(server: ServerProfile, vault: CredentialVault, onBack
     }
 }
 
+/** Graphical catalog tile: icon in a tinted rounded square, green
+ *  when installed. Panels and tunnels share it so both catalogs read
+ *  as apps, not plain text rows. */
 @Composable
+private fun CatalogTile(icon: ImageVector, installed: Boolean) {
+    Box(
+        Modifier.size(44.dp).clip(RoundedCornerShape(14.dp))
+            .background(if (installed) AccentSoft else Raised)
+            .border(
+                1.dp, if (installed) Accent else Line,
+                RoundedCornerShape(14.dp)
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            icon, null,
+            tint = if (installed) Accent else Muted,
+            modifier = Modifier.size(23.dp)
+        )
+    }
+}
+
+private fun panelIcon(id: String): ImageVector = when (id) {
+    "pasarguard" -> Icons.Default.Dashboard
+    "3x-ui", "tx-ui" -> Icons.Default.Apps
+    "s-ui" -> Icons.Default.Shield
+    "rebecca", "marzban", "marzneshin" -> Icons.Default.Hub
+    "hiddify" -> Icons.Default.Security
+    "remnawave" -> Icons.Default.SwapHoriz
+    "outline" -> Icons.Default.Lock
+    "wg-easy" -> Icons.Default.Terminal
+    "netbird" -> Icons.Default.Storage
+    else -> Icons.Default.Dashboard
+}
+
+private fun tunnelIcon(category: TunnelCategory): ImageVector = when (category) {
+    TunnelCategory.REVERSE -> Icons.Default.SwapHoriz
+    TunnelCategory.VPN -> Icons.Default.Shield
+    TunnelCategory.PROXY -> Icons.Default.Hub
+    TunnelCategory.OVERLAY -> Icons.Default.Apps
+}
+
 private fun PanelsScreen(
     servers: List<ServerProfile>,
     initialServer: ServerProfile?,
@@ -5131,16 +5199,24 @@ private fun PanelsScreen(
                     },
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        PersianFormat.isolate(panel.name),
-                        color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp,
-                        modifier = Modifier.weight(1f)
-                    )
+                    CatalogTile(panelIcon(panel.id), detected)
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            PersianFormat.isolate(panel.name),
+                            color = TextPrimary, fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            if (detected) "روی این سرور فعال است"
+                            else panel.availabilityLabel,
+                            color = if (detected) Accent else Faint,
+                            fontSize = 11.sp, maxLines = 1
+                        )
+                    }
                     if (detected) {
                         PanelBadge("نصب است", Accent)
-                        Spacer(Modifier.width(8.dp))
-                    } else if (!open) {
-                        PanelBadge(panel.availabilityLabel, Faint)
                         Spacer(Modifier.width(8.dp))
                     }
                     Icon(
@@ -7001,19 +7077,24 @@ private fun TunnelsScreen(
                     },
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        PersianFormat.isolate(tunnel.name),
-                        color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp,
-                        modifier = Modifier.weight(1f)
-                    )
-                    if (installed) {
+                    CatalogTile(tunnelIcon(tunnel.category), installed)
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
                         Text(
-                            "نصب است", color = Accent,
-                            fontSize = 12.sp, fontWeight = FontWeight.Bold
+                            PersianFormat.isolate(tunnel.name),
+                            color = TextPrimary, fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
-                        Spacer(Modifier.width(8.dp))
-                    } else if (!open) {
-                        Text(tunnel.category.label, color = Faint, fontSize = 11.sp)
+                        Text(
+                            if (installed) "روی این سرور نصب است"
+                            else tunnel.category.label,
+                            color = if (installed) Accent else Faint,
+                            fontSize = 11.sp, maxLines = 1
+                        )
+                    }
+                    if (installed) {
+                        PanelBadge("نصب است", Accent)
                         Spacer(Modifier.width(8.dp))
                     }
                     Icon(
