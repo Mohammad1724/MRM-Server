@@ -51,7 +51,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -110,11 +109,15 @@ private val TermText = Color(0xFFC9D1D9)
 private val TermBg = Color(0xFF0A0B0D)
 private val Mono = FontFamily.Monospace
 private val LivingBg = Color(0xFF060A08)
-private val LivingSurface = Color(0xFF0E1A13)
 private val LivingRaised = Color(0xFF122019)
 private val LivingLine = Color(0xFF263B2F)
 private val LivingMuted = Color(0xFF9DB8A9)
 private val LivingBright = Color(0xFF65E6A8)
+private val LivingBanner = Color(0xFF18251D)
+private val LivingBannerLine = Color(0xFF355743)
+private val LivingChip = Color(0xFF15231B)
+private val LivingChipLine = Color(0xFF294234)
+private val LivingBackdrop = Brush.verticalGradient(listOf(Color(0xFF0B120E), LivingBg))
 private const val PROFILE_STORE_ID = "server_profiles_v1"
 
 /**
@@ -682,7 +685,7 @@ private fun ServersScreen(
 ) {
     Column(
         Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             if (onBack != null) {
@@ -797,8 +800,8 @@ private fun EmptyServersCard(onAdd: () -> Unit) {
     SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 16) {
         Box(Modifier.fillMaxWidth().height(72.dp), contentAlignment = Alignment.Center) {
             Box(
-                Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)).background(Raised)
-                    .border(1.dp, Line, RoundedCornerShape(12.dp)),
+                Modifier.size(48.dp).clip(RoundedCornerShape(16.dp)).background(Raised)
+                    .border(1.dp, Line, RoundedCornerShape(16.dp)),
                 contentAlignment = Alignment.Center
             ) { Icon(Icons.Default.Storage, null, tint = Accent, modifier = Modifier.size(24.dp)) }
         }
@@ -823,7 +826,7 @@ private fun EmptyServersCard(onAdd: () -> Unit) {
 private fun EmptyServersScreen(title: String = "سرورها", onAdd: () -> Unit) {
     Column(
         Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Title must match the tapped tab: the terminal tab used to show
         // «سرورها» over the empty card, which read as the servers tab
@@ -950,7 +953,7 @@ private fun AddServerScreen(
     Column(
         Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState())
             .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(
@@ -964,7 +967,7 @@ private fun AddServerScreen(
             }
             Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
-                Text(if (initial == null) "افزودن سرور" else "ویرایش سرور", color = TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(if (initial == null) "افزودن سرور" else "ویرایش سرور", color = TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
                     if (initial == null) "IP و رمز را بده؛ اتصال را همان‌جا تست می‌کنیم." else "تغییرها بعد از تست اتصال ذخیره می‌شوند.",
                     color = Muted, fontSize = 12.sp
@@ -1010,7 +1013,7 @@ private fun AddServerScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text("اتصال از طریق پروکسی", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Text("اتصال از طریق پروکسی", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     Text(
                         "فقط وقتی اتصال مستقیم به سرور نمی‌رسد",
                         color = Muted, fontSize = 12.sp
@@ -1024,13 +1027,13 @@ private fun AddServerScreen(
                     FilterChip(
                         proxyType == ProxyType.SOCKS5,
                         { proxyType = ProxyType.SOCKS5; connectionError = null },
-                        { Text("SOCKS5") }
+                        { Text("SOCKS5", fontSize = 12.sp) }
                     , colors = chipColors()
                     )
                     FilterChip(
                         proxyType == ProxyType.HTTP,
                         { proxyType = ProxyType.HTTP; connectionError = null },
-                        { Text("HTTP") }
+                        { Text("HTTP", fontSize = 12.sp) }
                     , colors = chipColors()
                     )
                 }
@@ -1067,7 +1070,7 @@ private fun AddServerScreen(
         if (initial != null) {
             SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 12) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("کلید SSH سرور", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Text("کلید SSH سرور", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     if (pinnedFingerprint != null) {
                         Text(
                             "اثر انگشت کلید ثبت شده و در هر اتصال بررسی می‌شود؛ اگر کلید سرور عوض شود اتصال قطع و هشدار داده می‌شود.",
@@ -1097,19 +1100,30 @@ private fun AddServerScreen(
             AlertDialog(
                 containerColor = Surface, titleContentColor = TextPrimary, textContentColor = Muted,
                 onDismissRequest = { confirmPinReset = false },
-                title = { Text("پین کلید پاک شود؟") },
+                title = { Text("پین کلید پاک شود؟", fontWeight = FontWeight.Bold) },
                 text = {
                     Text("فقط وقتی پاکش کن که خودت سرور را عوض یا سیستم‌عاملش را تازه نصب کرده‌ای. در اتصال بعدی کلید تازه بدون هشدار ثبت می‌شود.")
                 },
                 confirmButton = {
-                    TextButton(onClick = {
-                        vault.remove(HostKeys.vaultId(profileId))
-                        pinnedFingerprint = null
-                        confirmPinReset = false
-                    }) { Text("پاک کن", color = Danger) }
+                    Button(
+                        onClick = {
+                            vault.remove(HostKeys.vaultId(profileId))
+                            pinnedFingerprint = null
+                            confirmPinReset = false
+                        },
+                        modifier = Modifier.height(48.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Danger, contentColor = Bg
+                        )
+                    ) { Text("پاک کن", fontWeight = FontWeight.Bold) }
                 },
                 dismissButton = {
-                    TextButton(onClick = { confirmPinReset = false }) { Text("انصراف") }
+                    OutlinedButton(
+                        onClick = { confirmPinReset = false },
+                        modifier = Modifier.height(48.dp),
+                        shape = RoundedCornerShape(10.dp)
+                    ) { Text("لغو", color = TextPrimary) }
                 }
             )
         }
@@ -1158,7 +1172,7 @@ private fun AddServerScreen(
                 }
             },
             enabled = !testing,
-            modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(10.dp),
+            modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(10.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = Accent, contentColor = AccentInk,
                 disabledContainerColor = Accent.copy(alpha = .65f),
@@ -1167,14 +1181,14 @@ private fun AddServerScreen(
         ) {
             if (testing) {
                 CircularProgressIndicator(
-                    Modifier.size(20.dp), color = AccentInk, strokeWidth = 2.dp
+                    Modifier.size(16.dp), color = AccentInk, strokeWidth = 2.dp
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(PersianFormat.loading("در حال اتصال و گرفتن آمار…"), color = AccentInk, fontWeight = FontWeight.Bold)
             } else {
                 Text(
                     if (connectionError == null) "اتصال و شناسایی خودکار" else "تلاش دوباره",
-                    color = AccentInk, fontSize = 16.sp, fontWeight = FontWeight.Bold
+                    color = AccentInk, fontWeight = FontWeight.Bold
                 )
             }
         }
@@ -1344,13 +1358,7 @@ private fun ServerSectionPage(
 ) {
     BackHandler(enabled = backEnabled) { onBack() }
     Box(
-        Modifier.fillMaxSize().background(
-            Brush.radialGradient(
-                colors = listOf(Color(0xFF123324), Color(0xFF0A1712), LivingBg),
-                center = Offset(540f, 240f),
-                radius = 820f
-            )
-        )
+        Modifier.fillMaxSize().background(LivingBackdrop)
     ) {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -1365,9 +1373,9 @@ private fun ServerSectionPage(
                 IconButton(
                     onClick = onBack,
                     enabled = backEnabled,
-                    modifier = Modifier.size(48.dp).clip(RoundedCornerShape(16.dp))
+                    modifier = Modifier.size(48.dp).clip(RoundedCornerShape(10.dp))
                         .background(LivingRaised)
-                        .border(1.dp, LivingLine, RoundedCornerShape(16.dp))
+                        .border(1.dp, LivingLine, RoundedCornerShape(10.dp))
                 ) {
                     Icon(
                         Icons.Default.ArrowForward, "برگشت به خانه",
@@ -1375,16 +1383,16 @@ private fun ServerSectionPage(
                     )
                 }
                 Box(
-                    Modifier.size(48.dp).clip(RoundedCornerShape(16.dp))
+                    Modifier.size(48.dp).clip(RoundedCornerShape(10.dp))
                         .background(AccentSoft)
-                        .border(1.dp, Color(0xFF2B6B4B), RoundedCornerShape(16.dp)),
+                        .border(1.dp, Color(0xFF2B6B4B), RoundedCornerShape(10.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(icon, null, tint = LivingBright, modifier = Modifier.size(25.dp))
                 }
                 Column(Modifier.weight(1f)) {
                     Text(
-                        title, color = TextPrimary, fontSize = 21.sp,
+                        title, color = TextPrimary, fontSize = 24.sp,
                         fontWeight = FontWeight.Bold, maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -1553,10 +1561,10 @@ private fun ServerDetailScreen(
         it.severity != HealthSeverity.INFO && it.id != "updates"
     }
 
-    Box(Modifier.fillMaxSize().background(Color(0xFF0D1117))) {
+    Box(Modifier.fillMaxSize().background(LivingBackdrop)) {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp),
+                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
@@ -1566,7 +1574,7 @@ private fun ServerDetailScreen(
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(
-                        server.name, color = TextPrimary, fontSize = 25.sp,
+                        server.name, color = TextPrimary, fontSize = 24.sp,
                         fontWeight = FontWeight.Bold, maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -1594,7 +1602,7 @@ private fun ServerDetailScreen(
                 }
                 Box(
                     Modifier.widthIn(max = 128.dp).clip(RoundedCornerShape(999.dp))
-                        .background(Color(0xFF17251C))
+                        .background(LivingBanner)
                         .padding(horizontal = 12.dp, vertical = 8.dp)
                 ) {
                     Text(
@@ -1613,13 +1621,13 @@ private fun ServerDetailScreen(
                 IconButton(
                     onClick = { refresh() },
                     enabled = !refreshing,
-                    modifier = Modifier.size(48.dp).clip(RoundedCornerShape(16.dp))
-                        .background(Color(0xFF151B22))
-                        .border(1.dp, Line, RoundedCornerShape(16.dp))
+                    modifier = Modifier.size(48.dp).clip(RoundedCornerShape(10.dp))
+                        .background(LivingRaised)
+                        .border(1.dp, LivingLine, RoundedCornerShape(10.dp))
                 ) {
                     if (refreshing) {
                         CircularProgressIndicator(
-                            Modifier.size(20.dp), color = Accent, strokeWidth = 2.dp
+                            Modifier.size(16.dp), color = Accent, strokeWidth = 2.dp
                         )
                     } else {
                         Icon(Icons.Default.Refresh, "تازه‌سازی آمار", tint = TextPrimary)
@@ -1628,9 +1636,9 @@ private fun ServerDetailScreen(
                 Box {
                     IconButton(
                         onClick = { showServerMenu = true },
-                        modifier = Modifier.size(48.dp).clip(RoundedCornerShape(16.dp))
-                            .background(Color(0xFF151B22))
-                            .border(1.dp, Line, RoundedCornerShape(16.dp))
+                        modifier = Modifier.size(48.dp).clip(RoundedCornerShape(10.dp))
+                            .background(LivingRaised)
+                            .border(1.dp, LivingLine, RoundedCornerShape(10.dp))
                     ) {
                         Icon(Icons.Default.MoreVert, "گزینه‌های سرور", tint = TextPrimary)
                     }
@@ -1798,17 +1806,28 @@ private fun ServerDetailScreen(
                     containerColor = Surface, titleContentColor = TextPrimary,
                     textContentColor = Muted,
                     onDismissRequest = { confirmDelete = false },
-                    title = { Text("سرور حذف شود؟") },
+                    title = { Text("سرور حذف شود؟", fontWeight = FontWeight.Bold) },
                     text = {
                         Text(
                             "«${PersianFormat.isolate(server.name)}» و رمز ذخیره‌شده‌اش از این گوشی حذف می‌شوند. خود سرور و پنلش دست نمی‌خورند."
                         )
                     },
                     confirmButton = {
-                        TextButton(onClick = onDelete) { Text("حذف", color = Danger) }
+                        Button(
+                            onClick = onDelete,
+                            modifier = Modifier.height(48.dp),
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Danger, contentColor = Bg
+                            )
+                        ) { Text("حذف", fontWeight = FontWeight.Bold) }
                     },
                     dismissButton = {
-                        TextButton(onClick = { confirmDelete = false }) { Text("انصراف") }
+                        OutlinedButton(
+                            onClick = { confirmDelete = false },
+                            modifier = Modifier.height(48.dp),
+                            shape = RoundedCornerShape(10.dp)
+                        ) { Text("لغو", color = TextPrimary) }
                     }
                 )
             }
@@ -1988,7 +2007,7 @@ private fun HomeActionCard(
 
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
-            .background(if (urgent) Color(0xFF1D1710) else Color(0xFF122019))
+            .background(if (urgent) Color(0xFF1D1710) else LivingRaised)
             .border(
                 1.dp,
                 if (urgent) Color(0xFF6B4A16) else Color(0xFF2B6B4B),
@@ -2004,7 +2023,7 @@ private fun HomeActionCard(
         )
         Text(
             PersianFormat.mixed(title), color = TextPrimary,
-            fontSize = 22.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold
+            fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold
         )
         details.forEach { line ->
             Text(
@@ -2025,7 +2044,7 @@ private fun HomeActionCard(
                 },
                 enabled = !checking,
                 modifier = Modifier.weight(1f).height(48.dp),
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(10.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = if (urgent) Warn else Accent,
                     contentColor = if (urgent) Color(0xFF241600) else AccentInk
@@ -2049,7 +2068,7 @@ private fun HomeActionCard(
                 OutlinedButton(
                     onClick = onLater,
                     modifier = Modifier.height(48.dp),
-                    shape = RoundedCornerShape(12.dp)
+                    shape = RoundedCornerShape(10.dp)
                 ) {
                     Text("بعداً", color = Warn, fontWeight = FontWeight.Bold)
                 }
@@ -2078,8 +2097,8 @@ private fun HomeTile(
         modifier.heightIn(min = 104.dp)
             .graphicsLayer { scaleX = tileScale; scaleY = tileScale }
             .clip(RoundedCornerShape(16.dp))
-            .background(Color(0xFF151B22))
-            .border(1.dp, LineSoft, RoundedCornerShape(16.dp))
+            .background(LivingRaised)
+            .border(1.dp, LivingLine, RoundedCornerShape(16.dp))
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -2116,14 +2135,14 @@ private fun ResourcesSummary(server: ServerProfile) {
         else -> "همه‌چیز سبک و عادیه" to Accent
     }
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
-            .background(Color(0xFF151B22))
-            .border(1.dp, LineSoft, RoundedCornerShape(18.dp))
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+            .background(LivingRaised)
+            .border(1.dp, LivingLine, RoundedCornerShape(16.dp))
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(7.dp)
     ) {
         Text(
-            "منابع سرور", color = TextPrimary, fontSize = 15.sp,
+            "منابع سرور", color = TextPrimary, fontSize = 16.sp,
             fontWeight = FontWeight.Bold
         )
         Text(
@@ -2381,12 +2400,13 @@ private fun MaintenanceSection(
                 )
             }
             OutlinedButton(
+                shape = RoundedCornerShape(10.dp),
                 onClick = { probe() },
                 enabled = !probing && running == null,
                 modifier = Modifier.fillMaxWidth().height(48.dp)
             ) {
                 if (probing) {
-                    CircularProgressIndicator(Modifier.size(16.dp), color = TextPrimary, strokeWidth = 2.dp)
+                    CircularProgressIndicator(Modifier.size(16.dp), color = Accent, strokeWidth = 2.dp)
                     Spacer(Modifier.width(8.dp))
                 }
                 Text(
@@ -2438,7 +2458,7 @@ private fun MaintenanceSection(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             CircularProgressIndicator(
-                                Modifier.size(18.dp), color = Accent, strokeWidth = 2.dp
+                                Modifier.size(16.dp), color = Accent, strokeWidth = 2.dp
                             )
                             Text(
                                 "عملیات روی سرور ادامه دارد؛ این صفحه را نبند.",
@@ -2543,7 +2563,7 @@ private fun MaintenanceSection(
                         }
                     }
                     status?.let {
-                        Text(it, color = if (cardFailed) Danger else TermText, fontSize = 12.sp)
+                        Text(it, color = if (cardFailed) Danger else Accent, fontSize = 12.sp)
                     }
                     if (log.isNotBlank()) {
                         Text(
@@ -2587,15 +2607,15 @@ private fun MaintenanceSection(
                 }
                 if ((current.updatesAvailable ?: 0) > 0) {
                     Column(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                             .background(Color(0xFF1D1710))
-                            .border(1.dp, Color(0xFF6B4A16), RoundedCornerShape(14.dp))
+                            .border(1.dp, Color(0xFF6B4A16), RoundedCornerShape(16.dp))
                             .padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
                         Text(
                             "فهرست آپدیت‌ها", color = TextPrimary,
-                            fontSize = 15.sp, fontWeight = FontWeight.Bold
+                            fontSize = 16.sp, fontWeight = FontWeight.Bold
                         )
                         Text(
                             PersianFormat.mixed(
@@ -2804,7 +2824,7 @@ private fun MaintenanceSection(
                                         contentAlignment = Alignment.Center
                                     ) {
                                         if (running == task) {
-                                            CircularProgressIndicator(Modifier.size(18.dp), color = Accent, strokeWidth = 2.dp)
+                                            CircularProgressIndicator(Modifier.size(16.dp), color = Accent, strokeWidth = 2.dp)
                                         } else {
                                             Icon(taskIcon(task), task.label, tint = if (warn) Bg else Accent, modifier = Modifier.size(22.dp))
                                         }
@@ -2850,7 +2870,7 @@ private fun MaintenanceSection(
 
             if (operationTask == null) {
                 status?.let {
-                    Text(it, color = if (failed) Danger else TermText, fontSize = 12.sp)
+                    Text(it, color = if (failed) Danger else Accent, fontSize = 12.sp)
                 }
             }
         }
@@ -2877,6 +2897,8 @@ private fun MaintenanceSection(
             },
             confirmButton = {
                 Button(
+                    modifier = Modifier.height(48.dp),
+                    shape = RoundedCornerShape(10.dp),
                     onClick = { confirm = null; run(task) },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = Accent, contentColor = AccentInk
@@ -2884,7 +2906,7 @@ private fun MaintenanceSection(
                 ) { Text("انجام بده", color = AccentInk, fontWeight = FontWeight.Bold) }
             },
             dismissButton = {
-                OutlinedButton(onClick = { confirm = null }) {
+                OutlinedButton( modifier = Modifier.height(48.dp), shape = RoundedCornerShape(10.dp), onClick = { confirm = null }) {
                     Text("لغو", color = TextPrimary)
                 }
             }
@@ -3151,12 +3173,13 @@ private fun BackupSection(
                 color = Muted, fontSize = 12.sp
             )
             OutlinedButton(
+                shape = RoundedCornerShape(10.dp),
                 onClick = { probe() },
                 enabled = !busy,
                 modifier = Modifier.fillMaxWidth().height(48.dp)
             ) {
                 if (probing) {
-                    CircularProgressIndicator(Modifier.size(16.dp), color = TextPrimary, strokeWidth = 2.dp)
+                    CircularProgressIndicator(Modifier.size(16.dp), color = Accent, strokeWidth = 2.dp)
                     Spacer(Modifier.width(8.dp))
                 }
                 Text(
@@ -3181,14 +3204,14 @@ private fun BackupSection(
                         FilterChip(
                             selected = scopeTargetId == null,
                             onClick = { scopeTargetId = null },
-                            label = { Text("همهٔ موارد موجود", fontSize = 11.sp) },
+                            label = { Text("همهٔ موارد موجود", fontSize = 12.sp) },
                             colors = chipColors()
                         )
                         for (target in present) {
                             FilterChip(
                                 selected = scopeTargetId == target.id,
                                 onClick = { scopeTargetId = target.id },
-                                label = { Text(PersianFormat.isolate(target.label), fontSize = 11.sp) },
+                                label = { Text(PersianFormat.isolate(target.label), fontSize = 12.sp) },
                                 colors = chipColors()
                             )
                         }
@@ -3336,6 +3359,7 @@ private fun BackupSection(
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(
+                                shape = RoundedCornerShape(10.dp),
                                 onClick = {
                                     pendingDownload = file
                                     downloadLauncher.launch(file.name)
@@ -3345,9 +3369,10 @@ private fun BackupSection(
                             ) {
                                 Icon(Icons.Default.Download, null, tint = TextPrimary, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("دانلود", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text("دانلود", color = TextPrimary, fontWeight = FontWeight.Bold)
                             }
                             OutlinedButton(
+                                shape = RoundedCornerShape(10.dp),
                                 onClick = {
                                     restoreFile = file
                                     restoreAck = false
@@ -3358,28 +3383,30 @@ private fun BackupSection(
                             ) {
                                 Icon(Icons.Default.Restore, null, tint = Warn, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("ریستور", color = Warn, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text("ریستور", color = Warn, fontWeight = FontWeight.Bold)
                             }
                             OutlinedButton(
+                                shape = RoundedCornerShape(10.dp),
                                 onClick = { deleteFile = file },
                                 enabled = !busy,
                                 modifier = Modifier.weight(1f).height(48.dp)
                             ) {
                                 Icon(Icons.Default.Delete, null, tint = Danger, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("حذف", color = Danger, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text("حذف", color = Danger, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
                 }
                 OutlinedButton(
+                    shape = RoundedCornerShape(10.dp),
                     onClick = { uploadLauncher.launch(arrayOf("*/*")) },
                     enabled = !busy,
                     modifier = Modifier.fillMaxWidth().height(48.dp)
                 ) {
                     Icon(Icons.Default.Upload, null, tint = TextPrimary, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("آپلود آرشیو از گوشی", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Text("آپلود آرشیو از گوشی", color = TextPrimary, fontWeight = FontWeight.Bold)
                 }
                 Text(
                     "آپلود و دانلود تکه‌تکه از SSH انجام می‌شود؛ آرشیو بزرگ طول می‌کشد و آپلود سقف ۱۰۰ مگابایت دارد.",
@@ -3405,7 +3432,7 @@ private fun BackupSection(
                         FilterChip(
                             selected = effectiveSchedule == option,
                             onClick = { scheduleChoice = option },
-                            label = { Text(option.label, fontSize = 11.sp) },
+                            label = { Text(option.label, fontSize = 12.sp) },
                             colors = chipColors()
                         )
                     }
@@ -3421,7 +3448,7 @@ private fun BackupSection(
                             FilterChip(
                                 selected = effectiveKeep == keep,
                                 onClick = { keepChoice = keep },
-                                label = { Text(PersianFormat.mixed("${PersianFormat.digits(keep)} نسخه"), fontSize = 11.sp) },
+                                label = { Text(PersianFormat.mixed("${PersianFormat.digits(keep)} نسخه"), fontSize = 12.sp) },
                                 colors = chipColors()
                             )
                         }
@@ -3463,6 +3490,7 @@ private fun BackupSection(
                     Text(PersianFormat.mixed(scheduleBlocker), color = Danger, fontSize = 12.sp)
                 }
                 OutlinedButton(
+                    shape = RoundedCornerShape(10.dp),
                     onClick = {
                         if (effectiveSchedule != BackupSchedule.OFF && effectiveScheduleEncrypt) {
                             val error = BackupRun.passphraseError(passphrase, passphraseConfirm)
@@ -3478,12 +3506,12 @@ private fun BackupSection(
                     modifier = Modifier.fillMaxWidth().height(48.dp)
                 ) {
                     if (busyOp == BackupOp.SCHEDULE) {
-                        CircularProgressIndicator(Modifier.size(16.dp), color = TextPrimary, strokeWidth = 2.dp)
+                        CircularProgressIndicator(Modifier.size(16.dp), color = Accent, strokeWidth = 2.dp)
                         Spacer(Modifier.width(8.dp))
                     }
                     Icon(Icons.Default.Schedule, null, tint = TextPrimary, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("اعمال بکاپ خودکار", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Text("اعمال بکاپ خودکار", color = TextPrimary, fontWeight = FontWeight.Bold)
                 }
 
                 Text(
@@ -3495,7 +3523,7 @@ private fun BackupSection(
             }
 
             status?.let {
-                Text(it, color = if (failed) Danger else TermText, fontSize = 12.sp)
+                Text(it, color = if (failed) Danger else Accent, fontSize = 12.sp)
             }
             if (log.isNotBlank()) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
@@ -3535,6 +3563,8 @@ private fun BackupSection(
             },
             confirmButton = {
                 Button(
+                    modifier = Modifier.height(48.dp),
+                    shape = RoundedCornerShape(10.dp),
                     onClick = {
                         confirmCreate = false
                         if (encrypt) rememberPassphrase()
@@ -3551,7 +3581,7 @@ private fun BackupSection(
                 ) { Text("بگیر", color = AccentInk, fontWeight = FontWeight.Bold) }
             },
             dismissButton = {
-                OutlinedButton(onClick = { confirmCreate = false }) {
+                OutlinedButton( modifier = Modifier.height(48.dp), shape = RoundedCornerShape(10.dp), onClick = { confirmCreate = false }) {
                     Text("لغو", color = TextPrimary)
                 }
             }
@@ -3585,6 +3615,8 @@ private fun BackupSection(
             },
             confirmButton = {
                 Button(
+                    modifier = Modifier.height(48.dp),
+                    shape = RoundedCornerShape(10.dp),
                     onClick = {
                         confirmSchedule = false
                         if (effectiveScheduleEncrypt) rememberPassphrase()
@@ -3605,7 +3637,7 @@ private fun BackupSection(
                 ) { Text("اعمال کن", color = AccentInk, fontWeight = FontWeight.Bold) }
             },
             dismissButton = {
-                OutlinedButton(onClick = { confirmSchedule = false }) {
+                OutlinedButton( modifier = Modifier.height(48.dp), shape = RoundedCornerShape(10.dp), onClick = { confirmSchedule = false }) {
                     Text("لغو", color = TextPrimary)
                 }
             }
@@ -3646,6 +3678,8 @@ private fun BackupSection(
             },
             confirmButton = {
                 Button(
+                    modifier = Modifier.height(48.dp),
+                    shape = RoundedCornerShape(10.dp),
                     onClick = {
                         if (file.encrypted) {
                             val error = BackupRun.passphraseError(restorePassphrase)
@@ -3665,13 +3699,13 @@ private fun BackupSection(
                     },
                     enabled = restoreAck,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = Danger, contentColor = AccentInk,
+                        containerColor = Danger, contentColor = Bg,
                         disabledContainerColor = Raised, disabledContentColor = Muted
                     )
                 ) { Text("ریستور کن", fontWeight = FontWeight.Bold) }
             },
             dismissButton = {
-                OutlinedButton(onClick = { restoreFile = null }) {
+                OutlinedButton( modifier = Modifier.height(48.dp), shape = RoundedCornerShape(10.dp), onClick = { restoreFile = null }) {
                     Text("لغو", color = TextPrimary)
                 }
             }
@@ -3692,6 +3726,8 @@ private fun BackupSection(
             },
             confirmButton = {
                 Button(
+                    modifier = Modifier.height(48.dp),
+                    shape = RoundedCornerShape(10.dp),
                     onClick = {
                         deleteFile = null
                         val password = sshPassword() ?: return@Button
@@ -3715,12 +3751,12 @@ private fun BackupSection(
                         }
                     },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = Danger, contentColor = AccentInk
+                        containerColor = Danger, contentColor = Bg
                     )
                 ) { Text("حذف", fontWeight = FontWeight.Bold) }
             },
             dismissButton = {
-                OutlinedButton(onClick = { deleteFile = null }) {
+                OutlinedButton( modifier = Modifier.height(48.dp), shape = RoundedCornerShape(10.dp), onClick = { deleteFile = null }) {
                     Text("لغو", color = TextPrimary)
                 }
             }
@@ -3915,6 +3951,7 @@ private fun ServicesLogsSection(
                     Text(if (services == null) "نمایش سرویس‌ها" else "تازه‌سازی سرویس‌ها", color = AccentInk, fontWeight = FontWeight.Bold)
                 }
                 OutlinedButton(
+                    shape = RoundedCornerShape(10.dp),
                     onClick = { showLog(null) }, enabled = !loading && busyUnit == null,
                     modifier = Modifier.weight(1f).height(48.dp)
                 ) {
@@ -3945,7 +3982,7 @@ private fun ServicesLogsSection(
                         .forEach { (id, label) ->
                             FilterChip(
                                 selected = filter == id, onClick = { filter = id },
-                                label = { Text(label, fontSize = 11.sp) }, colors = chipColors()
+                                label = { Text(label, fontSize = 12.sp) }, colors = chipColors()
                             )
                         }
                 }
@@ -3991,38 +4028,42 @@ private fun ServicesLogsSection(
                             val busy = busyUnit == unit.name
                             if (!unit.isRunning) {
                                 OutlinedButton(
+                                    shape = RoundedCornerShape(10.dp),
                                     onClick = { confirm = unit to ServiceAction.START },
-                                    enabled = busyUnit == null, modifier = Modifier.weight(1f).height(44.dp)
+                                    enabled = busyUnit == null, modifier = Modifier.weight(1f).height(48.dp)
                                 ) {
                                     Icon(Icons.Default.PlayArrow, "روشن کردن", tint = Accent, modifier = Modifier.size(18.dp))
-                                    Text("روشن", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    Text("روشن", color = TextPrimary, fontWeight = FontWeight.Bold)
                                 }
                             }
                             OutlinedButton(
+                                shape = RoundedCornerShape(10.dp),
                                 onClick = { confirm = unit to ServiceAction.RESTART },
-                                enabled = busyUnit == null, modifier = Modifier.weight(1f).height(44.dp)
+                                enabled = busyUnit == null, modifier = Modifier.weight(1f).height(48.dp)
                             ) {
-                                if (busy) CircularProgressIndicator(Modifier.size(15.dp), color = TextPrimary, strokeWidth = 2.dp)
+                                if (busy) CircularProgressIndicator(Modifier.size(16.dp), color = Accent, strokeWidth = 2.dp)
                                 else Icon(Icons.Default.RestartAlt, "ری‌استارت", tint = TextPrimary, modifier = Modifier.size(18.dp))
-                                Text("ری‌استارت", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text("ری‌استارت", color = TextPrimary, fontWeight = FontWeight.Bold)
                             }
                             if (unit.isRunning) {
                                 OutlinedButton(
+                                    shape = RoundedCornerShape(10.dp),
                                     onClick = { confirm = unit to ServiceAction.STOP },
                                     enabled = busyUnit == null &&
                                         !GraphicalActions.isHardBlocked(unit.name, ServiceAction.STOP),
-                                    modifier = Modifier.weight(1f).height(44.dp)
+                                    modifier = Modifier.weight(1f).height(48.dp)
                                 ) {
                                     Icon(Icons.Default.Stop, "خاموش کردن", tint = Danger, modifier = Modifier.size(18.dp))
-                                    Text("خاموش", color = Danger, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    Text("خاموش", color = Danger, fontWeight = FontWeight.Bold)
                                 }
                             }
                             OutlinedButton(
+                                shape = RoundedCornerShape(10.dp),
                                 onClick = { showLog(unit) }, enabled = busyUnit == null,
-                                modifier = Modifier.weight(1f).height(44.dp)
+                                modifier = Modifier.weight(1f).height(48.dp)
                             ) {
                                 Icon(Icons.Default.Article, "لاگ", tint = TextPrimary, modifier = Modifier.size(18.dp))
-                                Text("لاگ", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text("لاگ", color = TextPrimary, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -4035,7 +4076,7 @@ private fun ServicesLogsSection(
                 }
             }
 
-            status?.let { Text(it, color = if (failed) Danger else TermText, fontSize = 12.sp) }
+            status?.let { Text(it, color = if (failed) Danger else Accent, fontSize = 12.sp) }
             logTitle?.let { title ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -4077,6 +4118,8 @@ private fun ServicesLogsSection(
             },
             confirmButton = {
                 Button(
+                    modifier = Modifier.height(48.dp),
+                    shape = RoundedCornerShape(10.dp),
                     onClick = { confirm = null; act(unit, action) },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (action == ServiceAction.STOP) Danger else Accent,
@@ -4085,7 +4128,7 @@ private fun ServicesLogsSection(
                 ) { Text("انجام بده", fontWeight = FontWeight.Bold) }
             },
             dismissButton = {
-                OutlinedButton(onClick = { confirm = null }) { Text("لغو", color = TextPrimary) }
+                OutlinedButton( modifier = Modifier.height(48.dp), shape = RoundedCornerShape(10.dp), onClick = { confirm = null }) { Text("لغو", color = TextPrimary) }
             }
         )
     }
@@ -4584,13 +4627,11 @@ private fun FileManagerScreen(
     val files = renderedEntries.filterNot { it.isDirectory }
 
     Box(
-        Modifier.fillMaxSize().background(
-            Brush.verticalGradient(listOf(Color(0xFF0B120E), LivingBg))
-        )
+        Modifier.fillMaxSize().background(LivingBackdrop)
     ) {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 18.dp),
+                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -4606,9 +4647,10 @@ private fun FileManagerScreen(
                     )
                 }
                 Button(
+                    modifier = Modifier.height(48.dp),
                     onClick = { uploadLauncher.launch(arrayOf("*/*")) },
                     enabled = !busy && currentListing != null,
-                    shape = RoundedCornerShape(999.dp),
+                    shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = Accent, contentColor = AccentInk,
                         disabledContainerColor = Raised, disabledContentColor = Muted
@@ -4633,10 +4675,10 @@ private fun FileManagerScreen(
                     val isCurrent = index == crumbs.lastIndex
                     Box(
                         Modifier.clip(RoundedCornerShape(999.dp))
-                            .background(if (isCurrent) Accent else Color(0xFF15231B))
+                            .background(if (isCurrent) Accent else LivingChip)
                             .border(
                                 1.dp,
-                                if (isCurrent) Accent else Color(0xFF294234),
+                                if (isCurrent) Accent else LivingChipLine,
                                 RoundedCornerShape(999.dp)
                             )
                             .clickable(enabled = !busy && !isCurrent) { load(target) }
@@ -4657,8 +4699,8 @@ private fun FileManagerScreen(
                 if (crumbs.none { it.second == "/" }) {
                     Box(
                         Modifier.clip(RoundedCornerShape(999.dp))
-                            .background(Color(0xFF15231B))
-                            .border(1.dp, Color(0xFF294234), RoundedCornerShape(999.dp))
+                            .background(LivingChip)
+                            .border(1.dp, LivingChipLine, RoundedCornerShape(999.dp))
                             .clickable(enabled = !busy) { load("/") }
                             .padding(horizontal = 12.dp, vertical = 8.dp)
                     ) {
@@ -4669,13 +4711,13 @@ private fun FileManagerScreen(
 
             currentListing?.let { current ->
                 Column(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp))
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
                         .background(
                             Brush.linearGradient(
                                 listOf(Color(0xFF173D2A), Color(0xFF10231A))
                             )
                         )
-                        .border(1.dp, Color(0xFF2B5A40), RoundedCornerShape(26.dp))
+                        .border(1.dp, Color(0xFF2B5A40), RoundedCornerShape(20.dp))
                         .padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
@@ -4683,7 +4725,7 @@ private fun FileManagerScreen(
                         current.diskPercent?.let {
                             "دیسک ${PersianFormat.percent(it)} پر است"
                         } ?: "فضای دیسک بررسی نشده",
-                        color = TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold
+                        color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold
                     )
                     Text(
                         if (current.diskAvailableKb != null && current.diskTotalKb != null) {
@@ -4705,6 +4747,7 @@ private fun FileManagerScreen(
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
+                    shape = RoundedCornerShape(10.dp),
                     onClick = { newFolderName = ""; showMkdir = true },
                     enabled = !busy && currentListing != null,
                     modifier = Modifier.weight(1f).height(48.dp)
@@ -4714,13 +4757,14 @@ private fun FileManagerScreen(
                     Text("پوشهٔ تازه", color = TextPrimary, fontWeight = FontWeight.Bold)
                 }
                 OutlinedButton(
+                    shape = RoundedCornerShape(10.dp),
                     onClick = { load(currentListing?.path ?: path) },
                     enabled = !busy,
                     modifier = Modifier.weight(1f).height(48.dp)
                 ) {
                     if (loading) {
                         CircularProgressIndicator(
-                            Modifier.size(16.dp), color = LivingBright, strokeWidth = 2.dp
+                            Modifier.size(16.dp), color = Accent, strokeWidth = 2.dp
                         )
                     } else {
                         Icon(Icons.Default.Refresh, null, tint = TextPrimary, modifier = Modifier.size(19.dp))
@@ -4733,8 +4777,8 @@ private fun FileManagerScreen(
             if (clipboardPath != null) {
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
-                        .background(Color(0xFF18251D))
-                        .border(1.dp, Color(0xFF355743), RoundedCornerShape(20.dp))
+                        .background(LivingBanner)
+                        .border(1.dp, LivingBannerLine, RoundedCornerShape(20.dp))
                         .padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -4752,6 +4796,8 @@ private fun FileManagerScreen(
                         maxLines = 2, overflow = TextOverflow.Ellipsis
                     )
                     Button(
+                        modifier = Modifier.height(48.dp),
+                        shape = RoundedCornerShape(10.dp),
                         onClick = { requestPaste() },
                         enabled = !busy,
                         colors = ButtonDefaults.buttonColors(
@@ -4795,7 +4841,7 @@ private fun FileManagerScreen(
                         modifier = Modifier.weight(1f),
                         label = {
                             Text(
-                                label, fontSize = 11.sp, maxLines = 1,
+                                label, fontSize = 12.sp, maxLines = 1,
                                 modifier = Modifier.fillMaxWidth(),
                                 textAlign = TextAlign.Center
                             )
@@ -4809,7 +4855,7 @@ private fun FileManagerScreen(
                     modifier = Modifier.weight(1f),
                     label = {
                         Text(
-                            "مخفی‌ها", fontSize = 11.sp, maxLines = 1,
+                            "مخفی‌ها", fontSize = 12.sp, maxLines = 1,
                             modifier = Modifier.fillMaxWidth(),
                             textAlign = TextAlign.Center
                         )
@@ -4821,14 +4867,14 @@ private fun FileManagerScreen(
             transferLabel?.let { label ->
                 Column(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
-                        .background(Color(0xFF18251D))
-                        .border(1.dp, Color(0xFF355743), RoundedCornerShape(20.dp))
+                        .background(LivingBanner)
+                        .border(1.dp, LivingBannerLine, RoundedCornerShape(20.dp))
                         .padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(
-                            Modifier.size(18.dp), color = LivingBright, strokeWidth = 2.dp
+                            Modifier.size(20.dp), color = Accent, strokeWidth = 2.dp
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
@@ -4836,7 +4882,7 @@ private fun FileManagerScreen(
                             fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f),
                             maxLines = 1, overflow = TextOverflow.Ellipsis
                         )
-                        TextButton(onClick = { cancelTransfer = true }) {
+                        TextButton( modifier = Modifier.height(48.dp), shape = RoundedCornerShape(10.dp), onClick = { cancelTransfer = true }) {
                             Text("لغو", color = Danger, fontWeight = FontWeight.Bold)
                         }
                     }
@@ -4862,7 +4908,7 @@ private fun FileManagerScreen(
             status?.let {
                 Text(
                     it,
-                    color = if (failed) Danger else LivingBright,
+                    color = if (failed) Danger else Accent,
                     fontSize = 12.sp, lineHeight = 19.sp
                 )
             }
@@ -4880,7 +4926,7 @@ private fun FileManagerScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            CircularProgressIndicator(color = LivingBright)
+                            CircularProgressIndicator(Modifier.size(20.dp), color = Accent)
                             Spacer(Modifier.height(10.dp))
                             Text(
                                 PersianFormat.loading("در حال باز کردن پوشه…"),
@@ -4897,6 +4943,8 @@ private fun FileManagerScreen(
                         )
                         Spacer(Modifier.height(8.dp))
                         Button(
+                            modifier = Modifier.height(48.dp),
+                            shape = RoundedCornerShape(10.dp),
                             onClick = { load("~") },
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = Accent, contentColor = AccentInk
@@ -4924,9 +4972,9 @@ private fun FileManagerScreen(
                                 rowFolders.forEach { entry ->
                                     Column(
                                         Modifier.weight(1f).heightIn(min = 128.dp)
-                                            .clip(RoundedCornerShape(24.dp))
+                                            .clip(RoundedCornerShape(16.dp))
                                             .background(Color(0xFF101A14))
-                                            .border(1.dp, LivingLine, RoundedCornerShape(24.dp))
+                                            .border(1.dp, LivingLine, RoundedCornerShape(16.dp))
                                             .combinedClickable(
                                                 enabled = !busy,
                                                 onClick = { load(entryPath(entry)) },
@@ -4976,9 +5024,9 @@ private fun FileManagerScreen(
                     }
                     if (files.isNotEmpty()) {
                         Column(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                                 .background(Color(0xFF0E1712))
-                                .border(1.dp, LivingLine, RoundedCornerShape(24.dp))
+                                .border(1.dp, LivingLine, RoundedCornerShape(16.dp))
                         ) {
                             files.forEachIndexed { index, entry ->
                                 Row(
@@ -5050,6 +5098,7 @@ private fun FileManagerScreen(
                     }
                     if (visibleEntries.size > renderedEntries.size) {
                         OutlinedButton(
+                            shape = RoundedCornerShape(10.dp),
                             onClick = { renderLimit += 200 },
                             modifier = Modifier.fillMaxWidth().height(48.dp)
                         ) {
@@ -5073,7 +5122,7 @@ private fun FileManagerScreen(
     selected?.let { entry ->
         ModalBottomSheet(
             onDismissRequest = { if (!busy) selected = null },
-            containerColor = Color(0xFF18251D),
+            containerColor = LivingBanner,
             contentColor = TextPrimary
         ) {
             Column(
@@ -5148,7 +5197,7 @@ private fun FileManagerScreen(
                                 onClick = action,
                                 enabled = !busy,
                                 modifier = Modifier.weight(1f).heightIn(min = 58.dp),
-                                shape = RoundedCornerShape(15.dp)
+                                shape = RoundedCornerShape(10.dp)
                             ) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                     Icon(
@@ -5159,7 +5208,7 @@ private fun FileManagerScreen(
                                     Text(
                                         label,
                                         color = if (label == "حذف") Danger else TextPrimary,
-                                        fontSize = 11.sp, fontWeight = FontWeight.Bold
+                                        fontWeight = FontWeight.Bold
                                     )
                                 }
                             }
@@ -5189,6 +5238,8 @@ private fun FileManagerScreen(
             },
             confirmButton = {
                 Button(
+                    modifier = Modifier.height(48.dp),
+                    shape = RoundedCornerShape(10.dp),
                     onClick = {
                         val name = newFolderName
                         showMkdir = false
@@ -5207,7 +5258,7 @@ private fun FileManagerScreen(
                 ) { Text("بساز", color = AccentInk, fontWeight = FontWeight.Bold) }
             },
             dismissButton = {
-                OutlinedButton(onClick = { showMkdir = false }) {
+                OutlinedButton( modifier = Modifier.height(48.dp), shape = RoundedCornerShape(10.dp), onClick = { showMkdir = false }) {
                     Text("لغو", color = TextPrimary)
                 }
             }
@@ -5235,6 +5286,8 @@ private fun FileManagerScreen(
             },
             confirmButton = {
                 Button(
+                    modifier = Modifier.height(48.dp),
+                    shape = RoundedCornerShape(10.dp),
                     onClick = {
                         val newName = renameText
                         renameEntry = null
@@ -5253,7 +5306,7 @@ private fun FileManagerScreen(
                 ) { Text("تغییر بده", color = AccentInk, fontWeight = FontWeight.Bold) }
             },
             dismissButton = {
-                OutlinedButton(onClick = { renameEntry = null }) {
+                OutlinedButton( modifier = Modifier.height(48.dp), shape = RoundedCornerShape(10.dp), onClick = { renameEntry = null }) {
                     Text("لغو", color = TextPrimary)
                 }
             }
@@ -5280,6 +5333,8 @@ private fun FileManagerScreen(
             },
             confirmButton = {
                 Button(
+                    modifier = Modifier.height(48.dp),
+                    shape = RoundedCornerShape(10.dp),
                     onClick = {
                         deleteEntry = null
                         runOperation(
@@ -5296,7 +5351,7 @@ private fun FileManagerScreen(
                 ) { Text("حذف کن", fontWeight = FontWeight.Bold) }
             },
             dismissButton = {
-                OutlinedButton(onClick = { deleteEntry = null }) {
+                OutlinedButton( modifier = Modifier.height(48.dp), shape = RoundedCornerShape(10.dp), onClick = { deleteEntry = null }) {
                     Text("لغو", color = TextPrimary)
                 }
             }
@@ -5318,6 +5373,8 @@ private fun FileManagerScreen(
             },
             confirmButton = {
                 Button(
+                    modifier = Modifier.height(48.dp),
+                    shape = RoundedCornerShape(10.dp),
                     onClick = {
                         pasteConflict = false
                         paste(FileConflictMode.KEEP_BOTH)
@@ -5329,10 +5386,12 @@ private fun FileManagerScreen(
             },
             dismissButton = {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedButton(onClick = { pasteConflict = false }) {
+                    OutlinedButton( modifier = Modifier.height(48.dp), shape = RoundedCornerShape(10.dp), onClick = { pasteConflict = false }) {
                         Text("لغو", color = TextPrimary)
                     }
                     OutlinedButton(
+                        modifier = Modifier.height(48.dp),
+                        shape = RoundedCornerShape(10.dp),
                         onClick = {
                             pasteConflict = false
                             paste(FileConflictMode.REPLACE)
@@ -5363,6 +5422,8 @@ private fun FileManagerScreen(
             },
             confirmButton = {
                 Button(
+                    modifier = Modifier.height(48.dp),
+                    shape = RoundedCornerShape(10.dp),
                     onClick = {
                         val uri = pendingUploadUri
                         val name = pendingUploadName
@@ -5383,6 +5444,8 @@ private fun FileManagerScreen(
             dismissButton = {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     OutlinedButton(
+                        modifier = Modifier.height(48.dp),
+                        shape = RoundedCornerShape(10.dp),
                         onClick = {
                             uploadConflict = false
                             pendingUploadUri = null
@@ -5391,6 +5454,8 @@ private fun FileManagerScreen(
                         }
                     ) { Text("لغو", color = TextPrimary) }
                     OutlinedButton(
+                        modifier = Modifier.height(48.dp),
+                        shape = RoundedCornerShape(10.dp),
                         onClick = {
                             val uri = pendingUploadUri
                             val name = pendingUploadName
@@ -5469,6 +5534,8 @@ private fun FileManagerScreen(
             },
             confirmButton = {
                 Button(
+                    modifier = Modifier.height(48.dp),
+                    shape = RoundedCornerShape(10.dp),
                     onClick = { properties = null },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = Accent, contentColor = AccentInk
@@ -5547,7 +5614,7 @@ private fun TerminalScreen(server: ServerProfile, vault: CredentialVault, onBack
 
     Column(
         Modifier.fillMaxSize().imePadding().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(
@@ -5557,7 +5624,7 @@ private fun TerminalScreen(server: ServerProfile, vault: CredentialVault, onBack
             ) { Icon(Icons.Default.ArrowForward, "برگشت به سرور", tint = TextPrimary) }
             Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
-                Text("ترمینال پیشرفتهٔ ${PersianFormat.isolate(server.name)}", color = TextPrimary, fontSize = 21.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("ترمینال پیشرفتهٔ ${PersianFormat.isolate(server.name)}", color = TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
                     "اجرای واقعی دستور با ${PersianFormat.isolate("SSH")}؛ با احتیاط، مخصوصاً با کاربر ${PersianFormat.isolate("root")}",
                     color = Danger, fontSize = 11.sp
@@ -5595,7 +5662,7 @@ private fun TerminalScreen(server: ServerProfile, vault: CredentialVault, onBack
                     onClick = { command = preset; run(preset) },
                     // Isolate: in the RTL chip the trailing "/" of
                     // "df -h /" is neutral and jumped to the left.
-                    label = { Text(label, fontSize = 11.sp, maxLines = 1, softWrap = false) }, colors = chipColors()
+                    label = { Text(label, fontSize = 12.sp, maxLines = 1, softWrap = false) }, colors = chipColors()
                 )
             }
         }
@@ -5620,15 +5687,16 @@ private fun TerminalScreen(server: ServerProfile, vault: CredentialVault, onBack
                 )
             }
             Button(
+                shape = RoundedCornerShape(10.dp),
                 onClick = { run(command) }, enabled = !running && command.isNotBlank(),
-                modifier = Modifier.height(52.dp),
+                modifier = Modifier.height(48.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = Accent, contentColor = AccentInk,
                     disabledContainerColor = Raised, disabledContentColor = Muted
                 )
             ) {
                 if (running) {
-                    CircularProgressIndicator(Modifier.size(18.dp), color = Muted, strokeWidth = 2.dp)
+                    CircularProgressIndicator(Modifier.size(16.dp), color = AccentInk, strokeWidth = 2.dp)
                 } else {
                     Text("اجرا", fontWeight = FontWeight.Bold)
                 }
@@ -5643,11 +5711,11 @@ private fun TerminalScreen(server: ServerProfile, vault: CredentialVault, onBack
 @Composable
 private fun CatalogTile(icon: ImageVector, installed: Boolean) {
     Box(
-        Modifier.size(44.dp).clip(RoundedCornerShape(14.dp))
+        Modifier.size(44.dp).clip(RoundedCornerShape(16.dp))
             .background(if (installed) AccentSoft else Raised)
             .border(
                 1.dp, if (installed) Accent else Line,
-                RoundedCornerShape(14.dp)
+                RoundedCornerShape(16.dp)
             ),
         contentAlignment = Alignment.Center
     ) {
@@ -5701,7 +5769,7 @@ private fun PanelsScreen(
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
             .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text("پنل‌ها", color = TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
         if (server == null) {
@@ -5811,7 +5879,7 @@ private fun PanelsScreen(
                         Text(
                             PersianFormat.isolate(panel.name),
                             color = TextPrimary, fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp, maxLines = 1,
+                            fontSize = 16.sp, maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
@@ -5931,12 +5999,13 @@ private fun PanelDetail(
             )
         }
         OutlinedButton(
+            shape = RoundedCornerShape(10.dp),
             onClick = { runPrecheck() },
             enabled = !checking,
             modifier = Modifier.fillMaxWidth().height(48.dp)
         ) {
             if (checking) {
-                CircularProgressIndicator(Modifier.size(18.dp), color = Accent, strokeWidth = 2.dp)
+                CircularProgressIndicator(Modifier.size(16.dp), color = Accent, strokeWidth = 2.dp)
                 Spacer(Modifier.width(8.dp))
                 Text(PersianFormat.loading("در حال پیش‌بررسی…"), color = TextPrimary, fontWeight = FontWeight.Bold)
             } else {
@@ -5979,6 +6048,7 @@ private fun PanelDetail(
                     )
                 }
                 OutlinedButton(
+                    shape = RoundedCornerShape(10.dp),
                     onClick = {
                         clipboard.setText(AnnotatedString(command))
                         copied = true
@@ -5996,11 +6066,12 @@ private fun PanelDetail(
         if (panel.availability == PanelAvailability.FULL_INSTALL) {
             if (!detected) {
                 Button(
+                    shape = RoundedCornerShape(10.dp),
                     onClick = onStartWizard,
                     modifier = Modifier.fillMaxWidth().height(48.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = AccentInk)
                 ) {
-                    Text(PersianFormat.mixed("شروع نصب ${panel.name}"), color = AccentInk, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Text(PersianFormat.mixed("شروع نصب ${panel.name}"), color = AccentInk, fontWeight = FontWeight.Bold)
                 }
             }
         } else if (panel.availability == PanelAvailability.PREVIEW_ONLY) {
@@ -6120,6 +6191,7 @@ private fun PasarGuardManageActions(server: ServerProfile, vault: CredentialVaul
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (action in row) {
                     OutlinedButton(
+                        shape = RoundedCornerShape(10.dp),
                         onClick = {
                             if (action.needsConfirmation) confirm = action else runLogs()
                         },
@@ -6128,11 +6200,11 @@ private fun PasarGuardManageActions(server: ServerProfile, vault: CredentialVaul
                     ) {
                         if (running == action) {
                             CircularProgressIndicator(
-                                Modifier.size(16.dp), color = TextPrimary, strokeWidth = 2.dp
+                                Modifier.size(16.dp), color = Accent, strokeWidth = 2.dp
                             )
                             Spacer(Modifier.width(8.dp))
                         }
-                        Text(action.label, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Text(action.label, color = TextPrimary, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -6140,7 +6212,7 @@ private fun PasarGuardManageActions(server: ServerProfile, vault: CredentialVaul
         status?.let {
             Text(
                 it,
-                color = if (failed) Danger else TermText,
+                color = if (failed) Danger else Accent,
                 fontSize = 12.sp
             )
         }
@@ -6167,6 +6239,8 @@ private fun PasarGuardManageActions(server: ServerProfile, vault: CredentialVaul
             text = { Text(PersianFormat.mixed(action.confirmText)) },
             confirmButton = {
                 Button(
+                    modifier = Modifier.height(48.dp),
+                    shape = RoundedCornerShape(10.dp),
                     onClick = { confirm = null; runDetached(action) },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = Accent, contentColor = AccentInk
@@ -6174,7 +6248,7 @@ private fun PasarGuardManageActions(server: ServerProfile, vault: CredentialVaul
                 ) { Text("انجام بده", color = AccentInk, fontWeight = FontWeight.Bold) }
             },
             dismissButton = {
-                OutlinedButton(onClick = { confirm = null }) {
+                OutlinedButton( modifier = Modifier.height(48.dp), shape = RoundedCornerShape(10.dp), onClick = { confirm = null }) {
                     Text("لغو", color = TextPrimary)
                 }
             }
@@ -6449,7 +6523,7 @@ private fun PasarGuardWizard(
             ) { Icon(Icons.Default.ArrowForward, "برگشت", tint = TextPrimary) }
             Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
-                Text("نصب PasarGuard", color = TextPrimary, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                Text("نصب PasarGuard", color = TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
                 Text(
                     when (step) {
                         WizardStep.PRECHECK -> PersianFormat.mixed("گام ۱ از ۳: پیش‌بررسی سرور")
@@ -6481,6 +6555,7 @@ private fun PasarGuardWizard(
                     PrecheckResult(panel, result)
                     Spacer(Modifier.height(8.dp))
                     Button(
+                        shape = RoundedCornerShape(10.dp),
                         onClick = { step = WizardStep.FORM },
                         enabled = result.blockers(panel).isEmpty(),
                         modifier = Modifier.fillMaxWidth().height(48.dp),
@@ -6489,10 +6564,11 @@ private fun PasarGuardWizard(
                             disabledContainerColor = Raised,
                             disabledContentColor = Muted
                         )
-                    ) { Text("ادامه", fontWeight = FontWeight.Bold, fontSize = 15.sp) }
+                    ) { Text("ادامه", fontWeight = FontWeight.Bold) }
                 }
                 if (!checking && precheck == null) {
                     OutlinedButton(
+                        shape = RoundedCornerShape(10.dp),
                         onClick = { runPrecheck() },
                         modifier = Modifier.fillMaxWidth().height(48.dp)
                     ) { Text("تلاش دوباره", color = TextPrimary, fontWeight = FontWeight.Bold) }
@@ -6516,7 +6592,7 @@ private fun PasarGuardWizard(
                             FilterChip(
                                 selected = database == db,
                                 onClick = { database = db },
-                                label = { Text(db.label, fontSize = 11.sp) }, colors = chipColors()
+                                label = { Text(db.label, fontSize = 12.sp) }, colors = chipColors()
                             )
                         }
                     }
@@ -6535,13 +6611,14 @@ private fun PasarGuardWizard(
                         error = fieldError("confirmPassword"), imeAction = ImeAction.Done
                     ) { confirmPassword = it }
                     Button(
+                        shape = RoundedCornerShape(10.dp),
                         onClick = {
                             submitted = true
                             if (errors.isEmpty()) step = WizardStep.CONFIRM
                         },
                         modifier = Modifier.fillMaxWidth().height(48.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = AccentInk)
-                    ) { Text("ادامه", fontWeight = FontWeight.Bold, fontSize = 15.sp) }
+                    ) { Text("ادامه", fontWeight = FontWeight.Bold) }
                 }
             }
             WizardStep.CONFIRM -> {
@@ -6560,9 +6637,9 @@ private fun PasarGuardWizard(
                     Spacer(Modifier.height(8.dp))
                     Button(
                         onClick = { startInstall() },
-                        modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = AccentInk)
-                    ) { Text("شروع نصب", color = AccentInk, fontWeight = FontWeight.Bold, fontSize = 16.sp) }
+                    ) { Text("شروع نصب", color = AccentInk, fontWeight = FontWeight.Bold) }
                 }
             }
             WizardStep.INSTALLING -> {
@@ -6643,10 +6720,11 @@ private fun PasarGuardWizard(
                     }
                     Spacer(Modifier.height(8.dp))
                     Button(
+                        shape = RoundedCornerShape(10.dp),
                         onClick = { closeWizard() },
                         modifier = Modifier.fillMaxWidth().height(48.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = AccentInk)
-                    ) { Text("بستن", color = AccentInk, fontWeight = FontWeight.Bold, fontSize = 15.sp) }
+                    ) { Text("بستن", color = AccentInk, fontWeight = FontWeight.Bold) }
                 }
             }
         }
@@ -6800,7 +6878,7 @@ private fun ThreeXUiWizard(
             Column(Modifier.weight(1f)) {
                 Text(
                     PersianFormat.mixed("نصب 3x-ui"),
-                    color = TextPrimary, fontSize = 19.sp, fontWeight = FontWeight.Bold
+                    color = TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold
                 )
                 Text(
                     when (step) {
@@ -6836,6 +6914,7 @@ private fun ThreeXUiWizard(
                     PrecheckResult(panel, result)
                     Spacer(Modifier.height(8.dp))
                     Button(
+                        shape = RoundedCornerShape(10.dp),
                         onClick = { step = WizardStep.FORM },
                         enabled = result.blockers(panel).isEmpty(),
                         modifier = Modifier.fillMaxWidth().height(48.dp),
@@ -6844,10 +6923,11 @@ private fun ThreeXUiWizard(
                             disabledContainerColor = Raised,
                             disabledContentColor = Muted
                         )
-                    ) { Text("ادامه", fontWeight = FontWeight.Bold, fontSize = 15.sp) }
+                    ) { Text("ادامه", fontWeight = FontWeight.Bold) }
                 }
                 if (!checking && precheck == null) {
                     OutlinedButton(
+                        shape = RoundedCornerShape(10.dp),
                         onClick = { runPrecheck() },
                         modifier = Modifier.fillMaxWidth().height(48.dp)
                     ) { Text("تلاش دوباره", color = TextPrimary, fontWeight = FontWeight.Bold) }
@@ -6884,13 +6964,14 @@ private fun ThreeXUiWizard(
                         error = fieldError("confirmPassword"), imeAction = ImeAction.Done
                     ) { confirmPassword = it }
                     Button(
+                        shape = RoundedCornerShape(10.dp),
                         onClick = {
                             submitted = true
                             if (errors.isEmpty() && portBlocker == null) step = WizardStep.CONFIRM
                         },
                         modifier = Modifier.fillMaxWidth().height(48.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = AccentInk)
-                    ) { Text("ادامه", fontWeight = FontWeight.Bold, fontSize = 15.sp) }
+                    ) { Text("ادامه", fontWeight = FontWeight.Bold) }
                 }
             }
             WizardStep.CONFIRM -> {
@@ -6913,9 +6994,9 @@ private fun ThreeXUiWizard(
                     Spacer(Modifier.height(8.dp))
                     Button(
                         onClick = { startInstall() },
-                        modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = AccentInk)
-                    ) { Text("شروع نصب", color = AccentInk, fontWeight = FontWeight.Bold, fontSize = 16.sp) }
+                    ) { Text("شروع نصب", color = AccentInk, fontWeight = FontWeight.Bold) }
                 }
             }
             WizardStep.INSTALLING -> {
@@ -6991,10 +7072,11 @@ private fun ThreeXUiWizard(
                     }
                     Spacer(Modifier.height(8.dp))
                     Button(
+                        shape = RoundedCornerShape(10.dp),
                         onClick = { closeWizard() },
                         modifier = Modifier.fillMaxWidth().height(48.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = AccentInk)
-                    ) { Text("بستن", color = AccentInk, fontWeight = FontWeight.Bold, fontSize = 15.sp) }
+                    ) { Text("بستن", color = AccentInk, fontWeight = FontWeight.Bold) }
                 }
             }
         }
@@ -7211,7 +7293,7 @@ private fun GenericPanelWizard(
             Column(Modifier.weight(1f)) {
                 Text(
                     PersianFormat.mixed("نصب ${panel.name}"),
-                    color = TextPrimary, fontSize = 19.sp, fontWeight = FontWeight.Bold,
+                    color = TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
                 Text(
@@ -7250,6 +7332,7 @@ private fun GenericPanelWizard(
                     PrecheckResult(panel, result)
                     Spacer(Modifier.height(8.dp))
                     Button(
+                        shape = RoundedCornerShape(10.dp),
                         onClick = { step = WizardStep.FORM },
                         enabled = result.blockers(panel).isEmpty(),
                         modifier = Modifier.fillMaxWidth().height(48.dp),
@@ -7258,10 +7341,11 @@ private fun GenericPanelWizard(
                             disabledContainerColor = Raised,
                             disabledContentColor = Muted
                         )
-                    ) { Text("ادامه", fontWeight = FontWeight.Bold, fontSize = 15.sp) }
+                    ) { Text("ادامه", fontWeight = FontWeight.Bold) }
                 }
                 if (!checking && precheck == null) {
                     OutlinedButton(
+                        shape = RoundedCornerShape(10.dp),
                         onClick = { runPrecheck() },
                         modifier = Modifier.fillMaxWidth().height(48.dp)
                     ) { Text("تلاش دوباره", color = TextPrimary, fontWeight = FontWeight.Bold) }
@@ -7360,6 +7444,7 @@ private fun GenericPanelWizard(
                         )
                     }
                     Button(
+                        shape = RoundedCornerShape(10.dp),
                         onClick = {
                             submitted = true
                             if (errors.isEmpty() && portBlocker == null) {
@@ -7370,7 +7455,7 @@ private fun GenericPanelWizard(
                         colors = ButtonDefaults.buttonColors(
                             containerColor = Accent, contentColor = AccentInk
                         )
-                    ) { Text("ادامه", fontWeight = FontWeight.Bold, fontSize = 15.sp) }
+                    ) { Text("ادامه", fontWeight = FontWeight.Bold) }
                 }
             }
             WizardStep.CONFIRM -> {
@@ -7421,7 +7506,7 @@ private fun GenericPanelWizard(
                     Spacer(Modifier.height(8.dp))
                     Button(
                         onClick = { startInstall() },
-                        modifier = Modifier.fillMaxWidth().height(52.dp),
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
                         shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = Accent, contentColor = AccentInk
@@ -7429,7 +7514,7 @@ private fun GenericPanelWizard(
                     ) {
                         Text(
                             "شروع نصب", color = AccentInk,
-                            fontWeight = FontWeight.Bold, fontSize = 16.sp
+                            fontWeight = FontWeight.Bold
                         )
                     }
                 }
@@ -7550,6 +7635,7 @@ private fun GenericPanelWizard(
                     }
                     Spacer(Modifier.height(8.dp))
                     Button(
+                        shape = RoundedCornerShape(10.dp),
                         onClick = { closeWizard() },
                         modifier = Modifier.fillMaxWidth().height(48.dp),
                         colors = ButtonDefaults.buttonColors(
@@ -7558,7 +7644,7 @@ private fun GenericPanelWizard(
                     ) {
                         Text(
                             "بستن", color = AccentInk,
-                            fontWeight = FontWeight.Bold, fontSize = 15.sp
+                            fontWeight = FontWeight.Bold
                         )
                     }
                 }
@@ -7594,7 +7680,7 @@ private fun TunnelsScreen(
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
             .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text("تانل‌ها", color = TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
         if (server == null) {
@@ -7689,7 +7775,7 @@ private fun TunnelsScreen(
                         Text(
                             PersianFormat.isolate(tunnel.name),
                             color = TextPrimary, fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp, maxLines = 1,
+                            fontSize = 16.sp, maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
@@ -7725,6 +7811,7 @@ private fun TunnelsScreen(
                         Spacer(Modifier.height(8.dp))
                     }
                     Button(
+                        shape = RoundedCornerShape(10.dp),
                         onClick = { wizardTunnelId = tunnel.id },
                         modifier = Modifier.fillMaxWidth().height(48.dp),
                         colors = ButtonDefaults.buttonColors(
@@ -7736,7 +7823,7 @@ private fun TunnelsScreen(
                                 if (installed) "پیکربندی دوبارهٔ ${tunnel.name}"
                                 else "شروع نصب ${tunnel.name}"
                             ),
-                            color = AccentInk, fontWeight = FontWeight.Bold, fontSize = 15.sp
+                            color = AccentInk, fontWeight = FontWeight.Bold
                         )
                     }
                 }
@@ -7795,7 +7882,12 @@ private fun TunnelManageActions(
         AlertDialog(
             containerColor = Surface, titleContentColor = TextPrimary, textContentColor = Muted,
             onDismissRequest = { confirm = null },
-            title = { Text(PersianFormat.mixed("${action.label} ${tunnel.name}")) },
+            title = {
+                Text(
+                    PersianFormat.mixed("${action.label} ${tunnel.name}"),
+                    fontWeight = FontWeight.Bold
+                )
+            },
             text = {
                 Text(
                     if (action == TunnelInstall.ManageAction.STOP) {
@@ -7806,12 +7898,26 @@ private fun TunnelManageActions(
                 )
             },
             confirmButton = {
-                TextButton(onClick = { confirm = null; run(action) }) {
-                    Text(action.label, color = if (action == TunnelInstall.ManageAction.STOP) Danger else Accent)
-                }
+                Button(
+                    onClick = { confirm = null; run(action) },
+                    modifier = Modifier.height(48.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (action == TunnelInstall.ManageAction.STOP) {
+                            Danger
+                        } else Accent,
+                        contentColor = if (action == TunnelInstall.ManageAction.STOP) {
+                            Bg
+                        } else AccentInk
+                    )
+                ) { Text(action.label, fontWeight = FontWeight.Bold) }
             },
             dismissButton = {
-                TextButton(onClick = { confirm = null }) { Text("انصراف") }
+                OutlinedButton(
+                    onClick = { confirm = null },
+                    modifier = Modifier.height(48.dp),
+                    shape = RoundedCornerShape(10.dp)
+                ) { Text("لغو", color = TextPrimary) }
             }
         )
     }
@@ -7820,6 +7926,7 @@ private fun TunnelManageActions(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TunnelInstall.ManageAction.entries.forEach { action ->
                 OutlinedButton(
+                    shape = RoundedCornerShape(10.dp),
                     onClick = {
                         if (action.needsConfirmation) confirm = action else run(action)
                     },
@@ -7834,7 +7941,7 @@ private fun TunnelManageActions(
                         Text(
                             action.label,
                             color = if (action == TunnelInstall.ManageAction.STOP) Danger else TextPrimary,
-                            fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.Bold,
                             maxLines = 1, overflow = TextOverflow.Ellipsis
                         )
                     }
@@ -8084,7 +8191,7 @@ private fun TunnelWizard(
             Column(Modifier.weight(1f)) {
                 Text(
                     PersianFormat.mixed("نصب ${tunnel.name}"),
-                    color = TextPrimary, fontSize = 19.sp, fontWeight = FontWeight.Bold,
+                    color = TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
                 Text(
@@ -8149,6 +8256,7 @@ private fun TunnelWizard(
                     }
                     Spacer(Modifier.height(8.dp))
                     Button(
+                        shape = RoundedCornerShape(10.dp),
                         onClick = { step = WizardStep.FORM },
                         enabled = result.blockers(tunnel, options).isEmpty(),
                         modifier = Modifier.fillMaxWidth().height(48.dp),
@@ -8157,10 +8265,11 @@ private fun TunnelWizard(
                             disabledContainerColor = Raised,
                             disabledContentColor = Muted
                         )
-                    ) { Text("ادامه", fontWeight = FontWeight.Bold, fontSize = 15.sp) }
+                    ) { Text("ادامه", fontWeight = FontWeight.Bold) }
                 }
                 if (!checking && precheck == null) {
                     OutlinedButton(
+                        shape = RoundedCornerShape(10.dp),
                         onClick = { runPrecheck() },
                         modifier = Modifier.fillMaxWidth().height(48.dp)
                     ) { Text("تلاش دوباره", color = TextPrimary, fontWeight = FontWeight.Bold) }
@@ -8329,6 +8438,7 @@ private fun TunnelWizard(
                         }
                     }
                     Button(
+                        shape = RoundedCornerShape(10.dp),
                         onClick = {
                             submitted = true
                             val blockers = precheck?.blockers(tunnel, options).orEmpty()
@@ -8340,7 +8450,7 @@ private fun TunnelWizard(
                         colors = ButtonDefaults.buttonColors(
                             containerColor = Accent, contentColor = AccentInk
                         )
-                    ) { Text("ادامه", fontWeight = FontWeight.Bold, fontSize = 15.sp) }
+                    ) { Text("ادامه", fontWeight = FontWeight.Bold) }
                 }
             }
             WizardStep.CONFIRM -> {
@@ -8400,7 +8510,7 @@ private fun TunnelWizard(
                     Spacer(Modifier.height(8.dp))
                     Button(
                         onClick = { startInstall() },
-                        modifier = Modifier.fillMaxWidth().height(52.dp),
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
                         shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = Accent, contentColor = AccentInk
@@ -8408,7 +8518,7 @@ private fun TunnelWizard(
                     ) {
                         Text(
                             "شروع نصب", color = AccentInk,
-                            fontWeight = FontWeight.Bold, fontSize = 16.sp
+                            fontWeight = FontWeight.Bold
                         )
                     }
                 }
@@ -8485,6 +8595,7 @@ private fun TunnelWizard(
                                 )
                             }
                             OutlinedButton(
+                                shape = RoundedCornerShape(10.dp),
                                 onClick = {
                                     copySensitive(context, text)
                                     copied = true
@@ -8535,6 +8646,7 @@ private fun TunnelWizard(
                     }
                     Spacer(Modifier.height(8.dp))
                     Button(
+                        shape = RoundedCornerShape(10.dp),
                         onClick = { closeWizard() },
                         modifier = Modifier.fillMaxWidth().height(48.dp),
                         colors = ButtonDefaults.buttonColors(
@@ -8543,7 +8655,7 @@ private fun TunnelWizard(
                     ) {
                         Text(
                             "بستن", color = AccentInk,
-                            fontWeight = FontWeight.Bold, fontSize = 15.sp
+                            fontWeight = FontWeight.Bold
                         )
                     }
                 }
@@ -8647,12 +8759,13 @@ private fun HealthSection(
                 color = Muted, fontSize = 12.sp
             )
             OutlinedButton(
+                shape = RoundedCornerShape(10.dp),
                 onClick = { check() },
                 enabled = !checking,
                 modifier = Modifier.fillMaxWidth().height(48.dp)
             ) {
                 if (checking) {
-                    CircularProgressIndicator(Modifier.size(16.dp), color = TextPrimary, strokeWidth = 2.dp)
+                    CircularProgressIndicator(Modifier.size(16.dp), color = Accent, strokeWidth = 2.dp)
                     Spacer(Modifier.width(8.dp))
                 }
                 Text(
@@ -8660,7 +8773,7 @@ private fun HealthSection(
                     color = TextPrimary, fontWeight = FontWeight.Bold
                 )
             }
-            status?.let { Text(it, color = if (failed) Danger else TermText, fontSize = 12.sp) }
+            status?.let { Text(it, color = if (failed) Danger else Accent, fontSize = 12.sp) }
 
             val displayReport = report?.let { stored ->
                 sharedUpdates?.let { count ->
@@ -8850,7 +8963,7 @@ private fun SettingsScreen(
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
             .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text("تنظیمات", color = TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
 
@@ -8904,7 +9017,7 @@ private fun SettingsScreen(
                                     PersianFormat.mixed(
                                         if (minutes < 60) "${PersianFormat.digits(minutes)} دقیقه"
                                         else "${PersianFormat.digits(minutes / 60)} ساعت"
-                                    )
+                                    ), fontSize = 12.sp
                                 )
                             },
                             colors = chipColors()
@@ -8929,6 +9042,7 @@ private fun SettingsScreen(
                     )
                 }
                 OutlinedButton(
+                    shape = RoundedCornerShape(10.dp),
                     onClick = {
                         HealthScheduler.checkNow(context)
                         status = "بررسی همهٔ سرورها در صف قرار گرفت؛ نتیجه در جزئیات هر سرور و تاریخچه دیده می‌شود."
@@ -8938,7 +9052,7 @@ private fun SettingsScreen(
                 ) {
                     Text("بررسی همهٔ سرورها همین حالا", color = TextPrimary, fontWeight = FontWeight.Bold)
                 }
-                status?.let { Text(it, color = TermText, fontSize = 12.sp) }
+                status?.let { Text(it, color = Accent, fontSize = 12.sp) }
                 Text(
                     PersianFormat.mixed(
                         "محدودیت صادقانهٔ اندروید: کمترین بازه ۱۵ دقیقه است و سیستم‌عامل، مخصوصاً مدیریت باتری سامسونگ، ممکن است بررسی را دیرتر انجام دهد. اگر گوشی خاموش یا بی‌اینترنت باشد بررسی‌ای انجام نمی‌شود؛ عامل جداگانه‌ای روی سرور نصب نمی‌شود."
@@ -9092,7 +9206,7 @@ private fun CorruptSecurityLockScreen() {
         Spacer(Modifier.height(16.dp))
         Text(
             "تنظیمات امنیت خوانده نشد",
-            color = TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold
+            color = TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold
         )
         Spacer(Modifier.height(8.dp))
         Text(
@@ -9173,7 +9287,7 @@ private fun LockScreen(
             modifier = Modifier.size(48.dp)
         )
         Spacer(Modifier.height(16.dp))
-        Text("MRM Server قفل است", color = TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Text("MRM Server قفل است", color = TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
         Text(
             "برای دیدن سرورها و رمزها PIN را وارد کن.",
             color = Muted, fontSize = 13.sp
@@ -9216,14 +9330,14 @@ private fun LockScreen(
         Button(
             onClick = { tryPin() },
             enabled = !lockedOut && pin.length >= PinLock.MIN_LENGTH,
-            modifier = Modifier.fillMaxWidth().height(52.dp),
+            modifier = Modifier.fillMaxWidth().height(48.dp),
             shape = RoundedCornerShape(10.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = Accent, contentColor = AccentInk,
                 disabledContainerColor = Raised, disabledContentColor = Faint
             )
         ) {
-            Text("باز کردن", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            Text("باز کردن", fontWeight = FontWeight.Bold)
         }
         if (security.biometricEnabled && activity != null &&
             BiometricUnlock.isAvailable(activity)
@@ -9363,7 +9477,7 @@ private fun SecuritySection(
                                     PersianFormat.mixed(
                                         if (minutes == 0) "بلافاصله"
                                         else "${PersianFormat.digits(minutes)} دقیقه"
-                                    )
+                                    ), fontSize = 12.sp
                                 )
                             },
                             colors = chipColors()
@@ -9411,7 +9525,7 @@ private fun SecuritySection(
                     )
                 )
             }
-            status?.let { Text(it, color = TermText, fontSize = 12.sp) }
+            status?.let { Text(it, color = Accent, fontSize = 12.sp) }
         }
     }
 
@@ -9426,7 +9540,8 @@ private fun SecuritySection(
                         "set" -> "ساختن PIN قفل"
                         "change" -> "تغییر PIN"
                         else -> "خاموش کردن قفل"
-                    }
+                    },
+                    fontWeight = FontWeight.Bold
                 )
             },
             text = {
@@ -9450,7 +9565,8 @@ private fun SecuritySection(
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
+                Button(
+                    onClick = {
                     when (mode) {
                         "set", "change" -> {
                             when {
@@ -9499,19 +9615,29 @@ private fun SecuritySection(
                             }
                         }
                     }
-                }) {
+                },
+                    modifier = Modifier.height(48.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (mode == "disable") Danger else Accent,
+                        contentColor = if (mode == "disable") Bg else AccentInk
+                    )
+                ) {
                     Text(
                         when (mode) {
                             "set" -> "روشن کن"
                             "change" -> "تغییر بده"
                             else -> "خاموش کن"
-                        },
-                        color = if (mode == "disable") Danger else Accent
+                        }
                     )
                 }
             },
             dismissButton = {
-                TextButton(onClick = { closeDialog() }) { Text("انصراف") }
+                OutlinedButton(
+                    onClick = { closeDialog() },
+                    modifier = Modifier.height(48.dp),
+                    shape = RoundedCornerShape(10.dp)
+                ) { Text("لغو", color = TextPrimary) }
             }
         )
     }
