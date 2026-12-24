@@ -317,7 +317,7 @@ class MaintenanceTest {
                 PendingUpdate("nginx"), PendingUpdate("curl")
             )
         )
-        val downgrades = state.copy(
+        val downgrades = rootState().copy(
             fullUpgradeDowngradedPackages = listOf("openssl")
         )
         assertTrue(
