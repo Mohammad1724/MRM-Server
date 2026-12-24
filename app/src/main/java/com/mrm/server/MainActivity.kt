@@ -90,9 +90,9 @@ import kotlinx.coroutines.launch
 import java.security.SecureRandom
 import java.util.UUID
 
-// Design 1 «هستهٔ زنده» (approved 2026-12-22): deep-green living core,
-// orbiting app nodes, pulse and graphical file manager. The rest of the
-// app keeps the neutral-dark/green system; no purple glass returns.
+// Action-first home (approved 2026-12-24) plus the graphical file
+// manager. The rest of the app keeps the neutral-dark/green system;
+// no purple glass returns.
 private val Bg = Color(0xFF0E0F12)
 private val Surface = Color(0xFF141519)
 private val Raised = Color(0xFF1A1B20)
@@ -304,6 +304,12 @@ fun MrmServerApp(vault: CredentialVault) {
     // leaving mid-upgrade/restore would lose polling and status while
     // the detached task keeps running.
     var sectionBusy by remember { mutableStateOf(false) }
+    // Home's read-only maintenance probe is handed to the maintenance
+    // page so «دیدن فهرست آپدیت‌ها» shows the same list immediately
+    // instead of probing again and possibly losing it to a timeout.
+    var cachedMaintenance by remember {
+        mutableStateOf<Pair<String, MaintenanceState>?>(null)
+    }
     LaunchedEffect(screen) {
         if (screen !in listOf(
                 Screen.HEALTH, Screen.SERVICES, Screen.MAINTENANCE, Screen.BACKUP
@@ -446,6 +452,9 @@ fun MrmServerApp(vault: CredentialVault) {
                             onHealth = { selected = current; screen = Screen.HEALTH },
                             onServices = { selected = current; screen = Screen.SERVICES },
                             onMaintenance = { selected = current; screen = Screen.MAINTENANCE },
+                            onMaintenanceState = { state ->
+                                cachedMaintenance = state?.let { current.id to it }
+                            },
                             onBackup = { selected = current; screen = Screen.BACKUP },
                             onDelete = {
                                 vault.remove(current.id)
@@ -505,11 +514,16 @@ fun MrmServerApp(vault: CredentialVault) {
                             MaintenanceSection(
                                 server = current,
                                 vault = vault,
+                                initialState = cachedMaintenance
+                                    ?.takeIf { it.first == current.id }?.second,
                                 autoLoad = true,
                                 sharedUpdates = UpdateCountCodec.decode(
                                     vault.get(UpdateCountKeys.vaultId(current.id))
                                 )?.count,
                                 onBusyChange = { sectionBusy = it },
+                                onStateChange = { state ->
+                                    cachedMaintenance = state?.let { current.id to it }
+                                },
                                 onUpdatesChange = { updates, startedAt ->
                                     val existing = UpdateCountCodec.decode(
                                         vault.get(UpdateCountKeys.vaultId(current.id))
@@ -1447,7 +1461,8 @@ private fun ServerDetailScreen(
     onMaintenance: () -> Unit,
     onBackup: () -> Unit,
     onDelete: () -> Unit,
-    onTerminal: () -> Unit
+    onTerminal: () -> Unit,
+    onMaintenanceState: (MaintenanceState?) -> Unit = {}
 ) {
     var confirmDelete by remember(server.id) { mutableStateOf(false) }
     var refreshing by remember(server.id) { mutableStateOf(false) }
@@ -1463,6 +1478,7 @@ private fun ServerDetailScreen(
     }
     var showServerMenu by remember(server.id) { mutableStateOf(false) }
     var updateCountStale by remember(server.id) { mutableStateOf(false) }
+    var actionDismissed by remember(server.id) { mutableStateOf(false) }
     var latestHealth by remember(server.id) {
         mutableStateOf(HealthLatestCodec.decode(vault.get(HealthKeys.latest(server.id))))
     }
@@ -1490,12 +1506,12 @@ private fun ServerDetailScreen(
         }
     }
 
-    // Real update count for the orange card: one read-only maintenance
+    // Real update evidence for the action card: one read-only maintenance
     // probe when home opens, written to the shared count every other
     // surface reads. Failure keeps the last shared count (labelled by
     // its check time) and never invents a number.
     LaunchedEffect(server.id) {
-        if (server.cpuPercent == null && server.osName == null) refresh()
+        refresh()
         val password = vault.get(server.id) ?: return@LaunchedEffect
         maintenanceChecking = true
         val probeStartedAt = System.currentTimeMillis() / 1000
@@ -1503,6 +1519,7 @@ private fun ServerDetailScreen(
         maintenanceChecking = false
         val parsed = result.getOrNull()?.let { MaintenanceProbe.parse(it.stdout) }
         maintenanceState = parsed
+        onMaintenanceState(parsed)
         val freshCount = parsed?.updatesAvailable
         if (freshCount != null) {
             val winner = UpdateCountCodec.newer(
@@ -1521,94 +1538,88 @@ private fun ServerDetailScreen(
         }
     }
 
-    Box(
-        Modifier.fillMaxSize().background(
-            Brush.radialGradient(
-                colors = listOf(Color(0xFF174C35), Color(0xFF0A1712), LivingBg),
-                center = Offset(540f, 420f),
-                radius = 900f
+    // Problems tile and the action card read the stored health report
+    // reconciled with the shared update count. The score itself is not
+    // shown on home: a bare number told the user nothing.
+    val healthReport = latestHealth?.let { report ->
+        sharedUpdates?.count?.let { count ->
+            HealthDiagnosis.withUpdateCount(
+                report, count,
+                HealthSettingsCodec.decode(vault.get(HealthKeys.SETTINGS))
             )
-        )
-    ) {
+        } ?: report
+    }
+    val problemCount = healthReport?.issues?.count {
+        it.severity != HealthSeverity.INFO && it.id != "updates"
+    }
+
+    Box(Modifier.fillMaxSize().background(Color(0xFF0D1117))) {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 Column(Modifier.weight(1f)) {
                     Text(
-                        server.name, color = TextPrimary, fontSize = 24.sp,
+                        server.name, color = TextPrimary, fontSize = 25.sp,
                         fontWeight = FontWeight.Bold, maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    // Status first and on its own short line: the old
-                    // one-line OS+online+panel+latency string truncated
-                    // «آنلاین» behind the health chip on the phone.
                     Text(
-                        if (server.status == ServerStatus.ONLINE) {
-                            "● آنلاین"
-                        } else {
-                            server.lastCheckedLabel
-                        },
+                        PersianFormat.mixed(
+                            buildString {
+                                append(
+                                    if (server.status == ServerStatus.ONLINE) {
+                                        "● آنلاین"
+                                    } else {
+                                        server.lastCheckedLabel
+                                    }
+                                )
+                                server.osName?.let { append(" · $it") }
+                                if (server.uptimeSeconds != null) {
+                                    append(" · ${PersianFormat.uptime(server.uptimeSeconds)} روشن")
+                                }
+                            }
+                        ),
                         color = if (server.status == ServerStatus.ONLINE) {
-                            LivingBright
-                        } else LivingMuted,
-                        fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                        maxLines = 1
+                            Accent
+                        } else Muted,
+                        fontSize = 12.sp, maxLines = 2
                     )
-                    server.osName?.let { os ->
-                        Text(
-                            PersianFormat.mixed(os),
-                            color = LivingMuted, fontSize = 11.sp,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-                // Chip score reconciles with the same shared count as
-                // the update card, never the stale stored report alone.
-                val healthScore = latestHealth?.let { report ->
-                    sharedUpdates?.count?.let { count ->
-                        HealthDiagnosis.withUpdateCount(
-                            report, count,
-                            HealthSettingsCodec.decode(vault.get(HealthKeys.SETTINGS))
-                        ).score
-                    } ?: report.score
                 }
                 Box(
-                    Modifier.clip(RoundedCornerShape(999.dp))
-                        .background(Color(0xFF123324))
-                        .border(1.dp, Color(0xFF2B6B4B), RoundedCornerShape(999.dp))
-                        .clickable { onHealth() }
+                    Modifier.widthIn(max = 128.dp).clip(RoundedCornerShape(999.dp))
+                        .background(Color(0xFF17251C))
                         .padding(horizontal = 12.dp, vertical = 8.dp)
                 ) {
                     Text(
-                        when {
-                            healthScore == null -> "● سلامت بررسی نشده"
-                            healthScore >= 85 -> "● سالم ${PersianFormat.digits(healthScore)}"
-                            healthScore >= 60 -> "● نیاز به توجه ${PersianFormat.digits(healthScore)}"
-                            else -> "● بحرانی ${PersianFormat.digits(healthScore)}"
-                        },
-                        color = when {
-                            healthScore == null -> LivingMuted
-                            healthScore >= 85 -> LivingBright
-                            healthScore >= 60 -> Warn
-                            else -> Danger
-                        },
-                        fontSize = 12.sp, fontWeight = FontWeight.Bold
+                        PersianFormat.mixed(
+                            when {
+                                server.panel != null -> "${server.panel} نصب است"
+                                server.panelChecked -> "پنلی پیدا نشد"
+                                else -> "پنل بررسی نشده"
+                            }
+                        ),
+                        color = if (server.panel != null) Accent else Muted,
+                        fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
                     )
                 }
-                Spacer(Modifier.width(6.dp))
                 IconButton(
                     onClick = { refresh() },
                     enabled = !refreshing,
                     modifier = Modifier.size(48.dp).clip(RoundedCornerShape(16.dp))
-                        .background(LivingRaised)
-                        .border(1.dp, LivingLine, RoundedCornerShape(16.dp))
+                        .background(Color(0xFF151B22))
+                        .border(1.dp, Line, RoundedCornerShape(16.dp))
                 ) {
                     if (refreshing) {
                         CircularProgressIndicator(
-                            Modifier.size(20.dp), color = LivingBright, strokeWidth = 2.dp
+                            Modifier.size(20.dp), color = Accent, strokeWidth = 2.dp
                         )
                     } else {
                         Icon(Icons.Default.Refresh, "تازه‌سازی آمار", tint = TextPrimary)
@@ -1618,8 +1629,8 @@ private fun ServerDetailScreen(
                     IconButton(
                         onClick = { showServerMenu = true },
                         modifier = Modifier.size(48.dp).clip(RoundedCornerShape(16.dp))
-                            .background(LivingRaised)
-                            .border(1.dp, LivingLine, RoundedCornerShape(16.dp))
+                            .background(Color(0xFF151B22))
+                            .border(1.dp, Line, RoundedCornerShape(16.dp))
                     ) {
                         Icon(Icons.Default.MoreVert, "گزینه‌های سرور", tint = TextPrimary)
                     }
@@ -1669,98 +1680,118 @@ private fun ServerDetailScreen(
                 }
             }
 
-            LivingCore(
-                server = server,
-                onFiles = onFiles,
-                onPanels = onPanels,
-                onTunnels = onTunnels,
-                onBackup = onBackup,
-                onServices = onServices,
-                onHealth = onHealth
-            )
-
-            ServerPulse(server)
-
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                LivingStat(
-                    "پردازنده", server.cpuPercent,
-                    PersianFormat.cores(server.cpuCores), Modifier.weight(1f)
-                )
-                LivingStat(
-                    "رم", server.ramPercent,
-                    PersianFormat.usedOfTotal(server.ramUsedKb, server.ramTotalKb),
-                    Modifier.weight(1f)
-                )
-                LivingStat(
-                    "دیسک", server.diskPercent,
-                    PersianFormat.usedOfTotal(server.diskUsedKb, server.diskTotalKb),
-                    Modifier.weight(1f)
+            if (!actionDismissed) {
+                HomeActionCard(
+                    updates = sharedUpdates?.count,
+                    maintenanceState = maintenanceState,
+                    checking = maintenanceChecking,
+                    stale = updateCountStale,
+                    staleCheckedAt = sharedUpdates?.checkedAtEpochSeconds,
+                    topIssue = healthReport?.issues?.firstOrNull {
+                        it.severity != HealthSeverity.INFO && it.id != "updates"
+                    },
+                    onOpenUpdates = onMaintenance,
+                    onOpenProblems = onHealth,
+                    onLater = { actionDismissed = true }
                 )
             }
 
-            val updates = sharedUpdates?.count
-            Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
-                    .background(
-                        Brush.linearGradient(
-                            when {
-                                updates != null && updates > 0 ->
-                                    listOf(Color(0xFFF5B544), Color(0xFFE07F2E))
-                                updates == 0 ->
-                                    listOf(Color(0xFF2B6B4B), Color(0xFF174C35))
-                                else ->
-                                    listOf(Color(0xFF243A2E), Color(0xFF15231B))
-                            }
-                        )
-                    )
-                    .padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        when {
-                            maintenanceChecking && updates == null ->
-                                "در حال بررسی آپدیت‌ها…"
-                            updates == null -> "آپدیت سرور بررسی نشده"
-                            updates == 0 -> "سرور به‌روز است"
-                            else -> "${PersianFormat.digits(updates)} آپدیت آماده است"
-                        },
-                        color = if (updates != null && updates > 0) {
-                            Color(0xFF2B1802)
-                        } else TextPrimary, fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        when {
-                            maintenanceState?.rebootRequired == true ->
-                                "ری‌استارت لازم است؛ آپدیت یا آپگرید با یک دکمه"
-                            updateCountStale && updates != null ->
-                                "آخرین شمار ثبت‌شده" +
-                                    (sharedUpdates?.let {
-                                        " ساعت " + epochTimeLabel(it.checkedAtEpochSeconds)
-                                    } ?: "") + "؛ برای جزئیات بزن"
-                            else -> "آپدیت یا آپگرید، با یک دکمه"
-                        },
-                        color = if (updates != null && updates > 0) {
-                            Color(0xFF5A3A12)
-                        } else LivingMuted, fontSize = 12.sp
-                    )
+            val maintenance = maintenanceState
+            val backupStatus = when {
+                maintenance == null -> "بررسی نشده" to Muted
+                maintenance.newestBackupEpochSeconds != null &&
+                    maintenance.newestBackupEpochSeconds >
+                    System.currentTimeMillis() / 1000 + 86_400 ->
+                    "تاریخ بکاپ جلوتر از ساعت گوشی است" to Warn
+                maintenance.newestBackupEpochSeconds != null -> {
+                    val ageDays = ((System.currentTimeMillis() / 1000 -
+                        maintenance.newestBackupEpochSeconds) / 86_400)
+                        .coerceAtLeast(0)
+                    val label = when (ageDays) {
+                        0L -> "آخرین بکاپ امروز"
+                        1L -> "آخرین بکاپ دیروز"
+                        else -> "آخرین بکاپ ${PersianFormat.digits(ageDays)} روز پیش"
+                    }
+                    label to if (ageDays >= 7 || !maintenance.backupChecked) {
+                        Warn
+                    } else Accent
                 }
-                Button(
-                    onClick = onMaintenance,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF201304),
-                        contentColor = Color(0xFFFFD88A)
-                    )
-                ) {
-                    Text(
-                        if (updates != null && updates > 0) "آپگرید" else "بررسی",
-                        color = Color(0xFFFFD88A), fontWeight = FontWeight.Bold
-                    )
-                }
+                !maintenance.backupChecked -> "بررسی کامل نشد" to Warn
+                else -> "بکاپی پیدا نشد" to Warn
             }
+            val tunnelStatus = when {
+                maintenance?.tunnelUnitCount == null -> "بررسی نشده" to Muted
+                maintenance.tunnelUnitCount == 0 -> "تانل systemd پیدا نشد" to Muted
+                (maintenance.activeTunnelUnitCount ?: 0) ==
+                    maintenance.tunnelUnitCount ->
+                    "${PersianFormat.digits(maintenance.tunnelUnitCount)} تانل فعال" to Accent
+                else ->
+                    "${PersianFormat.digits(maintenance.activeTunnelUnitCount ?: 0)} از " +
+                        "${PersianFormat.digits(maintenance.tunnelUnitCount)} تانل فعال" to Warn
+            }
+            val serviceStatus = when (val failed = maintenance?.failedServiceCount) {
+                null -> "بررسی نشده" to Muted
+                0 -> "واحد خرابی نیست" to Accent
+                else -> "${PersianFormat.digits(failed)} واحد خراب" to Danger
+            }
+            val problemStatus = when (problemCount) {
+                null -> "بررسی نشده" to Muted
+                0 -> "مشکلی پیدا نشد" to Accent
+                else -> "${PersianFormat.digits(problemCount)} مورد در بررسی قبلی" to Warn
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                HomeTile(
+                    Icons.Default.Dashboard, "پنل‌ها",
+                    when {
+                        server.panel != null -> "${server.panel} نصب است"
+                        server.panelChecked -> "پنلی پیدا نشد"
+                        else -> "بررسی نشده"
+                    },
+                    if (server.panel != null) Accent else Muted,
+                    onPanels, Modifier.weight(1f)
+                )
+                HomeTile(
+                    Icons.Default.Hub, "تانل‌ها", tunnelStatus.first,
+                    tunnelStatus.second, onTunnels, Modifier.weight(1f)
+                )
+                HomeTile(
+                    Icons.Default.Folder, "فایل‌ها",
+                    if (server.diskUsedKb != null &&
+                        (server.diskTotalKb ?: 0) > 0
+                    ) {
+                        val freePercent = (((server.diskTotalKb ?: 1) -
+                            server.diskUsedKb).coerceAtLeast(0) * 100 /
+                            (server.diskTotalKb ?: 1)).toInt()
+                        "${PersianFormat.percent(freePercent)} دیسک آزاد"
+                    } else if (server.diskPercent != null) {
+                        "${PersianFormat.percent(100 - server.diskPercent.coerceIn(0, 100))} دیسک آزاد"
+                    } else "بررسی نشده",
+                    when {
+                        server.diskPercent == null -> Muted
+                        server.diskPercent >= 85 -> Danger
+                        server.diskPercent >= 70 -> Warn
+                        else -> Accent
+                    },
+                    onFiles, Modifier.weight(1f)
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                HomeTile(
+                    Icons.Default.Backup, "بکاپ", backupStatus.first,
+                    backupStatus.second, onBackup, Modifier.weight(1f)
+                )
+                HomeTile(
+                    Icons.Default.Apps, "سرویس‌ها", serviceStatus.first,
+                    serviceStatus.second, onServices, Modifier.weight(1f)
+                )
+                HomeTile(
+                    Icons.Default.Favorite, "مشکل‌ها", problemStatus.first,
+                    problemStatus.second, onHealth, Modifier.weight(1f)
+                )
+            }
+
+            ResourcesSummary(server)
 
             if (confirmDelete) {
                 AlertDialog(
@@ -1781,258 +1812,288 @@ private fun ServerDetailScreen(
                     }
                 )
             }
-
         }
     }
 }
 
+/**
+ * Approved action-first home (2026-12-24): the first card says what to
+ * do now and why, with the real pending-package evidence. Unknown
+ * security/size values are said to be unknown, never estimated.
+ */
 @Composable
-private fun LivingCore(
-    server: ServerProfile,
-    onFiles: () -> Unit,
-    onPanels: () -> Unit,
-    onTunnels: () -> Unit,
-    onBackup: () -> Unit,
-    onServices: () -> Unit,
-    onHealth: () -> Unit
+private fun HomeActionCard(
+    updates: Int?,
+    maintenanceState: MaintenanceState?,
+    checking: Boolean,
+    stale: Boolean,
+    staleCheckedAt: Long?,
+    topIssue: HealthIssue?,
+    onOpenUpdates: () -> Unit,
+    onOpenProblems: () -> Unit,
+    onLater: () -> Unit
 ) {
-    val transition = rememberInfiniteTransition(label = "living-core")
-    val orbit by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(36_000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "orbit"
-    )
-    val pulse by transition.animateFloat(
-        initialValue = 0.96f,
-        targetValue = 1.04f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1_800, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "core-pulse"
-    )
-    val (primary, secondary) = PersianFormat.uptimeParts(server.uptimeSeconds)
-
-    BoxWithConstraints(Modifier.fillMaxWidth().height(330.dp)) {
-        val orbOuter = minOf(196.dp, (maxWidth - 132.dp).coerceAtLeast(150.dp))
-        val orbInner = orbOuter - 24.dp
-        Canvas(
-            Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 8.dp)
-                .graphicsLayer { rotationZ = orbit }
-        ) {
-            drawCircle(
-                color = Accent.copy(alpha = 0.28f),
-                radius = size.minDimension / 2f,
-                style = Stroke(
-                    width = 1.5.dp.toPx(),
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 10f))
-                )
-            )
-        }
-        Canvas(
-            Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 38.dp)
-                .graphicsLayer { rotationZ = -orbit * 0.7f }
-        ) {
-            drawCircle(
-                color = Color.White.copy(alpha = 0.10f),
-                radius = size.minDimension / 2f,
-                style = Stroke(
-                    width = 1.5.dp.toPx(),
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 12f))
-                )
-            )
-        }
-
-        Box(
-            Modifier.align(Alignment.Center).size(orbOuter)
-                .graphicsLayer { scaleX = pulse; scaleY = pulse }
-                .clip(CircleShape)
-                .background(Accent.copy(alpha = 0.16f)),
-            contentAlignment = Alignment.Center
-        ) {
-            Column(
-                Modifier.size(orbInner).clip(CircleShape)
-                    .background(
-                        Brush.radialGradient(
-                            colors = listOf(
-                                Color(0xFF9FF5C7), Accent, Color(0xFF147A4E)
-                            ),
-                            center = Offset(150f, 130f),
-                            radius = 360f
-                        )
-                    )
-                    .padding(18.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                Text(
-                    primary, color = AccentInk, fontSize = 31.sp, lineHeight = 38.sp,
-                    fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
-                    maxLines = 2
-                )
-                Text(
-                    secondary, color = AccentInk, fontSize = 12.sp, lineHeight = 18.sp,
-                    fontWeight = FontWeight.Bold, textAlign = TextAlign.Center
+    val rebootRequired = maintenanceState?.rebootRequired == true
+    val hasUpdates = updates != null && updates > 0
+    val urgent = hasUpdates || rebootRequired ||
+        topIssue?.severity == HealthSeverity.CRITICAL
+    val title = when {
+        checking && updates == null -> "در حال بررسی آپدیت‌ها…"
+        hasUpdates -> "${PersianFormat.digits(updates ?: 0)} آپدیت آماده است"
+        rebootRequired -> "ری‌استارت سرور لازم است"
+        topIssue != null -> topIssue.title
+        updates == 0 -> "سرور به‌روز است"
+        else -> "آپدیت سرور بررسی نشده"
+    }
+    val detailsMatchCount = maintenanceState?.updatesAvailable == updates
+    val details = buildList {
+        if (hasUpdates && !detailsMatchCount) {
+            add("جزئیات این شمار از بررسی تازه گرفته نشده؛ برای فهرست دقیق بازش کن")
+            if (stale) {
+                add(
+                    "این آخرین شمار ثبت‌شده است" +
+                        (staleCheckedAt?.let { " ساعت " + epochTimeLabel(it) } ?: "")
                 )
             }
+        } else if (hasUpdates) {
+            when (val security = maintenanceState?.securityUpdates) {
+                null -> add("امنیتی بودن آپدیت‌ها از سرور مشخص نشد")
+                0 -> add("آپدیت امنیتی ندارد")
+                else -> add(
+                    "${PersianFormat.digits(security)} تاش از مخزن امنیتیه" +
+                        maintenanceState?.let {
+                            val regular = (updates ?: 0) - security
+                            if (regular > 0) {
+                                " · ${PersianFormat.digits(regular)} معمولی"
+                            } else ""
+                        }.orEmpty()
+                )
+            }
+            maintenanceState?.updateDownloadBytes?.let { bytes ->
+                add("حجم خود بسته‌ها ${PersianFormat.bytes(bytes)}")
+            } ?: add("حجم بسته‌ها از سرور مشخص نشد")
+            val packages = maintenanceState?.updatePackages.orEmpty()
+            if (packages.isEmpty()) {
+                add("نام بسته‌ها از سرور گرفته نشد")
+            } else {
+                val top = packages.sortedByDescending { it.security == true }
+                    .take(3).joinToString("، ") { it.name }
+                val rest = (updates ?: packages.size) - minOf(3, packages.size)
+                add(
+                    top + if (rest > 0) {
+                        " و ${PersianFormat.digits(rest)} تای دیگر"
+                    } else ""
+                )
+            }
+            add("بعضی بسته‌ها ممکن است مرحله‌ای یا نگه‌داشته باشند و آپگرید فعلاً نصبشان نکند")
+            maintenanceState?.updateCacheEpochSeconds?.let { cacheEpoch ->
+                val ageDays = ((System.currentTimeMillis() / 1000 - cacheEpoch) / 86_400)
+                    .coerceAtLeast(0)
+                add(
+                    if (ageDays == 0L) {
+                        "فهرست بسته‌ها امروز تازه شده"
+                    } else {
+                        "فهرست بسته‌ها ${PersianFormat.digits(ageDays)} روز پیش تازه شده"
+                    }
+                )
+            }
+            if (rebootRequired) {
+                add("ری‌استارت سرور هم لازم است تا آپدیت‌های قبلی کامل فعال شوند")
+            }
+            if (topIssue?.severity == HealthSeverity.CRITICAL) {
+                add("مشکل جدی دیگر: ${topIssue.title}")
+            }
+            if (stale) {
+                add(
+                    "این آخرین شمار ثبت‌شده است" +
+                        (staleCheckedAt?.let {
+                            " ساعت " + epochTimeLabel(it)
+                        } ?: "")
+                )
+            }
+        } else if (rebootRequired) {
+            add("سرور ری‌استارت را لازم اعلام کرده؛ در ساعت خلوت ری‌استارت کن")
+        } else if (topIssue != null) {
+            add(topIssue.detail)
+            add(topIssue.recommendation)
+        } else if (updates == 0) {
+            add(
+                if (stale) {
+                    "در آخرین شمار ثبت‌شده بستهٔ عقب‌مانده‌ای نبود" +
+                        (staleCheckedAt?.let { " ساعت " + epochTimeLabel(it) } ?: "")
+                } else {
+                    "در فهرست فعلی بسته‌ها، بستهٔ عقب‌مانده‌ای پیدا نشد"
+                }
+            )
+            maintenanceState?.updateCacheEpochSeconds?.let { cacheEpoch ->
+                val ageDays = ((System.currentTimeMillis() / 1000 - cacheEpoch) / 86_400)
+                    .coerceAtLeast(0)
+                if (ageDays > 0) {
+                    add("فهرست بسته‌ها ${PersianFormat.digits(ageDays)} روز پیش تازه شده")
+                }
+            }
+        } else {
+            add("برای دیدن وضعیت واقعی، بررسی آپدیت را باز کن")
         }
+    }
 
-        CoreNode(
-            Icons.Default.Folder, "فایل‌ها", onFiles,
-            Modifier.align(Alignment.TopStart).padding(start = 28.dp, top = 4.dp)
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+            .background(if (urgent) Color(0xFF1D1710) else Color(0xFF122019))
+            .border(
+                1.dp,
+                if (urgent) Color(0xFF6B4A16) else Color(0xFF2B6B4B),
+                RoundedCornerShape(20.dp)
+            )
+            .padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            if (urgent) "الان این کار رو بکن" else "وضعیت سرور",
+            color = if (urgent) Warn else Accent,
+            fontSize = 13.sp, fontWeight = FontWeight.Bold
         )
-        CoreNode(
-            Icons.Default.Dashboard, "پنل‌ها", onPanels,
-            Modifier.align(Alignment.CenterStart)
+        Text(
+            PersianFormat.mixed(title), color = TextPrimary,
+            fontSize = 22.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold
         )
-        CoreNode(
-            Icons.Default.Hub, "تانل‌ها", onTunnels,
-            Modifier.align(Alignment.BottomStart).padding(start = 42.dp, bottom = 2.dp)
-        )
-        CoreNode(
-            Icons.Default.Backup, "بکاپ", onBackup,
-            Modifier.align(Alignment.BottomEnd).padding(end = 42.dp, bottom = 2.dp)
-        )
-        CoreNode(
-            Icons.Default.Apps, "سرویس‌ها", onServices,
-            Modifier.align(Alignment.CenterEnd)
-        )
-        CoreNode(
-            Icons.Default.Favorite, "سلامت", onHealth,
-            Modifier.align(Alignment.TopEnd).padding(end = 28.dp, top = 4.dp)
-        )
+        details.forEach { line ->
+            Text(
+                PersianFormat.mixed(line),
+                color = if (urgent) Color(0xFFD8C7A8) else Muted,
+                fontSize = 13.sp, lineHeight = 21.sp
+            )
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(top = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Button(
+                onClick = when {
+                    hasUpdates || rebootRequired || updates == null -> onOpenUpdates
+                    topIssue != null -> onOpenProblems
+                    else -> onOpenUpdates
+                },
+                enabled = !checking,
+                modifier = Modifier.weight(1f).height(48.dp),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (urgent) Warn else Accent,
+                    contentColor = if (urgent) Color(0xFF241600) else AccentInk
+                )
+            ) {
+                Text(
+                    when {
+                        checking && updates == null -> "در حال بررسی…"
+                        hasUpdates -> "دیدن فهرست آپدیت‌ها"
+                        rebootRequired -> "رفتن به ری‌استارت"
+                        updates == null -> "بررسی آپدیت‌ها"
+                        topIssue != null -> "دیدن مشکل‌ها"
+                        else -> "بررسی دوباره"
+                    },
+                    color = if (urgent) Color(0xFF241600) else AccentInk,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            if (urgent) {
+                OutlinedButton(
+                    onClick = onLater,
+                    modifier = Modifier.height(48.dp),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("بعداً", color = Warn, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
     }
 }
 
 @Composable
-private fun CoreNode(
+private fun HomeTile(
     icon: ImageVector,
     label: String,
+    status: String,
+    statusColor: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val nodeScale by animateFloatAsState(
-        targetValue = if (pressed) 0.92f else 1f,
+    val tileScale by animateFloatAsState(
+        targetValue = if (pressed) 0.96f else 1f,
         animationSpec = spring(dampingRatio = 0.55f, stiffness = 420f),
-        label = "core-node-press"
+        label = "home-tile-press"
     )
     Column(
-        modifier.width(64.dp)
-            .graphicsLayer { scaleX = nodeScale; scaleY = nodeScale }
+        modifier.heightIn(min = 104.dp)
+            .graphicsLayer { scaleX = tileScale; scaleY = tileScale }
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color(0xFF151B22))
+            .border(1.dp, LineSoft, RoundedCornerShape(16.dp))
             .clickable(
                 interactionSource = interaction,
                 indication = null,
                 onClickLabel = label,
                 role = Role.Button
-            ) { onClick() },
+            ) { onClick() }
+            .padding(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        Box(
-            Modifier.size(58.dp).clip(RoundedCornerShape(19.dp))
-                .background(Color(0xE8122019))
-                .border(1.dp, Color(0xFF315543), RoundedCornerShape(19.dp)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(icon, label, tint = LivingBright, modifier = Modifier.size(27.dp))
-        }
-        Text(
-            label, color = Color(0xFFC8DCD0), fontSize = 11.sp, lineHeight = 15.sp,
-            fontWeight = FontWeight.SemiBold, maxLines = 1
-        )
-    }
-}
-
-@Composable
-private fun ServerPulse(server: ServerProfile) {
-    val transition = rememberInfiniteTransition(label = "server-pulse")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(2_400, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "pulse-phase"
-    )
-    Row(
-        Modifier.fillMaxWidth().height(58.dp).clip(RoundedCornerShape(20.dp))
-            .background(Color(0xCC0D1812))
-            .border(1.dp, Color(0xFF243A2E), RoundedCornerShape(20.dp))
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Text("نبض سرور", color = LivingBright, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-        Canvas(Modifier.weight(1f).height(36.dp)) {
-            val load = server.loadAverage?.toFloat()
-            val amplitude = if (load == null) 0f else
-                (8f + load.coerceIn(0f, 4f) * 5f).dp.toPx()
-                .coerceAtMost(size.height / 2f - 2.dp.toPx())
-            val mid = size.height / 2f
-            val points = listOf(
-                0f to 0f, 0.16f to 0f, 0.22f to -1f, 0.28f to 1f,
-                0.35f to 0f, 0.52f to 0f, 0.58f to -1.15f,
-                0.65f to 1.1f, 0.72f to 0f, 1f to 0f
-            )
-            val shifted = points.map { (x, y) ->
-                val wrapped = (x + phase) % 1f
-                Offset(wrapped * size.width, mid + y * amplitude)
-            }
-            for (index in 0 until shifted.lastIndex) {
-                // Skip the wrap segment instead of drawing a spurious
-                // line back across the card.
-                if (shifted[index + 1].x < shifted[index].x) continue
-                drawLine(
-                    color = Accent,
-                    start = shifted[index],
-                    end = shifted[index + 1],
-                    strokeWidth = 3.dp.toPx(),
-                    cap = StrokeCap.Round
-                )
-            }
-        }
-        Text(
-            server.loadAverage?.let {
-                PersianFormat.isolate(
-                    PersianFormat.digits(String.format(java.util.Locale.US, "%.2f", it))
-                )
-            } ?: "بررسی نشده",
-            color = LivingMuted, fontSize = 12.sp, fontFamily = Mono
-        )
-    }
-}
-
-@Composable
-private fun LivingStat(
-    label: String,
-    percent: Int?,
-    detail: String?,
-    modifier: Modifier = Modifier
-) {
-    Column(
-        modifier.clip(RoundedCornerShape(20.dp)).background(Color(0xD90E1A13))
-            .border(1.dp, LivingLine, RoundedCornerShape(20.dp))
-            .padding(13.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        Text(label, color = LivingMuted, fontSize = 12.sp, maxLines = 1)
+        Icon(icon, label, tint = Accent, modifier = Modifier.size(27.dp))
         Text(
-            PersianFormat.percent(percent), color = TextPrimary,
-            fontSize = 23.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold,
-            fontFamily = Mono, maxLines = 1
+            label, color = TextPrimary, fontSize = 14.sp,
+            fontWeight = FontWeight.Bold, maxLines = 1
         )
-        if (percent != null) ResourceBar("", percent)
         Text(
-            detail ?: "بررسی نشده", color = Faint, fontSize = 10.sp,
-            lineHeight = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
-            style = TextStyle(textDirection = TextDirection.Rtl)
+            PersianFormat.mixed(status), color = statusColor,
+            fontSize = 11.sp, lineHeight = 16.sp,
+            textAlign = TextAlign.Center, maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun ResourcesSummary(server: ServerProfile) {
+    val percents = listOfNotNull(
+        server.cpuPercent, server.ramPercent, server.diskPercent
+    )
+    val verdict = when {
+        percents.size < 3 -> "آمار کامل منابع گرفته نشده" to Muted
+        (percents.maxOrNull() ?: 0) >= 85 -> "فشار منابع بالاست" to Danger
+        (percents.maxOrNull() ?: 0) >= 70 -> "مصرف منابع قابل قبول است" to Warn
+        else -> "همه‌چیز سبک و عادیه" to Accent
+    }
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+            .background(Color(0xFF151B22))
+            .border(1.dp, LineSoft, RoundedCornerShape(18.dp))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp)
+    ) {
+        Text(
+            "منابع سرور", color = TextPrimary, fontSize = 15.sp,
+            fontWeight = FontWeight.Bold
+        )
+        Text(
+            PersianFormat.mixed(
+                "پردازنده ${PersianFormat.percent(server.cpuPercent)} · " +
+                    "رم ${PersianFormat.percent(server.ramPercent)} · " +
+                    "دیسک ${PersianFormat.percent(server.diskPercent)}"
+            ),
+            color = Color(0xFFC8CED8), fontSize = 13.sp, lineHeight = 21.sp
+        )
+        Text(
+            PersianFormat.mixed(
+                "رم ${PersianFormat.usedOfTotal(server.ramUsedKb, server.ramTotalKb)} · " +
+                    "دیسک ${PersianFormat.usedOfTotal(server.diskUsedKb, server.diskTotalKb)}"
+            ),
+            color = Muted, fontSize = 12.sp, lineHeight = 19.sp
+        )
+        Text(
+            verdict.first, color = verdict.second, fontSize = 13.sp,
+            fontWeight = FontWeight.Bold
         )
     }
 }
@@ -2194,6 +2255,96 @@ private fun MaintenanceSection(
                         PersianFormat.mixed("⚠ این سرور به ری‌استارت نیاز دارد تا آپدیت‌ها کامل فعال شوند."),
                         color = Warn, fontSize = 12.sp
                     )
+                }
+                if ((current.updatesAvailable ?: 0) > 0) {
+                    Column(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                            .background(Color(0xFF1D1710))
+                            .border(1.dp, Color(0xFF6B4A16), RoundedCornerShape(14.dp))
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        Text(
+                            "فهرست آپدیت‌ها", color = TextPrimary,
+                            fontSize = 15.sp, fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            PersianFormat.mixed(
+                                buildString {
+                                    append(
+                                        "${PersianFormat.digits(current.updatesAvailable ?: 0)} بسته آماده است"
+                                    )
+                                    when (val security = current.securityUpdates) {
+                                        null -> append(" · امنیتی بودنشان مشخص نشد")
+                                        0 -> append(" · آپدیت امنیتی ندارد")
+                                        else -> append(
+                                            " · ${PersianFormat.digits(security)} از مخزن امنیتی"
+                                        )
+                                    }
+                                    current.updateDownloadBytes?.let {
+                                        append(
+                                            " · حجم بسته‌ها ${PersianFormat.bytes(it)}"
+                                        )
+                                    } ?: append(" · حجم بسته‌ها مشخص نشد")
+                                }
+                            ),
+                            color = Color(0xFFD8C7A8), fontSize = 12.sp,
+                            lineHeight = 20.sp
+                        )
+                        if (current.updatePackages.isNotEmpty() &&
+                            current.updatePackages.size <
+                            (current.updatesAvailable ?: 0)
+                        ) {
+                            Text(
+                                PersianFormat.mixed(
+                                    "فهرست کامل نیست؛ ${PersianFormat.digits(current.updatePackages.size)} از ${PersianFormat.digits(current.updatesAvailable ?: 0)} بسته نشان داده شده."
+                                ),
+                                color = Warn, fontSize = 12.sp
+                            )
+                        }
+                        if (current.updatePackages.isEmpty()) {
+                            Text(
+                                "نام بسته‌ها از سرور گرفته نشد؛ فقط تعدادشان معلوم است.",
+                                color = Warn, fontSize = 12.sp
+                            )
+                        } else {
+                            current.updatePackages
+                                .sortedByDescending { it.security == true }
+                                .forEach { update ->
+                                    Row(
+                                        Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text(
+                                                PersianFormat.isolate(update.name),
+                                                color = TextPrimary, fontSize = 13.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                PersianFormat.mixed(
+                                                    listOfNotNull(
+                                                        update.suite,
+                                                        update.candidateVersion,
+                                                        update.architecture
+                                                    ).joinToString(" · ")
+                                                        .ifBlank { "نسخه مشخص نشد" }
+                                                ),
+                                                color = Muted, fontSize = 11.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        if (update.security == true) {
+                                            PanelBadge("امنیتی", Warn)
+                                        }
+                                    }
+                                }
+                        }
+                    }
                 }
                 MaintenanceTask.entries.chunked(2).forEach { rowTasks ->
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

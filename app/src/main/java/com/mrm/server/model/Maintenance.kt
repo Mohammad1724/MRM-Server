@@ -199,6 +199,15 @@ enum class MaintenanceTask(
     }
 }
 
+/** One pending package exactly as the package manager reported it. */
+data class PendingUpdate(
+    val name: String,
+    val suite: String? = null,
+    val candidateVersion: String? = null,
+    val security: Boolean? = null,
+    val architecture: String? = null
+)
+
 /** Read-only maintenance snapshot; null = the server did not report it. */
 data class MaintenanceState(
     val osName: String? = null,
@@ -206,6 +215,15 @@ data class MaintenanceState(
     val isRoot: Boolean? = null,
     val passwordlessSudo: Boolean? = null,
     val updatesAvailable: Int? = null,
+    val updatePackages: List<PendingUpdate> = emptyList(),
+    val securityUpdates: Int? = null,
+    val updateDownloadBytes: Long? = null,
+    val updateCacheEpochSeconds: Long? = null,
+    val failedServiceCount: Int? = null,
+    val tunnelUnitCount: Int? = null,
+    val activeTunnelUnitCount: Int? = null,
+    val newestBackupEpochSeconds: Long? = null,
+    val backupChecked: Boolean = false,
     val rebootRequired: Boolean? = null,
     val congestionControl: String? = null,
     val mrmBbrApplied: Boolean? = null,
@@ -244,15 +262,137 @@ object MaintenanceProbe {
         printf 'uid=%s\n' "${'$'}(id -u 2>/dev/null)"
         if sudo -n true 2>/dev/null; then echo 'sudo=1'; else echo 'sudo=0'; fi
         updates=""
-        if [ -x /usr/lib/update-notifier/apt-check ]; then
+        update_security=""
+        update_download_bytes=""
+        if command -v apt >/dev/null 2>&1; then
+          # apt list reads the existing cache only. The suite in each
+          # line (for example noble-security) is the evidence for the
+          # security count; apt-cache show gives the candidate .deb
+          # size. If any size is missing, the total stays unknown.
+          update_raw=${'$'}(apt list --upgradable 2>/dev/null)
+          update_code=${'$'}?
+          update_lines=${'$'}(printf '%s\n' "${'$'}update_raw" | tail -n +2 | grep -E '^[A-Za-z0-9][A-Za-z0-9+._:-]*/[^ ]+ [^ ]+ [^ ]+')
+          if [ "${'$'}update_code" -ne 0 ]; then
+            updates=""
+            update_lines=""
+          elif [ -n "${'$'}update_lines" ]; then
+            updates=${'$'}(printf '%s\n' "${'$'}update_lines" | grep -c .)
+          else
+            updates=0
+          fi
+          update_security=0
+          update_download_bytes=0
+          update_size_unknown=0
+          printf '%s\n' "${'$'}update_lines" | while IFS= read -r update_line; do
+            [ -n "${'$'}update_line" ] || continue
+            update_first=${'$'}(printf '%s\n' "${'$'}update_line" | awk '{print ${'$'}1}')
+            update_version=${'$'}(printf '%s\n' "${'$'}update_line" | awk '{print ${'$'}2}')
+            update_name=${'$'}{update_first%%/*}
+            update_suite=${'$'}{update_first#*/}
+            if [ "${'$'}update_suite" = "${'$'}update_first" ]; then update_suite=""; fi
+            case "${'$'}update_suite" in *security*) update_is_security=1;; *) update_is_security=0;; esac
+            update_arch=${'$'}(printf '%s\n' "${'$'}update_line" | awk '{print ${'$'}3}')
+            printf 'update_package=%s|%s|%s|%s|%s\n' "${'$'}update_name" "${'$'}update_suite" "${'$'}update_version" "${'$'}update_is_security" "${'$'}update_arch"
+          done
+          # A pipeline subshell cannot update the counters above, so
+          # derive them in this shell from the same captured lines.
+          update_security=${'$'}(printf '%s\n' "${'$'}update_lines" | awk '{split(${'$'}1,a,"/"); if (a[2] ~ /security/) c++} END {print c+0}')
+          update_download_bytes=${'$'}(printf '%s\n' "${'$'}update_lines" | while IFS= read -r update_line; do
+            [ -n "${'$'}update_line" ] || continue
+            update_first=${'$'}(printf '%s\n' "${'$'}update_line" | awk '{print ${'$'}1}')
+            update_version=${'$'}(printf '%s\n' "${'$'}update_line" | awk '{print ${'$'}2}')
+            update_arch=${'$'}(printf '%s\n' "${'$'}update_line" | awk '{print ${'$'}3}')
+            update_name=${'$'}{update_first%%/*}
+            apt-cache show "${'$'}update_name:${'$'}update_arch=${'$'}update_version" 2>/dev/null | awk '/^Size: [0-9]+$/{print ${'$'}2; exit}'
+          done | awk -v want="${'$'}updates" '{sum += ${'$'}1; count++} END {if (want != "" && count == want) print sum+0}')
+          if [ -z "${'$'}update_download_bytes" ]; then update_size_unknown=1; fi
+          if [ "${'$'}update_size_unknown" = 1 ]; then update_download_bytes=""; fi
+          if [ -z "${'$'}updates" ]; then update_security=""; update_download_bytes=""; fi
+        elif [ -x /usr/lib/update-notifier/apt-check ]; then
           updates=${'$'}(/usr/lib/update-notifier/apt-check 2>&1 | cut -d';' -f1)
-        elif command -v apt >/dev/null 2>&1; then
-          updates=${'$'}(apt list --upgradable 2>/dev/null | tail -n +2 | wc -l)
         elif command -v dnf >/dev/null 2>&1; then
-          updates=${'$'}(dnf -q check-update 2>/dev/null | grep -cE '^[A-Za-z0-9]')
+          update_raw=${'$'}(dnf -q --cacheonly check-update 2>/dev/null)
+          update_code=${'$'}?
+          update_lines=${'$'}(printf '%s\n' "${'$'}update_raw" | awk '/^Obsoleting Packages/{exit} NF >= 3 && ${'$'}1 ~ /^[A-Za-z0-9]/ {name=${'$'}1; sub(/\.(x86_64|aarch64|noarch|i686)$/,"",name); print name "|" ${'$'}3 "|" ${'$'}2 "||"}')
+          # dnf check-update exits 100 when updates exist, 0 when
+          # none, and 1 on error; an error must stay unknown.
+          if [ "${'$'}update_code" -ne 0 ] && [ "${'$'}update_code" -ne 100 ]; then
+            updates=""
+          elif [ -n "${'$'}update_lines" ]; then
+            updates=${'$'}(printf '%s\n' "${'$'}update_lines" | grep -c .)
+            printf '%s\n' "${'$'}update_lines" | sed 's/^/update_package=/'
+          else
+            updates=0
+          fi
         fi
         printf 'updates=%s\n' "${'$'}updates"
-        if [ -f /var/run/reboot-required ]; then echo 'reboot=1'; else echo 'reboot=0'; fi
+        printf 'update_security=%s\n' "${'$'}update_security"
+        printf 'update_download_bytes=%s\n' "${'$'}update_download_bytes"
+        update_cache_epoch=""
+        for cache_file in /var/cache/apt/pkgcache.bin /var/lib/apt/lists; do
+          if [ -e "${'$'}cache_file" ]; then
+            cache_epoch=${'$'}(stat -c %Y "${'$'}cache_file" 2>/dev/null)
+            if [ -n "${'$'}cache_epoch" ] && { [ -z "${'$'}update_cache_epoch" ] || [ "${'$'}cache_epoch" -gt "${'$'}update_cache_epoch" ]; }; then update_cache_epoch=${'$'}cache_epoch; fi
+          fi
+        done
+        printf 'update_cache_epoch=%s\n' "${'$'}update_cache_epoch"
+        failed_raw=${'$'}(systemctl --failed --no-legend --plain 2>/dev/null)
+        if [ ${'$'}? -eq 0 ]; then
+          printf 'failed_services=%s\n' "${'$'}(printf '%s\n' "${'$'}failed_raw" | awk '${'$'}1 ~ /\.service$/ {c++} END {print c+0}')"
+        else
+          echo 'failed_services='
+        fi
+        tunnel_units=0
+        active_tunnel_units=0
+        tunnel_checked=0
+        if systemctl list-unit-files >/dev/null 2>&1; then tunnel_checked=1; fi
+        for unit in hysteria-server cloudflared tailscaled zerotier-one; do
+          if systemctl cat "${'$'}unit" >/dev/null 2>&1; then
+            tunnel_units=${'$'}((tunnel_units + 1))
+            if systemctl is-active --quiet "${'$'}unit" 2>/dev/null; then active_tunnel_units=${'$'}((active_tunnel_units + 1)); fi
+          fi
+        done
+        if [ -f /etc/wireguard/mrmwg0.conf ]; then
+          tunnel_units=${'$'}((tunnel_units + 1))
+          if systemctl is-active --quiet wg-quick@mrmwg0 2>/dev/null; then active_tunnel_units=${'$'}((active_tunnel_units + 1)); fi
+        fi
+        if [ -f /etc/amneziawg/mrmag0.conf ] || [ -f /etc/wireguard/mrmag0.conf ]; then
+          tunnel_units=${'$'}((tunnel_units + 1))
+          if systemctl is-active --quiet awg-quick@mrmag0 2>/dev/null; then active_tunnel_units=${'$'}((active_tunnel_units + 1)); fi
+        fi
+        for f in /etc/systemd/system/mrm-tunnel-*.service; do
+          [ -e "${'$'}f" ] || continue
+          unit=${'$'}(basename "${'$'}f" .service)
+          tunnel_units=${'$'}((tunnel_units + 1))
+          if systemctl is-active --quiet "${'$'}unit" 2>/dev/null; then active_tunnel_units=${'$'}((active_tunnel_units + 1)); fi
+        done
+        if [ "${'$'}tunnel_checked" = 1 ]; then
+          printf 'tunnel_units=%s\n' "${'$'}tunnel_units"
+          printf 'active_tunnel_units=%s\n' "${'$'}active_tunnel_units"
+        else
+          echo 'tunnel_units='
+          echo 'active_tunnel_units='
+        fi
+        backup_epoch=""
+        backup_checked=1
+        for bdir in /var/backups/mrm /var/lib/pasarguard/backups; do
+          [ -d "${'$'}bdir" ] || continue
+          found_raw=${'$'}(find "${'$'}bdir" -maxdepth 1 -type f \( -name 'mrm-backup-*.tar.gz' -o -name 'mrm-backup-*.tar.gz.enc' \) ! -name 'mrm-backup-prerestore-*' ! -name 'mrm-backup-upload-*' -printf '%T@\n' 2>/dev/null)
+          find_code=${'$'}?
+          found=${'$'}(printf '%s\n' "${'$'}found_raw" | sort -n | tail -n 1 | cut -d. -f1)
+          if [ "${'$'}find_code" -ne 0 ]; then backup_checked=0; fi
+          if [ -n "${'$'}found" ] && { [ -z "${'$'}backup_epoch" ] || [ "${'$'}found" -gt "${'$'}backup_epoch" ]; }; then backup_epoch=${'$'}found; fi
+        done
+        printf 'backup_epoch=%s\n' "${'$'}backup_epoch"
+        printf 'backup_checked=%s\n' "${'$'}backup_checked"
+        if [ -f /var/run/reboot-required ]; then echo 'reboot=1';
+        elif command -v needs-restarting >/dev/null 2>&1; then
+          needs-restarting -r >/dev/null 2>&1; reboot_code=${'$'}?
+          if [ "${'$'}reboot_code" -eq 1 ]; then echo 'reboot=1';
+          elif [ "${'$'}reboot_code" -eq 0 ]; then echo 'reboot=0';
+          else echo 'reboot='; fi
+        elif [ -d /run/systemd/system ] && command -v apt >/dev/null 2>&1; then echo 'reboot=0';
+        else echo 'reboot='; fi
         printf 'cc=%s\n' "${'$'}(sysctl -n net.ipv4.tcp_congestion_control 2>/dev/null)"
         if [ -f /etc/sysctl.d/99-mrm-bbr.conf ]; then echo 'mrm_bbr=1'; else echo 'mrm_bbr=0'; fi
         printf 'swap_kb=%s\n' "${'$'}(awk '/^SwapTotal:/{print ${'$'}2}' /proc/meminfo 2>/dev/null)"
@@ -274,17 +414,73 @@ object MaintenanceProbe {
 
     fun parse(output: String): MaintenanceState {
         val values = linkedMapOf<String, String>()
+        val packages = linkedMapOf<String, PendingUpdate>()
         output.lineSequence().forEach { line ->
             val sep = line.indexOf('=')
-            if (sep > 0) values[line.substring(0, sep).trim()] = line.substring(sep + 1).trim()
+            if (sep <= 0) return@forEach
+            val key = line.substring(0, sep).trim()
+            val value = line.substring(sep + 1).trim()
+            if (key == "update_package") {
+                val fields = value.split("|")
+                val name = fields.getOrNull(0)?.trim().orEmpty()
+                // Package names are display data from the server; keep
+                // only the package-manager charset and bound the list.
+                if (name.matches(Regex("[A-Za-z0-9][A-Za-z0-9+._:-]*")) &&
+                    packages.size < 500
+                ) {
+                    packages.putIfAbsent(
+                        name + "|" + fields.getOrNull(1).orEmpty() + "|" +
+                            fields.getOrNull(2).orEmpty() + "|" +
+                            fields.getOrNull(4).orEmpty(),
+                        PendingUpdate(
+                            name = name,
+                            suite = fields.getOrNull(1)?.trim()?.take(80)
+                                ?.takeIf { it.isNotBlank() },
+                            candidateVersion = fields.getOrNull(2)?.trim()?.take(80)
+                                ?.takeIf { it.isNotBlank() },
+                            security = when (fields.getOrNull(3)?.trim()) {
+                                "1" -> true
+                                "0" -> false
+                                else -> null
+                            },
+                            architecture = fields.getOrNull(4)?.trim()?.take(32)
+                                ?.takeIf { it.isNotBlank() }
+                        )
+                    )
+                }
+            } else {
+                values[key] = value
+            }
         }
         fun bool(key: String) = when (values[key]) { "1" -> true; "0" -> false; else -> null }
+        val updatesAvailable = values["updates"]?.trim()?.toIntOrNull()
+            ?.takeIf { it >= 0 }
+            ?: packages.size.takeIf { it in 1 until 500 }
         return MaintenanceState(
             osName = values["os"]?.takeIf { it.isNotBlank() },
             packageManager = values["pkg"]?.takeIf { it.isNotBlank() },
             isRoot = values["uid"]?.toIntOrNull()?.let { it == 0 },
             passwordlessSudo = bool("sudo"),
-            updatesAvailable = values["updates"]?.trim()?.toIntOrNull()?.takeIf { it >= 0 },
+            updatesAvailable = updatesAvailable,
+            updatePackages = packages.values.toList(),
+            securityUpdates = values["update_security"]?.trim()?.toIntOrNull()
+                ?.takeIf { it >= 0 && (updatesAvailable == null || it <= updatesAvailable) },
+            updateDownloadBytes = values["update_download_bytes"]?.trim()?.toLongOrNull()
+                ?.takeIf { it >= 0 },
+            updateCacheEpochSeconds = values["update_cache_epoch"]?.trim()?.toLongOrNull()
+                ?.takeIf { it > 0 },
+            failedServiceCount = values["failed_services"]?.trim()?.toIntOrNull()
+                ?.takeIf { it >= 0 },
+            tunnelUnitCount = values["tunnel_units"]?.trim()?.toIntOrNull()
+                ?.takeIf { it >= 0 },
+            activeTunnelUnitCount = values["active_tunnel_units"]?.trim()?.toIntOrNull()
+                ?.takeIf { active ->
+                    active >= 0 && (values["tunnel_units"]?.trim()?.toIntOrNull()
+                        ?.let { active <= it } ?: false)
+                },
+            newestBackupEpochSeconds = values["backup_epoch"]?.trim()?.toLongOrNull()
+                ?.takeIf { it > 0 },
+            backupChecked = values["backup_checked"] == "1",
             rebootRequired = bool("reboot"),
             congestionControl = values["cc"]?.takeIf { it.isNotBlank() },
             mrmBbrApplied = bool("mrm_bbr"),

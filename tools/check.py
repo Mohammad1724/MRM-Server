@@ -75,7 +75,7 @@ if "screen != Screen.ADD && screen != Screen.EDIT && !imeVisible" not in main:
 if "به‌زودی" in main:
     errors.append("coming-soon clutter must stay removed until implemented")
 detail = main.split("private fun ServerDetailScreen", 1)[1].split("private fun TerminalScreen", 1)[0]
-for required in ("fetchStats", "تازه‌سازی آمار", "LivingCore", "سیستم‌عامل", "panelLabel"):
+for required in ("fetchStats", "تازه‌سازی آمار", "HomeActionCard", "panelLabel"):
     if required not in detail and required not in main:
         errors.append(f"server detail missing real-stats element: {required}")
 for banned in ("QuickAction", "نصب پنل تازه"):
@@ -122,12 +122,12 @@ if "·" not in fmt or "٫" in fmt:
 for required in (r"\u2066", r"\u2069", r"\u200F", "fun isolate", "fun usedOfTotal"):
     if required not in fmt:
         errors.append(f"PersianFormat bidi isolate missing: {required}")
-if "PersianFormat.uptimeParts(server.uptimeSeconds)" not in main:
-    errors.append("living-core uptime must use PersianFormat.uptimeParts")
+if "PersianFormat.uptime(server.uptimeSeconds)" not in main:
+    errors.append("home uptime must stay a small PersianFormat.uptime line")
 if 'DetailRow("کرنل", snap.stats.kernel ?: "بررسی نشده", ltr = true)' not in main:
     errors.append("kernel DetailRow must force LTR")
-if "PersianFormat.cores" not in main or "تأخیر" not in main:
-    errors.append("latency / cores must go through isolated PersianFormat helpers")
+if "PersianFormat.latency" not in main or "تأخیر" not in main:
+    errors.append("latency must go through isolated PersianFormat helpers")
 # Terminal bidi (2026-12-22 screenshots): Persian intro/exit inside the
 # LTR output reversed; "df -h /" chip slash jumped left.
 for required in ("PersianFormat.exitCode", "زمان روشن بودن", "var notice"):
@@ -492,8 +492,8 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=27" not in gradle or 'versionName="1.2.2"' not in gradle:
-    errors.append("1.2.2 version (versionCode 27, versionName 1.2.2) missing")
+if "versionCode=28" not in gradle or 'versionName="1.3.0"' not in gradle:
+    errors.append("1.3.0 version (versionCode 28, versionName 1.3.0) missing")
 for required in ("isDebuggable = false", "isMinifyEnabled = false",
                  "isShrinkResources = false"):
     if required not in gradle:
@@ -563,8 +563,8 @@ for required in ("fun parseServices", "fun actionCommand", "fun logCommand",
                  "isHardBlocked", "ssh.service", "list-units", "journalctl -u"):
     if required not in graphical:
         errors.append(f"graphical actions model missing: {required}")
-for required in ("fun LivingCore", "fun ServerPulse", "fun ServicesLogsSection",
-                 "نبض سرور", "سرویس‌ها و لاگ‌ها",
+for required in ("fun HomeActionCard", "fun HomeTile", "fun ServicesLogsSection",
+                 "الان این کار رو بکن", "سرویس‌ها و لاگ‌ها",
                  "کارهای گرافیکی سرور", "ترمینال پیشرفته",
                  "زمان روشن بودن", "فضای دیسک", "وضعیت رم"):
     if required not in main:
@@ -577,12 +577,10 @@ for required in ("PACKAGE_REFRESH", "آپدیت فهرست بسته‌ها", "آ
 if 'listOf("uptime", "df -h /", "free -h"' in main:
     errors.append("terminal presets must be Persian-labelled, not raw commands")
 
-# 1.2.0 design 1 living core + graphical file manager: orbiting nodes,
-# real pulse/update count, full file operations, SFTP streaming with
-# progress/cancel and sudo chunk fallback for system files.
-for required in ("fun LivingCore", "fun CoreNode", "fun ServerPulse",
-                 "fun LivingStat", "rememberInfiniteTransition",
-                 "Brush.radialGradient", "PathEffect.dashPathEffect",
+# Graphical file manager: full file operations, SFTP streaming with
+# progress/cancel and sudo chunk fallback for system files. (The 1.2.0
+# living-core home was replaced by the action-first home in 1.3.0.)
+for required in ("fun HomeActionCard", "fun HomeTile", "fun ResourcesSummary",
                  "updatesAvailable", "آپدیت آماده است",
                  "fun FileManagerScreen", "فایل‌های سرور", "فضای ذخیره‌سازی",
                  "چسباندن", "پوشهٔ تازه", "مخفی‌ها",
@@ -591,9 +589,9 @@ for required in ("fun LivingCore", "fun CoreNode", "fun ServerPulse",
                  "downloadFile", "uploadFile", "cancelTransfer"):
     if required not in main:
         errors.append(f"living-core/file-manager UI missing: {required}")
-for label in ("فایل‌ها", "پنل‌ها", "تانل‌ها", "بکاپ", "سرویس‌ها", "سلامت"):
+for label in ("فایل‌ها", "پنل‌ها", "تانل‌ها", "بکاپ", "سرویس‌ها", "مشکل‌ها"):
     if f'"{label}"' not in main:
-        errors.append(f"living-core node missing: {label}")
+        errors.append(f"home tile missing: {label}")
 files_src = (root/"app/src/main/java/com/mrm/server/model/FileManager.kt").read_text()
 for required in ("object FileManager", "fun listCommand", "fun parseListing",
                  "fun propertiesCommand", "fun parseProperties",
@@ -609,8 +607,8 @@ for required in ("ChannelSftp", "SftpProgressMonitor", "downloadFile",
                  "uploadFile", "ChannelSftp.OVERWRITE"):
     if required not in ssh_src3:
         errors.append(f"SFTP streaming missing: {required}")
-if "fun uptimeParts" not in fmt or "fun bytes" not in fmt:
-    errors.append("PersianFormat living-core/file helpers missing")
+if "fun uptime" not in fmt or "fun bytes" not in fmt:
+    errors.append("PersianFormat home/file helpers missing")
 # latestHealth stays delegated mutable state (it was reassigned by
 # the old stacked HealthSection; a plain val broke compilation).
 if "var latestHealth by remember(server.id)" not in main:
@@ -619,19 +617,18 @@ if "val latestHealth = remember" in main:
     errors.append("latestHealth is reassigned by HealthSection; "
                   "it cannot be a val")
 
-# 1.2.1 home declutter (phone screenshot 2026-12-23): health,
-# services, maintenance and backup are separate pages opened from the
-# living-core nodes; home is only core + pulse + stats + update.
+# Home declutter (phone screenshot 2026-12-23): health, services,
+# maintenance and backup are separate pages opened from home tiles.
 # One shared pending-update count feeds home/health/maintenance/
 # worker, and delete moved into the overflow menu, muted.
 home = main.split("private fun ServerDetailScreen", 1)[1].split(
-    "private fun LivingCore", 1)[0]
+    "private fun HomeActionCard", 1)[0]
 for banned in ("HealthSection(", "ServicesLogsSection(", "MaintenanceSection(",
                "BackupSection(", "scrollToSection", "sectionOffsets",
                'DetailRow("سیستم‌عامل"', 'Text("حذف سرور", color = Danger'):
     if banned in home:
         errors.append(f"home must stay decluttered, found: {banned}")
-for required in ("LivingCore(", "ServerPulse(server)", "LivingStat(",
+for required in ("HomeActionCard(", "HomeTile(", "ResourcesSummary(server)",
                  "sharedUpdates?.count", "onMaintenance", "DropdownMenu(",
                  "Icons.Default.MoreVert", 'Text("حذف سرور", color = Muted)'):
     if required not in home:
@@ -687,6 +684,35 @@ if "مرتب‌سازی: $label" in main:
     errors.append("sort chips must use short labels so they cannot clip")
 if "entry.owner} · ${entry.modeOctal}" in main:
     errors.append("file rows must not show owner uid/mode as pseudo-size")
+
+# 1.3.0 action-first home (approved third mockup 2026-12-24): no orb,
+# no pulse, no uptime hero, no health score on home; real pending
+# package evidence (security count, download size, top names, reboot)
+# from the read-only apt probe, six status tiles, resources summary.
+for banned in ("fun LivingCore", "fun CoreNode", "fun ServerPulse",
+               "fun LivingStat", "نبض سرور", "healthScore"):
+    if banned in main:
+        errors.append(f"action-first home must not contain: {banned}")
+for required in ("الان این کار رو بکن", "دیدن فهرست آپدیت‌ها", "بعداً",
+                 "منابع سرور", "همه‌چیز سبک و عادیه", "فهرست آپدیت‌ها",
+                 "امنیتی بودن آپدیت‌ها از سرور مشخص نشد",
+                 "حجم بسته‌ها از سرور مشخص نشد",
+                 "نام بسته‌ها از سرور گرفته نشد"):
+    if required not in main:
+        errors.append(f"1.3.0 action-first home missing: {required}")
+maint13 = (root/"app/src/main/java/com/mrm/server/model/Maintenance.kt").read_text()
+for required in ("data class PendingUpdate", "updatePackages",
+                 "securityUpdates", "updateDownloadBytes",
+                 "apt list --upgradable", "apt-cache show",
+                 "update_package=", "failed_services=",
+                 "tunnel_units=", "backup_epoch="):
+    if required not in maint13:
+        errors.append(f"1.3.0 update-detail probe missing: {required}")
+for banned in ("apt-get update", "apt-get install", "apt-get upgrade"):
+    probe13 = maint13.split("object MaintenanceProbe", 1)[1].split(
+        "object MaintenanceRun", 1)[0]
+    if banned in probe13:
+        errors.append(f"maintenance probe must stay read-only: {banned}")
 
 # Warn-only: signing/keystore.enc is bot-committed on remote main and
 # may be absent in a local checkout; that must not fail local gates.

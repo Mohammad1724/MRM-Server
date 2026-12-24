@@ -55,7 +55,17 @@ class MaintenanceTest {
             pkg=apt
             uid=0
             sudo=1
-            updates=12
+            updates=3
+            update_security=1
+            update_download_bytes=123456
+            update_package=openssl|noble-security|3.0.13-0ubuntu3.5|1
+            update_package=nginx|noble-updates|1.24.0-2ubuntu7.1|0
+            update_package=linux-image-generic|noble-updates|6.8.0-51.52|0
+            failed_services=2
+            tunnel_units=3
+            active_tunnel_units=2
+            backup_epoch=1766000000
+            backup_checked=1
             reboot=1
             cc=cubic
             mrm_bbr=0
@@ -77,11 +87,43 @@ class MaintenanceTest {
         )
         assertEquals("apt", state.packageManager)
         assertTrue(state.canElevate)
-        assertEquals(12, state.updatesAvailable)
+        assertEquals(3, state.updatesAvailable)
+        assertEquals(1, state.securityUpdates)
+        assertEquals(123456L, state.updateDownloadBytes)
+        assertEquals(
+            listOf("openssl", "nginx", "linux-image-generic"),
+            state.updatePackages.map { it.name }
+        )
+        assertEquals(true, state.updatePackages.first().security)
+        assertEquals("noble-security", state.updatePackages.first().suite)
+        assertEquals(2, state.failedServiceCount)
+        assertEquals(3, state.tunnelUnitCount)
+        assertEquals(2, state.activeTunnelUnitCount)
+        assertEquals(1766000000L, state.newestBackupEpochSeconds)
+        assertTrue(state.backupChecked)
         assertEquals(true, state.rebootRequired)
         assertEquals("cubic", state.congestionControl)
         assertEquals(false, state.timeSyncActive)
         assertEquals(setOf(22, 8000, 2097), state.listeningTcpPorts)
+    }
+
+    @Test
+    fun unknownUpdateDetailsStayUnknown() {
+        val state = MaintenanceProbe.parse(
+            """
+            pkg=apt
+            updates=29
+            update_security=
+            update_download_bytes=
+            update_package=bad name|noble-security|1.0|1
+            """.trimIndent()
+        )
+        assertEquals(29, state.updatesAvailable)
+        assertNull(state.securityUpdates)
+        assertNull(state.updateDownloadBytes)
+        assertTrue(state.updatePackages.isEmpty())
+        assertTrue(MaintenanceProbe.command.contains("apt list --upgradable"))
+        assertTrue(MaintenanceProbe.command.contains("apt-cache show"))
     }
 
     @Test
