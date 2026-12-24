@@ -2122,7 +2122,22 @@ private fun MaintenanceSection(
     var status by remember(server.id) { mutableStateOf<String?>(null) }
     var log by remember(server.id) { mutableStateOf("") }
     var failed by remember(server.id) { mutableStateOf(false) }
+    var operationTask by remember(server.id) { mutableStateOf<MaintenanceTask?>(null) }
+    var operationBefore by remember(server.id) { mutableStateOf<MaintenanceState?>(null) }
+    var operationResult by remember(server.id) {
+        mutableStateOf<MaintenanceOperationResult?>(null)
+    }
+    var operationStartedAt by remember(server.id) { mutableStateOf(0L) }
+    var operationElapsed by remember(server.id) { mutableStateOf(0L) }
+    var checkingResult by remember(server.id) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    LaunchedEffect(running, checkingResult, operationStartedAt) {
+        while ((running != null || checkingResult) && operationStartedAt > 0L) {
+            operationElapsed =
+                ((System.currentTimeMillis() - operationStartedAt) / 1000).coerceAtLeast(0)
+            delay(1_000)
+        }
+    }
     BackHandler(enabled = running != null || probing) { /* consume while busy */ }
     LaunchedEffect(probing, running) { onBusyChange(probing || running != null) }
     DisposableEffect(Unit) { onDispose { onBusyChange(false) } }
@@ -2134,88 +2149,157 @@ private fun MaintenanceSection(
         }
     }
 
-    fun probe(afterTask: Boolean = false) {
-        val password = sshPassword() ?: return
+    suspend fun probeNow(
+        password: String,
+        afterTask: Boolean = false
+    ): MaintenanceState? {
         probing = true
         if (!afterTask) {
             failed = false
-            status = PersianFormat.loading("در حال بررسی وضعیت سیستم…")
+            status = PersianFormat.loading("در حال بررسی تازهٔ وضعیت سیستم…")
         }
         val probeStartedAt = System.currentTimeMillis() / 1000
-        scope.launch {
-            val result = JschSshClient().exec(server, password, MaintenanceProbe.command)
-            probing = false
-            result.fold(
-                { r ->
-                    state = MaintenanceProbe.parse(r.stdout)
-                    onStateChange(state)
-                    state?.updatesAvailable?.let { onUpdatesChange(it, probeStartedAt) }
-                    if (!afterTask) status = null
-                },
-                { e ->
-                    failed = true
-                    status = "بررسی انجام نشد: ${PersianFormat.isolate(e.message ?: e.javaClass.simpleName)}"
-                }
-            )
-        }
+        val result = JschSshClient().exec(server, password, MaintenanceProbe.command)
+        probing = false
+        return result.fold(
+            { r ->
+                val parsed = MaintenanceProbe.parse(r.stdout)
+                state = parsed
+                onStateChange(parsed)
+                parsed.updatesAvailable?.let { onUpdatesChange(it, probeStartedAt) }
+                if (!afterTask) status = null
+                parsed
+            },
+            { e ->
+                failed = true
+                // Never keep presenting a cached count as current
+                // after a failed fresh check.
+                state = null
+                onStateChange(null)
+                status = "بررسی تازه انجام نشد؛ شمار قبلی قطعی نیست: ${PersianFormat.isolate(e.message ?: e.javaClass.simpleName)}"
+                null
+            }
+        )
     }
 
-    // Opening the maintenance page is the intent: run the read-only
-    // precheck so the graphical buttons arrive ready.
+    fun probe(afterTask: Boolean = false) {
+        val password = sshPassword() ?: return
+        if (!afterTask) {
+            operationTask = null
+            operationResult = null
+            operationBefore = null
+        }
+        scope.launch { probeNow(password, afterTask) }
+    }
+
+    // Always refresh on entry, even with a cached home snapshot: a
+    // cached 29 must never sit beside a fresh home count of 23.
     LaunchedEffect(server.id) {
-        if (autoLoad && state == null) probe()
+        if (autoLoad) probe()
     }
 
     fun run(task: MaintenanceTask) {
         val current = state ?: return
         val password = sshPassword() ?: return
         running = task
+        operationTask = task
+        operationBefore = current
+        operationResult = null
+        operationStartedAt = System.currentTimeMillis()
+        operationElapsed = 0
         failed = false
         log = ""
-        status = PersianFormat.loading("${task.actionLabel(current)} در پس‌زمینهٔ سرور شروع شد…")
+        status = PersianFormat.loading("در حال گرفتن وضعیت تازهٔ قبل از شروع…")
         scope.launch {
+            val freshBefore = probeNow(password, afterTask = true)
+            if (freshBefore == null) {
+                running = null
+                failed = true
+                operationElapsed =
+                    ((System.currentTimeMillis() - operationStartedAt) / 1000).coerceAtLeast(0)
+                operationResult = MaintenanceFeedback.result(
+                    task, false, current, null, operationElapsed
+                )
+                status = "عملیات شروع نشد، چون وضعیت تازهٔ سرور گرفته نشد."
+                return@launch
+            }
+            operationBefore = freshBefore
+            status = PersianFormat.loading("${task.actionLabel(freshBefore)} شروع شد؛ روی سرور در حال انجام است…")
             val launched = launchDetached(
-                server, password, MaintenanceRun.launchSpec(task, current, server.port)
+                server, password, MaintenanceRun.launchSpec(task, freshBefore, server.port)
             )
             if (!launchConfirmed(launched)) {
                 running = null
                 failed = true
+                operationElapsed =
+                    ((System.currentTimeMillis() - operationStartedAt) / 1000).coerceAtLeast(0)
+                operationResult = MaintenanceFeedback.result(
+                    task, false, freshBefore, null, operationElapsed
+                )
                 status = "شروع نشد: ${PersianFormat.isolate(launchFailureDetail(launched))}"
                 return@launch
             }
             var polls = 0
-            while (polls < 200) {
-                delay(3_000)
+            while (polls < 300) {
+                delay(2_000)
                 polls++
                 val poll = JschSshClient().exec(server, password, MaintenanceRun.pollCommand(task))
                 val progress = poll.getOrNull()
                     ?.let { MaintenanceRun.parseProgress(it.stdout) } ?: continue
-                log = progress.logTail.takeLast(8_000)
+                log = progress.logTail.takeLast(16_000)
+                operationElapsed =
+                    ((System.currentTimeMillis() - operationStartedAt) / 1000).coerceAtLeast(0)
                 when (progress.state) {
                     PasarGuardInstall.InstallState.DONE -> {
                         running = null
+                        checkingResult = true
                         failed = false
                         status = if (task == MaintenanceTask.REBOOT) {
                             "سرور در حال ری‌استارت است؛ چند دقیقه صبر کن و بعد آمار را تازه کن."
                         } else {
-                            "${task.actionLabel(current)} انجام شد."
+                            "${task.actionLabel(current)} انجام شد؛ در حال بررسی نتیجه روی سرور…"
                         }
-                        if (task != MaintenanceTask.REBOOT) probe(afterTask = true)
+                        val after = if (task == MaintenanceTask.REBOOT) null
+                            else probeNow(password, afterTask = true)
+                        checkingResult = false
+                        operationElapsed =
+                            ((System.currentTimeMillis() - operationStartedAt) / 1000).coerceAtLeast(0)
+                        operationResult = MaintenanceFeedback.result(
+                            task, true, freshBefore, after, operationElapsed
+                        )
+                        if (task != MaintenanceTask.REBOOT && after != null) {
+                            status = "${task.actionLabel(current)} با موفقیت انجام شد."
+                        }
                         return@launch
                     }
                     PasarGuardInstall.InstallState.FAILED -> {
                         running = null
+                        checkingResult = true
                         failed = true
-                        status = "${task.actionLabel(current)} ناموفق بود (کد خروج ${PersianFormat.isolate(PersianFormat.digits(progress.exitCode ?: -1))})؛ لاگ پایین را ببین."
-                        probe(afterTask = true)
+                        status = "${task.actionLabel(current)} ناموفق بود (کد خروج ${PersianFormat.isolate(PersianFormat.digits(progress.exitCode ?: -1))})؛ در حال بررسی وضعیت تازه…"
+                        val after = probeNow(password, afterTask = true)
+                        checkingResult = false
+                        operationElapsed =
+                            ((System.currentTimeMillis() - operationStartedAt) / 1000).coerceAtLeast(0)
+                        operationResult = MaintenanceFeedback.result(
+                            task, false, freshBefore, after, operationElapsed,
+                            progress.exitCode
+                        )
+                        failed = true
+                        status = "${task.actionLabel(freshBefore)} ناموفق بود (کد خروج ${PersianFormat.isolate(PersianFormat.digits(progress.exitCode ?: -1))})؛ لاگ را ببین."
                         return@launch
                     }
-                    else -> status = PersianFormat.loading("${task.actionLabel(current)} در حال انجام است…")
+                    else -> status = PersianFormat.loading(
+                        MaintenanceFeedback.phase(task, log)
+                    )
                 }
             }
             running = null
             failed = true
-            status = "هنوز تمام نشده؛ کار روی سرور ادامه دارد و لاگش در ${PersianFormat.isolate(MaintenanceRun.logPath(task))} است."
+            operationResult = MaintenanceFeedback.result(
+                task, false, freshBefore, null, operationElapsed
+            )
+            status = "نتیجه هنوز معلوم نیست؛ کار روی سرور ادامه دارد و لاگش در ${PersianFormat.isolate(MaintenanceRun.logPath(task))} است."
         }
     }
 
@@ -2228,7 +2312,7 @@ private fun MaintenanceSection(
             if (state?.updatesAvailable == null && sharedUpdates != null) {
                 Text(
                     PersianFormat.mixed(
-                        "آخرین شمار مشترک: ${PersianFormat.digits(sharedUpdates)} آپدیت آماده است" +
+                        "شمار ذخیره‌شده: ${PersianFormat.digits(sharedUpdates)} آپدیت؛ تا بررسی تازه تمام نشود قطعی نیست" +
                             if (probing) "؛ در حال بررسی تازه…" else "؛ بررسی تازه عددی نداد."
                     ),
                     color = Warn, fontSize = 12.sp, fontWeight = FontWeight.Bold
@@ -2249,6 +2333,164 @@ private fun MaintenanceSection(
                 )
             }
 
+            operationTask?.let { task ->
+                val result = operationResult
+                val isRunning = running == task || checkingResult
+                val cardFailed = result != null && !result.succeeded
+                Column(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                        .background(if (cardFailed) Color(0xFF2A1414) else Color(0xFF10251B))
+                        .border(
+                            1.dp,
+                            if (cardFailed) Danger else Accent,
+                            RoundedCornerShape(16.dp)
+                        )
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            when {
+                                checkingResult -> "تمام شد؛ در حال بررسی نتیجه: ${task.label}"
+                                isRunning -> "در حال انجام: ${task.label}"
+                                result?.succeeded == true -> "انجام شد: ${task.label}"
+                                else -> "ناموفق: ${task.label}"
+                            },
+                            color = TextPrimary, fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        PanelBadge(
+                            PersianFormat.mixed(
+                                "زمان: ${PersianFormat.digits(MaintenanceFeedback.elapsedLabel(operationElapsed))}"
+                            ),
+                            if (isRunning) Warn else if (cardFailed) Danger else Accent
+                        )
+                    }
+                    if (isRunning) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            CircularProgressIndicator(
+                                Modifier.size(18.dp), color = Accent, strokeWidth = 2.dp
+                            )
+                            Text(
+                                "عملیات روی سرور ادامه دارد؛ این صفحه را نبند.",
+                                color = Warn, fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Text(
+                            PersianFormat.mixed(MaintenanceFeedback.phase(task, log)),
+                            color = TextPrimary, fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    if (task in listOf(
+                            MaintenanceTask.PACKAGE_REFRESH,
+                            MaintenanceTask.UPDATE
+                        )
+                    ) operationBefore?.updatesAvailable?.let { before ->
+                        Text(
+                            PersianFormat.mixed(
+                                if (result?.afterUpdates != null) {
+                                    "آپدیت‌های آماده: قبل ${PersianFormat.digits(before)} ← بعد ${PersianFormat.digits(result.afterUpdates)}"
+                                } else if (isRunning) {
+                                    "آپدیت‌های آماده قبل از شروع: ${PersianFormat.digits(before)}؛ شمار تازه بعد از پایان بررسی می‌شود."
+                                } else {
+                                    "آپدیت‌های آماده قبل از شروع: ${PersianFormat.digits(before)}؛ شمار بعد مشخص نشد."
+                                }
+                            ),
+                            color = Muted, fontSize = 12.sp
+                        )
+                    }
+                    result?.exitCode?.let { code ->
+                        Text(
+                            PersianFormat.mixed("کد خروج: ${PersianFormat.digits(code)}"),
+                            color = Danger, fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    result?.takeIf {
+                        task in listOf(
+                            MaintenanceTask.PACKAGE_REFRESH,
+                            MaintenanceTask.UPDATE
+                        )
+                    }?.let { done ->
+                        if (done.changedPackages.isNotEmpty()) {
+                            Text(
+                                PersianFormat.mixed(
+                                    (if (task == MaintenanceTask.UPDATE)
+                                        "از فهرست آپدیت خارج شدند: "
+                                    else "دیگر در فهرست آماده نیستند: ") +
+                                        done.changedPackages.joinToString("، ")
+                                ),
+                                color = Accent, fontSize = 12.sp, lineHeight = 20.sp
+                            )
+                        }
+                        if (done.newlyPendingPackages.isNotEmpty()) {
+                            Text(
+                                PersianFormat.mixed(
+                                    "تازه به فهرست آپدیت اضافه شدند: " +
+                                        done.newlyPendingPackages.joinToString("، ")
+                                ),
+                                color = Warn, fontSize = 12.sp, lineHeight = 20.sp
+                            )
+                        }
+                        if (done.changedPackages.isEmpty() &&
+                            done.newlyPendingPackages.isEmpty() &&
+                            done.afterUpdates != null &&
+                            task in listOf(
+                                MaintenanceTask.PACKAGE_REFRESH,
+                                MaintenanceTask.UPDATE
+                            )
+                        ) {
+                            Text(
+                                "نام بستهٔ تغییریافته‌ای در بررسی قبل و بعد دیده نشد.",
+                                color = Muted, fontSize = 12.sp
+                            )
+                        }
+                    }
+                    status?.let {
+                        Text(it, color = if (cardFailed) Danger else TermText, fontSize = 12.sp)
+                    }
+                    if (log.isNotBlank()) {
+                        Text(
+                            "لاگ زندهٔ سرور", color = Muted, fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        val logScroll = rememberScrollState()
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            Text(
+                                log.lineSequence().toList().takeLast(80)
+                                    .joinToString("\n"),
+                                color = TermText, fontSize = 10.sp, fontFamily = Mono,
+                                modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(TermBg)
+                                    .border(1.dp, LineSoft, RoundedCornerShape(12.dp))
+                                    .verticalScroll(logScroll)
+                                    .padding(12.dp)
+                            )
+                        }
+                    } else if (isRunning) {
+                        Text(
+                            "منتظر اولین خروجی سرور…", color = Muted, fontSize = 12.sp
+                        )
+                    }
+                }
+            }
+
+            if (probing && state != null && running == null && !checkingResult) {
+                Text(
+                    "در حال بررسی تازه؛ عددهای زیر تا پایان بررسی ممکن است قدیمی باشند.",
+                    color = Warn, fontSize = 12.sp, fontWeight = FontWeight.Bold
+                )
+            }
             state?.let { current ->
                 if (current.rebootRequired == true) {
                     Text(
@@ -2375,11 +2617,33 @@ private fun MaintenanceSection(
                                             Icon(taskIcon(task), task.label, tint = if (warn) Bg else Accent, modifier = Modifier.size(22.dp))
                                         }
                                     }
-                                    PanelBadge(PersianFormat.mixed(task.stateLabel(current)), if (warn) Warn else Muted)
+                                    PanelBadge(
+                                        PersianFormat.mixed(
+                                            when {
+                                                running == task -> "در حال انجام…"
+                                                probing && task in listOf(
+                                                    MaintenanceTask.PACKAGE_REFRESH,
+                                                    MaintenanceTask.UPDATE
+                                                ) -> "در حال بررسی تازه…"
+                                                else -> task.stateLabel(current)
+                                            }
+                                        ),
+                                        if (running == task || warn) Warn else Muted
+                                    )
                                 }
                                 Text(task.label, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 2)
                                 Text(
-                                    PersianFormat.mixed(blocker ?: task.actionLabel(current)),
+                                    PersianFormat.mixed(
+                                        when {
+                                            running == task ->
+                                                MaintenanceFeedback.phase(task, log)
+                                            probing && task in listOf(
+                                                MaintenanceTask.PACKAGE_REFRESH,
+                                                MaintenanceTask.UPDATE
+                                            ) -> "شمار قبلی در حال تازه‌سازی است"
+                                            else -> blocker ?: task.actionLabel(current)
+                                        }
+                                    ),
                                     color = if (blocker != null) Danger else Muted,
                                     fontSize = 11.sp, maxLines = 3, overflow = TextOverflow.Ellipsis
                                 )
@@ -2390,20 +2654,9 @@ private fun MaintenanceSection(
                 }
             }
 
-            status?.let {
-                Text(it, color = if (failed) Danger else TermText, fontSize = 12.sp)
-            }
-            if (log.isNotBlank()) {
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                    Text(
-                        log,
-                        color = TermText, fontSize = 10.sp, fontFamily = Mono,
-                        modifier = Modifier.fillMaxWidth().heightIn(max = 190.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(TermBg).border(1.dp, LineSoft, RoundedCornerShape(12.dp))
-                            .verticalScroll(rememberScrollState())
-                            .padding(12.dp)
-                    )
+            if (operationTask == null) {
+                status?.let {
+                    Text(it, color = if (failed) Danger else TermText, fontSize = 12.sp)
                 }
             }
         }
@@ -5632,6 +5885,7 @@ private fun PasarGuardManageActions(server: ServerProfile, vault: CredentialVaul
                 when (progress.state) {
                     PasarGuardInstall.InstallState.DONE -> {
                         running = null
+                        checkingResult = true
                         failed = false
                         status = when (action) {
                             PasarGuardAction.BACKUP ->
@@ -5644,6 +5898,7 @@ private fun PasarGuardManageActions(server: ServerProfile, vault: CredentialVaul
                     }
                     PasarGuardInstall.InstallState.FAILED -> {
                         running = null
+                        checkingResult = true
                         failed = true
                         status = "${action.label} ناموفق بود (کد خروج ${PersianFormat.isolate(PersianFormat.digits(progress.exitCode ?: -1))})؛ لاگ پایین را ببین."
                         return@launch

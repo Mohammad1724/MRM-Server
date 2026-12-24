@@ -1,8 +1,10 @@
 package com.mrm.server
 
+import com.mrm.server.model.MaintenanceFeedback
 import com.mrm.server.model.MaintenanceProbe
 import com.mrm.server.model.MaintenanceRun
 import com.mrm.server.model.MaintenanceState
+import com.mrm.server.model.PendingUpdate
 import com.mrm.server.model.MaintenanceTask
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -285,5 +287,51 @@ class MaintenanceTest {
         assertFalse(f2b.contains("> /etc/fail2ban/jail.local"))
         assertTrue(swap.contains("[ -L /swapfile ]"))
         assertTrue(swap.contains("not a swap file"))
+    }
+
+    @Test
+    fun operationFeedbackShowsPhaseAndBeforeAfterPackages() {
+        assertTrue(
+            MaintenanceFeedback.phase(
+                MaintenanceTask.PACKAGE_REFRESH,
+                "Hit:1 https://example.invalid noble InRelease"
+            ).contains("گرفتن فهرست")
+        )
+        assertTrue(
+            MaintenanceFeedback.phase(
+                MaintenanceTask.UPDATE,
+                "Setting up openssl (3.0.13) ..."
+            ).contains("openssl")
+        )
+        val before = rootState().copy(
+            updatesAvailable = 3,
+            updatePackages = listOf(
+                PendingUpdate("openssl"), PendingUpdate("nginx"),
+                PendingUpdate("tmux")
+            )
+        )
+        val after = rootState().copy(
+            updatesAvailable = 2,
+            updatePackages = listOf(
+                PendingUpdate("nginx"), PendingUpdate("curl")
+            )
+        )
+        val result = MaintenanceFeedback.result(
+            MaintenanceTask.UPDATE, true, before, after, 75
+        )
+        assertEquals(3, result.beforeUpdates)
+        assertEquals(2, result.afterUpdates)
+        assertEquals(listOf("openssl", "tmux"), result.changedPackages)
+        assertEquals(listOf("curl"), result.newlyPendingPackages)
+        assertEquals("1 دقیقه و 15 ثانیه", MaintenanceFeedback.elapsedLabel(75))
+        val incomplete = MaintenanceFeedback.result(
+            MaintenanceTask.UPDATE, true,
+            before.copy(updatesAvailable = 29),
+            after.copy(updatesAvailable = 23, updatePackages = emptyList()),
+            10
+        )
+        assertTrue(incomplete.changedPackages.isEmpty())
+        assertTrue(incomplete.newlyPendingPackages.isEmpty())
+        assertTrue(MaintenanceRun.pollCommand(MaintenanceTask.UPDATE).contains("tail -n 160"))
     }
 }

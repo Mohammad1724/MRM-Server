@@ -492,8 +492,8 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=28" not in gradle or 'versionName="1.3.0"' not in gradle:
-    errors.append("1.3.0 version (versionCode 28, versionName 1.3.0) missing")
+if "versionCode=29" not in gradle or 'versionName="1.3.1"' not in gradle:
+    errors.append("1.3.1 version (versionCode 29, versionName 1.3.1) missing")
 for required in ("isDebuggable = false", "isMinifyEnabled = false",
                  "isShrinkResources = false"):
     if required not in gradle:
@@ -713,6 +713,25 @@ for banned in ("apt-get update", "apt-get install", "apt-get upgrade"):
         "object MaintenanceRun", 1)[0]
     if banned in probe13:
         errors.append(f"maintenance probe must stay read-only: {banned}")
+
+# 1.3.1 maintenance feedback: prominent running card, live phase/log,
+# elapsed, before/after counts and package diff; entry always re-probes
+# so a cached count cannot sit beside the fresh home count.
+for required in ("در حال انجام:", "لاگ زندهٔ سرور", "آپدیت‌های آماده: قبل",
+                 "از فهرست آپدیت خارج شدند", "تازه به فهرست آپدیت اضافه شدند",
+                 "if (autoLoad) probe()", "probeNow(password, afterTask = true)",
+                 "MaintenanceFeedback.phase(task, log)"):
+    if required not in main:
+        errors.append(f"1.3.1 maintenance feedback UI missing: {required}")
+maint131 = (root/"app/src/main/java/com/mrm/server/model/Maintenance.kt").read_text()
+for required in ("data class MaintenanceOperationResult", "object MaintenanceFeedback",
+                 "fun phase(", "fun result(", "tail -n 160"):
+    if required not in maint131:
+        errors.append(f"1.3.1 maintenance feedback model missing: {required}")
+maint_ui = main.split("private fun MaintenanceSection", 1)[1].split(
+    "private fun BackupSection", 1)[0]
+if "if (autoLoad && state == null) probe()" in maint_ui:
+    errors.append("maintenance entry must always re-probe, not trust cache")
 
 # Warn-only: signing/keystore.enc is bot-committed on remote main and
 # may be absent in a local checkout; that must not fail local gates.

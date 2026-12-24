@@ -760,8 +760,102 @@ object MaintenanceRun {
     }
 
     fun pollCommand(task: MaintenanceTask): String =
-        "cat ${statusPath(task)} 2>/dev/null; echo ---LOG---; tail -n 60 ${logPath(task)} 2>/dev/null"
+        "cat ${statusPath(task)} 2>/dev/null; echo ---LOG---; tail -n 160 ${logPath(task)} 2>/dev/null"
 
     fun parseProgress(output: String): PasarGuardInstall.InstallProgress =
         PasarGuardInstall.parseProgress(output)
+}
+
+
+/** Before/after evidence for one maintenance operation. */
+data class MaintenanceOperationResult(
+    val task: MaintenanceTask,
+    val succeeded: Boolean,
+    val beforeUpdates: Int?,
+    val afterUpdates: Int?,
+    val changedPackages: List<String>,
+    val newlyPendingPackages: List<String>,
+    val elapsedSeconds: Long,
+    val exitCode: Int? = null
+)
+
+object MaintenanceFeedback {
+    /** Human phase from the newest meaningful package-manager log line. */
+    fun phase(task: MaintenanceTask, log: String): String {
+        val lines = log.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
+        val last = lines.lastOrNull().orEmpty()
+        val error = lines.lastOrNull {
+            it.startsWith("Err:") || it.startsWith("E: ") ||
+                it.contains("Failed to fetch") || it.contains("Could not resolve")
+        }
+        return when {
+            error != null -> "خطا در گرفتن بسته‌ها: $error"
+            last.startsWith("Setting up ") ->
+                "در حال نصب و تنظیم بسته: ${last.removePrefix("Setting up ").substringBefore(" ")}"
+            last.startsWith("Unpacking ") ->
+                "در حال باز کردن بسته: ${last.removePrefix("Unpacking ").substringBefore(" ")}"
+            last.startsWith("Get:") || last.startsWith("Hit:") || last.startsWith("Ign:") ->
+                "در حال گرفتن فهرست بسته‌ها از مخزن‌ها"
+            last.contains("Reading package lists") -> "در حال خواندن فهرست تازهٔ بسته‌ها"
+            last.contains("Building dependency tree") -> "در حال بررسی وابستگی بسته‌ها"
+            last.contains("Calculating upgrade") -> "در حال محاسبهٔ بسته‌هایی که آپگرید می‌شوند"
+            last.contains("packages will be upgraded") -> "بسته‌های قابل آپگرید مشخص شدند"
+            last.startsWith("Preparing to unpack") ->
+                "در حال آماده‌سازی نصب: ${last.substringAfterLast('/').substringBefore('_')}"
+            last.contains("Processing triggers") -> "در حال اجرای مرحله‌های پایانی نصب"
+            last.contains("Downloading") || last.contains("Downloaded") -> "در حال دانلود بسته‌ها"
+            last.contains("Installing") || last.contains("Upgrading") -> "در حال نصب بسته‌ها"
+            last.contains("package lists refreshed") -> "فهرست بسته‌ها تازه شد"
+            last.contains("reboot required") -> "آپگرید تمام شد؛ ری‌استارت لازم است"
+            task == MaintenanceTask.PACKAGE_REFRESH -> "در حال تازه‌کردن فهرست بسته‌ها؛ چیزی نصب نمی‌شود"
+            task == MaintenanceTask.UPDATE -> "در حال آپگرید بسته‌های آماده"
+            else -> "در حال انجام روی سرور"
+        }
+    }
+
+    fun result(
+        task: MaintenanceTask,
+        succeeded: Boolean,
+        before: MaintenanceState?,
+        after: MaintenanceState?,
+        elapsedSeconds: Long,
+        exitCode: Int? = null
+    ): MaintenanceOperationResult {
+        fun complete(state: MaintenanceState?): Boolean {
+            val count = state?.updatesAvailable ?: return false
+            return count == 0 || state.updatePackages.size >= count
+        }
+        val evidenceComplete = complete(before) && complete(after)
+        fun keys(state: MaintenanceState?) = state?.updatePackages
+            ?.map { "${it.name}|${it.candidateVersion.orEmpty()}|${it.suite.orEmpty()}" }
+            ?.toSet().orEmpty()
+        val beforeKeys = keys(before)
+        val afterKeys = keys(after)
+        fun names(changed: Set<String>) = changed.map { it.substringBefore("|") }
+            .distinct().sorted()
+        return MaintenanceOperationResult(
+            task = task,
+            succeeded = succeeded,
+            beforeUpdates = before?.updatesAvailable,
+            afterUpdates = after?.updatesAvailable,
+            // For upgrade these left the pending list; for refresh they
+            // are no longer pending in the fresh list. Never invent a
+            // name when either snapshot lacks package evidence.
+            changedPackages = if (!evidenceComplete) emptyList()
+                else names(beforeKeys - afterKeys),
+            newlyPendingPackages = if (!evidenceComplete) emptyList()
+                else names(afterKeys - beforeKeys),
+            elapsedSeconds = elapsedSeconds.coerceAtLeast(0),
+            exitCode = exitCode
+        )
+    }
+
+    fun elapsedLabel(seconds: Long): String {
+        val s = seconds.coerceAtLeast(0)
+        return when {
+            s < 60 -> "$s ثانیه"
+            s < 3600 -> "${s / 60} دقیقه و ${s % 60} ثانیه"
+            else -> "${s / 3600} ساعت و ${(s % 3600) / 60} دقیقه"
+        }
+    }
 }
