@@ -5074,6 +5074,7 @@ private fun tunnelIcon(category: TunnelCategory): ImageVector = when (category) 
     TunnelCategory.OVERLAY -> Icons.Default.Apps
 }
 
+@Composable
 private fun PanelsScreen(
     servers: List<ServerProfile>,
     initialServer: ServerProfile?,
