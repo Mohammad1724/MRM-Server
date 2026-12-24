@@ -5885,7 +5885,6 @@ private fun PasarGuardManageActions(server: ServerProfile, vault: CredentialVaul
                 when (progress.state) {
                     PasarGuardInstall.InstallState.DONE -> {
                         running = null
-                        checkingResult = true
                         failed = false
                         status = when (action) {
                             PasarGuardAction.BACKUP ->
@@ -5898,7 +5897,6 @@ private fun PasarGuardManageActions(server: ServerProfile, vault: CredentialVaul
                     }
                     PasarGuardInstall.InstallState.FAILED -> {
                         running = null
-                        checkingResult = true
                         failed = true
                         status = "${action.label} ناموفق بود (کد خروج ${PersianFormat.isolate(PersianFormat.digits(progress.exitCode ?: -1))})؛ لاگ پایین را ببین."
                         return@launch
