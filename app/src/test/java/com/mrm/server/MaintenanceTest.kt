@@ -318,6 +318,8 @@ class MaintenanceTest {
             )
         )
         val downgrades = rootState().copy(
+            keptBackUpdates = 1,
+            fullUpgradeSimulationKnown = true,
             fullUpgradeDowngradedPackages = listOf("openssl")
         )
         assertTrue(
