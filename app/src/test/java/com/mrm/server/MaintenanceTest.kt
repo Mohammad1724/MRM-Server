@@ -5,6 +5,7 @@ import com.mrm.server.model.MaintenanceProbe
 import com.mrm.server.model.MaintenanceRun
 import com.mrm.server.model.MaintenanceState
 import com.mrm.server.model.PendingUpdate
+import com.mrm.server.model.UpdateDisposition
 import com.mrm.server.model.MaintenanceTask
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -41,7 +42,7 @@ class MaintenanceTest {
 
     @Test
     fun catalogCoversWholeStageWithHonestRisks() {
-        assertEquals(13, MaintenanceTask.entries.size)
+        assertEquals(14, MaintenanceTask.entries.size)
         for (task in MaintenanceTask.entries) {
             assertTrue(task.description.isNotBlank())
             assertTrue(task.risk.isNotBlank())
@@ -316,6 +317,13 @@ class MaintenanceTest {
                 PendingUpdate("nginx"), PendingUpdate("curl")
             )
         )
+        val downgrades = state.copy(
+            fullUpgradeDowngradedPackages = listOf("openssl")
+        )
+        assertTrue(
+            MaintenanceTask.FULL_UPGRADE.blocker(downgrades)
+                ?.contains("openssl") == true
+        )
         val result = MaintenanceFeedback.result(
             MaintenanceTask.UPDATE, true, before, after, 75
         )
@@ -333,5 +341,102 @@ class MaintenanceTest {
         assertTrue(incomplete.changedPackages.isEmpty())
         assertTrue(incomplete.newlyPendingPackages.isEmpty())
         assertTrue(MaintenanceRun.pollCommand(MaintenanceTask.UPDATE).contains("tail -n 160"))
+    }
+    @Test
+    fun phasedAndKeptBackUpdatesAreSeparated() {
+        val state = MaintenanceProbe.parse(
+            """
+            pkg=apt
+            uid=0
+            sudo=1
+            updates=6
+            update_security=0
+            update_download_bytes=1000
+            update_package=openssl|noble-updates|3.0|0|amd64
+            update_package=linux-headers-generic|noble-updates|6.8.0-163.163|0|amd64
+            update_package=linux-headers-virtual|noble-updates|6.8.0-163.163|0|amd64
+            update_package=linux-image-virtual|noble-updates|6.8.0-163.163|0|amd64
+            update_package=linux-virtual|noble-updates|6.8.0-163.163|0|amd64
+            update_package=tmux|noble-updates|3.4|0|amd64
+            update_deferred=linux-headers-generic|phased
+            update_deferred=linux-headers-virtual|phased
+            update_deferred=linux-image-virtual|kept
+            update_deferred=linux-virtual|kept
+            update_sim_known=1
+            update_installable=2
+            update_phased=2
+            update_kept=2
+            full_sim_known=1
+            full_new_package=linux-image-6.8.0-163-generic
+            full_new_package=linux-modules-6.8.0-163-generic
+            full_upgraded_package=linux-image-virtual
+            full_upgraded_package=linux-virtual
+            full_not_upgraded=2
+            """.trimIndent()
+        )
+        assertEquals(2, state.installableUpdates)
+        assertEquals(2, state.phasedUpdates)
+        assertEquals(2, state.keptBackUpdates)
+        assertEquals(4, state.deferredUpdates)
+        assertEquals(
+            UpdateDisposition.INSTALLABLE,
+            state.updatePackages.first { it.name == "openssl" }.disposition
+        )
+        assertEquals(
+            UpdateDisposition.PHASED,
+            state.updatePackages.first { it.name == "linux-virtual" }
+                .let { state.updatePackages.first { p -> p.name == "linux-headers-generic" }.disposition }
+        )
+        assertEquals(
+            UpdateDisposition.KEPT_BACK,
+            state.updatePackages.first { it.name == "linux-virtual" }.disposition
+        )
+        assertNull(MaintenanceTask.UPDATE.blocker(state))
+        assertNull(MaintenanceTask.FULL_UPGRADE.blocker(state))
+        assertTrue(
+            MaintenanceTask.FULL_UPGRADE.confirmationDetails(state)
+                ?.contains("هشدار صریح") == true
+        )
+        assertTrue(
+            MaintenanceTask.FULL_UPGRADE.confirmationDetails(state)
+                ?.contains("linux-image-6.8.0-163-generic") == true
+        )
+        val full = MaintenanceRun.script(MaintenanceTask.FULL_UPGRADE, state, 22)
+        assertTrue(full.contains("full-upgrade"))
+        assertTrue(full.contains("simulation now removes or downgrades packages; refusing"))
+        assertTrue(MaintenanceProbe.command.contains("timeout 8 apt-get -s -o Debug::NoLocking=true upgrade"))
+        assertTrue(MaintenanceProbe.command.contains("deferred due to phasing"))
+        assertTrue(MaintenanceProbe.command.contains("packages have been kept back"))
+
+        val onlyDeferred = state.copy(installableUpdates = 0)
+        assertNotNull(MaintenanceTask.UPDATE.blocker(onlyDeferred))
+        assertEquals("۴ نگه‌داشته‌شده", MaintenanceTask.UPDATE.stateLabel(onlyDeferred))
+
+        val phasedOnly = state.copy(
+            installableUpdates = 0, phasedUpdates = 4, keptBackUpdates = 0
+        )
+        assertTrue(
+            MaintenanceTask.FULL_UPGRADE.blocker(phasedOnly)
+                ?.contains("مرحله‌بندی اوبونتو را دور نمی‌زند") == true
+        )
+        val removals = state.copy(
+            fullUpgradeRemovedPackages = listOf("old-kernel")
+        )
+        assertTrue(
+            MaintenanceTask.FULL_UPGRADE.blocker(removals)
+                ?.contains("old-kernel") == true
+        )
+        val downgrades = state.copy(
+            fullUpgradeDowngradedPackages = listOf("openssl")
+        )
+        assertTrue(
+            MaintenanceTask.FULL_UPGRADE.blocker(downgrades)
+                ?.contains("openssl") == true
+        )
+        val result = MaintenanceFeedback.result(
+            MaintenanceTask.UPDATE, true, state, state, 10
+        )
+        assertEquals(2, result.remainingPhasedPackages.size)
+        assertEquals(2, result.remainingKeptBackPackages.size)
     }
 }

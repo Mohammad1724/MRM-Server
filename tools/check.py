@@ -492,8 +492,8 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=29" not in gradle or 'versionName="1.3.1"' not in gradle:
-    errors.append("1.3.1 version (versionCode 29, versionName 1.3.1) missing")
+if "versionCode=30" not in gradle or 'versionName="1.3.2"' not in gradle:
+    errors.append("1.3.2 version (versionCode 30, versionName 1.3.2) missing")
 for required in ("isDebuggable = false", "isMinifyEnabled = false",
                  "isShrinkResources = false"):
     if required not in gradle:
@@ -732,6 +732,36 @@ maint_ui = main.split("private fun MaintenanceSection", 1)[1].split(
     "private fun BackupSection", 1)[0]
 if "if (autoLoad && state == null) probe()" in maint_ui:
     errors.append("maintenance entry must always re-probe, not trust cache")
+
+# 1.3.2 phased/kept-back updates: read-only apt simulations separate
+# installable, Ubuntu-phased and kept-back packages; full-upgrade is a
+# separate explicit-warning action and is blocked when its simulation
+# removes packages or when only phased packages remain.
+for required in ("آپدیت فعلاً نگه داشته شده", "دیدن دلیل نگه‌داشتن",
+                 "الان با آپگرید معمولی نصب می‌شوند",
+                 "مرحله‌ای اوبونتو؛ فعلاً نصب نمی‌شوند",
+                 "نگه‌داشته‌شده؛ وابستگی تازه می‌خواهند",
+                 "چرا مرحله‌ای‌ها می‌مانند؟",
+                 "چرا نگه‌داشته‌شده‌ها می‌مانند؟",
+                 "هنوز مرحله‌ای مانده‌اند",
+                 "هنوز به‌خاطر وابستگی تازه نگه داشته شده‌اند"):
+    if required not in main:
+        errors.append(f"1.3.2 phased/kept-back UI missing: {required}")
+maint132 = (root/"app/src/main/java/com/mrm/server/model/Maintenance.kt").read_text()
+for required in ("enum class UpdateDisposition", "FULL_UPGRADE",
+                 "apt-get -s -o Debug::NoLocking=true upgrade",
+                 "apt-get -s -o Debug::NoLocking=true full-upgrade",
+                 "deferred due to phasing", "packages have been kept back",
+                 "update_deferred=", "full_removed_package=",
+                 "هشدار صریح", "مرحله‌بندی اوبونتو را دور نمی‌زند",
+                 "simulation now removes or downgrades packages; refusing"):
+    if required not in maint132:
+        errors.append(f"1.3.2 phased/kept-back model missing: {required}")
+probe132 = maint132.split("object MaintenanceProbe", 1)[1].split(
+    "object MaintenanceRun", 1)[0]
+for banned in ("apt-get update", "apt-get install", "apt-get -y"):
+    if banned in probe132:
+        errors.append(f"1.3.2 probe simulation must stay read-only: {banned}")
 
 # Warn-only: signing/keystore.enc is bot-committed on remote main and
 # may be absent in a local checkout; that must not fail local gates.

@@ -1835,10 +1835,22 @@ private fun HomeActionCard(
 ) {
     val rebootRequired = maintenanceState?.rebootRequired == true
     val hasUpdates = updates != null && updates > 0
-    val urgent = hasUpdates || rebootRequired ||
+    val detailsMatchCountEarly = maintenanceState?.updatesAvailable == updates
+    val installable = maintenanceState?.takeIf {
+        detailsMatchCountEarly && it.updateSimulationKnown
+    }?.installableUpdates
+    val deferred = maintenanceState?.takeIf {
+        detailsMatchCountEarly && it.updateSimulationKnown
+    }?.deferredUpdates ?: 0
+    val onlyDeferred = hasUpdates && installable == 0 && deferred > 0
+    val urgent = (hasUpdates && !onlyDeferred) || rebootRequired ||
         topIssue?.severity == HealthSeverity.CRITICAL
     val title = when {
         checking && updates == null -> "در حال بررسی آپدیت‌ها…"
+        onlyDeferred ->
+            "${PersianFormat.digits(deferred)} آپدیت فعلاً نگه داشته شده"
+        hasUpdates && installable != null ->
+            "${PersianFormat.digits(installable)} آپدیت الان نصب می‌شود"
         hasUpdates -> "${PersianFormat.digits(updates ?: 0)} آپدیت آماده است"
         rebootRequired -> "ری‌استارت سرور لازم است"
         topIssue != null -> topIssue.title
@@ -1876,8 +1888,16 @@ private fun HomeActionCard(
             if (packages.isEmpty()) {
                 add("نام بسته‌ها از سرور گرفته نشد")
             } else {
-                val top = packages.sortedByDescending { it.security == true }
-                    .take(3).joinToString("، ") { it.name }
+                val top = packages.sortedWith(
+                    compareBy<PendingUpdate> {
+                        when (it.disposition) {
+                            UpdateDisposition.INSTALLABLE -> 0
+                            UpdateDisposition.KEPT_BACK -> 1
+                            UpdateDisposition.PHASED -> 2
+                            UpdateDisposition.UNKNOWN -> 3
+                        }
+                    }.thenByDescending { it.security == true }
+                ).take(3).joinToString("، ") { it.name }
                 val rest = (updates ?: packages.size) - minOf(3, packages.size)
                 add(
                     top + if (rest > 0) {
@@ -1885,7 +1905,36 @@ private fun HomeActionCard(
                     } else ""
                 )
             }
-            add("بعضی بسته‌ها ممکن است مرحله‌ای یا نگه‌داشته باشند و آپگرید فعلاً نصبشان نکند")
+            if (maintenanceState?.updateSimulationKnown == true) {
+                val phased = maintenanceState.phasedUpdates ?: 0
+                val kept = maintenanceState.keptBackUpdates ?: 0
+                if (phased > 0) {
+                    add(
+                        "${PersianFormat.digits(phased)} بسته مرحله‌ای است؛ اوبونتو آپدیت را تدریجی پخش می‌کند و هنوز نوبت این سرور نشده. آپدیت و آپگرید دوباره نصبشان نمی‌کند؛ باید صبر کنی."
+                    )
+                }
+                if (kept > 0) {
+                    add(
+                        "${PersianFormat.digits(kept)} بسته به وابستگی تازه نیاز دارد و آپگرید معمولی نگهش داشته؛ متاپکیج‌های کرنل معمولاً همین‌طورند، چون به بستهٔ کرنل تازه اشاره می‌کنند."
+                    )
+                    if (maintenanceState.fullUpgradeSimulationKnown &&
+                        maintenanceState.fullUpgradeRemovedPackages.isEmpty()
+                    ) {
+                        add(
+                            "شبیه‌سازی آپگرید کامل حذف بسته‌ای نشان نداده؛ دکمهٔ جدا و هشدارش در صفحهٔ آپدیت‌هاست."
+                        )
+                    } else if (maintenanceState.fullUpgradeRemovedPackages.isNotEmpty()) {
+                        add(
+                            "آپگرید کامل در شبیه‌سازی حذف بسته دارد و از اپ اجرا نمی‌شود."
+                        )
+                    }
+                }
+                if (phased == 0 && kept == 0) {
+                    add("شبیه‌سازی apt می‌گوید همهٔ این بسته‌ها با آپگرید معمولی نصب می‌شوند.")
+                }
+            } else {
+                add("دلیل نصب‌شدن یا نشدن هر بسته از شبیه‌سازی apt مشخص نشد.")
+            }
             maintenanceState?.updateCacheEpochSeconds?.let { cacheEpoch ->
                 val ageDays = ((System.currentTimeMillis() / 1000 - cacheEpoch) / 86_400)
                     .coerceAtLeast(0)
@@ -1985,6 +2034,7 @@ private fun HomeActionCard(
                 Text(
                     when {
                         checking && updates == null -> "در حال بررسی…"
+                        onlyDeferred -> "دیدن دلیل نگه‌داشتن"
                         hasUpdates -> "دیدن فهرست آپدیت‌ها"
                         rebootRequired -> "رفتن به ری‌استارت"
                         updates == null -> "بررسی آپدیت‌ها"
@@ -2224,6 +2274,18 @@ private fun MaintenanceSection(
                 return@launch
             }
             operationBefore = freshBefore
+            val freshBlocker = task.blocker(freshBefore)
+            if (freshBlocker != null) {
+                running = null
+                failed = true
+                operationElapsed =
+                    ((System.currentTimeMillis() - operationStartedAt) / 1000).coerceAtLeast(0)
+                operationResult = MaintenanceFeedback.result(
+                    task, false, freshBefore, freshBefore, operationElapsed
+                )
+                status = "عملیات شروع نشد: $freshBlocker"
+                return@launch
+            }
             status = PersianFormat.loading("${task.actionLabel(freshBefore)} شروع شد؛ روی سرور در حال انجام است…")
             val launched = launchDetached(
                 server, password, MaintenanceRun.launchSpec(task, freshBefore, server.port)
@@ -2392,7 +2454,8 @@ private fun MaintenanceSection(
                     }
                     if (task in listOf(
                             MaintenanceTask.PACKAGE_REFRESH,
-                            MaintenanceTask.UPDATE
+                            MaintenanceTask.UPDATE,
+                            MaintenanceTask.FULL_UPGRADE
                         )
                     ) operationBefore?.updatesAvailable?.let { before ->
                         Text(
@@ -2418,13 +2481,14 @@ private fun MaintenanceSection(
                     result?.takeIf {
                         task in listOf(
                             MaintenanceTask.PACKAGE_REFRESH,
-                            MaintenanceTask.UPDATE
+                            MaintenanceTask.UPDATE,
+                            MaintenanceTask.FULL_UPGRADE
                         )
                     }?.let { done ->
                         if (done.changedPackages.isNotEmpty()) {
                             Text(
                                 PersianFormat.mixed(
-                                    (if (task == MaintenanceTask.UPDATE)
+                                    (if (task == MaintenanceTask.UPDATE || task == MaintenanceTask.FULL_UPGRADE)
                                         "از فهرست آپدیت خارج شدند: "
                                     else "دیگر در فهرست آماده نیستند: ") +
                                         done.changedPackages.joinToString("، ")
@@ -2441,12 +2505,35 @@ private fun MaintenanceSection(
                                 color = Warn, fontSize = 12.sp, lineHeight = 20.sp
                             )
                         }
+                        if (done.remainingPhasedPackages.isNotEmpty()) {
+                            Text(
+                                PersianFormat.mixed(
+                                    "هنوز مرحله‌ای مانده‌اند و اوبونتو فعلاً نصبشان نمی‌کند: " +
+                                        done.remainingPhasedPackages.joinToString("، ") +
+                                        ". تکرار آپدیت یا آپگرید زودترشان نمی‌کند؛ صبر کن تا نوبت سرور برسد."
+                                ),
+                                color = Warn, fontSize = 12.sp, lineHeight = 20.sp
+                            )
+                        }
+                        if (done.remainingKeptBackPackages.isNotEmpty()) {
+                            Text(
+                                PersianFormat.mixed(
+                                    "هنوز به‌خاطر وابستگی تازه نگه داشته شده‌اند: " +
+                                        done.remainingKeptBackPackages.joinToString("، ") +
+                                        ". آپگرید معمولی نصبشان نمی‌کند؛ راه امن در توضیح فهرست آپدیت‌هاست."
+                                ),
+                                color = Warn, fontSize = 12.sp, lineHeight = 20.sp
+                            )
+                        }
                         if (done.changedPackages.isEmpty() &&
                             done.newlyPendingPackages.isEmpty() &&
+                            done.remainingPhasedPackages.isEmpty() &&
+                            done.remainingKeptBackPackages.isEmpty() &&
                             done.afterUpdates != null &&
                             task in listOf(
                                 MaintenanceTask.PACKAGE_REFRESH,
-                                MaintenanceTask.UPDATE
+                                MaintenanceTask.UPDATE,
+                                MaintenanceTask.FULL_UPGRADE
                             )
                         ) {
                             Text(
@@ -2514,8 +2601,22 @@ private fun MaintenanceSection(
                             PersianFormat.mixed(
                                 buildString {
                                     append(
-                                        "${PersianFormat.digits(current.updatesAvailable ?: 0)} بسته آماده است"
+                                        "${PersianFormat.digits(current.updatesAvailable ?: 0)} بسته در فهرست آپدیت است"
                                     )
+                                    if (current.updateSimulationKnown) {
+                                        if (current.installableUpdates != null) {
+                                            append(
+                                                " · ${PersianFormat.digits(current.installableUpdates ?: 0)} الان نصب می‌شود"
+                                            )
+                                        }
+                                        if (current.deferredUpdates > 0) {
+                                            append(
+                                                " · ${PersianFormat.digits(current.deferredUpdates)} فعلاً نگه داشته شده"
+                                            )
+                                        }
+                                    } else {
+                                        append(" · وضعیت نصب هر بسته مشخص نشد")
+                                    }
                                     when (val security = current.securityUpdates) {
                                         null -> append(" · امنیتی بودنشان مشخص نشد")
                                         0 -> append(" · آپدیت امنیتی ندارد")
@@ -2533,6 +2634,44 @@ private fun MaintenanceSection(
                             color = Color(0xFFD8C7A8), fontSize = 12.sp,
                             lineHeight = 20.sp
                         )
+                        if ((current.phasedUpdates ?: 0) > 0) {
+                            Text(
+                                PersianFormat.mixed(
+                                    "چرا مرحله‌ای‌ها می‌مانند؟ اوبونتو بعضی آپدیت‌ها را تدریجی برای سرورها آزاد می‌کند تا اگر ایرادی داشت زود معلوم شود. apt عمداً تا نوبت این سرور صبر می‌کند؛ آپدیت فهرست، آپگرید معمولی و آپگرید کامل زودتر نصبشان نمی‌کنند و دور زدنشان امن نیست. معمولاً خودشان در روزهای بعد آزاد می‌شوند."
+                                ),
+                                color = Color(0xFFD8C7A8), fontSize = 12.sp,
+                                lineHeight = 20.sp
+                            )
+                        }
+                        if ((current.keptBackUpdates ?: 0) > 0) {
+                            Text(
+                                PersianFormat.mixed(
+                                    "چرا نگه‌داشته‌شده‌ها می‌مانند؟ آپگرید معمولی بستهٔ تازه نصب یا بسته‌ای حذف نمی‌کند. متاپکیج‌های linux-... به بستهٔ کرنل تازه‌ای اشاره می‌کنند که هنوز نصب نیست، پس apt نگهشان می‌دارد."
+                                ),
+                                color = Color(0xFFD8C7A8), fontSize = 12.sp,
+                                lineHeight = 20.sp
+                            )
+                            Text(
+                                PersianFormat.mixed(
+                                    when {
+                                        !current.fullUpgradeSimulationKnown ->
+                                            "شبیه‌سازی آپگرید کامل گرفته نشد؛ تا وقتی بسته‌های تازه و حذف‌شونده معلوم نباشند، آپگرید کامل از اپ اجرا نمی‌شود."
+                                        current.fullUpgradeRemovedPackages.isNotEmpty() ->
+                                            "شبیه‌سازی آپگرید کامل حذف این بسته‌ها را نشان داده: ${current.fullUpgradeRemovedPackages.take(12).joinToString("، ")}. برای امنیت از اپ اجرا نمی‌شود؛ اول دستی بررسی کن."
+                                        current.fullUpgradeDowngradedPackages.isNotEmpty() ->
+                                            "شبیه‌سازی آپگرید کامل برگشت این بسته‌ها به نسخهٔ قدیمی‌تر را نشان داده: ${current.fullUpgradeDowngradedPackages.take(12).joinToString("، ")}. برای امنیت از اپ اجرا نمی‌شود؛ اول دستی بررسی کن."
+                                        else ->
+                                            "شبیه‌سازی آپگرید کامل حذف بسته‌ای نشان نداده" +
+                                                if (current.fullUpgradeNewPackages.isNotEmpty()) {
+                                                    " و این بسته‌های تازه را نصب می‌کند: ${current.fullUpgradeNewPackages.take(12).joinToString("، ")}. دکمهٔ «آپگرید کامل سرور» پایین با هشدار جدا هست."
+                                                } else {
+                                                    ". دکمهٔ «آپگرید کامل سرور» پایین با هشدار جدا هست."
+                                                }
+                                    }
+                                ),
+                                color = Warn, fontSize = 12.sp, lineHeight = 20.sp
+                            )
+                        }
                         if (current.updatePackages.isNotEmpty() &&
                             current.updatePackages.size <
                             (current.updatesAvailable ?: 0)
@@ -2550,9 +2689,41 @@ private fun MaintenanceSection(
                                 color = Warn, fontSize = 12.sp
                             )
                         } else {
+                            var lastDisposition: UpdateDisposition? = null
                             current.updatePackages
-                                .sortedByDescending { it.security == true }
+                                .sortedWith(
+                                    compareBy<PendingUpdate> {
+                                        when (it.disposition) {
+                                            UpdateDisposition.INSTALLABLE -> 0
+                                            UpdateDisposition.KEPT_BACK -> 1
+                                            UpdateDisposition.PHASED -> 2
+                                            UpdateDisposition.UNKNOWN -> 3
+                                        }
+                                    }.thenByDescending { it.security == true }
+                                        .thenBy { it.name }
+                                )
                                 .forEach { update ->
+                                    if (update.disposition != lastDisposition) {
+                                        lastDisposition = update.disposition
+                                        Text(
+                                            when (update.disposition) {
+                                                UpdateDisposition.INSTALLABLE ->
+                                                    "الان با آپگرید معمولی نصب می‌شوند"
+                                                UpdateDisposition.KEPT_BACK ->
+                                                    "نگه‌داشته‌شده؛ وابستگی تازه می‌خواهند"
+                                                UpdateDisposition.PHASED ->
+                                                    "مرحله‌ای اوبونتو؛ فعلاً نصب نمی‌شوند"
+                                                UpdateDisposition.UNKNOWN ->
+                                                    "وضعیت نصبشان مشخص نشد"
+                                            },
+                                            color = if (
+                                                update.disposition ==
+                                                UpdateDisposition.INSTALLABLE
+                                            ) Accent else Warn,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
                                     Row(
                                         Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -2580,21 +2751,42 @@ private fun MaintenanceSection(
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                         }
-                                        if (update.security == true) {
-                                            PanelBadge("امنیتی", Warn)
+                                        Column(
+                                            horizontalAlignment = Alignment.End,
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            PanelBadge(
+                                                update.disposition.label,
+                                                if (
+                                                    update.disposition ==
+                                                    UpdateDisposition.INSTALLABLE
+                                                ) Accent else Warn
+                                            )
+                                            if (update.security == true) {
+                                                PanelBadge("امنیتی", Warn)
+                                            }
                                         }
                                     }
                                 }
                         }
                     }
                 }
-                MaintenanceTask.entries.chunked(2).forEach { rowTasks ->
+                MaintenanceTask.entries
+                    .filter { task ->
+                        task != MaintenanceTask.FULL_UPGRADE ||
+                            (current.keptBackUpdates ?: 0) > 0
+                    }
+                    .chunked(2).forEach { rowTasks ->
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         rowTasks.forEach { task ->
                             val blocker = task.blocker(current)
                             val warn = (task == MaintenanceTask.REBOOT && current.rebootRequired == true) ||
-                                (task in listOf(MaintenanceTask.PACKAGE_REFRESH, MaintenanceTask.UPDATE) &&
-                                    (current.updatesAvailable ?: 0) > 0)
+                                (task == MaintenanceTask.PACKAGE_REFRESH &&
+                                    (current.updatesAvailable ?: 0) > 0) ||
+                                (task == MaintenanceTask.UPDATE &&
+                                    ((current.installableUpdates ?: current.updatesAvailable ?: 0) > 0)) ||
+                                (task == MaintenanceTask.FULL_UPGRADE &&
+                                    (current.keptBackUpdates ?: 0) > 0)
                             Column(
                                 Modifier.weight(1f).heightIn(min = 118.dp)
                                     .clip(RoundedCornerShape(12.dp)).background(Raised)
@@ -2623,7 +2815,8 @@ private fun MaintenanceSection(
                                                 running == task -> "در حال انجام…"
                                                 probing && task in listOf(
                                                     MaintenanceTask.PACKAGE_REFRESH,
-                                                    MaintenanceTask.UPDATE
+                                                    MaintenanceTask.UPDATE,
+                                                    MaintenanceTask.FULL_UPGRADE
                                                 ) -> "در حال بررسی تازه…"
                                                 else -> task.stateLabel(current)
                                             }
@@ -2639,7 +2832,8 @@ private fun MaintenanceSection(
                                                 MaintenanceFeedback.phase(task, log)
                                             probing && task in listOf(
                                                 MaintenanceTask.PACKAGE_REFRESH,
-                                                MaintenanceTask.UPDATE
+                                                MaintenanceTask.UPDATE,
+                                                MaintenanceTask.FULL_UPGRADE
                                             ) -> "شمار قبلی در حال تازه‌سازی است"
                                             else -> blocker ?: task.actionLabel(current)
                                         }
@@ -2671,7 +2865,13 @@ private fun MaintenanceSection(
             text = {
                 Text(
                     PersianFormat.mixed(
-                        "${task.description}\n\nخطر: ${task.risk}\n\nبرگشت: ${task.reversible}"
+                        buildString {
+                            append(task.description)
+                            current?.let { task.confirmationDetails(it) }
+                                ?.let { append("\n\n").append(it) }
+                            append("\n\nخطر: ").append(task.risk)
+                            append("\n\nبرگشت: ").append(task.reversible)
+                        }
                     )
                 )
             },
@@ -3584,6 +3784,7 @@ private fun DetailRow(
 private fun taskIcon(task: MaintenanceTask): ImageVector = when (task) {
     MaintenanceTask.PACKAGE_REFRESH -> Icons.Default.Sync
     MaintenanceTask.UPDATE -> Icons.Default.SystemUpdate
+    MaintenanceTask.FULL_UPGRADE -> Icons.Default.Upgrade
     MaintenanceTask.REBOOT -> Icons.Default.RestartAlt
     MaintenanceTask.CLEANUP -> Icons.Default.CleaningServices
     MaintenanceTask.BBR -> Icons.Default.Speed
@@ -8563,7 +8764,7 @@ private fun HealthSection(
                     DetailRow(
                         if (sharedUpdates != null &&
                             sharedUpdates != snap.updatesAvailable
-                        ) "آپدیت آماده (آخرین شمار مشترک)" else "آپدیت آماده",
+                        ) "بسته در فهرست آپدیت (آخرین شمار مشترک)" else "بسته در فهرست آپدیت",
                         PersianFormat.isolate(PersianFormat.digits(it))
                     )
                 }
@@ -8766,7 +8967,7 @@ private fun SettingsScreen(
                     save(settings.copy(backupMaxAgeDays = settings.backupMaxAgeDays + delta))
                 }
                 ThresholdRow(
-                    "آپدیت آماده",
+                    "بسته در فهرست آپدیت",
                     PersianFormat.isolate(PersianFormat.digits(settings.updatesWarnCount))
                 ) { delta ->
                     save(settings.copy(updatesWarnCount = settings.updatesWarnCount + delta * 5))

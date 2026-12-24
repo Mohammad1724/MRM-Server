@@ -37,6 +37,12 @@ enum class MaintenanceTask(
         "سرویس‌ها ممکن است هنگام آپگرید لحظه‌ای ری‌استارت شوند. اگر کرنل تازه بیاید، برای فعال‌شدنش ری‌استارت لازم است.",
         "آپگرید برگشت‌پذیر نیست؛ نسخهٔ قبلی بسته‌ها برنمی‌گردد."
     ),
+    FULL_UPGRADE(
+        "full-upgrade", "آپگرید کامل سرور",
+        "فقط برای بسته‌های نگه‌داشته‌شده‌ای است که آپگرید معمولی به‌خاطر وابستگی تازه نصبشان نمی‌کند؛ مثل متاپکیج‌های کرنل که به بستهٔ کرنل تازه اشاره می‌کنند. قبل از اجرا، شبیه‌سازی apt بررسی می‌شود و اگر حذف بسته‌ای لازم باشد این دکمه از اپ اجرا نمی‌شود.",
+        "ممکن است بسته‌های تازه نصب و سرویس‌ها لحظه‌ای ری‌استارت شوند؛ اگر کرنل تازه بیاید ری‌استارت سرور لازم است. بسته‌های مرحله‌ای اوبونتو با آپگرید کامل هم زودتر نصب نمی‌شوند.",
+        "آپگرید کامل برگشت‌پذیر نیست؛ نسخهٔ قبلی بسته‌ها برنمی‌گردد."
+    ),
     REBOOT(
         "reboot", "ری‌استارت سرور",
         "سرور یک بار ری‌استارت می‌شود تا کرنل یا کتابخانه‌های تازه فعال شوند.",
@@ -112,6 +118,7 @@ enum class MaintenanceTask(
         JOURNAL -> if (state.mrmJournalLimit == true) "برداشتن سقف لاگ" else "اعمال سقف لاگ"
         PACKAGE_REFRESH -> "آپدیت فهرست"
         UPDATE -> "شروع آپگرید"
+        FULL_UPGRADE -> "شروع آپگرید کامل"
         REBOOT -> "ری‌استارت"
         else -> label
     }
@@ -122,10 +129,43 @@ enum class MaintenanceTask(
             return "کاربر SSH نه root است و نه sudo بدون رمز دارد؛ تغییر سیستم ممکن نیست."
         }
         return when (this) {
-            PACKAGE_REFRESH, UPDATE, CLEANUP, FAIL2BAN, UFW, UNATTENDED ->
+            PACKAGE_REFRESH, CLEANUP, FAIL2BAN, UFW, UNATTENDED ->
                 if (state.packageManager == null)
                     "مدیر بستهٔ شناخته‌شده‌ای (apt یا dnf) پیدا نشد."
                 else null
+            UPDATE -> when {
+                state.packageManager == null ->
+                    "مدیر بستهٔ شناخته‌شده‌ای (apt یا dnf) پیدا نشد."
+                state.updateSimulationKnown &&
+                    state.installableUpdates == 0 &&
+                    state.deferredUpdates > 0 ->
+                    "آپگرید معمولی این ${PersianFormat.digits(state.deferredUpdates)} بسته را نصب نمی‌کند؛ یا مرحله‌ای‌اند یا به وابستگی تازه نیاز دارند. توضیحشان بالای همین صفحه است."
+                else -> null
+            }
+            FULL_UPGRADE -> when {
+                state.packageManager != "apt" ->
+                    "آپگرید کامل جدا فقط برای apt است؛ dnf وابستگی‌های تازه را در آپگرید معمولی مدیریت می‌کند."
+                (state.keptBackUpdates ?: 0) == 0 ->
+                    if ((state.phasedUpdates ?: 0) > 0) {
+                        "این بسته‌ها مرحله‌ای‌اند؛ آپگرید کامل هم مرحله‌بندی اوبونتو را دور نمی‌زند و باید صبر کنی تا نوبت سرورت برسد."
+                    } else {
+                        "بستهٔ نگه‌داشته‌شده‌ای پیدا نشد که آپگرید کامل لازم داشته باشد."
+                    }
+                !state.fullUpgradeSimulationKnown ->
+                    "شبیه‌سازی آپگرید کامل از سرور گرفته نشد؛ بدون دیدن بسته‌های تازه و حذف‌شونده اجرا نمی‌شود."
+                state.fullUpgradeRemovedPackages.isNotEmpty() ->
+                    "شبیه‌سازی می‌گوید آپگرید کامل این بسته‌ها را حذف می‌کند: ${state.fullUpgradeRemovedPackages.take(12).joinToString("، ")}. برای امنیت از اپ اجرا نمی‌شود؛ اول دستی بررسی کن."
+                state.fullUpgradeDowngradedPackages.isNotEmpty() ->
+                    "شبیه‌سازی می‌گوید آپگرید کامل این بسته‌ها را به نسخهٔ قدیمی‌تر برمی‌گرداند: ${state.fullUpgradeDowngradedPackages.take(12).joinToString("، ")}. برای امنیت از اپ اجرا نمی‌شود؛ اول دستی بررسی کن."
+                state.updatePackages.none {
+                    it.disposition == UpdateDisposition.KEPT_BACK &&
+                        it.name in state.fullUpgradeUpgradedPackages
+                } ->
+                    "شبیه‌سازی آپگرید کامل هیچ‌کدام از بسته‌های نگه‌داشته‌شده را نصب نمی‌کند؛ اجرایش فایده‌ای ندارد و اول باید دلیل وابستگی بررسی شود."
+                (state.diskFreeKb ?: Long.MAX_VALUE) < 512L * 1024 ->
+                    "فضای آزاد دیسک کمتر از ۵۱۲ مگابایت است؛ آپگرید کامل، مخصوصاً کرنل تازه، امن نیست."
+                else -> null
+            }
             SWAP -> when {
                 (state.swapTotalKb ?: 0) > 0 ->
                     "این سرور همین حالا ${PersianFormat.gib(state.swapTotalKb)} Swap دارد."
@@ -151,7 +191,17 @@ enum class MaintenanceTask(
         UPDATE -> when {
             state.updatesAvailable == null -> "نامعلوم"
             state.updatesAvailable == 0 -> "به‌روز است"
+            state.updateSimulationKnown && state.installableUpdates == 0 ->
+                "${PersianFormat.digits(state.deferredUpdates)} نگه‌داشته‌شده"
+            state.updateSimulationKnown && state.installableUpdates != null ->
+                "${PersianFormat.digits(state.installableUpdates ?: 0)} الان نصب می‌شود"
             else -> "${PersianFormat.digits(state.updatesAvailable ?: 0)} آپدیت آماده"
+        }
+        FULL_UPGRADE -> when {
+            (state.keptBackUpdates ?: 0) > 0 ->
+                "${PersianFormat.digits(state.keptBackUpdates ?: 0)} نگه‌داشته‌شده"
+            (state.phasedUpdates ?: 0) > 0 -> "مرحله‌ای؛ صبر لازم است"
+            else -> "لازم نیست"
         }
         REBOOT -> when (state.rebootRequired) {
             true -> "ری‌استارت لازم است"
@@ -197,6 +247,55 @@ enum class MaintenanceTask(
         JOURNAL -> state.journalUsage?.let { "حجم فعلی: $it" } ?: "نامعلوم"
         DOCKER_CLEANUP -> if (state.dockerVersion == null) "داکر پیدا نشد" else "آمادهٔ پاک‌سازی"
     }
+
+    /** Extra evidence shown in the confirmation dialog, when it matters. */
+    fun confirmationDetails(state: MaintenanceState): String? = when (this) {
+        FULL_UPGRADE -> buildString {
+            append(
+                "هشدار صریح: این آپگرید معمولی نیست و وابستگی‌های تازه را هم نصب می‌کند."
+            )
+            if (state.fullUpgradeNewPackages.isNotEmpty()) {
+                append(
+                    "\nبسته‌های تازه‌ای که شبیه‌سازی نشان داده: " +
+                        state.fullUpgradeNewPackages.take(12).joinToString("، ") +
+                        if (state.fullUpgradeNewPackages.size > 12) " و ${PersianFormat.digits(state.fullUpgradeNewPackages.size - 12)} تای دیگر" else ""
+                )
+            } else {
+                append("\nشبیه‌سازی بستهٔ تازه‌ای نشان نداده است.")
+            }
+            if (state.fullUpgradeRemovedPackages.isEmpty()) {
+                append("\nشبیه‌سازی حذف هیچ بسته‌ای را نشان نداده است.")
+            } else {
+                append(
+                    "\nبسته‌های حذف‌شونده در شبیه‌سازی: " +
+                        state.fullUpgradeRemovedPackages.take(12).joinToString("، ")
+                )
+            }
+            if ((state.phasedUpdates ?: 0) > 0) {
+                append(
+                    "\n${PersianFormat.digits(state.phasedUpdates ?: 0)} بستهٔ مرحله‌ای با این کار هم نصب نمی‌شوند و باید منتظر نوبت اوبونتو بمانند."
+                )
+            }
+        }
+        UPDATE -> if (state.deferredUpdates > 0) {
+            "${PersianFormat.digits(state.deferredUpdates)} بسته نگه داشته شده‌اند و آپگرید معمولی نصبشان نمی‌کند؛ دلیل هرکدام در فهرست آپدیت‌ها جدا شده است."
+        } else null
+        else -> null
+    }
+}
+
+/**
+ * Why a pending apt package is or is not installed by ordinary upgrade.
+ * PHASED is Ubuntu's gradual rollout: apt deliberately waits for this
+ * machine's turn. KEPT_BACK needs a new dependency (or a removal), which
+ * ordinary `apt-get upgrade` refuses; kernel meta-packages are the
+ * common case because they point at a brand-new kernel package.
+ */
+enum class UpdateDisposition(val label: String) {
+    INSTALLABLE("الان نصب می‌شود"),
+    PHASED("مرحله‌ای؛ فعلاً نگه داشته شده"),
+    KEPT_BACK("نگه‌داشته‌شده؛ وابستگی تازه می‌خواهد"),
+    UNKNOWN("وضعیت نصب مشخص نشد")
 }
 
 /** One pending package exactly as the package manager reported it. */
@@ -205,7 +304,8 @@ data class PendingUpdate(
     val suite: String? = null,
     val candidateVersion: String? = null,
     val security: Boolean? = null,
-    val architecture: String? = null
+    val architecture: String? = null,
+    val disposition: UpdateDisposition = UpdateDisposition.UNKNOWN
 )
 
 /** Read-only maintenance snapshot; null = the server did not report it. */
@@ -218,6 +318,16 @@ data class MaintenanceState(
     val updatePackages: List<PendingUpdate> = emptyList(),
     val securityUpdates: Int? = null,
     val updateDownloadBytes: Long? = null,
+    val updateSimulationKnown: Boolean = false,
+    val installableUpdates: Int? = null,
+    val phasedUpdates: Int? = null,
+    val keptBackUpdates: Int? = null,
+    val fullUpgradeSimulationKnown: Boolean = false,
+    val fullUpgradeNewPackages: List<String> = emptyList(),
+    val fullUpgradeUpgradedPackages: List<String> = emptyList(),
+    val fullUpgradeRemovedPackages: List<String> = emptyList(),
+    val fullUpgradeDowngradedPackages: List<String> = emptyList(),
+    val fullUpgradeNotUpgraded: Int? = null,
     val updateCacheEpochSeconds: Long? = null,
     val failedServiceCount: Int? = null,
     val tunnelUnitCount: Int? = null,
@@ -243,6 +353,8 @@ data class MaintenanceState(
     val listeningTcpPorts: Set<Int> = emptySet()
 ) {
     val canElevate: Boolean get() = isRoot == true || passwordlessSudo == true
+    val deferredUpdates: Int
+        get() = (phasedUpdates ?: 0) + (keptBackUpdates ?: 0)
 }
 
 object MaintenanceProbe {
@@ -264,6 +376,12 @@ object MaintenanceProbe {
         updates=""
         update_security=""
         update_download_bytes=""
+        update_sim_known=0
+        update_installable=""
+        update_phased=""
+        update_kept=""
+        full_sim_known=0
+        full_not_upgraded=""
         if command -v apt >/dev/null 2>&1; then
           # apt list reads the existing cache only. The suite in each
           # line (for example noble-security) is the evidence for the
@@ -308,6 +426,59 @@ object MaintenanceProbe {
           if [ -z "${'$'}update_download_bytes" ]; then update_size_unknown=1; fi
           if [ "${'$'}update_size_unknown" = 1 ]; then update_download_bytes=""; fi
           if [ -z "${'$'}updates" ]; then update_security=""; update_download_bytes=""; fi
+          if [ -n "${'$'}updates" ] && [ "${'$'}updates" -gt 0 ] && command -v apt-get >/dev/null 2>&1; then
+            # Simulation only (-s): apt itself says which pending
+            # packages ordinary upgrade installs, which Ubuntu phased
+            # rollout defers, and which are kept back for new
+            # dependencies. Nothing is installed or written.
+            update_sim=${'$'}(timeout 8 apt-get -s -o Debug::NoLocking=true upgrade 2>/dev/null)
+            update_sim_code=${'$'}?
+            if [ "${'$'}update_sim_code" -eq 0 ]; then
+              update_sim_known=1
+              deferred_lines=${'$'}(printf '%s\n' "${'$'}update_sim" | awk '
+                /^The following upgrades have been deferred due to phasing:/ { section="phased"; next }
+                /^The following packages have been kept back:/ { section="kept"; next }
+                /^[^ ]/ { section="" }
+                section != "" && /^  / {
+                  for (i=1; i<=NF; i++) {
+                    name=${'$'}i; sub(/:.*/, "", name); print name "|" section
+                  }
+                }')
+              printf '%s\n' "${'$'}deferred_lines" | while IFS='|' read -r deferred_name deferred_kind; do
+                [ -n "${'$'}deferred_name" ] || continue
+                printf 'update_deferred=%s|%s\n' "${'$'}deferred_name" "${'$'}deferred_kind"
+              done
+              update_phased=${'$'}(printf '%s\n' "${'$'}deferred_lines" | awk -F'|' '${'$'}2 == "phased" { c++ } END { print c+0 }')
+              update_kept=${'$'}(printf '%s\n' "${'$'}deferred_lines" | awk -F'|' '${'$'}2 == "kept" { c++ } END { print c+0 }')
+              update_installable=${'$'}(printf '%s\n' "${'$'}update_sim" | sed -n 's/^\([0-9][0-9]*\) upgraded,.*/\1/p' | head -n 1)
+              full_sim=${'$'}(timeout 8 apt-get -s -o Debug::NoLocking=true full-upgrade 2>/dev/null)
+              full_sim_code=${'$'}?
+              if [ "${'$'}full_sim_code" -eq 0 ]; then
+                full_sim_known=1
+                full_lines=${'$'}(printf '%s\n' "${'$'}full_sim" | awk '
+                  /^The following NEW packages will be installed:/ { section="new"; next }
+                  /^The following packages will be upgraded:/ { section="upgraded"; next }
+                  /^The following packages will be REMOVED:/ { section="removed"; next }
+                  /^The following packages will be DOWNGRADED:/ { section="downgraded"; next }
+                  /^[^ ]/ { section="" }
+                  section != "" && /^  / {
+                    for (i=1; i<=NF; i++) {
+                      name=${'$'}i; sub(/:.*/, "", name); print section "|" name
+                    }
+                  }')
+                printf '%s\n' "${'$'}full_lines" | while IFS='|' read -r full_kind full_name; do
+                  [ -n "${'$'}full_name" ] || continue
+                  case "${'$'}full_kind" in
+                    new) printf 'full_new_package=%s\n' "${'$'}full_name";;
+                    upgraded) printf 'full_upgraded_package=%s\n' "${'$'}full_name";;
+                    removed) printf 'full_removed_package=%s\n' "${'$'}full_name";;
+                    downgraded) printf 'full_downgraded_package=%s\n' "${'$'}full_name";;
+                  esac
+                done
+                full_not_upgraded=${'$'}(printf '%s\n' "${'$'}full_sim" | sed -n 's/^[0-9][0-9]* upgraded, [0-9][0-9]* newly installed, [0-9][0-9]* to remove and \([0-9][0-9]*\) not upgraded.*/\1/p' | head -n 1)
+              fi
+            fi
+          fi
         elif [ -x /usr/lib/update-notifier/apt-check ]; then
           updates=${'$'}(/usr/lib/update-notifier/apt-check 2>&1 | cut -d';' -f1)
         elif command -v dnf >/dev/null 2>&1; then
@@ -328,6 +499,12 @@ object MaintenanceProbe {
         printf 'updates=%s\n' "${'$'}updates"
         printf 'update_security=%s\n' "${'$'}update_security"
         printf 'update_download_bytes=%s\n' "${'$'}update_download_bytes"
+        printf 'update_sim_known=%s\n' "${'$'}update_sim_known"
+        printf 'update_installable=%s\n' "${'$'}update_installable"
+        printf 'update_phased=%s\n' "${'$'}update_phased"
+        printf 'update_kept=%s\n' "${'$'}update_kept"
+        printf 'full_sim_known=%s\n' "${'$'}full_sim_known"
+        printf 'full_not_upgraded=%s\n' "${'$'}full_not_upgraded"
         update_cache_epoch=""
         for cache_file in /var/cache/apt/pkgcache.bin /var/lib/apt/lists; do
           if [ -e "${'$'}cache_file" ]; then
@@ -415,6 +592,12 @@ object MaintenanceProbe {
     fun parse(output: String): MaintenanceState {
         val values = linkedMapOf<String, String>()
         val packages = linkedMapOf<String, PendingUpdate>()
+        val deferred = linkedMapOf<String, UpdateDisposition>()
+        val fullNew = linkedSetOf<String>()
+        val fullUpgraded = linkedSetOf<String>()
+        val fullRemoved = linkedSetOf<String>()
+        val fullDowngraded = linkedSetOf<String>()
+        val packageName = Regex("[A-Za-z0-9][A-Za-z0-9+._:-]*")
         output.lineSequence().forEach { line ->
             val sep = line.indexOf('=')
             if (sep <= 0) return@forEach
@@ -425,9 +608,7 @@ object MaintenanceProbe {
                 val name = fields.getOrNull(0)?.trim().orEmpty()
                 // Package names are display data from the server; keep
                 // only the package-manager charset and bound the list.
-                if (name.matches(Regex("[A-Za-z0-9][A-Za-z0-9+._:-]*")) &&
-                    packages.size < 500
-                ) {
+                if (name.matches(packageName) && packages.size < 500) {
                     packages.putIfAbsent(
                         name + "|" + fields.getOrNull(1).orEmpty() + "|" +
                             fields.getOrNull(2).orEmpty() + "|" +
@@ -448,6 +629,38 @@ object MaintenanceProbe {
                         )
                     )
                 }
+            } else if (key == "update_deferred") {
+                val fields = value.split("|")
+                val name = fields.getOrNull(0)?.trim().orEmpty()
+                val disposition = when (fields.getOrNull(1)?.trim()) {
+                    "phased" -> UpdateDisposition.PHASED
+                    "kept" -> UpdateDisposition.KEPT_BACK
+                    else -> null
+                }
+                if (disposition != null && name.matches(packageName) &&
+                    deferred.size < 500
+                ) {
+                    // Phased is the more specific explanation if apt
+                    // ever reports a name in both sections.
+                    if (deferred[name] != UpdateDisposition.PHASED) {
+                        deferred[name] = disposition
+                    }
+                }
+            } else if (key in setOf(
+                    "full_new_package", "full_upgraded_package",
+                    "full_removed_package", "full_downgraded_package"
+                )
+            ) {
+                val name = value.trim()
+                if (name.matches(packageName)) {
+                    val target = when (key) {
+                        "full_new_package" -> fullNew
+                        "full_upgraded_package" -> fullUpgraded
+                        "full_removed_package" -> fullRemoved
+                        else -> fullDowngraded
+                    }
+                    if (target.size < 500) target += name
+                }
             } else {
                 values[key] = value
             }
@@ -456,17 +669,50 @@ object MaintenanceProbe {
         val updatesAvailable = values["updates"]?.trim()?.toIntOrNull()
             ?.takeIf { it >= 0 }
             ?: packages.size.takeIf { it in 1 until 500 }
+        val simulationKnown = values["update_sim_known"] == "1"
+        fun boundedCount(key: String): Int? =
+            values[key]?.trim()?.toIntOrNull()?.takeIf {
+                it >= 0 && (updatesAvailable == null || it <= updatesAvailable)
+            }
+        val installableCount = if (simulationKnown) {
+            boundedCount("update_installable")
+        } else null
+        val resolvedPackages = packages.values.map { update ->
+            update.copy(
+                disposition = deferred[update.name]
+                    ?: if (installableCount != null) {
+                        UpdateDisposition.INSTALLABLE
+                    } else UpdateDisposition.UNKNOWN
+            )
+        }
         return MaintenanceState(
             osName = values["os"]?.takeIf { it.isNotBlank() },
             packageManager = values["pkg"]?.takeIf { it.isNotBlank() },
             isRoot = values["uid"]?.toIntOrNull()?.let { it == 0 },
             passwordlessSudo = bool("sudo"),
             updatesAvailable = updatesAvailable,
-            updatePackages = packages.values.toList(),
+            updatePackages = resolvedPackages,
             securityUpdates = values["update_security"]?.trim()?.toIntOrNull()
                 ?.takeIf { it >= 0 && (updatesAvailable == null || it <= updatesAvailable) },
             updateDownloadBytes = values["update_download_bytes"]?.trim()?.toLongOrNull()
                 ?.takeIf { it >= 0 },
+            updateSimulationKnown = simulationKnown,
+            installableUpdates = installableCount,
+            phasedUpdates = if (simulationKnown) {
+                boundedCount("update_phased")
+                    ?: deferred.values.count { it == UpdateDisposition.PHASED }
+            } else null,
+            keptBackUpdates = if (simulationKnown) {
+                boundedCount("update_kept")
+                    ?: deferred.values.count { it == UpdateDisposition.KEPT_BACK }
+            } else null,
+            fullUpgradeSimulationKnown = values["full_sim_known"] == "1",
+            fullUpgradeNewPackages = fullNew.toList(),
+            fullUpgradeUpgradedPackages = fullUpgraded.toList(),
+            fullUpgradeRemovedPackages = fullRemoved.toList(),
+            fullUpgradeDowngradedPackages = fullDowngraded.toList(),
+            fullUpgradeNotUpgraded = values["full_not_upgraded"]?.trim()
+                ?.toIntOrNull()?.takeIf { it >= 0 },
             updateCacheEpochSeconds = values["update_cache_epoch"]?.trim()?.toLongOrNull()
                 ?.takeIf { it > 0 },
             failedServiceCount = values["failed_services"]?.trim()?.toIntOrNull()
@@ -523,6 +769,7 @@ object MaintenanceRun {
             MaintenanceTask.PACKAGE_REFRESH -> """
                 if command -v apt-get >/dev/null 2>&1; then
                   export DEBIAN_FRONTEND=noninteractive
+                  export LC_ALL=C
                   apt-get update || exit 11
                 elif command -v dnf >/dev/null 2>&1; then
                   dnf -y makecache || exit 11
@@ -532,11 +779,30 @@ object MaintenanceRun {
             MaintenanceTask.UPDATE -> """
                 if command -v apt-get >/dev/null 2>&1; then
                   export DEBIAN_FRONTEND=noninteractive
+                  export LC_ALL=C
                   apt-get update || exit 11
                   apt-get -y -o Dpkg::Options::=--force-confold upgrade || exit 12
                 elif command -v dnf >/dev/null 2>&1; then
                   dnf -y upgrade || exit 12
                 else echo "[mrm] no apt/dnf"; exit 13; fi
+                if [ -f /var/run/reboot-required ]; then echo "[mrm] reboot required"; fi
+            """.trimIndent()
+            MaintenanceTask.FULL_UPGRADE -> """
+                if command -v apt-get >/dev/null 2>&1; then
+                  export DEBIAN_FRONTEND=noninteractive
+                  export LC_ALL=C
+                  apt-get update || exit 11
+                  # Re-simulate immediately before changing anything:
+                  # if the plan now removes a package, stop instead of
+                  # doing a removal the user never confirmed.
+                  full_sim=${'$'}(timeout 8 apt-get -s -o Debug::NoLocking=true full-upgrade 2>/dev/null) || exit 14
+                  if printf '%s\n' "${'$'}full_sim" | grep -Eq '^The following packages will be (REMOVED|DOWNGRADED):'; then
+                    echo "[mrm] full-upgrade simulation now removes or downgrades packages; refusing"
+                    printf '%s\n' "${'$'}full_sim" | sed -n '/^The following packages will be \(REMOVED\|DOWNGRADED\):/,/^[^ ]/p'
+                    exit 15
+                  fi
+                  apt-get -y -o Dpkg::Options::=--force-confold full-upgrade || exit 12
+                else echo "[mrm] full-upgrade is apt-only"; exit 13; fi
                 if [ -f /var/run/reboot-required ]; then echo "[mrm] reboot required"; fi
             """.trimIndent()
             MaintenanceTask.REBOOT -> """
@@ -775,6 +1041,8 @@ data class MaintenanceOperationResult(
     val afterUpdates: Int?,
     val changedPackages: List<String>,
     val newlyPendingPackages: List<String>,
+    val remainingPhasedPackages: List<String> = emptyList(),
+    val remainingKeptBackPackages: List<String> = emptyList(),
     val elapsedSeconds: Long,
     val exitCode: Int? = null
 )
@@ -807,6 +1075,10 @@ object MaintenanceFeedback {
             last.contains("Installing") || last.contains("Upgrading") -> "در حال نصب بسته‌ها"
             last.contains("package lists refreshed") -> "فهرست بسته‌ها تازه شد"
             last.contains("reboot required") -> "آپگرید تمام شد؛ ری‌استارت لازم است"
+            lines.any { it.contains("deferred due to phasing") } ->
+                "بعضی بسته‌ها مرحله‌ای‌اند و اوبونتو فعلاً نصبشان نمی‌کند"
+            lines.any { it.contains("packages have been kept back") } ->
+                "بعضی بسته‌ها به‌خاطر وابستگی تازه نگه داشته شده‌اند"
             task == MaintenanceTask.PACKAGE_REFRESH -> "در حال تازه‌کردن فهرست بسته‌ها؛ چیزی نصب نمی‌شود"
             task == MaintenanceTask.UPDATE -> "در حال آپگرید بسته‌های آماده"
             else -> "در حال انجام روی سرور"
@@ -845,6 +1117,14 @@ object MaintenanceFeedback {
                 else names(beforeKeys - afterKeys),
             newlyPendingPackages = if (!evidenceComplete) emptyList()
                 else names(afterKeys - beforeKeys),
+            remainingPhasedPackages = if (!complete(after)) emptyList()
+                else after?.updatePackages
+                    ?.filter { it.disposition == UpdateDisposition.PHASED }
+                    ?.map { it.name }?.distinct()?.sorted().orEmpty(),
+            remainingKeptBackPackages = if (!complete(after)) emptyList()
+                else after?.updatePackages
+                    ?.filter { it.disposition == UpdateDisposition.KEPT_BACK }
+                    ?.map { it.name }?.distinct()?.sorted().orEmpty(),
             elapsedSeconds = elapsedSeconds.coerceAtLeast(0),
             exitCode = exitCode
         )

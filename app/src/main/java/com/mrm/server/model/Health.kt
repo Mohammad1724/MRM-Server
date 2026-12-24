@@ -420,15 +420,15 @@ object HealthDiagnosis {
         return when {
             safeUpdates >= warnAt -> HealthIssue(
                 "updates", HealthSeverity.WARNING,
-                "${PersianFormat.digits(safeUpdates)} آپدیت آماده است",
-                "بسته‌های سیستم از مخزن رسمی عقب‌اند.",
-                "از بخش آپدیت و اپتیمایز آپدیت سیستم را اجرا کن؛ آپدیت خودکار امنیتی را هم روشن کن."
+                "${PersianFormat.digits(safeUpdates)} بسته در فهرست آپدیت است",
+                "بعضی ممکن است الان نصب شوند و بعضی مرحله‌ای یا نگه‌داشته‌شده باشند.",
+                "در بخش آپدیت و اپتیمایز فهرست جدا شده را ببین؛ فقط بسته‌های قابل نصب با آپگرید معمولی نصب می‌شوند."
             )
             safeUpdates > 0 -> HealthIssue(
                 "updates", HealthSeverity.INFO,
-                "${PersianFormat.digits(safeUpdates)} آپدیت آماده است",
-                "تعداد آپدیت‌ها کم است و فوری نیست.",
-                "در فرصت مناسب از بخش آپدیت و اپتیمایز آپدیت کن."
+                "${PersianFormat.digits(safeUpdates)} بسته در فهرست آپدیت است",
+                "تعدادشان کم است؛ بعضی ممکن است مرحله‌ای یا نگه‌داشته‌شده باشند.",
+                "در فرصت مناسب فهرست جدا شده را در بخش آپدیت و اپتیمایز ببین."
             )
             else -> null
         }
