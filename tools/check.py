@@ -122,6 +122,12 @@ if "·" not in fmt or "٫" in fmt:
 for required in (r"\u2066", r"\u2069", r"\u200F", "fun isolate", "fun usedOfTotal"):
     if required not in fmt:
         errors.append(f"PersianFormat bidi isolate missing: {required}")
+# 1.4.4 dedicated task pages: drawer buttons open the task page and
+# start directly (no «آپدیت فهرست» confirm); firewall tasks still ask.
+for required in ("fun openTask", "fun backFromTaskPage", "دیدن روند",
+                 "MaintenanceFeedback.progress"):
+    if required not in main:
+        errors.append(f"1.4.4 task page element missing: {required}")
 # 1.4.3 unified header: name + online/OS only, no uptime line.
 if '"ابزارها"' not in main or "fun ToolDivider" not in main:
     errors.append("1.4.3 unified tools card missing")
@@ -493,8 +499,8 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=34" not in gradle or 'versionName="1.4.3"' not in gradle:
-    errors.append("1.4.3 version (versionCode 34, versionName 1.4.3) missing")
+if "versionCode=35" not in gradle or 'versionName="1.4.4"' not in gradle:
+    errors.append("1.4.4 version (versionCode 35, versionName 1.4.4) missing")
 for required in ("isDebuggable = false", "isMinifyEnabled = false",
                  "isShrinkResources = false"):
     if required not in gradle:

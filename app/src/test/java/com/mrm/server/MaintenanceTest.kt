@@ -342,6 +342,27 @@ class MaintenanceTest {
         assertEquals(listOf("openssl", "tmux"), result.changedPackages)
         assertEquals(listOf("curl"), result.newlyPendingPackages)
         assertEquals("1 دقیقه و 15 ثانیه", MaintenanceFeedback.elapsedLabel(75))
+        // Progress comes from real log markers only.
+        assertEquals(
+            0.25f,
+            MaintenanceFeedback.progress(
+                com.mrm.server.model.MaintenanceTask.PACKAGE_REFRESH,
+                "Hit:1 http://archive.ubuntu.com/ubuntu noble InRelease"
+            )
+        )
+        assertEquals(
+            0.88f,
+            MaintenanceFeedback.progress(
+                com.mrm.server.model.MaintenanceTask.UPDATE,
+                "Unpacking foo\nSetting up foo (1.0)"
+            )
+        )
+        assertEquals(
+            null,
+            MaintenanceFeedback.progress(
+                com.mrm.server.model.MaintenanceTask.BBR, "some output"
+            )
+        )
         val incomplete = MaintenanceFeedback.result(
             MaintenanceTask.UPDATE, true,
             before.copy(updatesAvailable = 29),

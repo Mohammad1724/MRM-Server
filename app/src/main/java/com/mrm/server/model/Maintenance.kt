@@ -1103,6 +1103,42 @@ object MaintenanceFeedback {
         }
     }
 
+    /**
+     * Coarse progress (0..1) from real package-manager log markers, or
+     * null when the log carries no stage evidence (indeterminate bar).
+     * Never a timer guess: every step is a line the server printed.
+     */
+    fun progress(task: MaintenanceTask, log: String): Float? {
+        val lines = log.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
+        if (lines.isEmpty()) return null
+        // dnf/yum print real percentages while downloading/installing.
+        val percent = lines.asReversed().firstNotNullOfOrNull { line ->
+            if (line.contains("Downloading") || line.contains("Installing") ||
+                line.contains("Upgrading") || line.contains("Progress")
+            ) {
+                Regex("""(\d{1,3})\s*%""").find(line)?.groupValues?.get(1)?.toIntOrNull()
+            } else null
+        }
+        if (percent != null) return (percent.coerceIn(0, 100)) / 100f
+        val packageTask = task in listOf(
+            MaintenanceTask.PACKAGE_REFRESH, MaintenanceTask.UPDATE,
+            MaintenanceTask.UPDATE_AND_UPGRADE, MaintenanceTask.FULL_UPGRADE
+        )
+        if (!packageTask) return null
+        fun any(marker: (String) -> Boolean) = lines.any(marker)
+        return when {
+            any { it.contains("Processing triggers") } -> 0.95f
+            any { it.startsWith("Setting up ") } -> 0.88f
+            any { it.startsWith("Unpacking ") || it.startsWith("Preparing to unpack") } -> 0.78f
+            any { it.contains("packages will be upgraded") || it.contains("Need to get") } -> 0.62f
+            any { it.contains("Calculating upgrade") || it.contains("Building dependency tree") } -> 0.52f
+            any { it.contains("Reading package lists") } -> 0.42f
+            any { it.startsWith("Get:") || it.startsWith("Hit:") || it.startsWith("Ign:") } -> 0.25f
+            any { it.contains("started") } -> 0.08f
+            else -> null
+        }
+    }
+
     fun result(
         task: MaintenanceTask,
         succeeded: Boolean,
