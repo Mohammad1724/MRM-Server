@@ -42,7 +42,7 @@ class MaintenanceTest {
 
     @Test
     fun catalogCoversWholeStageWithHonestRisks() {
-        assertEquals(14, MaintenanceTask.entries.size)
+        assertEquals(15, MaintenanceTask.entries.size)
         for (task in MaintenanceTask.entries) {
             assertTrue(task.description.isNotBlank())
             assertTrue(task.risk.isNotBlank())
@@ -406,6 +406,23 @@ class MaintenanceTest {
         val full = MaintenanceRun.script(MaintenanceTask.FULL_UPGRADE, state, 22)
         assertTrue(full.contains("full-upgrade"))
         assertTrue(full.contains("simulation now removes or downgrades packages; refusing"))
+        // The one-button update runs ordinary upgrade first, then the
+        // full stage only when something was kept back, and still
+        // refuses that stage when its fresh simulation removes or
+        // downgrades packages.
+        assertNull(MaintenanceTask.UPDATE_ALL.blocker(state))
+        assertTrue(
+            MaintenanceTask.UPDATE_ALL.confirmationDetails(state)
+                ?.contains("در یک اجرا") == true
+        )
+        val all = MaintenanceRun.script(MaintenanceTask.UPDATE_ALL, state, 22)
+        assertTrue(all.contains("apt-get update"))
+        assertTrue(all.contains("[mrm] ordinary upgrade stage"))
+        assertTrue(all.contains("stage skipped: simulation removes or downgrades packages"))
+        assertTrue(
+            all.indexOf("[mrm] ordinary upgrade stage") <
+                all.indexOf("full-upgrade || exit 12")
+        )
         assertTrue(MaintenanceProbe.command.contains("timeout 8 apt-get -s -o Debug::NoLocking=true upgrade"))
         assertTrue(MaintenanceProbe.command.contains("deferred due to phasing"))
         assertTrue(MaintenanceProbe.command.contains("packages have been kept back"))

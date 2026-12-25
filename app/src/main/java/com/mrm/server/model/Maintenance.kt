@@ -26,8 +26,8 @@ enum class MaintenanceTask(
     val reversible: String
 ) {
     PACKAGE_REFRESH(
-        "package-refresh", "آپدیت فهرست بسته‌ها",
-        "فقط فهرست بسته‌های تازه از مخزن رسمی گرفته می‌شود؛ هیچ بسته‌ای نصب یا عوض نمی‌شود. بعدش می‌بینی چند آپدیت آماده است.",
+        "package-refresh", "تازه‌کردن فهرست بسته‌ها",
+        "فقط فهرست بسته‌ها از مخزن رسمی تازه می‌شود؛ هیچ بسته‌ای نصب یا عوض نمی‌شود. بعدش می‌بینی چند آپدیت آماده است. برای نصب آپدیت‌ها دکمهٔ «آپدیت همه‌چیز» را بزن.",
         "خطر خاصی ندارد؛ فقط چند ثانیه شبکه و دیسک درگیر می‌شوند.",
         "چیزی نصب نمی‌شود که نیاز به برگشت داشته باشد."
     ),
@@ -42,6 +42,12 @@ enum class MaintenanceTask(
         "فقط برای بسته‌های نگه‌داشته‌شده‌ای است که آپگرید معمولی به‌خاطر وابستگی تازه نصبشان نمی‌کند؛ مثل متاپکیج‌های کرنل که به بستهٔ کرنل تازه اشاره می‌کنند. قبل از اجرا، شبیه‌سازی apt بررسی می‌شود و اگر حذف بسته‌ای لازم باشد این دکمه از اپ اجرا نمی‌شود.",
         "ممکن است بسته‌های تازه نصب و سرویس‌ها لحظه‌ای ری‌استارت شوند؛ اگر کرنل تازه بیاید ری‌استارت سرور لازم است. بسته‌های مرحله‌ای اوبونتو با آپگرید کامل هم زودتر نصب نمی‌شوند.",
         "آپگرید کامل برگشت‌پذیر نیست؛ نسخهٔ قبلی بسته‌ها برنمی‌گردد."
+    ),
+    UPDATE_ALL(
+        "update-all", "آپدیت همه‌چیز",
+        "همهٔ آپدیت‌های آماده را در یک اجرا نصب می‌کند: اول آپگرید معمولی، و اگر بسته‌هایی به‌خاطر وابستگی تازه مانده باشند (مثل کرنل)، بعد آپگرید کامل هم انجام می‌شود. لازم نیست بدانی کدام دکمه مال کدام بسته است؛ فقط یک تأیید می‌خواهد.",
+        "ممکن است بسته‌های تازه نصب و سرویس‌ها لحظه‌ای ری‌استارت شوند؛ اگر کرنل تازه بیاید برای فعال‌شدنش ری‌استارت لازم است. بسته‌های مرحله‌ای اوبونتو را نه این دکمه و نه هیچ دکمهٔ دیگری زودتر نصب نمی‌کند. قبل از بخش آپگرید کامل، شبیه‌سازی بررسی می‌شود و اگر حذف بسته‌ای لازم باشد آن بخش اجرا نمی‌شود.",
+        "آپگرید برگشت‌پذیر نیست؛ نسخهٔ قبلی بسته‌ها برنمی‌گردد."
     ),
     REBOOT(
         "reboot", "ری‌استارت سرور",
@@ -116,9 +122,10 @@ enum class MaintenanceTask(
         UFW -> if (state.ufwActive == true) "خاموش کردن فایروال" else "روشن کردن فایروال"
         SSH_HARDEN -> if (state.mrmSshHardening == true) "برداشتن سخت‌سازی" else "اعمال سخت‌سازی"
         JOURNAL -> if (state.mrmJournalLimit == true) "برداشتن سقف لاگ" else "اعمال سقف لاگ"
-        PACKAGE_REFRESH -> "آپدیت فهرست"
+        PACKAGE_REFRESH -> "تازه‌کردن فهرست"
         UPDATE -> "شروع آپگرید"
         FULL_UPGRADE -> "شروع آپگرید کامل"
+        UPDATE_ALL -> "شروع آپدیت همه‌چیز"
         REBOOT -> "ری‌استارت"
         else -> label
     }
@@ -139,7 +146,7 @@ enum class MaintenanceTask(
                 state.updateSimulationKnown &&
                     state.installableUpdates == 0 &&
                     state.deferredUpdates > 0 ->
-                    "آپگرید معمولی این ${PersianFormat.digits(state.deferredUpdates)} بسته را نصب نمی‌کند؛ یا مرحله‌ای‌اند یا به وابستگی تازه نیاز دارند. توضیحشان بالای همین صفحه است."
+                    "آپگرید معمولی این ${PersianFormat.digits(state.deferredUpdates)} بسته را نصب نمی‌کند؛ یا مرحله‌ای‌اند یا به وابستگی تازه نیاز دارند. برای نصبشان دکمهٔ «آپدیت همه‌چیز» بالای همین صفحه هر دو مرحله را انجام می‌دهد."
                 else -> null
             }
             FULL_UPGRADE -> when {
@@ -166,6 +173,9 @@ enum class MaintenanceTask(
                     "فضای آزاد دیسک کمتر از ۵۱۲ مگابایت است؛ آپگرید کامل، مخصوصاً کرنل تازه، امن نیست."
                 else -> null
             }
+            UPDATE_ALL -> if (state.packageManager == null)
+                "مدیر بستهٔ شناخته‌شده‌ای (apt یا dnf) پیدا نشد."
+            else null
             SWAP -> when {
                 (state.swapTotalKb ?: 0) > 0 ->
                     "این سرور همین حالا ${PersianFormat.gib(state.swapTotalKb)} Swap دارد."
@@ -202,6 +212,12 @@ enum class MaintenanceTask(
                 "${PersianFormat.digits(state.keptBackUpdates ?: 0)} نگه‌داشته‌شده"
             (state.phasedUpdates ?: 0) > 0 -> "مرحله‌ای؛ صبر لازم است"
             else -> "لازم نیست"
+        }
+        UPDATE_ALL -> when {
+            state.updatesAvailable == null -> "نامعلوم"
+            state.updatesAvailable == 0 -> "به‌روز است"
+            (state.keptBackUpdates ?: 0) > 0 -> "همه را نصب می‌کند"
+            else -> "${PersianFormat.digits(state.updatesAvailable ?: 0)} آپدیت آماده"
         }
         REBOOT -> when (state.rebootRequired) {
             true -> "ری‌استارت لازم است"
@@ -275,6 +291,41 @@ enum class MaintenanceTask(
                 append(
                     "\n${PersianFormat.digits(state.phasedUpdates ?: 0)} بستهٔ مرحله‌ای با این کار هم نصب نمی‌شوند و باید منتظر نوبت اوبونتو بمانند."
                 )
+            }
+        }
+        UPDATE_ALL -> buildString {
+            val total = state.updatesAvailable ?: 0
+            if (total == 0) {
+                append(
+                    "الان آپدیت آماده‌ای در فهرست نیست؛ این دکمه اول فهرست را تازه می‌کند و بعد دوباره بررسی می‌کند."
+                )
+            } else {
+                append(
+                    "این دکمه در یک اجرا آپگرید معمولی و، اگر لازم باشد، آپگرید کامل را هم انجام می‌دهد؛ لازم نیست بدانی هر بسته با کدام مرحله نصب می‌شود."
+                )
+                if ((state.keptBackUpdates ?: 0) > 0) {
+                    append(
+                        "\n${PersianFormat.digits(state.keptBackUpdates ?: 0)} بسته الان نگه داشته شده‌اند؛ این دکمه مرحلهٔ کامل را هم برایشان اجرا می‌کند تا کرنل و وابستگی تازه‌شان نصب شود."
+                    )
+                }
+                if (state.fullUpgradeSimulationKnown &&
+                    (state.fullUpgradeRemovedPackages.isNotEmpty() ||
+                        state.fullUpgradeDowngradedPackages.isNotEmpty())
+                ) {
+                    append(
+                        "\nهشدار: شبیه‌سازی آپگرید کامل حذف یا برگشت بسته نشان داده است؛ بخش کامل اجرا نمی‌شود و فقط آپگرید معمولی انجام می‌شود."
+                    )
+                }
+                if ((state.phasedUpdates ?: 0) > 0) {
+                    append(
+                        "\n${PersianFormat.digits(state.phasedUpdates ?: 0)} بستهٔ مرحله‌ای با این دکمه هم نصب نمی‌شوند و باید منتظر نوبت اوبونتو بمانند."
+                    )
+                }
+                if (state.rebootRequired == true) {
+                    append(
+                        "\nاین سرور همین حالا هم ری‌استارت لازم دارد تا آپدیت‌های قبلی کامل فعال شوند."
+                    )
+                }
             }
         }
         UPDATE -> if (state.deferredUpdates > 0) {
@@ -805,6 +856,43 @@ object MaintenanceRun {
                 else echo "[mrm] full-upgrade is apt-only"; exit 13; fi
                 if [ -f /var/run/reboot-required ]; then echo "[mrm] reboot required"; fi
             """.trimIndent()
+            MaintenanceTask.UPDATE_ALL -> """
+                if command -v apt-get >/dev/null 2>&1; then
+                  export DEBIAN_FRONTEND=noninteractive
+                  export LC_ALL=C
+                  apt-get update || exit 11
+                  echo "[mrm] ordinary upgrade stage"
+                  apt-get -y -o Dpkg::Options::=--force-confold upgrade || exit 12
+                  # Stage two runs only when the ordinary upgrade left
+                  # packages behind for new dependencies. Re-simulate
+                  # right before it; when the plan would remove or
+                  # downgrade anything, skip it and say so.
+                  if full_sim=${'$'}(timeout 8 apt-get -s -o Debug::NoLocking=true full-upgrade 2>/dev/null); then
+                    full_counts=${'$'}(printf '%s\n' "${'$'}full_sim" | sed -n 's/^\([0-9][0-9]*\) upgraded, \([0-9][0-9]*\) newly installed,.*/\1 \2/p' | head -n 1)
+                    full_upgraded=${'$'}{full_counts%% *}
+                    full_new=${'$'}{full_counts#* }
+                    if [ -z "${'$'}full_counts" ]; then
+                      echo "[mrm] full-upgrade stage skipped: simulation summary unavailable"
+                    elif [ "${'$'}{full_upgraded:-0}" != "0" ] || [ "${'$'}{full_new:-0}" != "0" ]; then
+                      if printf '%s\n' "${'$'}full_sim" | grep -Eq '^The following packages will be (REMOVED|DOWNGRADED):'; then
+                        echo "[mrm] full-upgrade stage skipped: simulation removes or downgrades packages"
+                        printf '%s\n' "${'$'}full_sim" | sed -n '/^The following packages will be \(REMOVED\|DOWNGRADED\):/,/^[^ ]/p'
+                      else
+                        echo "[mrm] full-upgrade stage"
+                        apt-get -y -o Dpkg::Options::=--force-confold full-upgrade || exit 12
+                      fi
+                    else
+                      echo "[mrm] nothing kept back; ordinary upgrade was enough"
+                    fi
+                  else
+                    echo "[mrm] full-upgrade stage skipped: simulation unavailable"
+                  fi
+                elif command -v dnf >/dev/null 2>&1; then
+                  dnf -y makecache || exit 11
+                  dnf -y upgrade || exit 12
+                else echo "[mrm] no apt/dnf"; exit 13; fi
+                if [ -f /var/run/reboot-required ]; then echo "[mrm] reboot required"; fi
+            """.trimIndent()
             MaintenanceTask.REBOOT -> """
                 echo "[mrm] reboot scheduled in 5 seconds; done means scheduled, not yet rebooted"
                 sync
@@ -1079,8 +1167,17 @@ object MaintenanceFeedback {
                 "بعضی بسته‌ها مرحله‌ای‌اند و اوبونتو فعلاً نصبشان نمی‌کند"
             lines.any { it.contains("packages have been kept back") } ->
                 "بعضی بسته‌ها به‌خاطر وابستگی تازه نگه داشته شده‌اند"
+            last.contains("ordinary upgrade stage") ->
+                "مرحلهٔ اول: آپگرید معمولی بسته‌های آماده"
+            last.contains("full-upgrade stage skipped") ->
+                "بخش آپگرید کامل رد شد تا بسته‌ای حذف نشود"
+            last.contains("full-upgrade stage") ->
+                "مرحلهٔ دوم: آپگرید کامل برای بسته‌های نگه‌داشته‌شده"
+            last.contains("nothing kept back") ->
+                "بستهٔ نگه‌داشته‌شده‌ای نماند؛ آپگرید معمولی کافی بود"
             task == MaintenanceTask.PACKAGE_REFRESH -> "در حال تازه‌کردن فهرست بسته‌ها؛ چیزی نصب نمی‌شود"
-            task == MaintenanceTask.UPDATE -> "در حال آپگرید بسته‌های آماده"
+            task == MaintenanceTask.UPDATE || task == MaintenanceTask.UPDATE_ALL ->
+                "در حال آپگرید بسته‌های آماده"
             else -> "در حال انجام روی سرور"
         }
     }

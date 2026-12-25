@@ -670,7 +670,8 @@ for required in ("fun HomeActionCard", "fun HomeTile", "fun ServicesLogsSection"
     if required not in main:
         errors.append(f"graphical UI missing: {required}")
 maint = (root/"app/src/main/java/com/mrm/server/model/Maintenance.kt").read_text()
-for required in ("PACKAGE_REFRESH", "آپدیت فهرست بسته‌ها", "آپگرید سرور",
+for required in ("PACKAGE_REFRESH", "تازه‌کردن فهرست بسته‌ها", "آپگرید سرور",
+                 "UPDATE_ALL", "آپدیت همه‌چیز",
                  "package lists refreshed; nothing installed"):
     if required not in maint:
         errors.append(f"update/upgrade split missing: {required}")
@@ -837,7 +838,7 @@ if "if (autoLoad && state == null) probe()" in maint_ui:
 # installable, Ubuntu-phased and kept-back packages; full-upgrade is a
 # separate explicit-warning action and is blocked when its simulation
 # removes packages or when only phased packages remain.
-for required in ("آپدیت فعلاً نگه داشته شده", "دیدن دلیل نگه‌داشتن",
+for required in ("آپدیت فعلاً نگه داشته شده", "رفتن به آپدیت همه‌چیز",
                  "الان با آپگرید معمولی نصب می‌شوند",
                  "مرحله‌ای اوبونتو؛ فعلاً نصب نمی‌شوند",
                  "نگه‌داشته‌شده؛ وابستگی تازه می‌خواهند",
@@ -854,7 +855,9 @@ for required in ("enum class UpdateDisposition", "FULL_UPGRADE",
                  "deferred due to phasing", "packages have been kept back",
                  "update_deferred=", "full_removed_package=",
                  "هشدار صریح", "مرحله‌بندی اوبونتو را دور نمی‌زند",
-                 "simulation now removes or downgrades packages; refusing"):
+                 "simulation now removes or downgrades packages; refusing",
+                 "UPDATE_ALL", "ordinary upgrade stage",
+                 "full-upgrade stage skipped"):
     if required not in maint132:
         errors.append(f"1.3.2 phased/kept-back model missing: {required}")
 probe132 = maint132.split("object MaintenanceProbe", 1)[1].split(
