@@ -108,6 +108,11 @@ object PersianFormat {
         if (usedKb == null || totalKb == null) "بررسی نشده"
         else "مصرف ${gib(usedKb)} از ${gib(totalKb)}"
 
+    /** Two short lines for under a resource ring: used, then total. */
+    fun usedOfTotalLines(usedKb: Long?, totalKb: Long?): String =
+        if (usedKb == null || totalKb == null) "بررسی نشده"
+        else "${gib(usedKb)}\nاز ${gib(totalKb)}"
+
     /** Living-core orb text: big primary duration + smaller remainder. */
     fun uptimeParts(totalSeconds: Long?): Pair<String, String> {
         if (totalSeconds == null || totalSeconds < 0) {

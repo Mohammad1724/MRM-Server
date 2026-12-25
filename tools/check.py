@@ -492,8 +492,8 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=32" not in gradle or 'versionName="1.4.1"' not in gradle:
-    errors.append("1.4.1 version (versionCode 32, versionName 1.4.1) missing")
+if "versionCode=33" not in gradle or 'versionName="1.4.2"' not in gradle:
+    errors.append("1.4.2 version (versionCode 33, versionName 1.4.2) missing")
 for required in ("isDebuggable = false", "isMinifyEnabled = false",
                  "isShrinkResources = false"):
     if required not in gradle:

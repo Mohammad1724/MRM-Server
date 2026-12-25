@@ -1603,14 +1603,14 @@ private fun ServerDetailScreen(
                     )
                 }
                 Box(
-                    Modifier.widthIn(max = 128.dp).clip(RoundedCornerShape(999.dp))
+                    Modifier.clip(RoundedCornerShape(999.dp))
                         .background(Color(0xFF17251C))
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                        .padding(horizontal = 10.dp, vertical = 8.dp)
                 ) {
                     Text(
                         PersianFormat.mixed(
                             when {
-                                server.panel != null -> "${server.panel} نصب است"
+                                server.panel != null -> "✓ ${server.panel}"
                                 server.panelChecked -> "پنلی پیدا نشد"
                                 else -> "پنل بررسی نشده"
                             }
@@ -1779,8 +1779,8 @@ private fun ServerDetailScreen(
                     Column(
                         Modifier.fillMaxWidth()
                             .verticalScroll(rememberScrollState())
-                            .padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                            .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
                             when (sheet) {
@@ -1950,7 +1950,7 @@ private fun SheetTaskButton(
                 else Modifier.border(1.dp, Line, RoundedCornerShape(12.dp))
             )
             .clickable(onClickLabel = title, role = Role.Button) { onClick() }
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -2043,16 +2043,18 @@ private fun ResourcesSummary(server: ServerProfile) {
         )
         Row(
             Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceAround
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            ResourceRing("پردازنده", server.cpuPercent, null)
+            ResourceRing("پردازنده", server.cpuPercent, null, Modifier.weight(1f))
             ResourceRing(
                 "رم", server.ramPercent,
-                PersianFormat.usedOfTotal(server.ramUsedKb, server.ramTotalKb)
+                PersianFormat.usedOfTotalLines(server.ramUsedKb, server.ramTotalKb),
+                Modifier.weight(1f)
             )
             ResourceRing(
                 "دیسک", server.diskPercent,
-                PersianFormat.usedOfTotal(server.diskUsedKb, server.diskTotalKb)
+                PersianFormat.usedOfTotalLines(server.diskUsedKb, server.diskTotalKb),
+                Modifier.weight(1f)
             )
         }
     }
@@ -2060,7 +2062,10 @@ private fun ResourcesSummary(server: ServerProfile) {
 
 /** Animated circular resource gauge; unknown values stay unknown. */
 @Composable
-private fun ResourceRing(label: String, percent: Int?, detail: String?) {
+private fun ResourceRing(
+    label: String, percent: Int?, detail: String?,
+    modifier: Modifier = Modifier
+) {
     val fraction = (percent ?: 0).coerceIn(0, 100) / 100f
     val animated by animateFloatAsState(
         targetValue = fraction,
@@ -2073,7 +2078,7 @@ private fun ResourceRing(label: String, percent: Int?, detail: String?) {
         percent >= 70 -> Warn
         else -> Accent
     }
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.size(84.dp), contentAlignment = Alignment.Center) {
             Canvas(Modifier.fillMaxSize()) {
                 val stroke = 9.dp.toPx()
@@ -2102,7 +2107,8 @@ private fun ResourceRing(label: String, percent: Int?, detail: String?) {
         if (detail != null) {
             Text(
                 PersianFormat.mixed(detail), color = Faint, fontSize = 10.sp,
-                fontFamily = Mono, maxLines = 1
+                lineHeight = 14.sp, textAlign = TextAlign.Center,
+                maxLines = 2, overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -2337,8 +2343,15 @@ private fun MaintenanceSection(
         }
     }
 
-    SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 12) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    SurfaceCard(
+        Modifier.fillMaxWidth(),
+        contentPadding = if (focusTask != null) 10 else 12
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(
+                if (focusTask != null) 6.dp else 8.dp
+            )
+        ) {
             if (focusTask == null) Text(
                 "آپدیت، آپگرید، ری‌استارت و بهینه‌سازی با دکمه انجام می‌شوند؛ بدون نوشتن دستور. اول وضعیت واقعی بررسی می‌شود و هیچ تغییری بدون تأیید تو انجام نمی‌شود.",
                 color = Muted, fontSize = 12.sp
@@ -2356,7 +2369,8 @@ private fun MaintenanceSection(
                 TextButton(
                     onClick = { probe() },
                     enabled = !probing && running == null,
-                    modifier = Modifier.align(Alignment.End)
+                    modifier = Modifier.align(Alignment.End).height(36.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                 ) {
                     if (probing) {
                         CircularProgressIndicator(Modifier.size(14.dp), color = Muted, strokeWidth = 2.dp)
@@ -2391,8 +2405,8 @@ private fun MaintenanceSection(
                             if (cardFailed) Danger else Accent,
                             RoundedCornerShape(16.dp)
                         )
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     Row(
                         Modifier.fillMaxWidth(),
@@ -2406,8 +2420,9 @@ private fun MaintenanceSection(
                                 result?.succeeded == true -> "انجام شد: ${task.label}"
                                 else -> "ناموفق: ${task.label}"
                             },
-                            color = TextPrimary, fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold
+                            color = TextPrimary, fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f)
                         )
                         PanelBadge(
                             PersianFormat.mixed(
@@ -2546,7 +2561,13 @@ private fun MaintenanceSection(
                                 "لاگ سرور", color = Muted, fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold
                             )
-                            TextButton(onClick = { logExpanded = !logExpanded }) {
+                            TextButton(
+                                onClick = { logExpanded = !logExpanded },
+                                modifier = Modifier.height(32.dp),
+                                contentPadding = PaddingValues(
+                                    horizontal = 8.dp, vertical = 2.dp
+                                )
+                            ) {
                                 Text(
                                     if (logExpanded) "جمع‌کردن لاگ" else "نمایش لاگ کامل",
                                     color = Muted, fontSize = 11.sp
@@ -2554,19 +2575,33 @@ private fun MaintenanceSection(
                             }
                         }
                         val logScroll = rememberScrollState()
+                        // Collapsed: exactly 3 whole lines (no wrap, fixed
+                        // line height + padding) so no half line is cut.
                         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                             Text(
                                 log.lineSequence().toList()
-                                    .takeLast(if (logExpanded) 80 else 4)
+                                    .takeLast(if (logExpanded) 80 else 3)
                                     .joinToString("\n"),
-                                color = TermText, fontSize = 10.sp, fontFamily = Mono,
+                                color = TermText, fontSize = 10.sp,
+                                lineHeight = 15.sp, fontFamily = Mono,
+                                softWrap = logExpanded,
+                                maxLines = if (logExpanded) Int.MAX_VALUE else 3,
+                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.fillMaxWidth()
-                                    .heightIn(max = if (logExpanded) 220.dp else 76.dp)
+                                    .then(
+                                        if (logExpanded) {
+                                            Modifier.heightIn(max = 220.dp)
+                                                .verticalScroll(logScroll)
+                                        } else {
+                                            // Intrinsic height: exactly the
+                                            // 3 whole lines + padding.
+                                            Modifier
+                                        }
+                                    )
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(TermBg)
                                     .border(1.dp, LineSoft, RoundedCornerShape(12.dp))
-                                    .verticalScroll(logScroll)
-                                    .padding(12.dp)
+                                    .padding(horizontal = 12.dp, vertical = 10.dp)
                             )
                         }
                     } else if (isRunning) {
