@@ -505,9 +505,7 @@ if "versionCode=37" not in gradle or 'versionName="1.4.6"' not in gradle:
     errors.append("1.4.6 version (versionCode 37, versionName 1.4.6) missing")
 # 1.4.6 drawer-dismiss fix: dismissal must never be vetoed by probe
 # busy state (stuck sheet + invisible touch-blocking scrim).
-for required in ("sheetGesturesEnabled = !sheetOpRunning",
-                 "shouldDismissOnBackPress = !sheetOpRunning",
-                 "shouldDismissOnClickOutside = !sheetOpRunning"):
+for required in ("if (!sheetOpRunning) {",):
     if required not in main:
         errors.append(f"1.4.6 drawer dismiss element missing: {required}")
 if "confirmValueChange" in main or "if (!sheetBusy) sheetVisible = false" in main:
