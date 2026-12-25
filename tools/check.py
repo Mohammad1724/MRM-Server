@@ -122,12 +122,14 @@ if "·" not in fmt or "٫" in fmt:
 for required in (r"\u2066", r"\u2069", r"\u200F", "fun isolate", "fun usedOfTotal"):
     if required not in fmt:
         errors.append(f"PersianFormat bidi isolate missing: {required}")
-# 1.4.4 dedicated task pages: drawer buttons open the task page and
-# start directly (no «آپدیت فهرست» confirm); firewall tasks still ask.
+# 1.4.5 task view inside the same drawer: buttons open the task view
+# in-sheet with back to the button list, start directly (no
+# «آپدیت فهرست» confirm), sheet cannot hide while busy; firewall asks.
 for required in ("fun openTask", "fun backFromTaskPage", "دیدن روند",
-                 "MaintenanceFeedback.progress"):
+                 "MaintenanceFeedback.progress", "SheetValue.Hidden",
+                 "BackHandler(enabled = taskPageVisible)"):
     if required not in main:
-        errors.append(f"1.4.4 task page element missing: {required}")
+        errors.append(f"1.4.5 in-drawer task element missing: {required}")
 # 1.4.3 unified header: name + online/OS only, no uptime line.
 if '"ابزارها"' not in main or "fun ToolDivider" not in main:
     errors.append("1.4.3 unified tools card missing")
@@ -499,8 +501,8 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=35" not in gradle or 'versionName="1.4.4"' not in gradle:
-    errors.append("1.4.4 version (versionCode 35, versionName 1.4.4) missing")
+if "versionCode=36" not in gradle or 'versionName="1.4.5"' not in gradle:
+    errors.append("1.4.5 version (versionCode 36, versionName 1.4.5) missing")
 for required in ("isDebuggable = false", "isMinifyEnabled = false",
                  "isShrinkResources = false"):
     if required not in gradle:

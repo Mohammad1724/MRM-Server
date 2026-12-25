@@ -1496,9 +1496,10 @@ private fun ServerDetailScreen(
     var sheetOpRunning by remember(server.id) { mutableStateOf(false) }
     var sheetOpSucceeded by remember(server.id) { mutableStateOf<Boolean?>(null) }
 
-    // A drawer button opens that task's own page and starts it there
-    // (dangerous firewall tasks still ask first, inside the page).
-    // While a task runs, any button just reopens its page.
+    // A drawer button opens that task's own view inside the same
+    // drawer and starts it there (dangerous firewall tasks still ask
+    // first, inside the view). While a task runs, any button just
+    // reopens its view.
     fun openTask(task: MaintenanceTask) {
         if (sheetOpRunning && sheetOpTask != null) {
             sheetTask = sheetOpTask
@@ -1507,9 +1508,10 @@ private fun ServerDetailScreen(
             focusRequest++
         }
         taskPageVisible = true
-        sheetVisible = false
+        sheetVisible = true
     }
     fun backFromTaskPage() {
+        // Back returns to the button list of the same drawer.
         taskPageVisible = false
         sheetVisible = toolSheet != null
     }
@@ -1590,7 +1592,7 @@ private fun ServerDetailScreen(
     }
 
     Box(Modifier.fillMaxSize().background(Color(0xFF0D1117))) {
-        if (!taskPageVisible) Column(
+        Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                 .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -1764,7 +1766,7 @@ private fun ServerDetailScreen(
                     0 -> "سرور به‌روز است"
                     else -> "${PersianFormat.digits(count)} آپدیت آماده"
                 },
-                { toolSheet = ToolSheet.UPDATE; sheetVisible = true },
+                { toolSheet = ToolSheet.UPDATE; taskPageVisible = false; sheetVisible = true },
                 grouped = true,
                 statusColor = when (sharedUpdates?.count) {
                     0 -> Accent; null -> Muted; else -> Warn
@@ -1777,7 +1779,7 @@ private fun ServerDetailScreen(
                     "${MaintenanceTask.BBR.stateLabel(it)} · ساعت: " +
                         MaintenanceTask.TIME_SYNC.stateLabel(it)
                 } ?: "بررسی نشده",
-                { toolSheet = ToolSheet.OPTIMIZE; sheetVisible = true }, grouped = true
+                { toolSheet = ToolSheet.OPTIMIZE; taskPageVisible = false; sheetVisible = true }, grouped = true
             )
             ToolDivider()
             ToolGroupRow(
@@ -1786,7 +1788,7 @@ private fun ServerDetailScreen(
                     "Fail2Ban: ${MaintenanceTask.FAIL2BAN.stateLabel(it)} · فایروال: " +
                         MaintenanceTask.UFW.stateLabel(it)
                 } ?: "بررسی نشده",
-                { toolSheet = ToolSheet.FIREWALL; sheetVisible = true }, grouped = true
+                { toolSheet = ToolSheet.FIREWALL; taskPageVisible = false; sheetVisible = true }, grouped = true
             )
             ToolDivider()
             ToolGroupRow(
@@ -1809,8 +1811,14 @@ private fun ServerDetailScreen(
             }
 
             if (sheetVisible) toolSheet?.let { sheet ->
+                val busyNow by rememberUpdatedState(sheetBusy)
+                val sheetState = rememberModalBottomSheetState(
+                    skipPartiallyExpanded = true,
+                    confirmValueChange = { it != SheetValue.Hidden || !busyNow }
+                )
                 ModalBottomSheet(
-                    onDismissRequest = { sheetVisible = false },
+                    onDismissRequest = { if (!sheetBusy) sheetVisible = false },
+                    sheetState = sheetState,
                     shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
                     containerColor = Surface,
                     contentColor = TextPrimary
@@ -1821,6 +1829,8 @@ private fun ServerDetailScreen(
                             .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                      BackHandler(enabled = taskPageVisible) { backFromTaskPage() }
+                      if (!taskPageVisible) {
                         Text(
                             when (sheet) {
                                 ToolSheet.UPDATE -> "آپدیت و آپگرید"
@@ -1852,7 +1862,7 @@ private fun ServerDetailScreen(
                         )
                         // Last/current task status stays visible here after
                         // backing out of its page; tapping a button while
-                        // it runs reopens the page instead of starting over.
+                        // it runs reopens the task view instead of starting over.
                         sheetOpTask?.let { op ->
                             val belongs = when (sheet) {
                                 ToolSheet.UPDATE -> op in listOf(
@@ -1894,7 +1904,7 @@ private fun ServerDetailScreen(
                                 }
                             }
                         }
-                        if (sheet != ToolSheet.UPDATE) {
+                        if (sheet != ToolSheet.UPDATE && !sheetBusy) {
                             TextButton(
                                 onClick = { sheetVisible = false; onMaintenance() },
                                 modifier = Modifier.align(Alignment.End)
@@ -1954,55 +1964,10 @@ private fun ServerDetailScreen(
                                 ) { openTask(MaintenanceTask.UFW) }
                             }
                         }
-                    }
-                }
-            }
-
-            if (confirmDelete) {
-                AlertDialog(
-                    containerColor = Surface, titleContentColor = TextPrimary,
-                    textContentColor = Muted,
-                    onDismissRequest = { confirmDelete = false },
-                    title = { Text("سرور حذف شود؟") },
-                    text = {
-                        Text(
-                            "«${PersianFormat.isolate(server.name)}» و رمز ذخیره‌شده‌اش از این گوشی حذف می‌شوند. خود سرور و پنلش دست نمی‌خورند."
-                        )
-                    },
-                    confirmButton = {
-                        TextButton(onClick = onDelete) { Text("حذف", color = Danger) }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = { confirmDelete = false }) { Text("انصراف") }
-                    }
-                )
-            }
-        }
-        // Dedicated page for the chosen task. The section stays composed
-        // (hidden) after backing out, so polling continues and the drawer
-        // keeps showing the live status; the detached server job is never
-        // tied to this page being open.
-        sheetTask?.let { task ->
-            Box(
-                Modifier.then(
-                    if (taskPageVisible) {
-                        Modifier.fillMaxSize().background(Color(0xFF0D1117))
-                    } else {
-                        Modifier.size(1.dp).alpha(0f)
-                    }
-                )
-            ) {
-                Column(
-                    Modifier.then(
-                        if (taskPageVisible) {
-                            Modifier.fillMaxSize()
-                                .verticalScroll(rememberScrollState())
-                                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp)
-                        } else Modifier
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    if (taskPageVisible) {
+                      } else {
+                        // Task page inside the same drawer: back at
+                        // the top returns to its button list.
+                        sheetTask?.let { task ->
                         Row(
                             Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -2044,7 +2009,18 @@ private fun ServerDetailScreen(
                                 )
                             }
                         }
-                    }
+                        }
+                      }
+                      // The section stays composed (hidden) on the
+                      // button list, so polling continues after
+                      // backing out and status stays live here.
+                      sheetTask?.let { task ->
+                        Box(
+                            Modifier.then(
+                                if (taskPageVisible) Modifier.fillMaxWidth()
+                                else Modifier.size(1.dp).alpha(0f)
+                            )
+                        ) {
                     MaintenanceSection(
                         server = server,
                         vault = vault,
@@ -2076,6 +2052,8 @@ private fun ServerDetailScreen(
                             )
                         }
                     )
+                        }
+                      }
                     if (taskPageVisible) {
                         OutlinedButton(
                             onClick = { backFromTaskPage() },
@@ -2084,7 +2062,28 @@ private fun ServerDetailScreen(
                             Text("برگشت", color = TextPrimary, fontWeight = FontWeight.Bold)
                         }
                     }
+                    }
                 }
+            }
+
+            if (confirmDelete) {
+                AlertDialog(
+                    containerColor = Surface, titleContentColor = TextPrimary,
+                    textContentColor = Muted,
+                    onDismissRequest = { confirmDelete = false },
+                    title = { Text("سرور حذف شود؟") },
+                    text = {
+                        Text(
+                            "«${PersianFormat.isolate(server.name)}» و رمز ذخیره‌شده‌اش از این گوشی حذف می‌شوند. خود سرور و پنلش دست نمی‌خورند."
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(onClick = onDelete) { Text("حذف", color = Danger) }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { confirmDelete = false }) { Text("انصراف") }
+                    }
+                )
             }
         }
     }
