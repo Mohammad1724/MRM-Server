@@ -2293,7 +2293,7 @@ private fun MaintenanceSection(
                 // after a failed fresh check.
                 state = null
                 onStateChange(null)
-                status = "بررسی تازه انجام نشد؛ شمار قبلی قطعی نیست: ${PersianFormat.isolatesimpleConnectionError(e)}"
+                status = "بررسی تازه انجام نشد؛ شمار قبلی قطعی نیست: ${PersianFormat.isolate(simpleConnectionError(e))}"
                 null
             }
         )
@@ -3030,7 +3030,7 @@ private fun BackupSection(
                 },
                 { e ->
                     failed = true
-                    status = "بررسی انجام نشد: ${PersianFormat.isolatesimpleConnectionError(e)}"
+                    status = "بررسی انجام نشد: ${PersianFormat.isolate(simpleConnectionError(e))}"
                 }
             )
         }
@@ -3129,7 +3129,7 @@ private fun BackupSection(
                 status = "بکاپ دانلود شد (${file.sizeLabel}). جایی امن نگهش دار؛ کانفیگ‌ها رمز و کلید دارند."
             } else {
                 failed = true
-                status = "دانلود کامل نشد: ${PersianFormat.isolatesimpleConnectionError(error)}"
+                status = "دانلود کامل نشد: ${PersianFormat.isolate(simpleConnectionError(error))}"
             }
         }
     }
@@ -3199,7 +3199,7 @@ private fun BackupSection(
                 },
                 { e ->
                     failed = true
-                    status = "آپلود کامل نشد: ${PersianFormat.isolatesimpleConnectionError(e)}"
+                    status = "آپلود کامل نشد: ${PersianFormat.isolate(simpleConnectionError(e))}"
                 }
             )
         }
@@ -3776,7 +3776,7 @@ private fun BackupSection(
                                 },
                                 { e ->
                                     failed = true
-                                    status = "حذف انجام نشد: ${PersianFormat.isolatesimpleConnectionError(e)}"
+                                    status = "حذف انجام نشد: ${PersianFormat.isolate(simpleConnectionError(e))}"
                                 }
                             )
                         }
@@ -3909,7 +3909,7 @@ private fun ServicesLogsSection(
                         "سرویسی پیدا نشد؛ شاید این سرور systemd ندارد."
                     } else null
                 },
-                { e -> failed = true; status = "سرویس‌ها گرفته نشد: ${PersianFormat.isolatesimpleConnectionError(e)}" }
+                { e -> failed = true; status = "سرویس‌ها گرفته نشد: ${PersianFormat.isolate(simpleConnectionError(e))}" }
             )
         }
     }
@@ -3931,7 +3931,7 @@ private fun ServicesLogsSection(
                     logText = (r.stdout.ifBlank { r.stderr }).takeLast(16_000)
                         .ifBlank { "لاگی برای نمایش نیست." }
                 },
-                { e -> failed = true; status = "لاگ گرفته نشد: ${PersianFormat.isolatesimpleConnectionError(e)}" }
+                { e -> failed = true; status = "لاگ گرفته نشد: ${PersianFormat.isolate(simpleConnectionError(e))}" }
             )
         }
     }
@@ -3956,7 +3956,7 @@ private fun ServicesLogsSection(
                             PersianFormat.isolate(r.stderr.trim().take(300).ifBlank { r.stdout.trim().take(300) })
                     }
                 },
-                { e -> failed = true; status = "انجام نشد: ${PersianFormat.isolatesimpleConnectionError(e)}" }
+                { e -> failed = true; status = "انجام نشد: ${PersianFormat.isolate(simpleConnectionError(e))}" }
             )
         }
     }
@@ -4303,7 +4303,7 @@ private fun FileManagerScreen(
                 },
                 { e ->
                     failed = true
-                    status = "انجام نشد: ${PersianFormat.isolatesimpleConnectionError(e)}"
+                    status = "انجام نشد: ${PersianFormat.isolate(simpleConnectionError(e))}"
                 }
             )
         }
@@ -4441,7 +4441,7 @@ private fun FileManagerScreen(
                 status = if (cancelTransfer) {
                     "دانلود لغو شد؛ فایل ناقص روی گوشی ممکن است مانده باشد."
                 } else {
-                    "دانلود کامل نشد: ${PersianFormat.isolatesimpleConnectionError(error)}"
+                    "دانلود کامل نشد: ${PersianFormat.isolate(simpleConnectionError(error))}"
                 }
             }
         }
@@ -4574,7 +4574,7 @@ private fun FileManagerScreen(
                         "آپلود لغو شد؛ فایل موقت روی سرور ماند و باید دستی پاک شود."
                     }
                 } else {
-                    "آپلود کامل نشد: ${PersianFormat.isolatesimpleConnectionError(error)}"
+                    "آپلود کامل نشد: ${PersianFormat.isolate(simpleConnectionError(error))}"
                 }
             }
         }
@@ -5604,7 +5604,7 @@ private fun TerminalScreen(server: ServerProfile, vault: CredentialVault, onBack
                 },
                 { e ->
                     output = "$ $cmd"
-                    notice = "اجرا نشد: ${PersianFormat.isolatesimpleConnectionError(e)}"
+                    notice = "اجرا نشد: ${PersianFormat.isolate(simpleConnectionError(e))}"
                 }
             )
         }
@@ -6139,7 +6139,7 @@ private fun PasarGuardManageActions(server: ServerProfile, vault: CredentialVaul
                 },
                 { e ->
                     failed = true
-                    status = "لاگ گرفته نشد: ${PersianFormat.isolatesimpleConnectionError(e)}"
+                    status = "لاگ گرفته نشد: ${PersianFormat.isolate(simpleConnectionError(e))}"
                 }
             )
         }
