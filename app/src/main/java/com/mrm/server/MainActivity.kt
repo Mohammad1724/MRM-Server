@@ -2733,26 +2733,58 @@ private fun MaintenanceSection(
                                 color = WarnSoftText, fontSize = 12.sp,
                                 lineHeight = 20.sp
                             )
+                            val simList = when {
+                                !current.fullUpgradeSimulationKnown -> emptyList()
+                                current.fullUpgradeRemovedPackages.isNotEmpty() ->
+                                    current.fullUpgradeRemovedPackages
+                                current.fullUpgradeDowngradedPackages.isNotEmpty() ->
+                                    current.fullUpgradeDowngradedPackages
+                                else -> current.fullUpgradeNewPackages
+                            }
                             Text(
                                 PersianFormat.mixed(
                                     when {
                                         !current.fullUpgradeSimulationKnown ->
                                             "شبیه‌سازی آپگرید کامل گرفته نشد؛ تا وقتی بسته‌های تازه و حذف‌شونده معلوم نباشند، آپگرید کامل از اپ اجرا نمی‌شود."
                                         current.fullUpgradeRemovedPackages.isNotEmpty() ->
-                                            "شبیه‌سازی آپگرید کامل حذف این بسته‌ها را نشان داده: ${current.fullUpgradeRemovedPackages.take(12).joinToString("، ")}. برای امنیت از اپ اجرا نمی‌شود؛ اول دستی بررسی کن."
+                                            "شبیه‌سازی آپگرید کامل حذف این بسته‌ها را نشان داده است. برای امنیت از اپ اجرا نمی‌شود؛ اول دستی بررسی کن:"
                                         current.fullUpgradeDowngradedPackages.isNotEmpty() ->
-                                            "شبیه‌سازی آپگرید کامل برگشت این بسته‌ها به نسخهٔ قدیمی‌تر را نشان داده: ${current.fullUpgradeDowngradedPackages.take(12).joinToString("، ")}. برای امنیت از اپ اجرا نمی‌شود؛ اول دستی بررسی کن."
+                                            "شبیه‌سازی آپگرید کامل برگشت این بسته‌ها به نسخهٔ قدیمی‌تر را نشان داده است. برای امنیت از اپ اجرا نمی‌شود؛ اول دستی بررسی کن:"
+                                        current.fullUpgradeNewPackages.isNotEmpty() ->
+                                            "شبیه‌سازی آپگرید کامل حذف بسته‌ای نشان نداده و این بسته‌های تازه را نصب می‌کند:"
                                         else ->
-                                            "شبیه‌سازی آپگرید کامل حذف بسته‌ای نشان نداده" +
-                                                if (current.fullUpgradeNewPackages.isNotEmpty()) {
-                                                    " و این بسته‌های تازه را نصب می‌کند: ${current.fullUpgradeNewPackages.take(12).joinToString("، ")}. دکمهٔ «آپدیت همه‌چیز» بالای همین صفحه این مرحله را هم انجام می‌دهد."
-                                                } else {
-                                                    ". دکمهٔ «آپدیت همه‌چیز» بالای همین صفحه این مرحله را هم انجام می‌دهد."
-                                                }
+                                            "شبیه‌سازی آپگرید کامل حذف بسته‌ای نشان نداده است. دکمهٔ «آپدیت همه‌چیز» بالای همین صفحه این مرحله را هم انجام می‌دهد."
                                     }
                                 ),
                                 color = Warn, fontSize = 12.sp, lineHeight = 20.sp
                             )
+                            simList.take(12).forEach { simName ->
+                                Text(
+                                    PersianFormat.isolate(simName),
+                                    color = TextPrimary, fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold, lineHeight = 20.sp
+                                )
+                            }
+                            if (simList.size > 12) {
+                                Text(
+                                    PersianFormat.mixed(
+                                        "و ${PersianFormat.digits(simList.size - 12)} بستهٔ دیگر"
+                                    ),
+                                    color = WarnSoftText, fontSize = 12.sp
+                                )
+                            }
+                            if (current.fullUpgradeSimulationKnown &&
+                                current.fullUpgradeRemovedPackages.isEmpty() &&
+                                current.fullUpgradeDowngradedPackages.isEmpty() &&
+                                current.fullUpgradeNewPackages.isNotEmpty()
+                            ) {
+                                Text(
+                                    PersianFormat.mixed(
+                                        "دکمهٔ «آپدیت همه‌چیز» بالای همین صفحه این مرحله را هم انجام می‌دهد."
+                                    ),
+                                    color = Warn, fontSize = 12.sp, lineHeight = 20.sp
+                                )
+                            }
                         }
                         if (current.updatePackages.isNotEmpty() &&
                             current.updatePackages.size <
@@ -5967,7 +5999,8 @@ private fun PanelBadge(label: String, color: Color) {
         color = color,
         fontSize = 11.sp,
         fontWeight = FontWeight.Bold,
-        maxLines = 1,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
         modifier = Modifier
             .clip(RoundedCornerShape(999.dp))
             .background(Raised)
