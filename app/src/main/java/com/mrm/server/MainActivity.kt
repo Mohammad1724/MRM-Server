@@ -1828,15 +1828,12 @@ private fun ServerDetailScreen(
                 )
                 ModalBottomSheet(
                     onDismissRequest = {
-                        sheetVisible = false
-                        taskPageVisible = false
+                        if (!sheetOpRunning) {
+                            sheetVisible = false
+                            taskPageVisible = false
+                        }
                     },
                     sheetState = sheetState,
-                    sheetGesturesEnabled = !sheetOpRunning,
-                    properties = ModalBottomSheetProperties(
-                        shouldDismissOnBackPress = !sheetOpRunning,
-                        shouldDismissOnClickOutside = !sheetOpRunning
-                    ),
                     shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
                     containerColor = Surface,
                     contentColor = TextPrimary
