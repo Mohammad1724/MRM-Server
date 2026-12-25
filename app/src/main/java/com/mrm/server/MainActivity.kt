@@ -16,6 +16,10 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -1495,6 +1499,7 @@ private fun ServerDetailScreen(
     var sheetOpTask by remember(server.id) { mutableStateOf<MaintenanceTask?>(null) }
     var sheetOpRunning by remember(server.id) { mutableStateOf(false) }
     var sheetOpSucceeded by remember(server.id) { mutableStateOf<Boolean?>(null) }
+    var drawerCloseRequest by remember(server.id) { mutableStateOf(0) }
 
     // A drawer button opens that task's own view inside the same
     // drawer and starts it there (dangerous firewall tasks still ask
@@ -1515,10 +1520,15 @@ private fun ServerDetailScreen(
         taskPageVisible = false
         sheetVisible = toolSheet != null
     }
-    BackHandler(enabled = taskPageVisible) { backFromTaskPage() }
-    // While an operation runs the drawer stays (back must not fall
-    // through to the page behind it either).
-    BackHandler(enabled = sheetVisible && sheetOpRunning && !taskPageVisible) { }
+    // System back: task view -> button list, then close the drawer.
+    // While an operation runs the drawer stays and back is consumed.
+    BackHandler(enabled = sheetVisible) {
+        when {
+            taskPageVisible -> backFromTaskPage()
+            sheetOpRunning -> Unit
+            else -> drawerCloseRequest++
+        }
+    }
     var updateCountStale by remember(server.id) { mutableStateOf(false) }
     var latestHealth by remember(server.id) {
         mutableStateOf(HealthLatestCodec.decode(vault.get(HealthKeys.latest(server.id))))
@@ -1813,275 +1823,6 @@ private fun ServerDetailScreen(
             )
             }
 
-            if (sheetVisible) toolSheet?.let { sheet ->
-                // Only a real running operation may keep the drawer
-                // open. Gating dismissal on sheetBusy (which also
-                // covers status probes) left the sheet stuck: drags
-                // were rejected, and system back hid the sheet while
-                // sheetVisible stayed true, leaving an invisible
-                // scrim that swallowed every touch. Dismissal is
-                // therefore never vetoed after the fact; while an
-                // operation runs, gestures/back/outside-tap are
-                // disabled up front instead.
-                val sheetState = rememberModalBottomSheetState(
-                    skipPartiallyExpanded = true
-                )
-                ModalBottomSheet(
-                    onDismissRequest = {
-                        if (!sheetOpRunning) {
-                            sheetVisible = false
-                            taskPageVisible = false
-                        }
-                    },
-                    sheetState = sheetState,
-                    shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-                    containerColor = Surface,
-                    contentColor = TextPrimary
-                ) {
-                    val sheetScroll = rememberScrollState()
-                    LaunchedEffect(taskPageVisible) { sheetScroll.scrollTo(0) }
-                    Column(
-                        Modifier.fillMaxWidth()
-                            .verticalScroll(sheetScroll)
-                            .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                      if (!taskPageVisible) {
-                        Text(
-                            when (sheet) {
-                                ToolSheet.UPDATE -> "آپدیت و آپگرید"
-                                ToolSheet.OPTIMIZE -> "اپتیمایز، BBR و ساعت"
-                                ToolSheet.FIREWALL -> "فایروال و Fail2Ban"
-                            },
-                            color = TextPrimary, fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            PersianFormat.mixed(
-                                when (sheet) {
-                                    ToolSheet.UPDATE -> when (val count = sharedUpdates?.count) {
-                                        null -> "شمار آپدیت‌ها بررسی نشده"
-                                        0 -> "سرور به‌روز است"
-                                        else -> "${PersianFormat.digits(count)} بسته آماده است"
-                                    }
-                                    ToolSheet.OPTIMIZE -> maintenanceState?.let {
-                                        "${MaintenanceTask.BBR.stateLabel(it)} · ساعت: " +
-                                            MaintenanceTask.TIME_SYNC.stateLabel(it)
-                                    } ?: "وضعیت بررسی نشده"
-                                    ToolSheet.FIREWALL -> maintenanceState?.let {
-                                        "Fail2Ban: ${MaintenanceTask.FAIL2BAN.stateLabel(it)}" +
-                                            " · فایروال: ${MaintenanceTask.UFW.stateLabel(it)}"
-                                    } ?: "وضعیت بررسی نشده"
-                                }
-                            ),
-                            color = Muted, fontSize = 12.sp
-                        )
-                        // Last/current task status stays visible here after
-                        // backing out of its page; tapping a button while
-                        // it runs reopens the task view instead of starting over.
-                        sheetOpTask?.let { op ->
-                            val belongs = when (sheet) {
-                                ToolSheet.UPDATE -> op in listOf(
-                                    MaintenanceTask.PACKAGE_REFRESH,
-                                    MaintenanceTask.UPDATE,
-                                    MaintenanceTask.UPDATE_AND_UPGRADE
-                                )
-                                ToolSheet.OPTIMIZE -> op in listOf(
-                                    MaintenanceTask.BBR, MaintenanceTask.TIME_SYNC
-                                )
-                                ToolSheet.FIREWALL -> op in listOf(
-                                    MaintenanceTask.FAIL2BAN, MaintenanceTask.UFW
-                                )
-                            }
-                            if (belongs) Row(
-                                Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    PersianFormat.mixed(
-                                        when {
-                                            sheetOpRunning -> "در حال انجام: ${op.label}…"
-                                            sheetOpSucceeded == true -> "تمام شد: ${op.label}"
-                                            sheetOpSucceeded == false -> "ناموفق: ${op.label}"
-                                            else -> op.label
-                                        }
-                                    ),
-                                    color = when {
-                                        sheetOpRunning -> Warn
-                                        sheetOpSucceeded == true -> Accent
-                                        sheetOpSucceeded == false -> Danger
-                                        else -> Muted
-                                    },
-                                    fontSize = 12.sp, fontWeight = FontWeight.Bold
-                                )
-                                TextButton(onClick = { openTask(op) }) {
-                                    Text("دیدن روند", color = Accent, fontSize = 12.sp)
-                                }
-                            }
-                        }
-                        if (sheet != ToolSheet.UPDATE && !sheetOpRunning) {
-                            TextButton(
-                                onClick = { sheetVisible = false; onMaintenance() },
-                                modifier = Modifier.align(Alignment.End)
-                            ) {
-                                Text("همهٔ ابزارهای نگهداری", color = Muted, fontSize = 12.sp)
-                            }
-                        }
-                        when (sheet) {
-                            ToolSheet.UPDATE -> {
-                                SheetTaskButton(
-                                    "آپدیت",
-                                    "فقط فهرست بسته‌ها تازه می‌شود؛ چیزی نصب نمی‌شود",
-                                    command = "apt update"
-                                ) { openTask(MaintenanceTask.PACKAGE_REFRESH) }
-                                SheetTaskButton(
-                                    "آپگرید", "بسته‌های آماده نصب می‌شوند",
-                                    command = "apt upgrade"
-                                ) { openTask(MaintenanceTask.UPDATE) }
-                                SheetTaskButton(
-                                    "آپدیت و آپگرید با هم",
-                                    "اول فهرست تازه، بعد نصب بسته‌ها",
-                                    primary = true
-                                ) { openTask(MaintenanceTask.UPDATE_AND_UPGRADE) }
-                            }
-                            ToolSheet.OPTIMIZE -> {
-                                SheetTaskButton(
-                                    maintenanceState?.let {
-                                        MaintenanceTask.BBR.actionLabel(it)
-                                    } ?: "فعال‌سازی BBR",
-                                    maintenanceState?.let {
-                                        MaintenanceTask.BBR.stateLabel(it)
-                                    } ?: "وضعیت بررسی نشده",
-                                    primary = true
-                                ) { openTask(MaintenanceTask.BBR) }
-                                SheetTaskButton(
-                                    "فقط همگام‌سازی ساعت",
-                                    maintenanceState?.let {
-                                        "ساعت: ${MaintenanceTask.TIME_SYNC.stateLabel(it)}"
-                                    } ?: "وضعیت بررسی نشده"
-                                ) { openTask(MaintenanceTask.TIME_SYNC) }
-                            }
-                            ToolSheet.FIREWALL -> {
-                                SheetTaskButton(
-                                    "Fail2Ban برای SSH",
-                                    maintenanceState?.let {
-                                        MaintenanceTask.FAIL2BAN.stateLabel(it)
-                                    } ?: "وضعیت بررسی نشده",
-                                    primary = true
-                                ) { openTask(MaintenanceTask.FAIL2BAN) }
-                                SheetTaskButton(
-                                    maintenanceState?.let {
-                                        MaintenanceTask.UFW.actionLabel(it)
-                                    } ?: "روشن کردن فایروال",
-                                    maintenanceState?.let {
-                                        MaintenanceTask.UFW.stateLabel(it)
-                                    } ?: "وضعیت بررسی نشده"
-                                ) { openTask(MaintenanceTask.UFW) }
-                            }
-                        }
-                      } else {
-                        // Task page inside the same drawer: back at
-                        // the top returns to its button list.
-                        sheetTask?.let { task ->
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            IconButton(
-                                onClick = { backFromTaskPage() },
-                                modifier = Modifier.size(40.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(Raised)
-                                    .border(1.dp, LineSoft, RoundedCornerShape(12.dp))
-                            ) {
-                                Text("›", color = TextPrimary, fontSize = 22.sp)
-                            }
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    when (task) {
-                                        MaintenanceTask.PACKAGE_REFRESH -> "آپدیت"
-                                        MaintenanceTask.UPDATE -> "آپگرید"
-                                        MaintenanceTask.UPDATE_AND_UPGRADE ->
-                                            "آپدیت و آپگرید با هم"
-                                        else -> task.label
-                                    },
-                                    color = TextPrimary, fontSize = 19.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    PersianFormat.isolate(
-                                        when (task) {
-                                            MaintenanceTask.PACKAGE_REFRESH -> "apt update"
-                                            MaintenanceTask.UPDATE -> "apt upgrade"
-                                            MaintenanceTask.UPDATE_AND_UPGRADE ->
-                                                "apt update && apt upgrade"
-                                            else -> server.name
-                                        }
-                                    ),
-                                    color = Muted, fontSize = 11.sp,
-                                    fontFamily = Mono
-                                )
-                            }
-                        }
-                        }
-                      }
-                      // The section stays composed (hidden) on the
-                      // button list, so polling continues after
-                      // backing out and status stays live here.
-                      sheetTask?.let { task ->
-                        Box(
-                            Modifier.then(
-                                if (taskPageVisible) Modifier.fillMaxWidth()
-                                else Modifier.size(1.dp).alpha(0f)
-                            )
-                        ) {
-                    MaintenanceSection(
-                        server = server,
-                        vault = vault,
-                        initialState = maintenanceState,
-                        autoLoad = true,
-                        sharedUpdates = sharedUpdates?.count,
-                        focusTask = task,
-                        focusRequest = focusRequest,
-                        allowBackWhileBusy = true,
-                        onBusyChange = { sheetBusy = it },
-                        onOperationChange = { op, running, succeeded ->
-                            sheetOpTask = op
-                            sheetOpRunning = running
-                            sheetOpSucceeded = succeeded
-                        },
-                        onStateChange = { state ->
-                            maintenanceState = state
-                            onMaintenanceState(state)
-                        },
-                        onUpdatesChange = { updates, startedAt ->
-                            val winner = UpdateCountCodec.newer(
-                                sharedUpdates,
-                                UpdateCountSnapshot(updates, startedAt)
-                            )
-                            sharedUpdates = winner
-                            vault.put(
-                                UpdateCountKeys.vaultId(server.id),
-                                UpdateCountCodec.encode(winner)
-                            )
-                        }
-                    )
-                        }
-                      }
-                    if (taskPageVisible) {
-                        OutlinedButton(
-                            onClick = { backFromTaskPage() },
-                            modifier = Modifier.fillMaxWidth().height(48.dp)
-                        ) {
-                            Text("برگشت", color = TextPrimary, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                    }
-                }
-            }
-
             if (confirmDelete) {
                 AlertDialog(
                     containerColor = Surface, titleContentColor = TextPrimary,
@@ -2102,12 +1843,360 @@ private fun ServerDetailScreen(
                 )
             }
         }
+        if (sheetVisible) toolSheet?.let { sheet ->
+            // Custom drawer overlay (1.4.7): ModalBottomSheet
+            // left an invisible touch-blocking layer behind
+            // after drag-dismiss on the phone, so the tool
+            // drawers no longer use it at all. This overlay is
+            // only composed while sheetVisible, and closing
+            // removes it from the tree entirely.
+            ToolDrawerOverlay(
+                dismissEnabled = !sheetOpRunning,
+                closeRequest = drawerCloseRequest,
+                onDismiss = {
+                    sheetVisible = false
+                    taskPageVisible = false
+                }
+            ) {
+                val sheetScroll = rememberScrollState()
+                LaunchedEffect(taskPageVisible) { sheetScroll.scrollTo(0) }
+                Column(
+                    Modifier.fillMaxWidth()
+                        .verticalScroll(sheetScroll)
+                        .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                  if (!taskPageVisible) {
+                    Text(
+                        when (sheet) {
+                            ToolSheet.UPDATE -> "آپدیت و آپگرید"
+                            ToolSheet.OPTIMIZE -> "اپتیمایز، BBR و ساعت"
+                            ToolSheet.FIREWALL -> "فایروال و Fail2Ban"
+                        },
+                        color = TextPrimary, fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        PersianFormat.mixed(
+                            when (sheet) {
+                                ToolSheet.UPDATE -> when (val count = sharedUpdates?.count) {
+                                    null -> "شمار آپدیت‌ها بررسی نشده"
+                                    0 -> "سرور به‌روز است"
+                                    else -> "${PersianFormat.digits(count)} بسته آماده است"
+                                }
+                                ToolSheet.OPTIMIZE -> maintenanceState?.let {
+                                    "${MaintenanceTask.BBR.stateLabel(it)} · ساعت: " +
+                                        MaintenanceTask.TIME_SYNC.stateLabel(it)
+                                } ?: "وضعیت بررسی نشده"
+                                ToolSheet.FIREWALL -> maintenanceState?.let {
+                                    "Fail2Ban: ${MaintenanceTask.FAIL2BAN.stateLabel(it)}" +
+                                        " · فایروال: ${MaintenanceTask.UFW.stateLabel(it)}"
+                                } ?: "وضعیت بررسی نشده"
+                            }
+                        ),
+                        color = Muted, fontSize = 12.sp
+                    )
+                    // Last/current task status stays visible here after
+                    // backing out of its page; tapping a button while
+                    // it runs reopens the task view instead of starting over.
+                    sheetOpTask?.let { op ->
+                        val belongs = when (sheet) {
+                            ToolSheet.UPDATE -> op in listOf(
+                                MaintenanceTask.PACKAGE_REFRESH,
+                                MaintenanceTask.UPDATE,
+                                MaintenanceTask.UPDATE_AND_UPGRADE
+                            )
+                            ToolSheet.OPTIMIZE -> op in listOf(
+                                MaintenanceTask.BBR, MaintenanceTask.TIME_SYNC
+                            )
+                            ToolSheet.FIREWALL -> op in listOf(
+                                MaintenanceTask.FAIL2BAN, MaintenanceTask.UFW
+                            )
+                        }
+                        if (belongs) Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                PersianFormat.mixed(
+                                    when {
+                                        sheetOpRunning -> "در حال انجام: ${op.label}…"
+                                        sheetOpSucceeded == true -> "تمام شد: ${op.label}"
+                                        sheetOpSucceeded == false -> "ناموفق: ${op.label}"
+                                        else -> op.label
+                                    }
+                                ),
+                                color = when {
+                                    sheetOpRunning -> Warn
+                                    sheetOpSucceeded == true -> Accent
+                                    sheetOpSucceeded == false -> Danger
+                                    else -> Muted
+                                },
+                                fontSize = 12.sp, fontWeight = FontWeight.Bold
+                            )
+                            TextButton(onClick = { openTask(op) }) {
+                                Text("دیدن روند", color = Accent, fontSize = 12.sp)
+                            }
+                        }
+                    }
+                    if (sheet != ToolSheet.UPDATE && !sheetOpRunning) {
+                        TextButton(
+                            onClick = { sheetVisible = false; onMaintenance() },
+                            modifier = Modifier.align(Alignment.End)
+                        ) {
+                            Text("همهٔ ابزارهای نگهداری", color = Muted, fontSize = 12.sp)
+                        }
+                    }
+                    when (sheet) {
+                        ToolSheet.UPDATE -> {
+                            SheetTaskButton(
+                                "آپدیت",
+                                "فقط فهرست بسته‌ها تازه می‌شود؛ چیزی نصب نمی‌شود",
+                                command = "apt update"
+                            ) { openTask(MaintenanceTask.PACKAGE_REFRESH) }
+                            SheetTaskButton(
+                                "آپگرید", "بسته‌های آماده نصب می‌شوند",
+                                command = "apt upgrade"
+                            ) { openTask(MaintenanceTask.UPDATE) }
+                            SheetTaskButton(
+                                "آپدیت و آپگرید با هم",
+                                "اول فهرست تازه، بعد نصب بسته‌ها",
+                                primary = true
+                            ) { openTask(MaintenanceTask.UPDATE_AND_UPGRADE) }
+                        }
+                        ToolSheet.OPTIMIZE -> {
+                            SheetTaskButton(
+                                maintenanceState?.let {
+                                    MaintenanceTask.BBR.actionLabel(it)
+                                } ?: "فعال‌سازی BBR",
+                                maintenanceState?.let {
+                                    MaintenanceTask.BBR.stateLabel(it)
+                                } ?: "وضعیت بررسی نشده",
+                                primary = true
+                            ) { openTask(MaintenanceTask.BBR) }
+                            SheetTaskButton(
+                                "فقط همگام‌سازی ساعت",
+                                maintenanceState?.let {
+                                    "ساعت: ${MaintenanceTask.TIME_SYNC.stateLabel(it)}"
+                                } ?: "وضعیت بررسی نشده"
+                            ) { openTask(MaintenanceTask.TIME_SYNC) }
+                        }
+                        ToolSheet.FIREWALL -> {
+                            SheetTaskButton(
+                                "Fail2Ban برای SSH",
+                                maintenanceState?.let {
+                                    MaintenanceTask.FAIL2BAN.stateLabel(it)
+                                } ?: "وضعیت بررسی نشده",
+                                primary = true
+                            ) { openTask(MaintenanceTask.FAIL2BAN) }
+                            SheetTaskButton(
+                                maintenanceState?.let {
+                                    MaintenanceTask.UFW.actionLabel(it)
+                                } ?: "روشن کردن فایروال",
+                                maintenanceState?.let {
+                                    MaintenanceTask.UFW.stateLabel(it)
+                                } ?: "وضعیت بررسی نشده"
+                            ) { openTask(MaintenanceTask.UFW) }
+                        }
+                    }
+                  } else {
+                    // Task page inside the same drawer: back at
+                    // the top returns to its button list.
+                    sheetTask?.let { task ->
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        IconButton(
+                            onClick = { backFromTaskPage() },
+                            modifier = Modifier.size(40.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Raised)
+                                .border(1.dp, LineSoft, RoundedCornerShape(12.dp))
+                        ) {
+                            Text("›", color = TextPrimary, fontSize = 22.sp)
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                when (task) {
+                                    MaintenanceTask.PACKAGE_REFRESH -> "آپدیت"
+                                    MaintenanceTask.UPDATE -> "آپگرید"
+                                    MaintenanceTask.UPDATE_AND_UPGRADE ->
+                                        "آپدیت و آپگرید با هم"
+                                    else -> task.label
+                                },
+                                color = TextPrimary, fontSize = 19.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                PersianFormat.isolate(
+                                    when (task) {
+                                        MaintenanceTask.PACKAGE_REFRESH -> "apt update"
+                                        MaintenanceTask.UPDATE -> "apt upgrade"
+                                        MaintenanceTask.UPDATE_AND_UPGRADE ->
+                                            "apt update && apt upgrade"
+                                        else -> server.name
+                                    }
+                                ),
+                                color = Muted, fontSize = 11.sp,
+                                fontFamily = Mono
+                            )
+                        }
+                    }
+                    }
+                  }
+                  // The section stays composed (hidden) on the
+                  // button list, so polling continues after
+                  // backing out and status stays live here.
+                  sheetTask?.let { task ->
+                    Box(
+                        Modifier.then(
+                            if (taskPageVisible) Modifier.fillMaxWidth()
+                            else Modifier.size(1.dp).alpha(0f)
+                        )
+                    ) {
+                MaintenanceSection(
+                    server = server,
+                    vault = vault,
+                    initialState = maintenanceState,
+                    autoLoad = true,
+                    sharedUpdates = sharedUpdates?.count,
+                    focusTask = task,
+                    focusRequest = focusRequest,
+                    allowBackWhileBusy = true,
+                    onBusyChange = { sheetBusy = it },
+                    onOperationChange = { op, running, succeeded ->
+                        sheetOpTask = op
+                        sheetOpRunning = running
+                        sheetOpSucceeded = succeeded
+                    },
+                    onStateChange = { state ->
+                        maintenanceState = state
+                        onMaintenanceState(state)
+                    },
+                    onUpdatesChange = { updates, startedAt ->
+                        val winner = UpdateCountCodec.newer(
+                            sharedUpdates,
+                            UpdateCountSnapshot(updates, startedAt)
+                        )
+                        sharedUpdates = winner
+                        vault.put(
+                            UpdateCountKeys.vaultId(server.id),
+                            UpdateCountCodec.encode(winner)
+                        )
+                    }
+                )
+                    }
+                  }
+                if (taskPageVisible) {
+                    OutlinedButton(
+                        onClick = { backFromTaskPage() },
+                        modifier = Modifier.fillMaxWidth().height(48.dp)
+                    ) {
+                        Text("برگشت", color = TextPrimary, fontWeight = FontWeight.Bold)
+                    }
+                }
+                }
+            }
+        }
+
     }
 }
 
 
 /** Which grouped server-tool drawer is open (stage 1, unified sheets). */
 private enum class ToolSheet { UPDATE, OPTIMIZE, FIREWALL }
+
+/**
+ * Custom bottom drawer for the server tools (1.4.7). Replaces
+ * ModalBottomSheet, which on the phone left an invisible layer
+ * swallowing touches after drag-dismiss. This overlay exists in
+ * the tree only while open; closing animates the panel down and
+ * then removes everything, so the page behind is fully touchable.
+ * While an operation runs (dismissEnabled=false) drag, scrim tap
+ * and back cannot close it.
+ */
+@Composable
+private fun ToolDrawerOverlay(
+    dismissEnabled: Boolean,
+    closeRequest: Int,
+    onDismiss: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var panelHeight by remember { mutableStateOf(0f) }
+    val offset = remember { Animatable(1400f) }
+    var closing by remember { mutableStateOf(false) }
+    fun requestClose() {
+        if (!dismissEnabled || closing) return
+        closing = true
+        scope.launch {
+            offset.animateTo(maxOf(panelHeight, 700f), tween(220))
+            onDismiss()
+        }
+    }
+    LaunchedEffect(Unit) { offset.animateTo(0f, tween(260)) }
+    val initialCloseRequest = remember { closeRequest }
+    LaunchedEffect(closeRequest) {
+        if (closeRequest > initialCloseRequest) requestClose()
+    }
+    val dragThreshold = with(LocalDensity.current) { 110.dp.toPx() }
+    Box(Modifier.fillMaxSize()) {
+        val progress = if (panelHeight > 0f) {
+            (offset.value / panelHeight).coerceIn(0f, 1f)
+        } else 1f
+        Box(
+            Modifier.fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.55f * (1f - progress)))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) { requestClose() }
+        )
+        Column(
+            Modifier.align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .fillMaxHeight(0.92f)
+                .onSizeChanged { panelHeight = it.height.toFloat() }
+                .graphicsLayer { translationY = offset.value }
+                .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                .background(Surface)
+        ) {
+            Box(
+                Modifier.fillMaxWidth().height(30.dp)
+                    .pointerInput(dismissEnabled) {
+                        if (!dismissEnabled) return@pointerInput
+                        detectVerticalDragGestures(
+                            onDragEnd = {
+                                if (offset.value > dragThreshold) requestClose()
+                                else scope.launch { offset.animateTo(0f, tween(200)) }
+                            },
+                            onDragCancel = {
+                                scope.launch { offset.animateTo(0f, tween(200)) }
+                            }
+                        ) { change, dragAmount ->
+                            change.consume()
+                            scope.launch {
+                                offset.snapTo(
+                                    (offset.value + dragAmount).coerceAtLeast(0f)
+                                )
+                            }
+                        }
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    Modifier.width(44.dp).height(5.dp)
+                        .clip(RoundedCornerShape(99.dp))
+                        .background(Muted)
+                )
+            }
+            Column(Modifier.fillMaxSize(), content = content)
+        }
+    }
+}
 
 @Composable
 private fun SheetTaskButton(

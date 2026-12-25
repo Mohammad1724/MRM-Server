@@ -127,7 +127,7 @@ for required in (r"\u2066", r"\u2069", r"\u200F", "fun isolate", "fun usedOfTota
 # «آپدیت فهرست» confirm), sheet cannot hide while busy; firewall asks.
 for required in ("fun openTask", "fun backFromTaskPage", "دیدن روند",
                  "MaintenanceFeedback.progress",
-                 "BackHandler(enabled = taskPageVisible)"):
+                 "BackHandler(enabled = sheetVisible)"):
     if required not in main:
         errors.append(f"1.4.5 in-drawer task element missing: {required}")
 # 1.4.3 unified header: name + online/OS only, no uptime line.
@@ -501,15 +501,23 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=37" not in gradle or 'versionName="1.4.6"' not in gradle:
-    errors.append("1.4.6 version (versionCode 37, versionName 1.4.6) missing")
-# 1.4.6 drawer-dismiss fix: dismissal must never be vetoed by probe
-# busy state (stuck sheet + invisible touch-blocking scrim).
-for required in ("if (!sheetOpRunning) {",):
+if "versionCode=38" not in gradle or 'versionName="1.4.7"' not in gradle:
+    errors.append("1.4.7 version (versionCode 38, versionName 1.4.7) missing")
+# 1.4.7 custom drawer: ModalBottomSheet left an invisible
+# touch-blocking layer after drag-dismiss on the phone, so the
+# server-tool drawers use ToolDrawerOverlay, composed only while
+# open and removed from the tree entirely on close.
+for required in ("fun ToolDrawerOverlay", "detectVerticalDragGestures",
+                 "dismissEnabled = !sheetOpRunning",
+                 "if (sheetVisible) toolSheet?.let"):
     if required not in main:
-        errors.append(f"1.4.6 drawer dismiss element missing: {required}")
-if "confirmValueChange" in main or "if (!sheetBusy) sheetVisible = false" in main:
-    errors.append("1.4.6: drawer dismissal veto is back")
+        errors.append(f"1.4.7 custom drawer element missing: {required}")
+detail = main.split("private fun ServerDetailScreen", 1)[1].split(
+    "private fun SheetTaskButton", 1)[0]
+if "ModalBottomSheet(" in detail or "rememberModalBottomSheetState" in detail:
+    errors.append("1.4.7: ModalBottomSheet is back in server tools")
+if "confirmValueChange" in main:
+    errors.append("1.4.7: drawer dismissal veto is back")
 for required in ("isDebuggable = false", "isMinifyEnabled = false",
                  "isShrinkResources = false"):
     if required not in gradle:
@@ -645,7 +653,7 @@ for banned in ("HealthSection(", "ServicesLogsSection(",
                'DetailRow("سیستم‌عامل"', 'Text("حذف سرور", color = Danger'):
     if banned in home:
         errors.append(f"home must stay decluttered, found: {banned}")
-for required in ("ModalBottomSheet(", "ToolGroupRow(", "ResourcesSummary(server)",
+for required in ("ToolDrawerOverlay(", "ToolGroupRow(", "ResourcesSummary(server)",
                  "sharedUpdates?.count", "onMaintenance", "DropdownMenu(",
                  "Icons.Default.MoreVert", 'Text("حذف سرور", color = Muted)'):
     if required not in home:
