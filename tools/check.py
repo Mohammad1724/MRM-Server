@@ -622,7 +622,7 @@ if "val latestHealth = remember" in main:
 # One shared pending-update count feeds home/health/maintenance/
 # worker, and delete moved into the overflow menu, muted.
 home = main.split("private fun ServerDetailScreen", 1)[1].split(
-    "private fun UpdateSheetButton", 1)[0]
+    "private fun SheetTaskButton", 1)[0]
 for banned in ("HealthSection(", "ServicesLogsSection(",
                "BackupSection(", "scrollToSection", "sectionOffsets",
                "الان این کار رو بکن",
@@ -766,8 +766,12 @@ for banned in ("الان این کار رو بکن", "fun HomeActionCard"):
     if banned in main:
         errors.append(f"removed action card must stay removed: {banned}")
 for required in ("fun ResourceRing", "animateFloatAsState", "drawArc",
-                 "fun UpdateSheetButton", "apt update", "apt upgrade",
-                 "آپدیت و آپگرید با هم", "focusTask"):
+                 "fun SheetTaskButton", "apt update", "apt upgrade",
+                 "آپدیت و آپگرید با هم", "focusTask",
+                 "enum class ToolSheet", "ToolSheet.OPTIMIZE",
+                 "ToolSheet.FIREWALL", "MaintenanceTask.BBR",
+                 "MaintenanceTask.TIME_SYNC", "MaintenanceTask.FAIL2BAN",
+                 "MaintenanceTask.UFW", "وضعیت بررسی نشده"):
     if required not in main:
         errors.append(f"stage-1 follow-up UI missing: {required}")
 maint_new = (root/"app/src/main/java/com/mrm/server/model/Maintenance.kt").read_text()

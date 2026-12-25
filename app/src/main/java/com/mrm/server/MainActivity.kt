@@ -1484,7 +1484,7 @@ private fun ServerDetailScreen(
         )
     }
     var showServerMenu by remember(server.id) { mutableStateOf(false) }
-    var updateSheet by remember(server.id) { mutableStateOf(false) }
+    var toolSheet by remember(server.id) { mutableStateOf<ToolSheet?>(null) }
     var sheetTask by remember(server.id) { mutableStateOf<MaintenanceTask?>(null) }
     var sheetBusy by remember(server.id) { mutableStateOf(false) }
     var updateCountStale by remember(server.id) { mutableStateOf(false) }
@@ -1736,15 +1736,23 @@ private fun ServerDetailScreen(
                     0 -> "سرور به‌روز است"
                     else -> "${PersianFormat.digits(count)} آپدیت آماده"
                 },
-                { sheetTask = null; updateSheet = true }
+                { sheetTask = null; toolSheet = ToolSheet.UPDATE }
             )
             ToolGroupRow(
                 Icons.Default.Speed, "اپتیمایز، BBR و ساعت",
-                "بهینه‌سازی و همگام‌سازی ساعت سرور", onMaintenance
+                maintenance?.let {
+                    "${MaintenanceTask.BBR.stateLabel(it)} · ساعت: " +
+                        MaintenanceTask.TIME_SYNC.stateLabel(it)
+                } ?: "بررسی نشده",
+                { sheetTask = null; toolSheet = ToolSheet.OPTIMIZE }
             )
             ToolGroupRow(
                 Icons.Default.Shield, "فایروال و Fail2Ban",
-                "UFW و محافظت از ورود SSH", onMaintenance
+                maintenance?.let {
+                    "Fail2Ban: ${MaintenanceTask.FAIL2BAN.stateLabel(it)} · فایروال: " +
+                        MaintenanceTask.UFW.stateLabel(it)
+                } ?: "بررسی نشده",
+                { sheetTask = null; toolSheet = ToolSheet.FIREWALL }
             )
             ToolGroupRow(
                 Icons.Default.Apps, "سرویس‌ها و لاگ‌ها",
@@ -1761,9 +1769,9 @@ private fun ServerDetailScreen(
 
 
 
-            if (updateSheet) {
+            toolSheet?.let { sheet ->
                 ModalBottomSheet(
-                    onDismissRequest = { if (!sheetBusy) updateSheet = false },
+                    onDismissRequest = { if (!sheetBusy) toolSheet = null },
                     containerColor = Surface,
                     contentColor = TextPrimary
                 ) {
@@ -1774,41 +1782,96 @@ private fun ServerDetailScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
-                            "آپدیت و آپگرید", color = TextPrimary, fontSize = 18.sp,
+                            when (sheet) {
+                                ToolSheet.UPDATE -> "آپدیت و آپگرید"
+                                ToolSheet.OPTIMIZE -> "اپتیمایز، BBR و ساعت"
+                                ToolSheet.FIREWALL -> "فایروال و Fail2Ban"
+                            },
+                            color = TextPrimary, fontSize = 18.sp,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
                             PersianFormat.mixed(
-                                when (val count = sharedUpdates?.count) {
-                                    null -> "شمار آپدیت‌ها بررسی نشده"
-                                    0 -> "سرور به‌روز است"
-                                    else -> "${PersianFormat.digits(count)} بسته آماده است"
+                                when (sheet) {
+                                    ToolSheet.UPDATE -> when (val count = sharedUpdates?.count) {
+                                        null -> "شمار آپدیت‌ها بررسی نشده"
+                                        0 -> "سرور به‌روز است"
+                                        else -> "${PersianFormat.digits(count)} بسته آماده است"
+                                    }
+                                    ToolSheet.OPTIMIZE -> maintenanceState?.let {
+                                        "${MaintenanceTask.BBR.stateLabel(it)} · ساعت: " +
+                                            MaintenanceTask.TIME_SYNC.stateLabel(it)
+                                    } ?: "وضعیت بررسی نشده"
+                                    ToolSheet.FIREWALL -> maintenanceState?.let {
+                                        "Fail2Ban: ${MaintenanceTask.FAIL2BAN.stateLabel(it)}" +
+                                            " · فایروال: ${MaintenanceTask.UFW.stateLabel(it)}"
+                                    } ?: "وضعیت بررسی نشده"
                                 }
                             ),
                             color = Muted, fontSize = 12.sp
                         )
                         val chosen = sheetTask
                         if (chosen == null) {
-                            UpdateSheetButton(
-                                "آپدیت", "apt update",
-                                "فقط فهرست بسته‌ها تازه می‌شود؛ چیزی نصب نمی‌شود"
-                            ) { sheetTask = MaintenanceTask.PACKAGE_REFRESH }
-                            UpdateSheetButton(
-                                "آپگرید", "apt upgrade",
-                                "بسته‌های آماده نصب می‌شوند"
-                            ) { sheetTask = MaintenanceTask.UPDATE }
-                            Button(
-                                onClick = { sheetTask = MaintenanceTask.UPDATE_AND_UPGRADE },
-                                modifier = Modifier.fillMaxWidth().height(56.dp),
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = Accent, contentColor = AccentInk
-                                )
+                            // Full maintenance page stays reachable for the
+                            // tasks that have no drawer button (swap, SSH
+                            // hardening, cleanup, ...).
+                            TextButton(
+                                onClick = { toolSheet = null; onMaintenance() },
+                                modifier = Modifier.align(Alignment.End)
                             ) {
-                                Text(
-                                    "آپدیت و آپگرید با هم", color = AccentInk,
-                                    fontWeight = FontWeight.Bold
-                                )
+                                Text("همهٔ ابزارهای نگهداری", color = Muted, fontSize = 12.sp)
+                            }
+                            when (sheet) {
+                                ToolSheet.UPDATE -> {
+                                    SheetTaskButton(
+                                        "آپدیت",
+                                        "فقط فهرست بسته‌ها تازه می‌شود؛ چیزی نصب نمی‌شود",
+                                        command = "apt update"
+                                    ) { sheetTask = MaintenanceTask.PACKAGE_REFRESH }
+                                    SheetTaskButton(
+                                        "آپگرید", "بسته‌های آماده نصب می‌شوند",
+                                        command = "apt upgrade"
+                                    ) { sheetTask = MaintenanceTask.UPDATE }
+                                    SheetTaskButton(
+                                        "آپدیت و آپگرید با هم",
+                                        "اول فهرست تازه، بعد نصب بسته‌ها",
+                                        primary = true
+                                    ) { sheetTask = MaintenanceTask.UPDATE_AND_UPGRADE }
+                                }
+                                ToolSheet.OPTIMIZE -> {
+                                    SheetTaskButton(
+                                        maintenanceState?.let {
+                                            MaintenanceTask.BBR.actionLabel(it)
+                                        } ?: "فعال‌سازی BBR",
+                                        maintenanceState?.let {
+                                            MaintenanceTask.BBR.stateLabel(it)
+                                        } ?: "وضعیت بررسی نشده",
+                                        primary = true
+                                    ) { sheetTask = MaintenanceTask.BBR }
+                                    SheetTaskButton(
+                                        "فقط همگام‌سازی ساعت",
+                                        maintenanceState?.let {
+                                            "ساعت: ${MaintenanceTask.TIME_SYNC.stateLabel(it)}"
+                                        } ?: "وضعیت بررسی نشده"
+                                    ) { sheetTask = MaintenanceTask.TIME_SYNC }
+                                }
+                                ToolSheet.FIREWALL -> {
+                                    SheetTaskButton(
+                                        "Fail2Ban برای SSH",
+                                        maintenanceState?.let {
+                                            MaintenanceTask.FAIL2BAN.stateLabel(it)
+                                        } ?: "وضعیت بررسی نشده",
+                                        primary = true
+                                    ) { sheetTask = MaintenanceTask.FAIL2BAN }
+                                    SheetTaskButton(
+                                        maintenanceState?.let {
+                                            MaintenanceTask.UFW.actionLabel(it)
+                                        } ?: "روشن کردن فایروال",
+                                        maintenanceState?.let {
+                                            MaintenanceTask.UFW.stateLabel(it)
+                                        } ?: "وضعیت بررسی نشده"
+                                    ) { sheetTask = MaintenanceTask.UFW }
+                                }
                             }
                         } else {
                             MaintenanceSection(
@@ -1864,29 +1927,45 @@ private fun ServerDetailScreen(
 }
 
 
+/** Which grouped server-tool drawer is open (stage 1, unified sheets). */
+private enum class ToolSheet { UPDATE, OPTIMIZE, FIREWALL }
+
 @Composable
-private fun UpdateSheetButton(
+private fun SheetTaskButton(
     title: String,
-    command: String,
     subtitle: String,
+    primary: Boolean = false,
+    command: String? = null,
     onClick: () -> Unit
 ) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Raised)
-            .border(1.dp, Line, RoundedCornerShape(12.dp))
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+            .background(if (primary) Accent else Raised)
+            .then(
+                if (primary) Modifier
+                else Modifier.border(1.dp, Line, RoundedCornerShape(12.dp))
+            )
             .clickable(onClickLabel = title, role = Role.Button) { onClick() }
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Column(Modifier.weight(1f)) {
-            Text(title, color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-            Text(subtitle, color = Muted, fontSize = 12.sp)
+            Text(
+                title, color = if (primary) AccentInk else TextPrimary,
+                fontSize = 15.sp, fontWeight = FontWeight.Bold
+            )
+            Text(
+                subtitle, color = if (primary) AccentInk else Muted,
+                fontSize = 12.sp
+            )
         }
-        Text(
-            PersianFormat.isolate(command), color = Faint, fontSize = 11.sp,
-            fontFamily = Mono
-        )
+        if (command != null) {
+            Text(
+                PersianFormat.isolate(command), color = Faint, fontSize = 11.sp,
+                fontFamily = Mono
+            )
+        }
     }
 }
 
