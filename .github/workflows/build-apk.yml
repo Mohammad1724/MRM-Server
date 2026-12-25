@@ -69,12 +69,7 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
           chmod +x gradlew
-          set +e
-          ./gradlew :app:testReleaseUnitTest :app:assembleRelease 2>&1 | tee /tmp/gradle.log
-          status=${PIPESTATUS[0]}
-          grep -E "^e: |FAILED|error:|AssertionError|expected:|tests completed|What went wrong|Unresolved reference|Compilation error" /tmp/gradle.log | head -40 | while IFS= read -r line; do echo "::error::$line"; done
-          grep -R -h -A2 "<failure" app/build/test-results/testReleaseUnitTest/ 2>/dev/null | head -40 | while IFS= read -r line; do echo "::error::TESTFAIL $line"; done
-          exit $status
+          ./gradlew :app:testReleaseUnitTest :app:assembleRelease
       - uses: actions/upload-artifact@v4
         with:
           name: MRM-Server-release-APK
