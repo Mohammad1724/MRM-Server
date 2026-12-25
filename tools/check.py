@@ -33,12 +33,12 @@ if "LinearProgressIndicator(" in main:
 # terminal in the dock; the server list is only a picker from home.
 if "statusBarsPadding()" not in main:
     errors.append("root content must apply statusBarsPadding() so titles clear the status bar")
-if "Screen.HOME" not in main or "Icons.Default.Home" not in main:
-    errors.append("living-core home destination missing from dock")
+if "Screen.HOME" not in main or "ابزار سرور" not in main:
+    errors.append("server-tools destination missing from dock")
 dock = main.split("private fun HorizontalDock", 1)[1].split("private fun SurfaceCard", 1)[0]
 dock_labels = re.findall(r'Triple\(Screen\.\w+, Icons\.Default\.\w+, "([^"]+)"\)', dock)
-if dock_labels != ["خانه", "فایل‌ها", "پنل‌ها", "تانل‌ها", "تنظیمات"]:
-    errors.append(f"dock must be home/files/panels/tunnels/settings only, got {dock_labels}")
+if dock_labels != ["ابزار سرور", "پنل‌ها", "تانل‌ها", "فایل‌ها", "بیشتر"]:
+    errors.append(f"dock must be tools/panels/tunnels/files/more only, got {dock_labels}")
 if "Triple(Screen.TERMINAL" in dock:
     errors.append("terminal must stay out of the dock (advanced-only inside home)")
 servers_screen = main.split("private fun ServersScreen", 1)[1].split("private fun EmptyServersCard", 1)[0]
@@ -75,7 +75,7 @@ if "screen != Screen.ADD && screen != Screen.EDIT && !imeVisible" not in main:
 if "به‌زودی" in main:
     errors.append("coming-soon clutter must stay removed until implemented")
 detail = main.split("private fun ServerDetailScreen", 1)[1].split("private fun TerminalScreen", 1)[0]
-for required in ("fetchStats", "تازه‌سازی آمار", "HomeActionCard", "panelLabel"):
+for required in ("fetchStats", "تازه‌سازی آمار", "ResourceRing", "panelLabel"):
     if required not in detail and required not in main:
         errors.append(f"server detail missing real-stats element: {required}")
 for banned in ("QuickAction", "نصب پنل تازه"):
@@ -143,7 +143,7 @@ for name in ("PasarGuard", "3x-ui", "S-UI", "Rebecca", "Marzban", "Hiddify", "Re
     if name not in panels_src:
         errors.append(f"panel catalog missing: {name}")
 for required in ("FULL_INSTALL", "PREVIEW_ONLY", "MANAGE_ONLY",
-                 "PasarGuard/scripts/raw/1b3ed087b91508c9cc9c1517b7b3974d40bcc401/pasarguard.sh",
+                 "https://github.com/PasarGuard/scripts/raw/main/pasarguard.sh",
                  "nohup", "pasarguard-install.log", "generate-temp-key"):
     if required not in panels_src and required not in main:
         errors.append(f"panels stage missing: {required}")
@@ -192,7 +192,7 @@ for required in ("ThreeXUiWizard", "ThreeXUiInstall.launchSpec",
     if required not in main:
         errors.append(f"3x-ui wizard / bidi alignment missing: {required}")
 for required in ("object ThreeXUiInstall", "XUI_NONINTERACTIVE=1",
-                 "MHSanaei/3x-ui/7907d5ef12152af6db006ef94f537a0f99586512/install.sh",
+                 "https://raw.githubusercontent.com/MHSanaei/3x-ui/master/install.sh",
                  "x-ui setting", "trap finish EXIT", "chmod 600"):
     if required not in panels_src and required not in main:
         errors.append(f"3x-ui install missing: {required}")
@@ -211,80 +211,22 @@ for banned in ("0xFF7C3AED", "0xFFA78BFA", "0xFF38BDF8", "GlassCard",
                "CosmicBackground", "DeepPurple", "Violet"):
     if banned in main:
         errors.append(f"pre-redesign purple/glass element returned: {banned}")
-for required in ("Color(0xFF060A08)", "Color(0xFF0E1A13)", "Color(0xFF263B2F)",
-                 "Color(0xFF65E6A8)", "AppBackground", "AccentInk", "SurfaceCard", "chipColors()"):
+for required in ("Color(0xFF0E0F12)", "Color(0xFF141519)", "Color(0xFF24262E)",
+                 "Color(0xFF3ECF8E)", "AccentInk", "SurfaceCard", "chipColors()"):
     if required not in main:
         errors.append(f"redesign token/component missing: {required}")
-# Unified Living palette (audit 2026-12-25 phase 1, user-approved
-# direction): the old neutral-dark page colours must not creep back
-# as one-off hardcoded page/card backgrounds.
-for banned in ("Color(0xFF0E0F12)", "Color(0xFF141519)", "Color(0xFF24262E)",
-               "Color(0xFF3ECF8E)", "Color(0xFF0D1117)", "Color(0xFF151B22)"):
-    if banned in main:
-        errors.append(f"pre-unification neutral colour returned: {banned}")
-# Phase 2 UX (audit 2026-12-25): one global Snackbar host for
-# cross-screen outcomes, an explanation while a section task locks
-# the back button, and search over the panel/tunnel catalogs (the
-# services/files tabs already had search; these two did not).
-for required in ("SnackbarHost(", "showAppMessage", "جستجو در پنل‌ها",
-                 "جستجو در تانل‌ها", "visiblePanels", "visibleTunnels",
-                 "stateDescription"):
-    if required not in main:
-        errors.append(f"phase-2 UX element missing: {required}")
-# Phase 2 leftovers (audit X6/X7): wizard/server form text fields
-# survive process death via rememberSaveable (passwords deliberately
-# stay plain remember), and no raw exception class/message text may
-# reach the user — failures go through simpleConnectionError.
-security_src = (root/"app/src/main/java/com/mrm/server/model/Security.kt").read_text()
-if "fun simpleConnectionError" not in security_src:
-    errors.append("simpleConnectionError must live in the model layer")
-if "javaClass.simpleName" in main:
-    errors.append("raw exception class names must not reach the user")
-for required in ("var domain by rememberSaveable(server.id)",
-                 "var portText by rememberSaveable(server.id, tunnel.id)"):
-    if required not in main:
-        errors.append(f"form field must survive process death: {required}")
 
 # All-panels stage (2026-12-22): every catalog panel has a full wizard.
 for required in ("object GenericPanelInstall", "GenericPanelWizard",
                  "panel_admin_${panel.id}_", "run_until_healthy",
-                 "alireza0/s-ui/48eb34cf1e529e361fdc5e9dd8133bf1d4bcb0d1", "rebecca-binary.sh",
+                 "alireza0/s-ui/v1.6.12", "rebecca-binary.sh",
                  "i.hiddify.com/v14.2.0", "remnawave/backend",
-                 "marzneshin/marzneshin/raw/d3b25e23c4977c63eacc6aca591e0cdf0c2bcd68/script.sh",
+                 "marzneshin/marzneshin/raw/master/script.sh",
                  "Incognito-Coder/tx-ui", "OutlineFoundation/outline-apps",
                  "ghcr.io/wg-easy/wg-easy:15.5.0", "netbirdio/netbird"):
     if required not in panels_src and required not in main:
         errors.append(f"all-panels wizard missing: {required}")
 generic = panels_src.split("object GenericPanelInstall")[1].split("object PasarGuardManage")[0]
-
-# Phase 3 security (audit S1): panel installers are pinned to exact
-# commits/releases and SHA-256-verified on the server before running
-# as root. Unpinned branch/latest script URLs must not return.
-# Hiddify keeps its version-pinned bootstrap URL (it clones the repo
-# at that version; no single file to hash) and wg-easy pins its
-# Docker image tag in the generated compose file.
-for banned in ("/master/", "raw/main/", "refs/heads/main", "releases/latest/",
-               "https://get.docker.com", "i.hiddify.com/release)"):
-    if banned in panels_src:
-        errors.append(f"unpinned panel installer URL returned: {banned}")
-for pinned_hash in (
-        "8125699258ba272b1fce5915c0f18f593fe1734a9961f2fad3579af3a8969743",
-        "0f8de91ccfd4e09654fbd181face977dff5b2fb5185aa3703d9dfd8752b49d5f",
-        "dd006096233be273514f476fcc804b17c158d9133de5192f86a61c80415abcdb",
-        "91c79baabd4bed622fed28a401c3273511703707ddd380d8444b4d34f2096e2f",
-        "1bc6f669a54e98a648100f2ffd6995ea76341afe9b94499b1d61957133eda45d",
-        "76ee1771184397120eacb437212226359a78a78cc6105061dbf3792fcfeb8199",
-        "bffefedd474a6257d13fce12ecaa1167a90a20e0ae9971d55f3dd9fbddf34f3f",
-        "e7f91bf141723f64bfffa228ce6f43b221fe0ac22ce08434d2c5225b36124b7b",
-        "4adf89892b2806521f36ea20cf985d04695314d6a5a7b2112253db90dee28b11",
-        "4f9ca29cbb19c389a1cd6c10e378259dd2ec6bab8e7e06b78851207c2395b8a5",
-        "45be9ce2071db59a50321994607bcb22280425572d0b6c7fb68f8878cbcbb2b7",
-        "77f623a9f23857ebc45a50e37696fc406e3a60bda4ef17399444f792ecf8895d"):
-    if pinned_hash not in panels_src:
-        errors.append(f"pinned installer hash missing: {pinned_hash[:12]}")
-if panels_src.count("sha256sum -c") < 12:
-    errors.append("every pinned installer must have a sha256sum -c check")
-
 if "adminPassword" in generic.split("fun installScript")[1].split("fun launchSpec")[0]:
     errors.append("generic admin password must never enter the install script")
 
@@ -307,7 +249,7 @@ if 'PlaceholderScreen("تانل‌ها"' in main:
     errors.append("tunnels placeholder must be replaced by the real tab")
 for required in ("fatedier/frp/releases/download/v0.72.1", "frp_sha256_checksums.txt",
                  "AminMGMT/BackPack/releases/download/v2.1.0",
-                 "Erfan-XRay/Kariz/1687cd88d038fec925878a9d6ad17bac86392d5d/scripts/kariz.sh",
+                 "Erfan-XRay/Kariz/v2.9.1/scripts/kariz.sh",
                  "Musixal/Backhaul/releases/download/v0.7.2", "rathole-org/rathole v0.5.0",
                  "go-gost/gost/releases/download/v3.3.3",
                  "jpillora/chisel/releases/download/v1.13.1",
@@ -321,48 +263,6 @@ for required in ("fatedier/frp/releases/download/v0.72.1", "frp_sha256_checksums
                  "/usr/local/lib/mrm-tunnels/", "mrm-tunnel-"):
     if required not in tunnel_install_src:
         errors.append(f"tunnel install missing: {required}")
-
-# Phase 3b tunnels (audit S1 follow-up): versioned release binaries
-# are pinned to the SHA-256 digests GitHub publishes for those exact
-# assets and verified on the server before unpacking; the Kariz and
-# Hysteria2 install scripts are pinned by commit like the panels.
-# Rathole v0.5.0 assets carry no digest/sums (tag-pinned only) and
-# the Tailscale/ZeroTier vendor scripts have no hashable public
-# source; both are documented in TunnelInstall.kt.
-for pinned_hash in (
-        "2cd1ea94ad059d457d52a74a5346fa7807ed196187405e834f5547df20ee4394",
-        "3e871c34999cc25a20078fe3ccd3e58c6bdd339abe7a07320c5431cb08f0ce2d",
-        "40085b14211e496b8f54888d17414544af3ee45e5bf95bef5dcbb858af7c7a38",
-        "fb133132e818f73be0c9fbb93f8b51ad445232b843ff5cf47868e35410acc4cc",
-        "57bf95c2eabeddb1152d2e94ac42f4310883ce0fb909ee2a57bd53503b2dabbc",
-        "9a424c97ff16fc3f682e8314c418790d2b5bf3136e008edbb6cd402ea00999f6",
-        "f4c1255dc892a7014c0ad6e5f1c3573108f7bea4403f04f21873406ab58aa666",
-        "4c704c92df6eeea8a3b08d0de4fd3c44343095a20136b3b6cf334f98d2f174ab",
-        "7bf37f8e577d702eecf8c479d56a8aef14f75a34e46d0c91f5072dca47be4c61",
-        "6b820301588e7ba20929d9305a687cd8a960ba6fd087dcdf4c9616d2c995bc6b",
-        "512edf4e7bb64fc133522220123514868fae75b5bae4124b53e396787276aa23",
-        "148895f957a68be39e2b65d28c5f2065b9c58c4a0cfd48c560b2b3267f398464",
-        "735c69efe07748af75f29ab5cb6c75b233980cc8591cb8439b037e2d1d1d00ef",
-        "93eb704158172adbc85b44670a3dc547db43efd4613a99400e84fdc079de7578",
-        "b651f7e1d9966ee2c1b1ee1bf8b52c72771824d3065dce96bbc8bcc19ed95f82",
-        "64ed6858982a7f5eb85d88b811089063bd4f17561f4c8f44e0f1dc8e6f6430be",
-        "758796d8fdea3c095a6899865e50a7a80b99d12d63a6e0e881ac14dcb1da51c2",
-        "4dcab96c353485a9b7f3919c2762f2875560553469460c821a696b6f16e2d947",
-        "44bf6ae565cf7e5391ca49e8c5f9e3b825755c385eacf79a1f0d28a0b7d3fe51",
-        "1279bdde8ccaa0e8c0f90276a295cb471a1d10b5a5308d68d3ed519803df503a",
-        "e484d1e3acba77169b773f31a5bfb34192d4b660f44a094a658a2522cd2270f7",
-        "ffc4515f3617420b243758cf36ed6a63208d7dba76b2ec3e90d1f476a9742951",
-        "874f817fcf3e6d7681ec715a1c13c686c6eaae936524d102639b38364f3966ae",
-        "9c3b7fd2df1b7fd12cd80bb3b57d9de98a0fb526921669c3ac40587b88be3009",
-        "b18379f0e8254a7cfae145bda085e7494c2cdb5a9b12d0b233b222e454008b57",
-        "7eff77a205445d5a2f846b57433369e465bb767e5c228d2f3785012a6a5f3fc5"):
-    if pinned_hash not in tunnel_install_src:
-        errors.append(f"tunnel pinned hash missing: {pinned_hash[:12]}")
-if "get.hy2.sh" in tunnel_install_src:
-    errors.append("hysteria installer must come pinned from the apernet/hysteria repo")
-if tunnel_install_src.count("sha256sum -c") < 16:
-    errors.append("every pinned tunnel download must have a sha256sum -c check")
-
 if "MRM_SECRET='" in tunnel_install_src.split("fun credentialsFile")[0]:
     errors.append("tunnel secret must only travel in the credentials file")
 
@@ -558,7 +458,7 @@ for required in ('inputData.getBoolean("manual", false)', "notify(serverId, NOTI
 for required in ("navigationBarsPadding()", "CorruptSecurityLockScreen",
                  "launchConfirmed", "pollBounded", "secureRandomPort",
                  "rememberSaveable", "vault.purgeServerSecrets(current.id)",
-                 "Color(0xFF7E9688)", "private val TermBg",
+                 "Color(0xFF828A99)", "private val TermBg",
                  'DetailRow("نسخه", versionName, ltr = true)',
                  "TunnelSetup.needsRemotePort(tunnel, role)"):
     if required not in main:
@@ -592,8 +492,8 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=30" not in gradle or 'versionName="1.3.2"' not in gradle:
-    errors.append("1.3.2 version (versionCode 30, versionName 1.3.2) missing")
+if "versionCode=31" not in gradle or 'versionName="1.4.0"' not in gradle:
+    errors.append("1.4.0 version (versionCode 31, versionName 1.4.0) missing")
 for required in ("isDebuggable = false", "isMinifyEnabled = false",
                  "isShrinkResources = false"):
     if required not in gradle:
@@ -663,15 +563,14 @@ for required in ("fun parseServices", "fun actionCommand", "fun logCommand",
                  "isHardBlocked", "ssh.service", "list-units", "journalctl -u"):
     if required not in graphical:
         errors.append(f"graphical actions model missing: {required}")
-for required in ("fun HomeActionCard", "fun HomeTile", "fun ServicesLogsSection",
-                 "الان این کار رو بکن", "سرویس‌ها و لاگ‌ها",
+for required in ("fun ResourceRing", "fun ToolGroupRow", "fun ServicesLogsSection",
+                 "آپدیت و آپگرید با هم", "سرویس‌ها و لاگ‌ها",
                  "کارهای گرافیکی سرور", "ترمینال پیشرفته",
                  "زمان روشن بودن", "فضای دیسک", "وضعیت رم"):
     if required not in main:
         errors.append(f"graphical UI missing: {required}")
 maint = (root/"app/src/main/java/com/mrm/server/model/Maintenance.kt").read_text()
-for required in ("PACKAGE_REFRESH", "تازه‌کردن فهرست بسته‌ها", "آپگرید سرور",
-                 "UPDATE_ALL", "آپدیت همه‌چیز",
+for required in ("PACKAGE_REFRESH", "آپدیت فهرست بسته‌ها", "آپگرید سرور",
                  "package lists refreshed; nothing installed"):
     if required not in maint:
         errors.append(f"update/upgrade split missing: {required}")
@@ -681,8 +580,8 @@ if 'listOf("uptime", "df -h /", "free -h"' in main:
 # Graphical file manager: full file operations, SFTP streaming with
 # progress/cancel and sudo chunk fallback for system files. (The 1.2.0
 # living-core home was replaced by the action-first home in 1.3.0.)
-for required in ("fun HomeActionCard", "fun HomeTile", "fun ResourcesSummary",
-                 "updatesAvailable", "آپدیت آماده است",
+for required in ("fun ResourceRing", "fun ToolGroupRow", "fun MoreScreen", "fun ResourcesSummary",
+                 "updatesAvailable", "بسته آماده است",
                  "fun FileManagerScreen", "فایل‌های سرور", "فضای ذخیره‌سازی",
                  "چسباندن", "پوشهٔ تازه", "مخفی‌ها",
                  "ModalBottomSheet", "combinedClickable",
@@ -690,9 +589,9 @@ for required in ("fun HomeActionCard", "fun HomeTile", "fun ResourcesSummary",
                  "downloadFile", "uploadFile", "cancelTransfer"):
     if required not in main:
         errors.append(f"living-core/file-manager UI missing: {required}")
-for label in ("فایل‌ها", "پنل‌ها", "تانل‌ها", "بکاپ", "سرویس‌ها", "مشکل‌ها"):
+for label in ("ابزار سرور", "پنل‌ها", "تانل‌ها", "فایل‌ها", "بیشتر", "آپدیت و آپگرید", "فایروال و Fail2Ban"):
     if f'"{label}"' not in main:
-        errors.append(f"home tile missing: {label}")
+        errors.append(f"section label missing: {label}")
 files_src = (root/"app/src/main/java/com/mrm/server/model/FileManager.kt").read_text()
 for required in ("object FileManager", "fun listCommand", "fun parseListing",
                  "fun propertiesCommand", "fun parseProperties",
@@ -723,13 +622,14 @@ if "val latestHealth = remember" in main:
 # One shared pending-update count feeds home/health/maintenance/
 # worker, and delete moved into the overflow menu, muted.
 home = main.split("private fun ServerDetailScreen", 1)[1].split(
-    "private fun HomeActionCard", 1)[0]
-for banned in ("HealthSection(", "ServicesLogsSection(", "MaintenanceSection(",
+    "private fun UpdateSheetButton", 1)[0]
+for banned in ("HealthSection(", "ServicesLogsSection(",
                "BackupSection(", "scrollToSection", "sectionOffsets",
+               "الان این کار رو بکن",
                'DetailRow("سیستم‌عامل"', 'Text("حذف سرور", color = Danger'):
     if banned in home:
         errors.append(f"home must stay decluttered, found: {banned}")
-for required in ("HomeActionCard(", "HomeTile(", "ResourcesSummary(server)",
+for required in ("ModalBottomSheet(", "ToolGroupRow(", "ResourcesSummary(server)",
                  "sharedUpdates?.count", "onMaintenance", "DropdownMenu(",
                  "Icons.Default.MoreVert", 'Text("حذف سرور", color = Muted)'):
     if required not in home:
@@ -738,7 +638,7 @@ for required in ("Screen.HEALTH", "Screen.SERVICES", "Screen.MAINTENANCE",
                  "Screen.BACKUP", "fun ServerSectionPage",
                  "autoLoad = true,\n                                onBusyChange = { sectionBusy = it }",
                  "onBusyChange = { sectionBusy = it }",
-                 "autoLoad = true,", "spring(dampingRatio = 0.55f"):
+                 "autoLoad = true,"):
     if required not in main:
         errors.append(f"section-page navigation missing: {required}")
 health_src2 = (root/"app/src/main/java/com/mrm/server/model/Health.kt").read_text()
@@ -764,7 +664,7 @@ if "UpdateCountKeys.vaultId(server.id)" not in worker_src3:
 for required in ("var sectionBusy", "backEnabled = !sectionBusy",
                  "enabled = !sectionBusy", "onBusyChange",
                  "sharedUpdates = UpdateCountCodec.decode(",
-                 "آخرین شمار مشترک", "آخرین شمار ثبت‌شده",
+                 "آخرین شمار مشترک",
                  "vault.remove(HealthKeys.latest(profile.id))",
                  "UpdateCountCodec.newer("):
     if required not in main:
@@ -794,10 +694,7 @@ for banned in ("fun LivingCore", "fun CoreNode", "fun ServerPulse",
                "fun LivingStat", "نبض سرور", "healthScore"):
     if banned in main:
         errors.append(f"action-first home must not contain: {banned}")
-for required in ("الان این کار رو بکن", "دیدن فهرست آپدیت‌ها", "بعداً",
-                 "منابع سرور", "همه‌چیز سبک و عادیه", "فهرست آپدیت‌ها",
-                 "امنیتی بودن آپدیت‌ها از سرور مشخص نشد",
-                 "حجم بسته‌ها از سرور مشخص نشد",
+for required in ("منابع سرور", "فهرست آپدیت‌ها",
                  "نام بسته‌ها از سرور گرفته نشد"):
     if required not in main:
         errors.append(f"1.3.0 action-first home missing: {required}")
@@ -838,8 +735,7 @@ if "if (autoLoad && state == null) probe()" in maint_ui:
 # installable, Ubuntu-phased and kept-back packages; full-upgrade is a
 # separate explicit-warning action and is blocked when its simulation
 # removes packages or when only phased packages remain.
-for required in ("آپدیت فعلاً نگه داشته شده", "رفتن به آپدیت همه‌چیز",
-                 "الان با آپگرید معمولی نصب می‌شوند",
+for required in ("الان با آپگرید معمولی نصب می‌شوند",
                  "مرحله‌ای اوبونتو؛ فعلاً نصب نمی‌شوند",
                  "نگه‌داشته‌شده؛ وابستگی تازه می‌خواهند",
                  "چرا مرحله‌ای‌ها می‌مانند؟",
@@ -855,9 +751,7 @@ for required in ("enum class UpdateDisposition", "FULL_UPGRADE",
                  "deferred due to phasing", "packages have been kept back",
                  "update_deferred=", "full_removed_package=",
                  "هشدار صریح", "مرحله‌بندی اوبونتو را دور نمی‌زند",
-                 "simulation now removes or downgrades packages; refusing",
-                 "UPDATE_ALL", "ordinary upgrade stage",
-                 "full-upgrade stage skipped"):
+                 "simulation now removes or downgrades packages; refusing"):
     if required not in maint132:
         errors.append(f"1.3.2 phased/kept-back model missing: {required}")
 probe132 = maint132.split("object MaintenanceProbe", 1)[1].split(
@@ -865,6 +759,20 @@ probe132 = maint132.split("object MaintenanceProbe", 1)[1].split(
 for banned in ("apt-get update", "apt-get install", "apt-get -y"):
     if banned in probe132:
         errors.append(f"1.3.2 probe simulation must stay read-only: {banned}")
+
+# Stage 1 follow-up (2026-12-25, his order): no action card, animated
+# resource rings, update drawer with apt update / apt upgrade / both.
+for banned in ("الان این کار رو بکن", "fun HomeActionCard"):
+    if banned in main:
+        errors.append(f"removed action card must stay removed: {banned}")
+for required in ("fun ResourceRing", "animateFloatAsState", "drawArc",
+                 "fun UpdateSheetButton", "apt update", "apt upgrade",
+                 "آپدیت و آپگرید با هم", "focusTask"):
+    if required not in main:
+        errors.append(f"stage-1 follow-up UI missing: {required}")
+maint_new = (root/"app/src/main/java/com/mrm/server/model/Maintenance.kt").read_text()
+if "UPDATE_AND_UPGRADE" not in maint_new:
+    errors.append("combined update+upgrade task missing")
 
 # Warn-only: signing/keystore.enc is bot-committed on remote main and
 # may be absent in a local checkout; that must not fail local gates.

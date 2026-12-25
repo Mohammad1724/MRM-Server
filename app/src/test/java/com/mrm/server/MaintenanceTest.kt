@@ -183,6 +183,14 @@ class MaintenanceTest {
         assertTrue(update.contains("DEBIAN_FRONTEND=noninteractive"))
         assertTrue(update.contains("--force-confold"))
         assertFalse(update.contains("dist-upgrade"))
+        // Drawer split (2026-12-25): upgrade alone is apt upgrade only;
+        // the combined task refreshes lists first, then upgrades.
+        assertFalse(update.contains("apt-get update"))
+        val combined = MaintenanceRun.script(
+            MaintenanceTask.UPDATE_AND_UPGRADE, state, 22
+        )
+        assertTrue(combined.indexOf("apt-get update") in
+            0 until combined.indexOf("apt-get -y"))
     }
 
     @Test
@@ -406,23 +414,6 @@ class MaintenanceTest {
         val full = MaintenanceRun.script(MaintenanceTask.FULL_UPGRADE, state, 22)
         assertTrue(full.contains("full-upgrade"))
         assertTrue(full.contains("simulation now removes or downgrades packages; refusing"))
-        // The one-button update runs ordinary upgrade first, then the
-        // full stage only when something was kept back, and still
-        // refuses that stage when its fresh simulation removes or
-        // downgrades packages.
-        assertNull(MaintenanceTask.UPDATE_ALL.blocker(state))
-        assertTrue(
-            MaintenanceTask.UPDATE_ALL.confirmationDetails(state)
-                ?.contains("نگه داشته شده‌اند") == true
-        )
-        val all = MaintenanceRun.script(MaintenanceTask.UPDATE_ALL, state, 22)
-        assertTrue(all.contains("apt-get update"))
-        assertTrue(all.contains("[mrm] ordinary upgrade stage"))
-        assertTrue(all.contains("stage skipped: simulation removes or downgrades packages"))
-        assertTrue(
-            all.indexOf("[mrm] ordinary upgrade stage") <
-                all.indexOf("full-upgrade || exit 12")
-        )
         assertTrue(MaintenanceProbe.command.contains("timeout 8 apt-get -s -o Debug::NoLocking=true upgrade"))
         assertTrue(MaintenanceProbe.command.contains("deferred due to phasing"))
         assertTrue(MaintenanceProbe.command.contains("packages have been kept back"))
