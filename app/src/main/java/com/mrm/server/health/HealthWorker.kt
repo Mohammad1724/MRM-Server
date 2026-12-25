@@ -39,6 +39,7 @@ import com.mrm.server.model.UpdateCountSnapshot
 import com.mrm.server.security.CredentialVault
 import com.mrm.server.security.VaultRead
 import com.mrm.server.model.HostKeys
+import com.mrm.server.model.simpleConnectionError
 import com.mrm.server.ssh.HostKeyPins
 import com.mrm.server.ssh.JschSshClient
 import java.util.Calendar
@@ -177,7 +178,7 @@ class HealthCheckWorker(
                     val snapshot = HealthProbe.parse(r.stdout, latency)
                     snapshot to HealthDiagnosis.evaluate(snapshot, settings, now)
                 },
-                { e -> null to HealthDiagnosis.unreachable(e.message, now) }
+                { e -> null to HealthDiagnosis.unreachable(simpleConnectionError(e), now) }
             )
         }
         val (snapshot, report) = snapshotAndReport

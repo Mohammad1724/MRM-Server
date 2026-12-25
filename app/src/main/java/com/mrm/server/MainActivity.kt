@@ -51,7 +51,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -69,6 +68,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -90,31 +91,47 @@ import kotlinx.coroutines.launch
 import java.security.SecureRandom
 import java.util.UUID
 
-// Action-first home (approved 2026-12-24) plus the graphical file
-// manager. The rest of the app keeps the neutral-dark/green system;
-// no purple glass returns.
-private val Bg = Color(0xFF0E0F12)
-private val Surface = Color(0xFF141519)
-private val Raised = Color(0xFF1A1B20)
-private val Line = Color(0xFF24262E)
-private val LineSoft = Color(0xFF1C1E24)
+// Unified Living palette (audit 2026-12-25, phase 1, user-approved
+// direction): every screen sits on the same deep-green system, so
+// home, files, sections and the dock no longer look like separate
+// apps. All text colours keep WCAG AA contrast on Bg/Surface/Raised
+// (Faint is the tightest at ~5.3:1 on Raised for 11sp text).
+private val Bg = Color(0xFF060A08)
+private val Surface = Color(0xFF0E1A13)
+private val Raised = Color(0xFF122019)
+private val Line = Color(0xFF263B2F)
+private val LineSoft = Color(0xFF1B2D21)
 private val TextPrimary = Color(0xFFF4F5F7)
-private val Muted = Color(0xFFA1A7B3)
-private val Faint = Color(0xFF828A99)
-private val Accent = Color(0xFF3ECF8E)
+private val Muted = Color(0xFF9DB8A9)
+private val Faint = Color(0xFF7E9688)
+private val Accent = Color(0xFF65E6A8)
 private val AccentInk = Color(0xFF06281A)
-private val AccentSoft = Color(0xFF123527)
+private val AccentSoft = Color(0xFF14301F)
 private val Warn = Color(0xFFF5B544)
 private val Danger = Color(0xFFF26D6D)
+// Soft semantic containers (urgent/warning cards, failed-operation card).
+private val DangerSoft = Color(0xFF2A1414)
+private val WarnSoftBg = Color(0xFF1D1710)
+private val WarnSoftBorder = Color(0xFF6B4A16)
+private val WarnSoftText = Color(0xFFD8C7A8)
+private val WarnInk = Color(0xFF241600)
 private val TermText = Color(0xFFC9D1D9)
 private val TermBg = Color(0xFF0A0B0D)
 private val Mono = FontFamily.Monospace
-private val LivingBg = Color(0xFF060A08)
-private val LivingSurface = Color(0xFF0E1A13)
-private val LivingRaised = Color(0xFF122019)
-private val LivingLine = Color(0xFF263B2F)
-private val LivingMuted = Color(0xFF9DB8A9)
-private val LivingBright = Color(0xFF65E6A8)
+// Living names are aliases of the unified tokens above; existing
+// call sites keep compiling while new code should use the core names.
+private val LivingBg = Bg
+private val LivingSurface = Surface
+private val LivingRaised = Raised
+private val LivingLine = Line
+private val LivingMuted = Muted
+private val LivingBright = Accent
+
+// The one page background for every screen (root, home detail,
+// section pages, file manager, lock screens). A shallow vertical
+// falloff keeps the deep-green identity without per-screen gradients.
+private val AppBackground: Brush =
+    Brush.verticalGradient(listOf(Color(0xFF0D2014), Bg))
 private const val PROFILE_STORE_ID = "server_profiles_v1"
 
 /**
@@ -254,7 +271,7 @@ class MainActivity : FragmentActivity() {
                     outlineVariant = LineSoft,
                     error = Danger,
                     onError = Bg,
-                    errorContainer = Color(0xFF3A1D22),
+                    errorContainer = DangerSoft,
                     onErrorContainer = Danger
                 ),
                 typography = appTypography(fontFamily),
@@ -384,6 +401,18 @@ fun MrmServerApp(vault: CredentialVault) {
         selected = updated.resolveSelected(selected?.id)
         vault.put(PROFILE_STORE_ID, ServerProfileCodec.encode(updated))
     }
+    // Global transient messages (phase 2 UX): one Snackbar host for
+    // cross-screen outcomes; in-section status texts stay where the
+    // detailed progress/logs live.
+    val appScope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+    fun showAppMessage(message: String) {
+        appScope.launch {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            snackbarHostState.showSnackbar(message)
+        }
+    }
+
     fun upsert(profile: ServerProfile) {
         val previous = servers.firstOrNull { it.id == profile.id }
         if (previous != null && (previous.host != profile.host ||
@@ -416,7 +445,7 @@ fun MrmServerApp(vault: CredentialVault) {
         return
     }
 
-    Box(Modifier.fillMaxSize().background(Bg)) {
+    Box(Modifier.fillMaxSize().background(AppBackground)) {
         // Keep every screen title below the phone status bar.
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -431,13 +460,19 @@ fun MrmServerApp(vault: CredentialVault) {
                     Screen.ADD -> AddServerScreen(
                         vault = vault,
                         onBack = { screen = Screen.SERVERS }
-                    ) { profile -> upsert(profile); screen = Screen.HOME }
+                    ) { profile ->
+                        upsert(profile); screen = Screen.HOME
+                        showAppMessage("سرور اضافه شد.")
+                    }
                     Screen.EDIT -> selected?.let { current ->
                         AddServerScreen(
                             vault = vault,
                             initial = current,
                             onBack = { screen = Screen.HOME }
-                        ) { profile -> upsert(profile); screen = Screen.HOME }
+                        ) { profile ->
+                            upsert(profile); screen = Screen.HOME
+                            showAppMessage("تغییرات سرور ذخیره شد.")
+                        }
                     } ?: EmptyServersScreen { screen = Screen.ADD }
                     Screen.HOME, Screen.DETAIL -> servers.resolveSelected(selected?.id)?.let { current ->
                         ServerDetailScreen(
@@ -472,6 +507,7 @@ fun MrmServerApp(vault: CredentialVault) {
                                 // remaining server (or null if none remain).
                                 persist(servers.filterNot { it.id == current.id })
                                 screen = if (servers.size > 1) Screen.HOME else Screen.SERVERS
+                                showAppMessage("سرور حذف شد.")
                             },
                             onTerminal = { screen = Screen.TERMINAL }
                         )
@@ -588,6 +624,23 @@ fun MrmServerApp(vault: CredentialVault) {
                 }
             }
         }
+        // Above the dock (96dp) while it is shown; near the bottom edge
+        // on dock-less form screens.
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier.align(Alignment.BottomCenter)
+                .padding(
+                    start = 16.dp, end = 16.dp, top = 8.dp,
+                    bottom = if (screen != Screen.ADD && screen != Screen.EDIT) 96.dp else 16.dp
+                )
+        ) { data ->
+            Snackbar(
+                snackbarData = data,
+                containerColor = Raised,
+                contentColor = TextPrimary,
+                actionColor = Accent
+            )
+        }
     }
 }
 
@@ -607,13 +660,13 @@ private fun HorizontalDock(
         Triple(Screen.SETTINGS, Icons.Default.Settings, "تنظیمات")
     )
     Box(
-        Modifier.fillMaxWidth().background(Bg)
+        Modifier.fillMaxWidth()
             .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 12.dp)
     ) {
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
-                .background(Color(0xE60C1510))
-                .border(1.dp, Color(0xFF2A4034), RoundedCornerShape(28.dp))
+                .background(Surface.copy(alpha = 0.92f))
+                .border(1.dp, Line, RoundedCornerShape(28.dp))
                 .padding(horizontal = 8.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
@@ -625,7 +678,8 @@ private fun HorizontalDock(
                         Screen.HEALTH, Screen.SERVICES, Screen.MAINTENANCE, Screen.BACKUP
                     ))
                 Column(
-                    Modifier.weight(1f).heightIn(min = 56.dp)
+                    Modifier.weight(1f).graphicsLayer { alpha = if (enabled) 1f else 0.45f }
+                        .heightIn(min = 56.dp)
                         .clip(RoundedCornerShape(20.dp))
                         .background(if (active) AccentSoft else Color.Transparent)
                         .semantics { selected = active }
@@ -688,8 +742,8 @@ private fun ServersScreen(
             if (onBack != null) {
                 IconButton(
                     onClick = onBack,
-                    modifier = Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).background(Surface)
-                        .border(1.dp, Line, RoundedCornerShape(10.dp))
+                    modifier = Modifier.size(48.dp).clip(RoundedCornerShape(16.dp)).background(Surface)
+                        .border(1.dp, Line, RoundedCornerShape(16.dp))
                 ) { Icon(Icons.Default.ArrowForward, "برگشت به خانه", tint = TextPrimary) }
                 Spacer(Modifier.width(8.dp))
             }
@@ -705,7 +759,7 @@ private fun ServersScreen(
             if (servers.isNotEmpty()) {
                 IconButton(
                     onClick = onAdd,
-                    modifier = Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).background(Accent)
+                    modifier = Modifier.size(48.dp).clip(RoundedCornerShape(16.dp)).background(Accent)
                 ) {
                     Icon(Icons.Default.Add, "افزودن سرور", tint = AccentInk)
                 }
@@ -741,7 +795,10 @@ private fun ServersScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(servers, key = { it.id }) { server ->
-                    SurfaceCard(Modifier.fillMaxWidth().clickable { onOpen(server) }, contentPadding = 12) {
+                    SurfaceCard(
+                        Modifier.fillMaxWidth().clickable(onClickLabel = "باز کردن سرور", role = Role.Button) { onOpen(server) },
+                        contentPadding = 12
+                    ) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             StatusDot(server.status)
                             Spacer(Modifier.width(8.dp))
@@ -841,7 +898,17 @@ private fun StatusDot(status: ServerStatus) {
         ServerStatus.OFFLINE -> Danger
         ServerStatus.UNKNOWN -> Faint
     }
-    Box(Modifier.size(12.dp).clip(CircleShape).background(color))
+    Box(
+        Modifier.size(12.dp).clip(CircleShape).background(color)
+            .semantics {
+                contentDescription = when (status) {
+                    ServerStatus.ONLINE -> "آنلاین"
+                    ServerStatus.WARNING -> "هشدار"
+                    ServerStatus.OFFLINE -> "آفلاین"
+                    ServerStatus.UNKNOWN -> "نامشخص"
+                }
+            }
+    )
 }
 
 @Composable
@@ -877,20 +944,20 @@ private fun AddServerScreen(
     onBack: () -> Unit,
     onSaved: (ServerProfile) -> Unit
 ) {
-    var name by remember(initial?.id) { mutableStateOf(initial?.name ?: "") }
-    var host by remember(initial?.id) { mutableStateOf(initial?.host ?: "") }
-    var port by remember(initial?.id) { mutableStateOf((initial?.port ?: 22).toString()) }
-    var username by remember(initial?.id) { mutableStateOf(initial?.username ?: "root") }
+    var name by rememberSaveable(initial?.id) { mutableStateOf(initial?.name ?: "") }
+    var host by rememberSaveable(initial?.id) { mutableStateOf(initial?.host ?: "") }
+    var port by rememberSaveable(initial?.id) { mutableStateOf((initial?.port ?: 22).toString()) }
+    var username by rememberSaveable(initial?.id) { mutableStateOf(initial?.username ?: "root") }
     var password by remember(initial?.id) {
         mutableStateOf(initial?.let { vault.get(it.id) } ?: "")
     }
-    var useProxy by remember(initial?.id) { mutableStateOf(initial?.proxy?.let { it.enabled && it.host.isNotBlank() } == true) }
+    var useProxy by rememberSaveable(initial?.id) { mutableStateOf(initial?.proxy?.let { it.enabled && it.host.isNotBlank() } == true) }
     var proxyType by remember(initial?.id) {
         mutableStateOf(initial?.proxy?.type?.takeIf { it != ProxyType.NONE } ?: ProxyType.SOCKS5)
     }
-    var proxyHost by remember(initial?.id) { mutableStateOf(initial?.proxy?.host ?: "") }
-    var proxyPort by remember(initial?.id) { mutableStateOf((initial?.proxy?.port ?: 1080).toString()) }
-    var proxyUsername by remember(initial?.id) { mutableStateOf(initial?.proxy?.username ?: "") }
+    var proxyHost by rememberSaveable(initial?.id) { mutableStateOf(initial?.proxy?.host ?: "") }
+    var proxyPort by rememberSaveable(initial?.id) { mutableStateOf((initial?.proxy?.port ?: 1080).toString()) }
+    var proxyUsername by rememberSaveable(initial?.id) { mutableStateOf(initial?.proxy?.username ?: "") }
     var proxyPassword by remember(initial?.id) { mutableStateOf(initial?.proxy?.password ?: "") }
     // One stable id for test + save, so the host-key pin learned while
     // testing is the pin the saved server keeps enforcing.
@@ -956,15 +1023,15 @@ private fun AddServerScreen(
             IconButton(
                 onClick = onBack,
                 enabled = !testing,
-                modifier = Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).background(Surface)
-                    .border(1.dp, Line, RoundedCornerShape(10.dp))
+                modifier = Modifier.size(48.dp).clip(RoundedCornerShape(16.dp)).background(Surface)
+                    .border(1.dp, Line, RoundedCornerShape(16.dp))
             ) {
                 // RTL: back points right, towards the start edge.
                 Icon(Icons.Default.ArrowForward, "برگشت", tint = TextPrimary)
             }
             Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
-                Text(if (initial == null) "افزودن سرور" else "ویرایش سرور", color = TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(if (initial == null) "افزودن سرور" else "ویرایش سرور", color = TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
                     if (initial == null) "IP و رمز را بده؛ اتصال را همان‌جا تست می‌کنیم." else "تغییرها بعد از تست اتصال ذخیره می‌شوند.",
                     color = Muted, fontSize = 12.sp
@@ -1150,8 +1217,8 @@ private fun AddServerScreen(
                             { save(ServerStatus.ONLINE, checkedNowLabel(), it) },
                             {
                                 connectionError =
-                                    "سرور پاسخ نداد یا ورود رد شد. جزئیات فنی: " +
-                                    (it.message ?: it.javaClass.simpleName)
+                                    "سرور پاسخ نداد یا ورود رد شد. " +
+                                    simpleConnectionError(it)
                             }
                         )
                     }
@@ -1344,13 +1411,7 @@ private fun ServerSectionPage(
 ) {
     BackHandler(enabled = backEnabled) { onBack() }
     Box(
-        Modifier.fillMaxSize().background(
-            Brush.radialGradient(
-                colors = listOf(Color(0xFF123324), Color(0xFF0A1712), LivingBg),
-                center = Offset(540f, 240f),
-                radius = 820f
-            )
-        )
+        Modifier.fillMaxSize().background(AppBackground)
     ) {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -1377,14 +1438,14 @@ private fun ServerSectionPage(
                 Box(
                     Modifier.size(48.dp).clip(RoundedCornerShape(16.dp))
                         .background(AccentSoft)
-                        .border(1.dp, Color(0xFF2B6B4B), RoundedCornerShape(16.dp)),
+                        .border(1.dp, Line, RoundedCornerShape(16.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(icon, null, tint = LivingBright, modifier = Modifier.size(25.dp))
                 }
                 Column(Modifier.weight(1f)) {
                     Text(
-                        title, color = TextPrimary, fontSize = 21.sp,
+                        title, color = TextPrimary, fontSize = 24.sp,
                         fontWeight = FontWeight.Bold, maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -1394,6 +1455,12 @@ private fun ServerSectionPage(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+            }
+            if (!backEnabled) {
+                Text(
+                    "در حال انجام یک کار روی سرور؛ برگشت موقتاً قفل است تا نتیجه مشخص شود.",
+                    color = Warn, fontSize = 12.sp
+                )
             }
             content()
         }
@@ -1500,7 +1567,7 @@ private fun ServerDetailScreen(
                 { onUpdated(server.withStats(it, checkedNowLabel())) },
                 {
                     refreshError = "آمار تازه گرفته نشد؛ سرور پاسخ نداد یا ورود رد شد. " +
-                        "جزئیات فنی: " + (it.message ?: it.javaClass.simpleName)
+                        "" + simpleConnectionError(it)
                 }
             )
         }
@@ -1553,7 +1620,7 @@ private fun ServerDetailScreen(
         it.severity != HealthSeverity.INFO && it.id != "updates"
     }
 
-    Box(Modifier.fillMaxSize().background(Color(0xFF0D1117))) {
+    Box(Modifier.fillMaxSize().background(AppBackground)) {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                 .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp),
@@ -1566,7 +1633,7 @@ private fun ServerDetailScreen(
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(
-                        server.name, color = TextPrimary, fontSize = 25.sp,
+                        server.name, color = TextPrimary, fontSize = 24.sp,
                         fontWeight = FontWeight.Bold, maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -1594,7 +1661,7 @@ private fun ServerDetailScreen(
                 }
                 Box(
                     Modifier.widthIn(max = 128.dp).clip(RoundedCornerShape(999.dp))
-                        .background(Color(0xFF17251C))
+                        .background(AccentSoft)
                         .padding(horizontal = 12.dp, vertical = 8.dp)
                 ) {
                     Text(
@@ -1614,7 +1681,7 @@ private fun ServerDetailScreen(
                     onClick = { refresh() },
                     enabled = !refreshing,
                     modifier = Modifier.size(48.dp).clip(RoundedCornerShape(16.dp))
-                        .background(Color(0xFF151B22))
+                        .background(Raised)
                         .border(1.dp, Line, RoundedCornerShape(16.dp))
                 ) {
                     if (refreshing) {
@@ -1629,7 +1696,7 @@ private fun ServerDetailScreen(
                     IconButton(
                         onClick = { showServerMenu = true },
                         modifier = Modifier.size(48.dp).clip(RoundedCornerShape(16.dp))
-                            .background(Color(0xFF151B22))
+                            .background(Raised)
                             .border(1.dp, Line, RoundedCornerShape(16.dp))
                     ) {
                         Icon(Icons.Default.MoreVert, "گزینه‌های سرور", tint = TextPrimary)
@@ -1988,10 +2055,10 @@ private fun HomeActionCard(
 
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
-            .background(if (urgent) Color(0xFF1D1710) else Color(0xFF122019))
+            .background(if (urgent) WarnSoftBg else Raised)
             .border(
                 1.dp,
-                if (urgent) Color(0xFF6B4A16) else Color(0xFF2B6B4B),
+                if (urgent) WarnSoftBorder else AccentSoft,
                 RoundedCornerShape(20.dp)
             )
             .padding(18.dp),
@@ -2009,7 +2076,7 @@ private fun HomeActionCard(
         details.forEach { line ->
             Text(
                 PersianFormat.mixed(line),
-                color = if (urgent) Color(0xFFD8C7A8) else Muted,
+                color = if (urgent) WarnSoftText else Muted,
                 fontSize = 13.sp, lineHeight = 21.sp
             )
         }
@@ -2028,7 +2095,7 @@ private fun HomeActionCard(
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = if (urgent) Warn else Accent,
-                    contentColor = if (urgent) Color(0xFF241600) else AccentInk
+                    contentColor = if (urgent) WarnInk else AccentInk
                 )
             ) {
                 Text(
@@ -2041,7 +2108,7 @@ private fun HomeActionCard(
                         topIssue != null -> "دیدن مشکل‌ها"
                         else -> "بررسی دوباره"
                     },
-                    color = if (urgent) Color(0xFF241600) else AccentInk,
+                    color = if (urgent) WarnInk else AccentInk,
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -2078,7 +2145,7 @@ private fun HomeTile(
         modifier.heightIn(min = 104.dp)
             .graphicsLayer { scaleX = tileScale; scaleY = tileScale }
             .clip(RoundedCornerShape(16.dp))
-            .background(Color(0xFF151B22))
+            .background(Raised)
             .border(1.dp, LineSoft, RoundedCornerShape(16.dp))
             .clickable(
                 interactionSource = interaction,
@@ -2117,7 +2184,7 @@ private fun ResourcesSummary(server: ServerProfile) {
     }
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
-            .background(Color(0xFF151B22))
+            .background(Raised)
             .border(1.dp, LineSoft, RoundedCornerShape(18.dp))
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(7.dp)
@@ -2132,7 +2199,7 @@ private fun ResourcesSummary(server: ServerProfile) {
                     "رم ${PersianFormat.percent(server.ramPercent)} · " +
                     "دیسک ${PersianFormat.percent(server.diskPercent)}"
             ),
-            color = Color(0xFFC8CED8), fontSize = 13.sp, lineHeight = 21.sp
+            color = Muted, fontSize = 13.sp, lineHeight = 21.sp
         )
         Text(
             PersianFormat.mixed(
@@ -2226,7 +2293,7 @@ private fun MaintenanceSection(
                 // after a failed fresh check.
                 state = null
                 onStateChange(null)
-                status = "بررسی تازه انجام نشد؛ شمار قبلی قطعی نیست: ${PersianFormat.isolate(e.message ?: e.javaClass.simpleName)}"
+                status = "بررسی تازه انجام نشد؛ شمار قبلی قطعی نیست: ${PersianFormat.isolate(simpleConnectionError(e))}"
                 null
             }
         )
@@ -2401,7 +2468,7 @@ private fun MaintenanceSection(
                 val cardFailed = result != null && !result.succeeded
                 Column(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-                        .background(if (cardFailed) Color(0xFF2A1414) else Color(0xFF10251B))
+                        .background(if (cardFailed) DangerSoft else Surface)
                         .border(
                             1.dp,
                             if (cardFailed) Danger else Accent,
@@ -2588,8 +2655,8 @@ private fun MaintenanceSection(
                 if ((current.updatesAvailable ?: 0) > 0) {
                     Column(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                            .background(Color(0xFF1D1710))
-                            .border(1.dp, Color(0xFF6B4A16), RoundedCornerShape(14.dp))
+                            .background(WarnSoftBg)
+                            .border(1.dp, WarnSoftBorder, RoundedCornerShape(14.dp))
                             .padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
@@ -2631,7 +2698,7 @@ private fun MaintenanceSection(
                                     } ?: append(" · حجم بسته‌ها مشخص نشد")
                                 }
                             ),
-                            color = Color(0xFFD8C7A8), fontSize = 12.sp,
+                            color = WarnSoftText, fontSize = 12.sp,
                             lineHeight = 20.sp
                         )
                         if ((current.phasedUpdates ?: 0) > 0) {
@@ -2639,7 +2706,7 @@ private fun MaintenanceSection(
                                 PersianFormat.mixed(
                                     "چرا مرحله‌ای‌ها می‌مانند؟ اوبونتو بعضی آپدیت‌ها را تدریجی برای سرورها آزاد می‌کند تا اگر ایرادی داشت زود معلوم شود. apt عمداً تا نوبت این سرور صبر می‌کند؛ آپدیت فهرست، آپگرید معمولی و آپگرید کامل زودتر نصبشان نمی‌کنند و دور زدنشان امن نیست. معمولاً خودشان در روزهای بعد آزاد می‌شوند."
                                 ),
-                                color = Color(0xFFD8C7A8), fontSize = 12.sp,
+                                color = WarnSoftText, fontSize = 12.sp,
                                 lineHeight = 20.sp
                             )
                         }
@@ -2648,7 +2715,7 @@ private fun MaintenanceSection(
                                 PersianFormat.mixed(
                                     "چرا نگه‌داشته‌شده‌ها می‌مانند؟ آپگرید معمولی بستهٔ تازه نصب یا بسته‌ای حذف نمی‌کند. متاپکیج‌های linux-... به بستهٔ کرنل تازه‌ای اشاره می‌کنند که هنوز نصب نیست، پس apt نگهشان می‌دارد."
                                 ),
-                                color = Color(0xFFD8C7A8), fontSize = 12.sp,
+                                color = WarnSoftText, fontSize = 12.sp,
                                 lineHeight = 20.sp
                             )
                             Text(
@@ -2963,7 +3030,7 @@ private fun BackupSection(
                 },
                 { e ->
                     failed = true
-                    status = "بررسی انجام نشد: ${PersianFormat.isolate(e.message ?: e.javaClass.simpleName)}"
+                    status = "بررسی انجام نشد: ${PersianFormat.isolate(simpleConnectionError(e))}"
                 }
             )
         }
@@ -3062,7 +3129,7 @@ private fun BackupSection(
                 status = "بکاپ دانلود شد (${file.sizeLabel}). جایی امن نگهش دار؛ کانفیگ‌ها رمز و کلید دارند."
             } else {
                 failed = true
-                status = "دانلود کامل نشد: ${PersianFormat.isolate(error.message ?: error.javaClass.simpleName)}"
+                status = "دانلود کامل نشد: ${PersianFormat.isolate(simpleConnectionError(error))}"
             }
         }
     }
@@ -3132,7 +3199,7 @@ private fun BackupSection(
                 },
                 { e ->
                     failed = true
-                    status = "آپلود کامل نشد: ${PersianFormat.isolate(e.message ?: e.javaClass.simpleName)}"
+                    status = "آپلود کامل نشد: ${PersianFormat.isolate(simpleConnectionError(e))}"
                 }
             )
         }
@@ -3709,7 +3776,7 @@ private fun BackupSection(
                                 },
                                 { e ->
                                     failed = true
-                                    status = "حذف انجام نشد: ${PersianFormat.isolate(e.message ?: e.javaClass.simpleName)}"
+                                    status = "حذف انجام نشد: ${PersianFormat.isolate(simpleConnectionError(e))}"
                                 }
                             )
                         }
@@ -3842,7 +3909,7 @@ private fun ServicesLogsSection(
                         "سرویسی پیدا نشد؛ شاید این سرور systemd ندارد."
                     } else null
                 },
-                { e -> failed = true; status = "سرویس‌ها گرفته نشد: ${PersianFormat.isolate(e.message ?: e.javaClass.simpleName)}" }
+                { e -> failed = true; status = "سرویس‌ها گرفته نشد: ${PersianFormat.isolate(simpleConnectionError(e))}" }
             )
         }
     }
@@ -3864,7 +3931,7 @@ private fun ServicesLogsSection(
                     logText = (r.stdout.ifBlank { r.stderr }).takeLast(16_000)
                         .ifBlank { "لاگی برای نمایش نیست." }
                 },
-                { e -> failed = true; status = "لاگ گرفته نشد: ${PersianFormat.isolate(e.message ?: e.javaClass.simpleName)}" }
+                { e -> failed = true; status = "لاگ گرفته نشد: ${PersianFormat.isolate(simpleConnectionError(e))}" }
             )
         }
     }
@@ -3889,7 +3956,7 @@ private fun ServicesLogsSection(
                             PersianFormat.isolate(r.stderr.trim().take(300).ifBlank { r.stdout.trim().take(300) })
                     }
                 },
-                { e -> failed = true; status = "انجام نشد: ${PersianFormat.isolate(e.message ?: e.javaClass.simpleName)}" }
+                { e -> failed = true; status = "انجام نشد: ${PersianFormat.isolate(simpleConnectionError(e))}" }
             )
         }
     }
@@ -4157,7 +4224,7 @@ private fun FileManagerScreen(
             var parsed = direct.getOrNull()
                 ?.takeIf { it.exitCode == 0 }
                 ?.let { FileManager.parseListing(it.stdout, privileged = false) }
-            var lastError = direct.exceptionOrNull()?.message
+            var lastError = direct.exceptionOrNull()?.let { simpleConnectionError(it) }
                 ?: direct.getOrNull()?.stderr?.trim()
             if (parsed == null) {
                 val privileged = JschSshClient().exec(
@@ -4167,7 +4234,7 @@ private fun FileManagerScreen(
                     ?.takeIf { it.exitCode == 0 }
                     ?.let { FileManager.parseListing(it.stdout, privileged = true) }
                 if (parsed == null) {
-                    lastError = privileged.exceptionOrNull()?.message
+                    lastError = privileged.exceptionOrNull()?.let { simpleConnectionError(it) }
                         ?: privileged.getOrNull()?.stderr?.trim()
                         ?: lastError
                 }
@@ -4236,7 +4303,7 @@ private fun FileManagerScreen(
                 },
                 { e ->
                     failed = true
-                    status = "انجام نشد: ${PersianFormat.isolate(e.message ?: e.javaClass.simpleName)}"
+                    status = "انجام نشد: ${PersianFormat.isolate(simpleConnectionError(e))}"
                 }
             )
         }
@@ -4374,7 +4441,7 @@ private fun FileManagerScreen(
                 status = if (cancelTransfer) {
                     "دانلود لغو شد؛ فایل ناقص روی گوشی ممکن است مانده باشد."
                 } else {
-                    "دانلود کامل نشد: ${PersianFormat.isolate(error.message ?: error.javaClass.simpleName)}"
+                    "دانلود کامل نشد: ${PersianFormat.isolate(simpleConnectionError(error))}"
                 }
             }
         }
@@ -4507,7 +4574,7 @@ private fun FileManagerScreen(
                         "آپلود لغو شد؛ فایل موقت روی سرور ماند و باید دستی پاک شود."
                     }
                 } else {
-                    "آپلود کامل نشد: ${PersianFormat.isolate(error.message ?: error.javaClass.simpleName)}"
+                    "آپلود کامل نشد: ${PersianFormat.isolate(simpleConnectionError(error))}"
                 }
             }
         }
@@ -4584,9 +4651,7 @@ private fun FileManagerScreen(
     val files = renderedEntries.filterNot { it.isDirectory }
 
     Box(
-        Modifier.fillMaxSize().background(
-            Brush.verticalGradient(listOf(Color(0xFF0B120E), LivingBg))
-        )
+        Modifier.fillMaxSize().background(AppBackground)
     ) {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -4632,11 +4697,11 @@ private fun FileManagerScreen(
                 crumbs.forEachIndexed { index, (label, target) ->
                     val isCurrent = index == crumbs.lastIndex
                     Box(
-                        Modifier.clip(RoundedCornerShape(999.dp))
-                            .background(if (isCurrent) Accent else Color(0xFF15231B))
+                        Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(999.dp))
+                            .background(if (isCurrent) Accent else Raised)
                             .border(
                                 1.dp,
-                                if (isCurrent) Accent else Color(0xFF294234),
+                                if (isCurrent) Accent else Line,
                                 RoundedCornerShape(999.dp)
                             )
                             .clickable(enabled = !busy && !isCurrent) { load(target) }
@@ -4656,9 +4721,9 @@ private fun FileManagerScreen(
                 }
                 if (crumbs.none { it.second == "/" }) {
                     Box(
-                        Modifier.clip(RoundedCornerShape(999.dp))
-                            .background(Color(0xFF15231B))
-                            .border(1.dp, Color(0xFF294234), RoundedCornerShape(999.dp))
+                        Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(999.dp))
+                            .background(Raised)
+                            .border(1.dp, Line, RoundedCornerShape(999.dp))
                             .clickable(enabled = !busy) { load("/") }
                             .padding(horizontal = 12.dp, vertical = 8.dp)
                     ) {
@@ -4672,10 +4737,10 @@ private fun FileManagerScreen(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp))
                         .background(
                             Brush.linearGradient(
-                                listOf(Color(0xFF173D2A), Color(0xFF10231A))
+                                listOf(AccentSoft, Surface)
                             )
                         )
-                        .border(1.dp, Color(0xFF2B5A40), RoundedCornerShape(26.dp))
+                        .border(1.dp, Line, RoundedCornerShape(26.dp))
                         .padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
@@ -4692,7 +4757,7 @@ private fun FileManagerScreen(
                         } else {
                             "حجم آزاد از سرور گرفته نشد."
                         },
-                        color = Color(0xFFA9C6B5), fontSize = 12.sp
+                        color = Muted, fontSize = 12.sp
                     )
                     current.diskPercent?.let { ResourceBar("", it) }
                     Text(
@@ -4733,8 +4798,8 @@ private fun FileManagerScreen(
             if (clipboardPath != null) {
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
-                        .background(Color(0xFF18251D))
-                        .border(1.dp, Color(0xFF355743), RoundedCornerShape(20.dp))
+                        .background(Surface)
+                        .border(1.dp, Line, RoundedCornerShape(20.dp))
                         .padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -4821,8 +4886,8 @@ private fun FileManagerScreen(
             transferLabel?.let { label ->
                 Column(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
-                        .background(Color(0xFF18251D))
-                        .border(1.dp, Color(0xFF355743), RoundedCornerShape(20.dp))
+                        .background(Surface)
+                        .border(1.dp, Line, RoundedCornerShape(20.dp))
                         .padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -4925,7 +4990,7 @@ private fun FileManagerScreen(
                                     Column(
                                         Modifier.weight(1f).heightIn(min = 128.dp)
                                             .clip(RoundedCornerShape(24.dp))
-                                            .background(Color(0xFF101A14))
+                                            .background(Surface)
                                             .border(1.dp, LivingLine, RoundedCornerShape(24.dp))
                                             .combinedClickable(
                                                 enabled = !busy,
@@ -4977,7 +5042,7 @@ private fun FileManagerScreen(
                     if (files.isNotEmpty()) {
                         Column(
                             Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
-                                .background(Color(0xFF0E1712))
+                                .background(Surface)
                                 .border(1.dp, LivingLine, RoundedCornerShape(24.dp))
                         ) {
                             files.forEachIndexed { index, entry ->
@@ -5042,7 +5107,7 @@ private fun FileManagerScreen(
                                 if (index != files.lastIndex) {
                                     Box(
                                         Modifier.fillMaxWidth().height(1.dp)
-                                            .background(Color(0xFF1D2C23))
+                                            .background(LineSoft)
                                     )
                                 }
                             }
@@ -5073,7 +5138,7 @@ private fun FileManagerScreen(
     selected?.let { entry ->
         ModalBottomSheet(
             onDismissRequest = { if (!busy) selected = null },
-            containerColor = Color(0xFF18251D),
+            containerColor = Surface,
             contentColor = TextPrimary
         ) {
             Column(
@@ -5539,7 +5604,7 @@ private fun TerminalScreen(server: ServerProfile, vault: CredentialVault, onBack
                 },
                 { e ->
                     output = "$ $cmd"
-                    notice = "اجرا نشد: ${PersianFormat.isolate(e.message ?: e.javaClass.simpleName)}"
+                    notice = "اجرا نشد: ${PersianFormat.isolate(simpleConnectionError(e))}"
                 }
             )
         }
@@ -5552,12 +5617,12 @@ private fun TerminalScreen(server: ServerProfile, vault: CredentialVault, onBack
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(
                 onClick = onBack, enabled = !running,
-                modifier = Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).background(Surface)
-                    .border(1.dp, Line, RoundedCornerShape(10.dp))
+                modifier = Modifier.size(48.dp).clip(RoundedCornerShape(16.dp)).background(Surface)
+                    .border(1.dp, Line, RoundedCornerShape(16.dp))
             ) { Icon(Icons.Default.ArrowForward, "برگشت به سرور", tint = TextPrimary) }
             Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
-                Text("ترمینال پیشرفتهٔ ${PersianFormat.isolate(server.name)}", color = TextPrimary, fontSize = 21.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("ترمینال پیشرفتهٔ ${PersianFormat.isolate(server.name)}", color = TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
                     "اجرای واقعی دستور با ${PersianFormat.isolate("SSH")}؛ با احتیاط، مخصوصاً با کاربر ${PersianFormat.isolate("root")}",
                     color = Danger, fontSize = 11.sp
@@ -5697,6 +5762,7 @@ private fun PanelsScreen(
         mutableStateOf(PanelCatalog.byDetectedName(server?.panel)?.id)
     }
     var wizardPanelId by remember(server?.id) { mutableStateOf<String?>(null) }
+    var panelQuery by remember(server?.id) { mutableStateOf("") }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -5793,16 +5859,33 @@ private fun PanelsScreen(
             }
         }
 
-        PanelCatalog.all.forEach { panel ->
+        OutlinedTextField(
+            value = panelQuery,
+            onValueChange = { panelQuery = it },
+            label = { Text("جستجو در پنل‌ها") },
+            leadingIcon = { Icon(Icons.Default.Search, null, tint = Muted) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+            colors = fieldColors(),
+            shape = RoundedCornerShape(16.dp)
+        )
+        val visiblePanels = PanelCatalog.all.filter { candidate ->
+            val q = panelQuery.trim()
+            q.isEmpty() || candidate.name.contains(q, ignoreCase = true) ||
+                candidate.description.contains(q, ignoreCase = true)
+        }
+        visiblePanels.forEach { panel ->
             val detected = server.panel?.equals(panel.name, ignoreCase = true) == true
             val open = openPanelId == panel.id
             SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 12) {
                 // Only the header toggles the accordion; taps on the
                 // expanded body (buttons, log text) must not collapse it.
                 Row(
-                    Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable {
-                        openPanelId = if (open) null else panel.id
-                    },
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        .semantics { stateDescription = if (open) "باز است" else "بسته است" }
+                        .clickable(role = Role.Button) {
+                            openPanelId = if (open) null else panel.id
+                        },
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     CatalogTile(panelIcon(panel.id), detected)
@@ -5848,6 +5931,9 @@ private fun PanelsScreen(
                     )
                 }
             }
+        }
+        if (visiblePanels.isEmpty()) {
+            Text("چیزی با این جستجو پیدا نشد.", color = Muted, fontSize = 12.sp)
         }
     }
 }
@@ -5900,8 +5986,8 @@ private fun PanelDetail(
             checking = false
             result.fold(
                 { precheck = PanelPrecheckProbe.parse(it.stdout) },
-                { error = "پیش‌بررسی انجام نشد؛ سرور پاسخ نداد یا ورود رد شد. جزئیات فنی: " +
-                    (it.message ?: it.javaClass.simpleName) }
+                { error = "پیش‌بررسی انجام نشد؛ سرور پاسخ نداد یا ورود رد شد. " +
+                    simpleConnectionError(it) }
             )
         }
     }
@@ -6053,7 +6139,7 @@ private fun PasarGuardManageActions(server: ServerProfile, vault: CredentialVaul
                 },
                 { e ->
                     failed = true
-                    status = "لاگ گرفته نشد: ${PersianFormat.isolate(e.message ?: e.javaClass.simpleName)}"
+                    status = "لاگ گرفته نشد: ${PersianFormat.isolate(simpleConnectionError(e))}"
                 }
             )
         }
@@ -6243,7 +6329,7 @@ private fun launchConfirmed(result: Result<SshResult>): Boolean =
     result.getOrNull()?.let { it.exitCode == 0 && it.stdout.contains("launched") } == true
 
 private fun launchFailureDetail(result: Result<SshResult>): String =
-    result.exceptionOrNull()?.message
+    result.exceptionOrNull()?.let { simpleConnectionError(it) }
         ?: result.getOrNull()?.let { r ->
             (r.stderr.ifBlank { r.stdout }).trim().take(300)
                 .ifBlank { "کد خروج ${PersianFormat.isolate(PersianFormat.digits(r.exitCode))}" }
@@ -6325,9 +6411,9 @@ private fun PasarGuardWizard(
     fun closeWizard() { step = WizardStep.PRECHECK; onClose() }
     var precheck by remember(server.id) { mutableStateOf<PanelPrecheck?>(null) }
     var checking by remember(server.id) { mutableStateOf(false) }
-    var domain by remember(server.id) { mutableStateOf("") }
+    var domain by rememberSaveable(server.id) { mutableStateOf("") }
     var database by remember(server.id) { mutableStateOf(PasarGuardDatabase.TIMESCALEDB) }
-    var adminUsername by remember(server.id) { mutableStateOf("") }
+    var adminUsername by rememberSaveable(server.id) { mutableStateOf("") }
     var adminPassword by remember(server.id) { mutableStateOf("") }
     var confirmPassword by remember(server.id) { mutableStateOf("") }
     var submitted by remember(server.id) { mutableStateOf(false) }
@@ -6356,8 +6442,8 @@ private fun PasarGuardWizard(
             checking = false
             result.fold(
                 { precheck = PanelPrecheckProbe.parse(it.stdout) },
-                { error = "پیش‌بررسی انجام نشد؛ سرور پاسخ نداد یا ورود رد شد. جزئیات فنی: " +
-                    (it.message ?: it.javaClass.simpleName) }
+                { error = "پیش‌بررسی انجام نشد؛ سرور پاسخ نداد یا ورود رد شد. " +
+                    simpleConnectionError(it) }
             )
         }
     }
@@ -6406,7 +6492,7 @@ private fun PasarGuardWizard(
         scope.launch {
             val launched = launchDetached(server, password, PasarGuardInstall.launchSpec(options))
             if (!launchConfirmed(launched)) {
-                error = "نصب شروع نشد؛ سرور پاسخ نداد. جزئیات فنی: " +
+                error = "نصب شروع نشد؛ سرور پاسخ نداد. " +
                     launchFailureDetail(launched)
                 step = WizardStep.CONFIRM
                 return@launch
@@ -6444,8 +6530,8 @@ private fun PasarGuardWizard(
                     }
                 },
                 enabled = step != WizardStep.INSTALLING,
-                modifier = Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).background(Surface)
-                    .border(1.dp, Line, RoundedCornerShape(10.dp))
+                modifier = Modifier.size(48.dp).clip(RoundedCornerShape(16.dp)).background(Surface)
+                    .border(1.dp, Line, RoundedCornerShape(16.dp))
             ) { Icon(Icons.Default.ArrowForward, "برگشت", tint = TextPrimary) }
             Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
@@ -6667,9 +6753,9 @@ private fun ThreeXUiWizard(
     var checking by remember(server.id) { mutableStateOf(false) }
     // Random port + secret path by default: a predictable panel address
     // is found by scanners within a day.
-    var portText by remember(server.id) { mutableStateOf(secureRandomPort().toString()) }
-    var webBasePath by remember(server.id) { mutableStateOf(secureRandomPath()) }
-    var adminUsername by remember(server.id) { mutableStateOf("") }
+    var portText by rememberSaveable(server.id) { mutableStateOf(secureRandomPort().toString()) }
+    var webBasePath by rememberSaveable(server.id) { mutableStateOf(secureRandomPath()) }
+    var adminUsername by rememberSaveable(server.id) { mutableStateOf("") }
     var adminPassword by remember(server.id) { mutableStateOf("") }
     var confirmPassword by remember(server.id) { mutableStateOf("") }
     var submitted by remember(server.id) { mutableStateOf(false) }
@@ -6709,8 +6795,8 @@ private fun ThreeXUiWizard(
             checking = false
             result.fold(
                 { precheck = PanelPrecheckProbe.parse(it.stdout) },
-                { error = "پیش‌بررسی انجام نشد؛ سرور پاسخ نداد یا ورود رد شد. جزئیات فنی: " +
-                    (it.message ?: it.javaClass.simpleName) }
+                { error = "پیش‌بررسی انجام نشد؛ سرور پاسخ نداد یا ورود رد شد. " +
+                    simpleConnectionError(it) }
             )
         }
     }
@@ -6757,7 +6843,7 @@ private fun ThreeXUiWizard(
         scope.launch {
             val launched = launchDetached(server, password, ThreeXUiInstall.launchSpec(options))
             if (!launchConfirmed(launched)) {
-                error = "نصب شروع نشد؛ سرور پاسخ نداد. جزئیات فنی: " +
+                error = "نصب شروع نشد؛ سرور پاسخ نداد. " +
                     launchFailureDetail(launched)
                 step = WizardStep.CONFIRM
                 return@launch
@@ -6793,8 +6879,8 @@ private fun ThreeXUiWizard(
                     }
                 },
                 enabled = step != WizardStep.INSTALLING,
-                modifier = Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).background(Surface)
-                    .border(1.dp, Line, RoundedCornerShape(10.dp))
+                modifier = Modifier.size(48.dp).clip(RoundedCornerShape(16.dp)).background(Surface)
+                    .border(1.dp, Line, RoundedCornerShape(16.dp))
             ) { Icon(Icons.Default.ArrowForward, "برگشت", tint = TextPrimary) }
             Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
@@ -7021,9 +7107,9 @@ private fun GenericPanelWizard(
     fun closeWizard() { step = WizardStep.PRECHECK; onClose() }
     var precheck by remember(server.id, panel.id) { mutableStateOf<PanelPrecheck?>(null) }
     var checking by remember(server.id, panel.id) { mutableStateOf(false) }
-    var domain by remember(server.id, panel.id) { mutableStateOf("") }
-    var email by remember(server.id, panel.id) { mutableStateOf("") }
-    var portText by remember(server.id, panel.id) {
+    var domain by rememberSaveable(server.id, panel.id) { mutableStateOf("") }
+    var email by rememberSaveable(server.id, panel.id) { mutableStateOf("") }
+    var portText by rememberSaveable(server.id, panel.id) {
         mutableStateOf(
             when (panel.id) {
                 "wg-easy" -> "51820"
@@ -7031,11 +7117,11 @@ private fun GenericPanelWizard(
             }
         )
     }
-    var secondaryPortText by remember(server.id, panel.id) {
+    var secondaryPortText by rememberSaveable(server.id, panel.id) {
         mutableStateOf(secureRandomPort().toString())
     }
-    var path by remember(server.id, panel.id) { mutableStateOf(secureRandomPath()) }
-    var adminUsername by remember(server.id, panel.id) { mutableStateOf("") }
+    var path by rememberSaveable(server.id, panel.id) { mutableStateOf(secureRandomPath()) }
+    var adminUsername by rememberSaveable(server.id, panel.id) { mutableStateOf("") }
     var adminPassword by remember(server.id, panel.id) { mutableStateOf("") }
     var confirmPassword by remember(server.id, panel.id) { mutableStateOf("") }
     var submitted by remember(server.id, panel.id) { mutableStateOf(false) }
@@ -7098,8 +7184,8 @@ private fun GenericPanelWizard(
             result.fold(
                 { precheck = PanelPrecheckProbe.parse(it.stdout) },
                 {
-                    error = "پیش‌بررسی انجام نشد؛ سرور پاسخ نداد یا ورود رد شد. جزئیات فنی: " +
-                        (it.message ?: it.javaClass.simpleName)
+                    error = "پیش‌بررسی انجام نشد؛ سرور پاسخ نداد یا ورود رد شد. " +
+                        simpleConnectionError(it)
                 }
             )
         }
@@ -7163,7 +7249,7 @@ private fun GenericPanelWizard(
                 GenericPanelInstall.launchSpec(panel, options, server.host)
             )
             if (!launchConfirmed(launched)) {
-                error = "نصب شروع نشد؛ سرور پاسخ نداد. جزئیات فنی: " +
+                error = "نصب شروع نشد؛ سرور پاسخ نداد. " +
                     launchFailureDetail(launched)
                 step = WizardStep.CONFIRM
                 return@launch
@@ -7203,9 +7289,9 @@ private fun GenericPanelWizard(
                     }
                 },
                 enabled = step != WizardStep.INSTALLING,
-                modifier = Modifier.size(48.dp).clip(RoundedCornerShape(10.dp))
+                modifier = Modifier.size(48.dp).clip(RoundedCornerShape(16.dp))
                     .background(Surface)
-                    .border(1.dp, Line, RoundedCornerShape(10.dp))
+                    .border(1.dp, Line, RoundedCornerShape(16.dp))
             ) { Icon(Icons.Default.ArrowForward, "برگشت", tint = TextPrimary) }
             Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
@@ -7582,6 +7668,7 @@ private fun TunnelsScreen(
     var openTunnelId by remember(server?.id) { mutableStateOf<String?>(null) }
     var wizardTunnelId by remember(server?.id) { mutableStateOf<String?>(null) }
     var precheck by remember(server?.id) { mutableStateOf<TunnelPrecheck?>(null) }
+    var tunnelQuery by remember(server?.id) { mutableStateOf("") }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(server?.id) {
@@ -7672,15 +7759,33 @@ private fun TunnelsScreen(
             return@Column
         }
 
-        TunnelCatalog.all.forEach { tunnel ->
+        OutlinedTextField(
+            value = tunnelQuery,
+            onValueChange = { tunnelQuery = it },
+            label = { Text("جستجو در تانل‌ها") },
+            leadingIcon = { Icon(Icons.Default.Search, null, tint = Muted) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+            colors = fieldColors(),
+            shape = RoundedCornerShape(16.dp)
+        )
+        val visibleTunnels = TunnelCatalog.all.filter { candidate ->
+            val q = tunnelQuery.trim()
+            q.isEmpty() || candidate.name.contains(q, ignoreCase = true) ||
+                candidate.description.contains(q, ignoreCase = true) ||
+                candidate.category.label.contains(q, ignoreCase = true)
+        }
+        visibleTunnels.forEach { tunnel ->
             val installed = TunnelInstall.unitName(tunnel) in
                 (precheck?.installedUnits ?: emptySet())
             val open = openTunnelId == tunnel.id
             SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 12) {
                 Row(
-                    Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable {
-                        openTunnelId = if (open) null else tunnel.id
-                    },
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        .semantics { stateDescription = if (open) "باز است" else "بسته است" }
+                        .clickable(role = Role.Button) {
+                            openTunnelId = if (open) null else tunnel.id
+                        },
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     CatalogTile(tunnelIcon(tunnel.category), installed)
@@ -7742,6 +7847,9 @@ private fun TunnelsScreen(
                 }
             }
         }
+        if (visibleTunnels.isEmpty()) {
+            Text("چیزی با این جستجو پیدا نشد.", color = Muted, fontSize = 12.sp)
+        }
     }
 }
 
@@ -7784,8 +7892,8 @@ private fun TunnelManageActions(
                 },
                 {
                     failed = true
-                    output = "انجام نشد؛ سرور پاسخ نداد. جزئیات فنی: " +
-                        (it.message ?: it.javaClass.simpleName)
+                    output = "انجام نشد؛ سرور پاسخ نداد. " +
+                        simpleConnectionError(it)
                 }
             )
         }
@@ -7876,18 +7984,18 @@ private fun TunnelWizard(
     }
     var precheck by remember(server.id, tunnel.id) { mutableStateOf<TunnelPrecheck?>(null) }
     var checking by remember(server.id, tunnel.id) { mutableStateOf(false) }
-    var portText by remember(server.id, tunnel.id) {
+    var portText by rememberSaveable(server.id, tunnel.id) {
         mutableStateOf(tunnel.defaultPort.toString())
     }
-    var secondaryPortText by remember(server.id, tunnel.id) {
+    var secondaryPortText by rememberSaveable(server.id, tunnel.id) {
         mutableStateOf(TunnelSetup.defaultSecondaryPort(tunnel).toString())
     }
-    var localPortText by remember(server.id, tunnel.id) { mutableStateOf("443") }
-    var remoteHost by remember(server.id, tunnel.id) { mutableStateOf("") }
-    var remotePortText by remember(server.id, tunnel.id) {
+    var localPortText by rememberSaveable(server.id, tunnel.id) { mutableStateOf("443") }
+    var remoteHost by rememberSaveable(server.id, tunnel.id) { mutableStateOf("") }
+    var remotePortText by rememberSaveable(server.id, tunnel.id) {
         mutableStateOf(tunnel.defaultPort.toString())
     }
-    var domain by remember(server.id, tunnel.id) {
+    var domain by rememberSaveable(server.id, tunnel.id) {
         mutableStateOf(
             when (tunnel.id) {
                 "xray", "sing-box" -> "www.cloudflare.com"
@@ -7896,8 +8004,8 @@ private fun TunnelWizard(
             }
         )
     }
-    var email by remember(server.id, tunnel.id) { mutableStateOf("") }
-    var username by remember(server.id, tunnel.id) {
+    var email by rememberSaveable(server.id, tunnel.id) { mutableStateOf("") }
+    var username by rememberSaveable(server.id, tunnel.id) {
         mutableStateOf(
             if (tunnel.id in setOf("xray", "sing-box")) UUID.randomUUID().toString()
             else "mrm"
@@ -7909,7 +8017,7 @@ private fun TunnelWizard(
             else randomSecret()
         )
     }
-    var extra by remember(server.id, tunnel.id) {
+    var extra by rememberSaveable(server.id, tunnel.id) {
         mutableStateOf(
             if (tunnel.id in setOf("tuic", "xray", "sing-box")) {
                 UUID.randomUUID().toString()
@@ -7918,10 +8026,10 @@ private fun TunnelWizard(
             }
         )
     }
-    var path by remember(server.id, tunnel.id) {
+    var path by rememberSaveable(server.id, tunnel.id) {
         mutableStateOf(randomSecret().take(8))
     }
-    var exitNode by remember(server.id, tunnel.id) { mutableStateOf(false) }
+    var exitNode by rememberSaveable(server.id, tunnel.id) { mutableStateOf(false) }
     var submitted by remember(server.id, tunnel.id) { mutableStateOf(false) }
     var error by remember(server.id, tunnel.id) { mutableStateOf<String?>(null) }
     var progress by remember(server.id, tunnel.id) {
@@ -7974,8 +8082,8 @@ private fun TunnelWizard(
             result.fold(
                 { precheck = TunnelPrecheckProbe.parse(it.stdout) },
                 {
-                    error = "پیش‌بررسی انجام نشد؛ سرور پاسخ نداد یا ورود رد شد. جزئیات فنی: " +
-                        (it.message ?: it.javaClass.simpleName)
+                    error = "پیش‌بررسی انجام نشد؛ سرور پاسخ نداد یا ورود رد شد. " +
+                        simpleConnectionError(it)
                 }
             )
         }
@@ -8036,7 +8144,7 @@ private fun TunnelWizard(
                 TunnelInstall.launchSpec(tunnel, options, server.host)
             )
             if (!launchConfirmed(launched)) {
-                error = "نصب شروع نشد؛ سرور پاسخ نداد. جزئیات فنی: " +
+                error = "نصب شروع نشد؛ سرور پاسخ نداد. " +
                     launchFailureDetail(launched)
                 step = WizardStep.CONFIRM
                 return@launch
@@ -8076,9 +8184,9 @@ private fun TunnelWizard(
                     }
                 },
                 enabled = step != WizardStep.INSTALLING,
-                modifier = Modifier.size(48.dp).clip(RoundedCornerShape(10.dp))
+                modifier = Modifier.size(48.dp).clip(RoundedCornerShape(16.dp))
                     .background(Surface)
-                    .border(1.dp, Line, RoundedCornerShape(10.dp))
+                    .border(1.dp, Line, RoundedCornerShape(16.dp))
             ) { Icon(Icons.Default.ArrowForward, "برگشت", tint = TextPrimary) }
             Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
@@ -8606,7 +8714,7 @@ private fun HealthSection(
                     val s = HealthProbe.parse(r.stdout, latency)
                     s to HealthDiagnosis.evaluate(s, settings, now)
                 },
-                { e -> null to HealthDiagnosis.unreachable(e.message, now) }
+                { e -> null to HealthDiagnosis.unreachable(simpleConnectionError(e), now) }
             )
             snapshot = snap
             report = rep
@@ -9038,7 +9146,7 @@ private fun ThresholdRow(label: String, value: String, onDelta: (Int) -> Unit) {
         Text(label, color = TextPrimary, fontSize = 14.sp, modifier = Modifier.weight(1f))
         IconButton(
             onClick = { onDelta(-1) },
-            modifier = Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).background(Raised)
+            modifier = Modifier.size(48.dp).clip(RoundedCornerShape(16.dp)).background(Raised)
         ) { Icon(Icons.Default.Remove, "کم کردن $label", tint = TextPrimary) }
         Text(
             value, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold,
@@ -9046,7 +9154,7 @@ private fun ThresholdRow(label: String, value: String, onDelta: (Int) -> Unit) {
         )
         IconButton(
             onClick = { onDelta(1) },
-            modifier = Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).background(Raised)
+            modifier = Modifier.size(48.dp).clip(RoundedCornerShape(16.dp)).background(Raised)
         ) { Icon(Icons.Default.Add, "زیاد کردن $label", tint = TextPrimary) }
     }
 }
@@ -9080,7 +9188,7 @@ private fun copySensitive(context: android.content.Context, text: String) {
 @Composable
 private fun CorruptSecurityLockScreen() {
     Column(
-        Modifier.fillMaxSize().background(Bg).statusBarsPadding()
+        Modifier.fillMaxSize().background(AppBackground).statusBarsPadding()
             .navigationBarsPadding().padding(24.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
@@ -9092,7 +9200,7 @@ private fun CorruptSecurityLockScreen() {
         Spacer(Modifier.height(16.dp))
         Text(
             "تنظیمات امنیت خوانده نشد",
-            color = TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold
+            color = TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold
         )
         Spacer(Modifier.height(8.dp))
         Text(
@@ -9163,7 +9271,7 @@ private fun LockScreen(
         }
     }
     Column(
-        Modifier.fillMaxSize().background(Bg).statusBarsPadding()
+        Modifier.fillMaxSize().background(AppBackground).statusBarsPadding()
             .navigationBarsPadding().imePadding().padding(24.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
@@ -9173,7 +9281,7 @@ private fun LockScreen(
             modifier = Modifier.size(48.dp)
         )
         Spacer(Modifier.height(16.dp))
-        Text("MRM Server قفل است", color = TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Text("MRM Server قفل است", color = TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
         Text(
             "برای دیدن سرورها و رمزها PIN را وارد کن.",
             color = Muted, fontSize = 13.sp

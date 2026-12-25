@@ -5,6 +5,8 @@ import com.mrm.server.model.HostKeys
 import com.mrm.server.model.PinLock
 import com.mrm.server.model.SecuritySettings
 import com.mrm.server.model.SecuritySettingsCodec
+import com.mrm.server.model.HostKeyChangedException
+import com.mrm.server.model.simpleConnectionError
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -161,5 +163,33 @@ class SecurityTest {
             SecuritySettings(autoLockMinutes = 7).sanitized().autoLockMinutes
                 in SecuritySettings.AUTO_LOCK_CHOICES
         )
+    }
+
+    @Test
+    fun simpleConnectionErrorMapsCommonCauses() {
+        // Audit X7: raw library text must never reach the user; each
+        // common cause maps to one plain Persian action sentence.
+        assertTrue(
+            simpleConnectionError(RuntimeException("Auth fail"))
+                .contains("رمز یا نام کاربری")
+        )
+        assertTrue(
+            simpleConnectionError(RuntimeException("java.net.UnknownHostException: x"))
+                .contains("نشانی سرور پیدا نشد")
+        )
+        assertTrue(
+            simpleConnectionError(RuntimeException("Connection timed out"))
+                .contains("طول کشید")
+        )
+        assertTrue(
+            simpleConnectionError(RuntimeException("Connection refused"))
+                .contains("برقرار نشد")
+        )
+        assertTrue(
+            simpleConnectionError(null).contains("برقرار نشد")
+        )
+        // A changed host key keeps its detailed recovery message.
+        val changed = HostKeyChangedException("s", "SHA256:old", "SHA256:new")
+        assertEquals(changed.message, simpleConnectionError(changed))
     }
 }
