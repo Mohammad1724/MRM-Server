@@ -1576,7 +1576,7 @@ private fun ServerDetailScreen(
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(
-                        server.name, color = TextPrimary, fontSize = 25.sp,
+                        server.name, color = TextPrimary, fontSize = 19.sp,
                         fontWeight = FontWeight.Bold, maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -1591,21 +1591,17 @@ private fun ServerDetailScreen(
                                     }
                                 )
                                 server.osName?.let { append(" · $it") }
-                                if (server.uptimeSeconds != null) {
-                                    append(" · ${PersianFormat.uptime(server.uptimeSeconds)} روشن")
-                                }
                             }
                         ),
-                        color = if (server.status == ServerStatus.ONLINE) {
-                            Accent
-                        } else Muted,
-                        fontSize = 12.sp, maxLines = 2
+                        color = Muted,
+                        fontSize = 11.sp, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 Box(
                     Modifier.clip(RoundedCornerShape(999.dp))
                         .background(Color(0xFF17251C))
-                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                        .padding(horizontal = 11.dp, vertical = 5.dp)
                 ) {
                     Text(
                         PersianFormat.mixed(
@@ -1616,16 +1612,16 @@ private fun ServerDetailScreen(
                             }
                         ),
                         color = if (server.panel != null) Accent else Muted,
-                        fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp, fontWeight = FontWeight.Bold,
                         maxLines = 1, overflow = TextOverflow.Ellipsis
                     )
                 }
                 IconButton(
                     onClick = { refresh() },
                     enabled = !refreshing,
-                    modifier = Modifier.size(48.dp).clip(RoundedCornerShape(16.dp))
-                        .background(Color(0xFF151B22))
-                        .border(1.dp, Line, RoundedCornerShape(16.dp))
+                    modifier = Modifier.size(40.dp).clip(RoundedCornerShape(12.dp))
+                        .background(Raised)
+                        .border(1.dp, LineSoft, RoundedCornerShape(12.dp))
                 ) {
                     if (refreshing) {
                         CircularProgressIndicator(
@@ -1638,9 +1634,9 @@ private fun ServerDetailScreen(
                 Box {
                     IconButton(
                         onClick = { showServerMenu = true },
-                        modifier = Modifier.size(48.dp).clip(RoundedCornerShape(16.dp))
-                            .background(Color(0xFF151B22))
-                            .border(1.dp, Line, RoundedCornerShape(16.dp))
+                        modifier = Modifier.size(40.dp).clip(RoundedCornerShape(12.dp))
+                            .background(Raised)
+                            .border(1.dp, LineSoft, RoundedCornerShape(12.dp))
                     ) {
                         Icon(Icons.Default.MoreVert, "گزینه‌های سرور", tint = TextPrimary)
                     }
@@ -1727,9 +1723,14 @@ private fun ServerDetailScreen(
             ResourcesSummary(server)
 
             Text(
-                "ابزارهای سرور", color = TextPrimary, fontSize = 17.sp,
-                fontWeight = FontWeight.Bold
+                "ابزارها", color = Muted, fontSize = 12.sp,
+                modifier = Modifier.padding(horizontal = 2.dp)
             )
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+                    .background(Surface)
+                    .border(1.dp, LineSoft, RoundedCornerShape(18.dp))
+            ) {
             ToolGroupRow(
                 Icons.Default.SystemUpdate, "آپدیت و آپگرید",
                 when (val count = sharedUpdates?.count) {
@@ -1737,42 +1738,54 @@ private fun ServerDetailScreen(
                     0 -> "سرور به‌روز است"
                     else -> "${PersianFormat.digits(count)} آپدیت آماده"
                 },
-                { sheetTask = null; toolSheet = ToolSheet.UPDATE }
+                { sheetTask = null; toolSheet = ToolSheet.UPDATE },
+                grouped = true,
+                statusColor = when (sharedUpdates?.count) {
+                    0 -> Accent; null -> Muted; else -> Warn
+                }
             )
+            ToolDivider()
             ToolGroupRow(
                 Icons.Default.Speed, "اپتیمایز، BBR و ساعت",
                 maintenance?.let {
                     "${MaintenanceTask.BBR.stateLabel(it)} · ساعت: " +
                         MaintenanceTask.TIME_SYNC.stateLabel(it)
                 } ?: "بررسی نشده",
-                { sheetTask = null; toolSheet = ToolSheet.OPTIMIZE }
+                { sheetTask = null; toolSheet = ToolSheet.OPTIMIZE }, grouped = true
             )
+            ToolDivider()
             ToolGroupRow(
                 Icons.Default.Shield, "فایروال و Fail2Ban",
                 maintenance?.let {
                     "Fail2Ban: ${MaintenanceTask.FAIL2BAN.stateLabel(it)} · فایروال: " +
                         MaintenanceTask.UFW.stateLabel(it)
                 } ?: "بررسی نشده",
-                { sheetTask = null; toolSheet = ToolSheet.FIREWALL }
+                { sheetTask = null; toolSheet = ToolSheet.FIREWALL }, grouped = true
             )
+            ToolDivider()
             ToolGroupRow(
                 Icons.Default.Apps, "سرویس‌ها و لاگ‌ها",
-                serviceStatus.first, onServices
+                serviceStatus.first, onServices,
+                grouped = true, statusColor = serviceStatus.second
             )
+            ToolDivider()
             ToolGroupRow(
                 Icons.Default.Favorite, "مشکل‌ها و سلامت",
-                problemStatus.first, onHealth
+                problemStatus.first, onHealth,
+                grouped = true, statusColor = problemStatus.second
             )
+            ToolDivider()
             ToolGroupRow(
                 Icons.Default.Backup, "بکاپ و ریستور",
-                backupStatus.first, onBackup
+                backupStatus.first, onBackup,
+                grouped = true, statusColor = backupStatus.second
             )
-
-
+            }
 
             toolSheet?.let { sheet ->
                 ModalBottomSheet(
                     onDismissRequest = { if (!sheetBusy) toolSheet = null },
+                    shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
                     containerColor = Surface,
                     contentColor = TextPrimary
                 ) {
@@ -1943,14 +1956,14 @@ private fun SheetTaskButton(
     onClick: () -> Unit
 ) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
             .background(if (primary) Accent else Raised)
             .then(
                 if (primary) Modifier
-                else Modifier.border(1.dp, Line, RoundedCornerShape(12.dp))
+                else Modifier.border(1.dp, LineSoft, RoundedCornerShape(14.dp))
             )
             .clickable(onClickLabel = title, role = Role.Button) { onClick() }
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -1973,31 +1986,67 @@ private fun SheetTaskButton(
     }
 }
 
-/** One grouped server-tool row on the tools section (stage 1). */
+/** One server-tool row: grouped inside one card, or standalone (More). */
 @Composable
 private fun ToolGroupRow(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     title: String,
     subtitle: String,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    grouped: Boolean = false,
+    statusColor: Color = Muted
 ) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Surface)
-            .border(1.dp, Line, RoundedCornerShape(12.dp))
-            .clickable(onClickLabel = title, role = Role.Button) { onClick() }
-            .padding(horizontal = 14.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Icon(icon, title, tint = Accent, modifier = Modifier.size(24.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-            Text(
-                PersianFormat.mixed(subtitle), color = Muted, fontSize = 12.sp,
-                maxLines = 1, overflow = TextOverflow.Ellipsis
+        Modifier.fillMaxWidth()
+            .then(
+                if (grouped) Modifier
+                else Modifier.clip(RoundedCornerShape(18.dp)).background(Surface)
+                    .border(1.dp, LineSoft, RoundedCornerShape(18.dp))
             )
+            .clickable(onClickLabel = title, role = Role.Button) { onClick() }
+            .heightIn(min = 56.dp)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        if (!grouped) {
+            Icon(icon, title, tint = Accent, modifier = Modifier.size(22.dp))
+        }
+        if (grouped) {
+            Text(
+                title, color = TextPrimary, fontSize = 14.sp,
+                modifier = Modifier.weight(1f), maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                PersianFormat.mixed(subtitle), color = statusColor,
+                fontSize = 11.sp, maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text("‹", color = Muted, fontSize = 16.sp)
+        } else {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    title, color = TextPrimary, fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    PersianFormat.mixed(subtitle), color = Muted,
+                    fontSize = 12.sp, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
+}
+
+/** Thin separator between grouped tool rows. */
+@Composable
+private fun ToolDivider() {
+    Box(
+        Modifier.fillMaxWidth().padding(horizontal = 14.dp)
+            .height(1.dp).background(LineSoft)
+    )
 }
 
 /** «بیشتر» section: settings, advanced terminal and the server list. */
@@ -2032,20 +2081,20 @@ private fun MoreScreen(
 private fun ResourcesSummary(server: ServerProfile) {
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
-            .background(Color(0xFF151B22))
+            .background(Surface)
             .border(1.dp, LineSoft, RoundedCornerShape(18.dp))
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .padding(14.dp)
     ) {
-        Text(
-            "منابع سرور", color = TextPrimary, fontSize = 15.sp,
-            fontWeight = FontWeight.Bold
-        )
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            ResourceRing("پردازنده", server.cpuPercent, null, Modifier.weight(1f))
+            ResourceRing(
+                "پردازنده", server.cpuPercent,
+                server.cpuCores?.let { "${PersianFormat.digits(it)} هسته" }
+                    ?: "بررسی نشده",
+                Modifier.weight(1f)
+            )
             ResourceRing(
                 "رم", server.ramPercent,
                 PersianFormat.usedOfTotalLines(server.ramUsedKb, server.ramTotalKb),
@@ -2079,7 +2128,7 @@ private fun ResourceRing(
         else -> Accent
     }
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(84.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(76.dp), contentAlignment = Alignment.Center) {
             Canvas(Modifier.fillMaxSize()) {
                 val stroke = 9.dp.toPx()
                 drawArc(
@@ -2107,6 +2156,7 @@ private fun ResourceRing(
         if (detail != null) {
             Text(
                 PersianFormat.mixed(detail), color = Faint, fontSize = 10.sp,
+                modifier = Modifier.height(28.dp),
                 lineHeight = 14.sp, textAlign = TextAlign.Center,
                 maxLines = 2, overflow = TextOverflow.Ellipsis
             )

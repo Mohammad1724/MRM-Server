@@ -122,8 +122,9 @@ if "·" not in fmt or "٫" in fmt:
 for required in (r"\u2066", r"\u2069", r"\u200F", "fun isolate", "fun usedOfTotal"):
     if required not in fmt:
         errors.append(f"PersianFormat bidi isolate missing: {required}")
-if "PersianFormat.uptime(server.uptimeSeconds)" not in main:
-    errors.append("home uptime must stay a small PersianFormat.uptime line")
+# 1.4.3 unified header: name + online/OS only, no uptime line.
+if '"ابزارها"' not in main or "fun ToolDivider" not in main:
+    errors.append("1.4.3 unified tools card missing")
 if 'DetailRow("کرنل", snap.stats.kernel ?: "بررسی نشده", ltr = true)' not in main:
     errors.append("kernel DetailRow must force LTR")
 if "PersianFormat.latency" not in main or "تأخیر" not in main:
@@ -492,8 +493,8 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=33" not in gradle or 'versionName="1.4.2"' not in gradle:
-    errors.append("1.4.2 version (versionCode 33, versionName 1.4.2) missing")
+if "versionCode=34" not in gradle or 'versionName="1.4.3"' not in gradle:
+    errors.append("1.4.3 version (versionCode 34, versionName 1.4.3) missing")
 for required in ("isDebuggable = false", "isMinifyEnabled = false",
                  "isShrinkResources = false"):
     if required not in gradle:
@@ -694,7 +695,7 @@ for banned in ("fun LivingCore", "fun CoreNode", "fun ServerPulse",
                "fun LivingStat", "نبض سرور", "healthScore"):
     if banned in main:
         errors.append(f"action-first home must not contain: {banned}")
-for required in ("منابع سرور", "فهرست آپدیت‌ها",
+for required in ("فهرست آپدیت‌ها",
                  "نام بسته‌ها از سرور گرفته نشد"):
     if required not in main:
         errors.append(f"1.3.0 action-first home missing: {required}")
