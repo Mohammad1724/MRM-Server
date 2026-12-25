@@ -413,7 +413,7 @@ class MaintenanceTest {
         assertNull(MaintenanceTask.UPDATE_ALL.blocker(state))
         assertTrue(
             MaintenanceTask.UPDATE_ALL.confirmationDetails(state)
-                ?.contains("در یک اجرا") == true
+                ?.contains("نگه داشته شده‌اند") == true
         )
         val all = MaintenanceRun.script(MaintenanceTask.UPDATE_ALL, state, 22)
         assertTrue(all.contains("apt-get update"))

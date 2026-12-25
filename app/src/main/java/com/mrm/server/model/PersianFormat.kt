@@ -24,9 +24,11 @@ object PersianFormat {
     // numbers and the Ubuntu version range reversed, because bare
     // Persian digits are weak (AN) and separators are neutral. Isolate
     // every such token; the Persian words around them keep RTL order.
+    // Trailing digits belong to the Latin token (amd64, aarch64):
+    // splitting them out rendered as "64amd" / "64aarch" on the phone.
     private val mixedToken = Regex(
         "(?:/[A-Za-z0-9._-]+/?)" +
-            "|(?:[A-Za-z]+(?:[-._][A-Za-z0-9]+)*)" +
+            "|(?:[A-Za-z]+[A-Za-z0-9]*(?:[-._][A-Za-z0-9]+)*)" +
             "|(?:[۰-۹0-9]+(?:[\u066B·.:/-][۰-۹0-9]+)*)"
     )
 

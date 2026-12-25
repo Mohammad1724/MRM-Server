@@ -293,41 +293,41 @@ enum class MaintenanceTask(
                 )
             }
         }
-        UPDATE_ALL -> buildString {
-            val total = state.updatesAvailable ?: 0
-            if (total == 0) {
-                append(
+        UPDATE_ALL -> buildList {
+            if ((state.updatesAvailable ?: 0) == 0) {
+                add(
                     "الان آپدیت آماده‌ای در فهرست نیست؛ این دکمه اول فهرست را تازه می‌کند و بعد دوباره بررسی می‌کند."
                 )
-            } else {
-                append(
-                    "این دکمه در یک اجرا آپگرید معمولی و، اگر لازم باشد، آپگرید کامل را هم انجام می‌دهد؛ لازم نیست بدانی هر بسته با کدام مرحله نصب می‌شود."
-                )
-                if ((state.keptBackUpdates ?: 0) > 0) {
-                    append(
-                        "\n${PersianFormat.digits(state.keptBackUpdates ?: 0)} بسته الان نگه داشته شده‌اند؛ این دکمه مرحلهٔ کامل را هم برایشان اجرا می‌کند تا کرنل و وابستگی تازه‌شان نصب شود."
-                    )
-                }
-                if (state.fullUpgradeSimulationKnown &&
-                    (state.fullUpgradeRemovedPackages.isNotEmpty() ||
-                        state.fullUpgradeDowngradedPackages.isNotEmpty())
-                ) {
-                    append(
-                        "\nهشدار: شبیه‌سازی آپگرید کامل حذف یا برگشت بسته نشان داده است؛ بخش کامل اجرا نمی‌شود و فقط آپگرید معمولی انجام می‌شود."
-                    )
-                }
-                if ((state.phasedUpdates ?: 0) > 0) {
-                    append(
-                        "\n${PersianFormat.digits(state.phasedUpdates ?: 0)} بستهٔ مرحله‌ای با این دکمه هم نصب نمی‌شوند و باید منتظر نوبت اوبونتو بمانند."
-                    )
-                }
-                if (state.rebootRequired == true) {
-                    append(
-                        "\nاین سرور همین حالا هم ری‌استارت لازم دارد تا آپدیت‌های قبلی کامل فعال شوند."
-                    )
-                }
             }
-        }
+            if ((state.keptBackUpdates ?: 0) > 0) {
+                add(
+                    "${PersianFormat.digits(state.keptBackUpdates ?: 0)} بسته الان نگه داشته شده‌اند؛ این دکمه مرحلهٔ کامل را هم برایشان اجرا می‌کند تا کرنل و وابستگی تازه‌شان نصب شود."
+                )
+            }
+            if (state.fullUpgradeSimulationKnown &&
+                (state.fullUpgradeRemovedPackages.isNotEmpty() ||
+                    state.fullUpgradeDowngradedPackages.isNotEmpty())
+            ) {
+                add(
+                    "هشدار: شبیه‌سازی آپگرید کامل حذف یا برگشت بسته نشان داده است؛ بخش کامل اجرا نمی‌شود و فقط آپگرید معمولی انجام می‌شود."
+                )
+            }
+            if ((state.phasedUpdates ?: 0) > 0) {
+                add(
+                    "${PersianFormat.digits(state.phasedUpdates ?: 0)} بستهٔ مرحله‌ای با این دکمه هم نصب نمی‌شوند و باید منتظر نوبت اوبونتو بمانند."
+                )
+            }
+            if (state.rebootRequired == true) {
+                add(
+                    "این سرور همین حالا هم ری‌استارت لازم دارد تا آپدیت‌های قبلی کامل فعال شوند."
+                )
+            }
+            if (isEmpty() && (state.updatesAvailable ?: 0) > 0) {
+                add(
+                    "بستهٔ نگه‌داشته‌شده‌ای در بررسی تازه نیست؛ آپگرید معمولی کافی است."
+                )
+            }
+        }.joinToString("\n").ifBlank { null }
         UPDATE -> if (state.deferredUpdates > 0) {
             "${PersianFormat.digits(state.deferredUpdates)} بسته نگه داشته شده‌اند و آپگرید معمولی نصبشان نمی‌کند؛ دلیل هرکدام در فهرست آپدیت‌ها جدا شده است."
         } else null
