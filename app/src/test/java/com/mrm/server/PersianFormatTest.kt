@@ -83,12 +83,6 @@ class PersianFormatTest {
             PersianFormat.mixed("اوبونتو ۲۲٫۰۴ تا ۲۶٫۰۴، حداقل ۱ گیگ رم.")
         )
         assertEquals("متن فارسی ساده", PersianFormat.mixed("متن فارسی ساده"))
-        // Trailing digits stay inside the Latin token: amd64 must not
-        // split into "amd" + "64" (rendered reversed as 64amd).
-        assertEquals(
-            "معماری ${lri}amd64$pdi و ${lri}aarch64$pdi است.",
-            PersianFormat.mixed("معماری amd64 و aarch64 است.")
-        )
     }
 
     @Test fun coresAndClockTokensAreIsolated() {

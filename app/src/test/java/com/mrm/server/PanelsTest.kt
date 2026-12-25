@@ -109,10 +109,6 @@ class PanelsTest {
         )
         val script = PasarGuardInstall.installScript(options)
         assertTrue(script.contains(PasarGuardInstall.OFFICIAL_SCRIPT_URL))
-        // Pinned integrity (audit S1): the rendered script verifies
-        // the installer SHA-256 before running it as root.
-        assertTrue(script.contains(PasarGuardInstall.OFFICIAL_SCRIPT_SHA256))
-        assertTrue(script.contains("sha256sum -c"))
         assertTrue(script.contains("install --database timescaledb"))
         assertTrue(script.contains(PasarGuardInstall.STATUS_PATH))
         assertTrue(script.contains(PasarGuardInstall.LOG_PATH))
@@ -240,8 +236,6 @@ class PanelsTest {
         val options = ThreeXUiInstallOptions(24567, "aB3xY9kLmN2p", "admin", "secret123")
         val script = ThreeXUiInstall.installScript()
         assertTrue(script.contains(ThreeXUiInstall.OFFICIAL_SCRIPT_URL))
-        assertTrue(script.contains(ThreeXUiInstall.OFFICIAL_SCRIPT_SHA256))
-        assertTrue(script.contains("sha256sum -c"))
         assertTrue(script.contains("XUI_NONINTERACTIVE=1"))
         assertTrue(script.contains("x-ui setting"))
         assertTrue(script.contains("-webBasePath"))
@@ -334,16 +328,16 @@ class PanelsTest {
             adminUsername = "admin", adminPassword = "secret123"
         )
         val markers = mapOf(
-            "s-ui" to "alireza0/s-ui/48eb34cf1e529e361fdc5e9dd8133bf1d4bcb0d1/install.sh",
+            "s-ui" to "alireza0/s-ui/v1.6.12/install.sh",
             "rebecca" to "rebecca-binary.sh",
             "marzban" to "--version v0.8.4",
             "hiddify" to "i.hiddify.com/v14.2.0",
             "remnawave" to "remnawave/backend",
-            "marzneshin" to "marzneshin/marzneshin/raw/d3b25e23c4977c63eacc6aca591e0cdf0c2bcd68/script.sh",
-            "tx-ui" to "Incognito-Coder/tx-ui/167cf746b644d3c8a9253877137f469d9b930494/install.sh",
+            "marzneshin" to "marzneshin/marzneshin/raw/master/script.sh",
+            "tx-ui" to "Incognito-Coder/tx-ui/master/install.sh",
             "outline" to "OutlineFoundation/outline-apps",
             "wg-easy" to "ghcr.io/wg-easy/wg-easy:15.5.0",
-            "netbird" to "netbirdio/netbird/releases/download/v0.86.0/getting-started.sh"
+            "netbird" to "netbirdio/netbird/releases/latest/download/getting-started.sh"
         )
         for ((id, marker) in markers) {
             val panel = PanelCatalog.byId(id)!!

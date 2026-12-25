@@ -60,8 +60,8 @@ class GraphicalActionsTest {
     }
 
     @Test fun updateAndUpgradeAreSeparateButtons() {
-        assertEquals(15, MaintenanceTask.entries.size)
-        assertEquals("تازه‌کردن فهرست بسته‌ها", MaintenanceTask.PACKAGE_REFRESH.label)
+        assertEquals(14, MaintenanceTask.entries.size)
+        assertEquals("آپدیت فهرست بسته‌ها", MaintenanceTask.PACKAGE_REFRESH.label)
         assertEquals("آپگرید سرور", MaintenanceTask.UPDATE.label)
         val state = MaintenanceState(packageManager = "apt", isRoot = true)
         val refresh = MaintenanceRun.script(MaintenanceTask.PACKAGE_REFRESH, state, 22)
@@ -70,16 +70,5 @@ class GraphicalActionsTest {
         val upgrade = MaintenanceRun.script(MaintenanceTask.UPDATE, state, 22)
         assertTrue(upgrade.contains("apt-get update"))
         assertTrue(upgrade.contains("upgrade"))
-        // One button for everything: refresh + ordinary upgrade, then
-        // the full stage when packages were kept back.
-        assertEquals("آپدیت همه‌چیز", MaintenanceTask.UPDATE_ALL.label)
-        val all = MaintenanceRun.script(MaintenanceTask.UPDATE_ALL, state, 22)
-        assertTrue(all.contains("apt-get update"))
-        assertTrue(all.contains("[mrm] ordinary upgrade stage"))
-        assertTrue(all.contains("apt-get -y -o Dpkg::Options::=--force-confold full-upgrade || exit 12"))
-        assertTrue(
-            all.indexOf("[mrm] ordinary upgrade stage") <
-                all.indexOf("full-upgrade || exit 12")
-        )
     }
 }

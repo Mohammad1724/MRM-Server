@@ -274,12 +274,6 @@ object TunnelInstall {
     private fun frpBody(tunnel: TunnelInfo): String = """
         [ -n "${'$'}ARCH" ] || fail 11
         download "https://github.com/fatedier/frp/releases/download/v0.72.1/frp_0.72.1_linux_${'$'}ARCH.tar.gz" ${'$'}WORK/frp.tar.gz
-        case "${'$'}ARCH" in
-          amd64) mrm_expected="2cd1ea94ad059d457d52a74a5346fa7807ed196187405e834f5547df20ee4394" ;;
-          arm64) mrm_expected="3e871c34999cc25a20078fe3ccd3e58c6bdd339abe7a07320c5431cb08f0ce2d" ;;
-          *) fail 11 ;;
-        esac
-        echo "${'$'}mrm_expected  ${'$'}WORK/frp.tar.gz" | sha256sum -c - >/dev/null || fail 12
         download "https://github.com/fatedier/frp/releases/download/v0.72.1/frp_sha256_checksums.txt" ${'$'}WORK/frp-checksums.txt
         (cd "${'$'}WORK" && grep "frp_0.72.1_linux_${'$'}ARCH.tar.gz" frp-checksums.txt | sed 's| .*|  frp.tar.gz|' | sha256sum -c -) || fail 12
         rm -rf ${'$'}WORK/frp-extract && mkdir -p ${'$'}WORK/frp-extract
@@ -341,12 +335,6 @@ object TunnelInstall {
     private fun backpackBody(tunnel: TunnelInfo): String = """
         [ -n "${'$'}ARCH" ] || fail 11
         download "https://github.com/AminMGMT/BackPack/releases/download/v2.1.0/backpack_linux_${'$'}ARCH.tar.gz" ${'$'}WORK/backpack.tar.gz
-        case "${'$'}ARCH" in
-          amd64) mrm_expected="40085b14211e496b8f54888d17414544af3ee45e5bf95bef5dcbb858af7c7a38" ;;
-          arm64) mrm_expected="fb133132e818f73be0c9fbb93f8b51ad445232b843ff5cf47868e35410acc4cc" ;;
-          *) fail 11 ;;
-        esac
-        echo "${'$'}mrm_expected  ${'$'}WORK/backpack.tar.gz" | sha256sum -c - >/dev/null || fail 12
         download "https://github.com/AminMGMT/BackPack/releases/download/v2.1.0/SHA256SUMS" ${'$'}WORK/backpack-sums.txt
         (cd "${'$'}WORK" && grep -E "backpack_linux_${'$'}ARCH.tar.gz" backpack-sums.txt | sed 's| .*|  backpack.tar.gz|' | sha256sum -c -) || fail 12
         rm -rf ${'$'}WORK/backpack-extract && mkdir -p ${'$'}WORK/backpack-extract
@@ -406,8 +394,7 @@ object TunnelInstall {
 
     private fun karizBody(tunnel: TunnelInfo): String = """
         [ -n "${'$'}ARCH" ] || fail 11
-        download "https://raw.githubusercontent.com/Erfan-XRay/Kariz/1687cd88d038fec925878a9d6ad17bac86392d5d/scripts/kariz.sh" ${'$'}WORK/kariz.sh
-        echo "b18379f0e8254a7cfae145bda085e7494c2cdb5a9b12d0b233b222e454008b57  ${'$'}WORK/kariz.sh" | sha256sum -c - >/dev/null || fail 12
+        download "https://raw.githubusercontent.com/Erfan-XRay/Kariz/v2.9.1/scripts/kariz.sh" ${'$'}WORK/kariz.sh
         sudo bash ${'$'}WORK/kariz.sh install --version v2.9.1 || fail 12
         [ -x /usr/local/bin/kariz ] || fail 12
         backup_file "${'$'}CFG/config.toml"
@@ -466,12 +453,6 @@ object TunnelInstall {
     private fun backhaulBody(tunnel: TunnelInfo): String = """
         [ -n "${'$'}ARCH" ] || fail 11
         download "https://github.com/Musixal/Backhaul/releases/download/v0.7.2/backhaul_linux_${'$'}ARCH.tar.gz" ${'$'}WORK/backhaul.tar.gz
-        case "${'$'}ARCH" in
-          amd64) mrm_expected="57bf95c2eabeddb1152d2e94ac42f4310883ce0fb909ee2a57bd53503b2dabbc" ;;
-          arm64) mrm_expected="9a424c97ff16fc3f682e8314c418790d2b5bf3136e008edbb6cd402ea00999f6" ;;
-          *) fail 11 ;;
-        esac
-        echo "${'$'}mrm_expected  ${'$'}WORK/backhaul.tar.gz" | sha256sum -c - >/dev/null || fail 12
         rm -rf ${'$'}WORK/backhaul-extract && mkdir -p ${'$'}WORK/backhaul-extract
         tar -xzf ${'$'}WORK/backhaul.tar.gz -C ${'$'}WORK/backhaul-extract || fail 12
         sudo install -m 0755 ${'$'}WORK/backhaul-extract/backhaul "${'$'}BIN/backhaul" || fail 12
@@ -525,7 +506,6 @@ object TunnelInstall {
         [ -n "${'$'}ARCH" ] || fail 11
         ensure_pkg unzip unzip
         if [ "${'$'}ARCH" = "amd64" ]; then
-          # Rathole v0.5.0 assets publish no digest or sums file; this download stays pinned by release tag only (audit phase 3b).
           github_asset rathole-org/rathole v0.5.0 'x86_64-unknown-linux-gnu\.zip' ${'$'}WORK/rathole.zip
         else
           github_asset rathole-org/rathole v0.5.0 'aarch64.*linux.*\.zip' ${'$'}WORK/rathole.zip
@@ -587,12 +567,6 @@ object TunnelInstall {
     private fun gostBody(tunnel: TunnelInfo): String = """
         [ -n "${'$'}ARCH" ] || fail 11
         download "https://github.com/go-gost/gost/releases/download/v3.3.3/gost_3.3.3_linux_${'$'}ARCH.tar.gz" ${'$'}WORK/gost.tar.gz
-        case "${'$'}ARCH" in
-          amd64) mrm_expected="f4c1255dc892a7014c0ad6e5f1c3573108f7bea4403f04f21873406ab58aa666" ;;
-          arm64) mrm_expected="4c704c92df6eeea8a3b08d0de4fd3c44343095a20136b3b6cf334f98d2f174ab" ;;
-          *) fail 11 ;;
-        esac
-        echo "${'$'}mrm_expected  ${'$'}WORK/gost.tar.gz" | sha256sum -c - >/dev/null || fail 12
         rm -rf ${'$'}WORK/gost-extract && mkdir -p ${'$'}WORK/gost-extract
         tar -xzf ${'$'}WORK/gost.tar.gz -C ${'$'}WORK/gost-extract || fail 12
         sudo install -m 0755 ${'$'}WORK/gost-extract/gost "${'$'}BIN/gost" || fail 12
@@ -693,12 +667,6 @@ object TunnelInstall {
     private fun chiselBody(tunnel: TunnelInfo): String = """
         [ -n "${'$'}ARCH" ] || fail 11
         download "https://github.com/jpillora/chisel/releases/download/v1.13.1/chisel_1.13.1_linux_${'$'}ARCH.gz" ${'$'}WORK/chisel.gz
-        case "${'$'}ARCH" in
-          amd64) mrm_expected="7bf37f8e577d702eecf8c479d56a8aef14f75a34e46d0c91f5072dca47be4c61" ;;
-          arm64) mrm_expected="6b820301588e7ba20929d9305a687cd8a960ba6fd087dcdf4c9616d2c995bc6b" ;;
-          *) fail 11 ;;
-        esac
-        echo "${'$'}mrm_expected  ${'$'}WORK/chisel.gz" | sha256sum -c - >/dev/null || fail 12
         gunzip -c ${'$'}WORK/chisel.gz > ${'$'}WORK/chisel-bin || fail 12
         sudo install -m 0755 ${'$'}WORK/chisel-bin "${'$'}BIN/chisel" || fail 12
         printf 'AUTH=%s:%s\n' "${'$'}MRM_USERNAME" "${'$'}MRM_SECRET" | sudo tee "${'$'}CFG/env" >/dev/null
@@ -736,12 +704,6 @@ object TunnelInstall {
     private fun wstunnelBody(tunnel: TunnelInfo): String = """
         [ -n "${'$'}ARCH" ] || fail 11
         download "https://github.com/erebe/wstunnel/releases/download/v11.1.0/wstunnel_11.1.0_linux_${'$'}ARCH.tar.gz" ${'$'}WORK/wstunnel.tar.gz
-        case "${'$'}ARCH" in
-          amd64) mrm_expected="512edf4e7bb64fc133522220123514868fae75b5bae4124b53e396787276aa23" ;;
-          arm64) mrm_expected="148895f957a68be39e2b65d28c5f2065b9c58c4a0cfd48c560b2b3267f398464" ;;
-          *) fail 11 ;;
-        esac
-        echo "${'$'}mrm_expected  ${'$'}WORK/wstunnel.tar.gz" | sha256sum -c - >/dev/null || fail 12
         rm -rf ${'$'}WORK/wstunnel-extract && mkdir -p ${'$'}WORK/wstunnel-extract
         tar -xzf ${'$'}WORK/wstunnel.tar.gz -C ${'$'}WORK/wstunnel-extract || fail 12
         sudo install -m 0755 ${'$'}WORK/wstunnel-extract/wstunnel "${'$'}BIN/wstunnel" || fail 12
@@ -772,8 +734,6 @@ object TunnelInstall {
         else
           github_asset ekzhang/bore v0.6.0 'aarch64-unknown-linux-musl\.tar\.gz' ${'$'}WORK/bore.tar.gz
         fi
-        if [ "${'$'}ARCH" = "amd64" ]; then mrm_expected="e484d1e3acba77169b773f31a5bfb34192d4b660f44a094a658a2522cd2270f7"; else mrm_expected="ffc4515f3617420b243758cf36ed6a63208d7dba76b2ec3e90d1f476a9742951"; fi
-        echo "${'$'}mrm_expected  ${'$'}WORK/bore.tar.gz" | sha256sum -c - >/dev/null || fail 12
         rm -rf ${'$'}WORK/bore-extract && mkdir -p ${'$'}WORK/bore-extract
         tar -xzf ${'$'}WORK/bore.tar.gz -C ${'$'}WORK/bore-extract || fail 12
         sudo install -m 0755 ${'$'}WORK/bore-extract/bore "${'$'}BIN/bore" || fail 12
@@ -903,8 +863,7 @@ object TunnelInstall {
     }
 
     private fun hysteriaBody(tunnel: TunnelInfo): String = """
-        download "https://raw.githubusercontent.com/apernet/hysteria/9e099131c474a699d2c310bab676d0d717c497f0/scripts/install_server.sh" ${'$'}WORK/hy2-install.sh
-        echo "7eff77a205445d5a2f846b57433369e465bb767e5c228d2f3785012a6a5f3fc5  ${'$'}WORK/hy2-install.sh" | sha256sum -c - >/dev/null || fail 12
+        download "https://get.hy2.sh/" ${'$'}WORK/hy2-install.sh
         sudo bash ${'$'}WORK/hy2-install.sh --version v2.14.1 || fail 12
         [ -x /usr/local/bin/hysteria ] || fail 12
         sudo mkdir -p /etc/hysteria
@@ -959,12 +918,6 @@ object TunnelInstall {
     private fun singBoxBinary(tunnel: TunnelInfo): String = """
         [ -n "${'$'}ARCH" ] || fail 11
         download "https://github.com/SagerNet/sing-box/releases/download/v1.14.10/sing-box-1.14.10-linux-${'$'}ARCH.tar.gz" ${'$'}WORK/sing-box.tar.gz
-        case "${'$'}ARCH" in
-          amd64) mrm_expected="735c69efe07748af75f29ab5cb6c75b233980cc8591cb8439b037e2d1d1d00ef" ;;
-          arm64) mrm_expected="93eb704158172adbc85b44670a3dc547db43efd4613a99400e84fdc079de7578" ;;
-          *) fail 11 ;;
-        esac
-        echo "${'$'}mrm_expected  ${'$'}WORK/sing-box.tar.gz" | sha256sum -c - >/dev/null || fail 12
         rm -rf ${'$'}WORK/sing-box-extract && mkdir -p ${'$'}WORK/sing-box-extract
         tar -xzf ${'$'}WORK/sing-box.tar.gz -C ${'$'}WORK/sing-box-extract --strip-components=1 || fail 12
         sudo install -m 0755 ${'$'}WORK/sing-box-extract/sing-box "${'$'}BIN/sing-box" || fail 12
@@ -1026,12 +979,6 @@ object TunnelInstall {
         ensure_pkg unzip unzip
         if [ "${'$'}ARCH" = "amd64" ]; then asset=Xray-linux-64.zip; else asset=Xray-linux-arm64-v8a.zip; fi
         download "https://github.com/XTLS/Xray-core/releases/download/v26.11.9/${'$'}asset" ${'$'}WORK/xray.zip
-        case "${'$'}ARCH" in
-          amd64) mrm_expected="b651f7e1d9966ee2c1b1ee1bf8b52c72771824d3065dce96bbc8bcc19ed95f82" ;;
-          arm64) mrm_expected="64ed6858982a7f5eb85d88b811089063bd4f17561f4c8f44e0f1dc8e6f6430be" ;;
-          *) fail 11 ;;
-        esac
-        echo "${'$'}mrm_expected  ${'$'}WORK/xray.zip" | sha256sum -c - >/dev/null || fail 12
         rm -rf ${'$'}WORK/xray-extract && mkdir -p ${'$'}WORK/xray-extract
         unzip -o -q ${'$'}WORK/xray.zip -d ${'$'}WORK/xray-extract || fail 12
         sudo install -m 0755 ${'$'}WORK/xray-extract/xray "${'$'}BIN/xray" || fail 12
@@ -1199,8 +1146,6 @@ object TunnelInstall {
         else
           github_asset shadowsocks/shadowsocks-rust v1.25.0 'aarch64-unknown-linux-gnu\.tar\.xz' ${'$'}WORK/ss.tar.xz
         fi
-        if [ "${'$'}ARCH" = "amd64" ]; then mrm_expected="874f817fcf3e6d7681ec715a1c13c686c6eaae936524d102639b38364f3966ae"; else mrm_expected="9c3b7fd2df1b7fd12cd80bb3b57d9de98a0fb526921669c3ac40587b88be3009"; fi
-        echo "${'$'}mrm_expected  ${'$'}WORK/ss.tar.xz" | sha256sum -c - >/dev/null || fail 12
         rm -rf ${'$'}WORK/ss-extract && mkdir -p ${'$'}WORK/ss-extract
         tar -xJf ${'$'}WORK/ss.tar.xz -C ${'$'}WORK/ss-extract || fail 12
         sudo install -m 0755 ${'$'}WORK/ss-extract/ssserver "${'$'}BIN/ssserver" || fail 12
@@ -1238,12 +1183,6 @@ object TunnelInstall {
     private fun cloudflareBody(tunnel: TunnelInfo): String = """
         [ -n "${'$'}ARCH" ] || fail 11
         download "https://github.com/cloudflare/cloudflared/releases/download/2026.12.2/cloudflared-linux-${'$'}ARCH" ${'$'}WORK/cloudflared-bin
-        case "${'$'}ARCH" in
-          amd64) mrm_expected="758796d8fdea3c095a6899865e50a7a80b99d12d63a6e0e881ac14dcb1da51c2" ;;
-          arm64) mrm_expected="4dcab96c353485a9b7f3919c2762f2875560553469460c821a696b6f16e2d947" ;;
-          *) fail 11 ;;
-        esac
-        echo "${'$'}mrm_expected  ${'$'}WORK/cloudflared-bin" | sha256sum -c - >/dev/null || fail 12
         sudo install -m 0755 ${'$'}WORK/cloudflared-bin "${'$'}BIN/cloudflared" || fail 12
         sudo "${'$'}BIN/cloudflared" service uninstall >/dev/null 2>&1 || true
         sudo "${'$'}BIN/cloudflared" service install "${'$'}MRM_SECRET" >/dev/null 2>&1 || fail 13
@@ -1256,7 +1195,6 @@ object TunnelInstall {
     """.trimIndent()
 
     private fun tailscaleBody(tunnel: TunnelInfo): String = """
-        # Canonical vendor installer; no hashable source-of-truth copy exists in the public Tailscale repos, so the signed distro package it installs is the trust anchor (audit phase 3b).
         download "https://tailscale.com/install.sh" ${'$'}WORK/tailscale-install.sh
         sudo sh ${'$'}WORK/tailscale-install.sh || fail 12
         command -v tailscale >/dev/null 2>&1 || fail 12
@@ -1278,7 +1216,6 @@ object TunnelInstall {
     """.trimIndent()
 
     private fun zerotierBody(tunnel: TunnelInfo): String = """
-        # Canonical vendor installer served only from install.zerotier.com; no hashable source exists in the public ZeroTierOne repo (audit phase 3b).
         download "https://install.zerotier.com" ${'$'}WORK/zerotier-install.sh
         sudo bash ${'$'}WORK/zerotier-install.sh || fail 12
         command -v zerotier-cli >/dev/null 2>&1 || fail 12
@@ -1306,12 +1243,6 @@ object TunnelInstall {
     private fun nebulaBody(tunnel: TunnelInfo): String = """
         [ -n "${'$'}ARCH" ] || fail 11
         download "https://github.com/slackhq/nebula/releases/download/v1.12.0/nebula-linux-${'$'}ARCH.tar.gz" ${'$'}WORK/nebula.tar.gz
-        case "${'$'}ARCH" in
-          amd64) mrm_expected="44bf6ae565cf7e5391ca49e8c5f9e3b825755c385eacf79a1f0d28a0b7d3fe51" ;;
-          arm64) mrm_expected="1279bdde8ccaa0e8c0f90276a295cb471a1d10b5a5308d68d3ed519803df503a" ;;
-          *) fail 11 ;;
-        esac
-        echo "${'$'}mrm_expected  ${'$'}WORK/nebula.tar.gz" | sha256sum -c - >/dev/null || fail 12
         rm -rf ${'$'}WORK/nebula-extract && mkdir -p ${'$'}WORK/nebula-extract
         tar -xzf ${'$'}WORK/nebula.tar.gz -C ${'$'}WORK/nebula-extract || fail 12
         sudo install -m 0755 ${'$'}WORK/nebula-extract/nebula "${'$'}BIN/nebula" || fail 12

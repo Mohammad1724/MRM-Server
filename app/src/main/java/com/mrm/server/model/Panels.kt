@@ -36,49 +36,49 @@ object PanelCatalog {
             "pasarguard", "PasarGuard",
             "پنل اصلی فروش؛ نود جدا، گروه و اینباند، چند هسته. داشبورد با SSL روی پورت ۸۰۰۰ است.",
             PanelAvailability.FULL_INSTALL,
-            "curl -fsSL https://github.com/PasarGuard/scripts/raw/1b3ed087b91508c9cc9c1517b7b3974d40bcc401/pasarguard.sh -o /tmp/pg.sh && sudo bash /tmp/pg.sh install --database timescaledb",
+            "curl -fsSL https://github.com/PasarGuard/scripts/raw/main/pasarguard.sh -o /tmp/pg.sh && sudo bash /tmp/pg.sh install --database timescaledb",
             8000, 1, 10
         ),
         PanelInfo(
             "3x-ui", "3x-ui",
             "پنل سبک Xray روی همان سرور؛ برای یک سرور تکی ساده است.",
             PanelAvailability.FULL_INSTALL,
-            "bash <(curl -Ls https://raw.githubusercontent.com/MHSanaei/3x-ui/7907d5ef12152af6db006ef94f537a0f99586512/install.sh)",
+            "bash <(curl -Ls https://raw.githubusercontent.com/MHSanaei/3x-ui/master/install.sh)",
             null, 1, 5
         ),
         PanelInfo(
             "s-ui", "S-UI",
             "پنل sing-box؛ پورت پیش‌فرض پنل ۲۰۹۵ و مسیر /app/ است.",
             PanelAvailability.FULL_INSTALL,
-            "bash <(curl -Ls https://raw.githubusercontent.com/alireza0/s-ui/48eb34cf1e529e361fdc5e9dd8133bf1d4bcb0d1/install.sh)",
+            "bash <(curl -Ls https://raw.githubusercontent.com/alireza0/s-ui/master/install.sh)",
             2095, 1, 5
         ),
         PanelInfo(
             "rebecca", "Rebecca",
             "پنل هم‌خانوادهٔ PasarGuard با نصب باینری و سرویس systemd؛ داشبورد با SSL روی پورت ۸۰۰۰ است.",
             PanelAvailability.FULL_INSTALL,
-            "curl -sL https://raw.githubusercontent.com/rebeccapanel/Rebecca/6b717b37e50c0cb7b2301b4d89f80f0d6b547300/scripts/rebecca/rebecca-binary.sh | sudo bash -s -- install --database sqlite",
+            "curl -sL https://raw.githubusercontent.com/rebeccapanel/Rebecca/master/scripts/rebecca/rebecca-binary.sh | sudo bash -s -- install --database sqlite",
             8000, 1, 10
         ),
         PanelInfo(
             "marzban", "Marzban",
             "پنل قدیمی؛ آخرین نسخهٔ رسمی‌اش v0.8.4 در ژانویهٔ ۲۰۲۵ است و نگهداری فعالی ندارد. نصبش ممکن است، ولی PasarGuard جایگزین زنده‌اش است.",
             PanelAvailability.FULL_INSTALL,
-            "sudo bash -c \"$(curl -sL https://github.com/Gozargah/Marzban-scripts/raw/24a772d297c7518dae7650b8f106419e73813cda/marzban.sh)\" @ install --database sqlite --version v0.8.4",
+            "sudo bash -c \"$(curl -sL https://github.com/Gozargah/Marzban-scripts/raw/master/marzban.sh)\" @ install --database sqlite --version v0.8.4",
             8000, 1, 10
         ),
         PanelInfo(
             "hiddify", "Hiddify",
             "مدیر ضدسانسور همه‌کاره؛ فقط سرور خالی اوبونتو ۲۲٫۰۴ تا ۲۶٫۰۴، کل سرور را می‌گیرد و پنل دیگری نباید رویش باشد.",
             PanelAvailability.FULL_INSTALL,
-            "bash <(curl https://i.hiddify.com/v14.2.0)",
+            "bash <(curl https://i.hiddify.com/release)",
             null, 1, 10
         ),
         PanelInfo(
             "remnawave", "Remnawave",
             "پنل داکری با ریورس‌پروکسی Caddy؛ دامنه و حداقل ۲ گیگ رم لازم دارد و برای ترافیک، نود جدا هم می‌خواهد.",
             PanelAvailability.FULL_INSTALL,
-            "mkdir /opt/remnawave && cd /opt/remnawave && curl -o docker-compose.yml https://raw.githubusercontent.com/remnawave/backend/6853666801d6d1925b6aec55824106100485777a/docker-compose-prod.yml && curl -o .env https://raw.githubusercontent.com/remnawave/backend/6853666801d6d1925b6aec55824106100485777a/.env.sample",
+            "mkdir /opt/remnawave && cd /opt/remnawave && curl -o docker-compose.yml https://raw.githubusercontent.com/remnawave/backend/refs/heads/main/docker-compose-prod.yml && curl -o .env https://raw.githubusercontent.com/remnawave/backend/refs/heads/main/.env.sample",
             // Backend 3000 stays inside Docker; Caddy publishes 80/443.
             null, 2, 20
         ),
@@ -86,21 +86,21 @@ object PanelCatalog {
             "marzneshin", "Marzneshin",
             "پنل داکری با نود هم‌نشین؛ نسخهٔ پایدارش v0.7.4 در ژوئیهٔ ۲۰۲۵ است و پروژه کم‌تحرک شده؛ با هشدار نصب می‌شود.",
             PanelAvailability.FULL_INSTALL,
-            "sudo bash -c \"$(curl -sSL https://github.com/marzneshin/marzneshin/raw/d3b25e23c4977c63eacc6aca591e0cdf0c2bcd68/script.sh)\" @ install --database sqlite",
+            "sudo bash -c \"$(curl -sSL https://github.com/marzneshin/marzneshin/raw/master/script.sh)\" @ install --database sqlite",
             8000, 1, 10
         ),
         PanelInfo(
             "tx-ui", "TX-UI",
             "فورک فعال 3x-ui با همان مسیر و سرویس x-ui؛ اگر 3x-ui نصب باشد نصب دوباره انجام نمی‌شود.",
             PanelAvailability.FULL_INSTALL,
-            "bash <(curl -Ls https://raw.githubusercontent.com/Incognito-Coder/tx-ui/167cf746b644d3c8a9253877137f469d9b930494/install.sh)",
+            "bash <(curl -Ls https://raw.githubusercontent.com/Incognito-Coder/tx-ui/master/install.sh)",
             null, 1, 5
         ),
         PanelInfo(
             "outline", "Outline",
             "سرور Shadowsocks با API مدیریت، بدون پنل وب؛ کلید مدیریت بعد از نصب تحویل داده می‌شود.",
             PanelAvailability.FULL_INSTALL,
-            "curl -fsSL https://raw.githubusercontent.com/OutlineFoundation/outline-apps/be1b02b9818cdb312f7cfcc761ec36c915c2091a/server_manager/install_scripts/install_server.sh -o /tmp/outline-install.sh && sudo bash /tmp/outline-install.sh",
+            "curl -fsSL https://raw.githubusercontent.com/OutlineFoundation/outline-apps/master/server_manager/install_scripts/install_server.sh -o /tmp/outline-install.sh && sudo bash /tmp/outline-install.sh",
             null, 1, 5
         ),
         PanelInfo(
@@ -114,7 +114,7 @@ object PanelCatalog {
             "netbird", "NetBird",
             "VPN مش WireGuard با داشبورد؛ دامنه و حداقل ۲ گیگ رم لازم دارد و پنل فروش پروکسی نیست.",
             PanelAvailability.FULL_INSTALL,
-            "curl -fsSL https://github.com/netbirdio/netbird/releases/download/v0.86.0/getting-started.sh | bash",
+            "curl -fsSL https://github.com/netbirdio/netbird/releases/latest/download/getting-started.sh | bash",
             443, 2, 10
         )
     )
@@ -343,10 +343,7 @@ object PasarGuardInstall {
     const val LOG_PATH = "/root/.mrm/pasarguard-install.log"
     const val STATUS_PATH = "/root/.mrm/pasarguard-install.status"
     const val OFFICIAL_SCRIPT_URL =
-        "https://github.com/PasarGuard/scripts/raw/1b3ed087b91508c9cc9c1517b7b3974d40bcc401/pasarguard.sh"
-    // SHA-256 of pasarguard.sh at the pinned commit above (audit S1);
-    // verified on the server before the script runs as root.
-    const val OFFICIAL_SCRIPT_SHA256 = "8125699258ba272b1fce5915c0f18f593fe1734a9961f2fad3579af3a8969743"
+        "https://github.com/PasarGuard/scripts/raw/main/pasarguard.sh"
 
     fun validate(options: PasarGuardInstallOptions, confirmPassword: String): Map<String, String> {
         val errors = linkedMapOf<String, String>()
@@ -404,7 +401,6 @@ object PasarGuardInstall {
             {
               echo "[mrm] downloading official PasarGuard installer"
               curl -fsSL $OFFICIAL_SCRIPT_URL -o "${'$'}WORK/pg.sh" || exit 10
-              echo "$OFFICIAL_SCRIPT_SHA256  ${'$'}WORK/pg.sh" | sha256sum -c - >/dev/null || { echo "[mrm] installer checksum mismatch"; exit 10; }
               echo "[mrm] running installer (database=${options.database.name.lowercase()})"
               printf '%s\n' ${answers.joinToString(" ") { shellQuote(it) }} | sudo bash "${'$'}WORK/pg.sh" install$dbArg
               code=${'$'}?
@@ -523,10 +519,7 @@ object ThreeXUiInstall {
     const val SCRIPT_PATH = "/root/.mrm/3x-ui-install.sh"
     const val CREDENTIALS_PATH = "/root/.mrm/3x-ui-credentials.env"
     const val OFFICIAL_SCRIPT_URL =
-        "https://raw.githubusercontent.com/MHSanaei/3x-ui/7907d5ef12152af6db006ef94f537a0f99586512/install.sh"
-    // SHA-256 of install.sh at the pinned commit above (audit S1);
-    // verified on the server before the script runs as root.
-    const val OFFICIAL_SCRIPT_SHA256 = "0f8de91ccfd4e09654fbd181face977dff5b2fb5185aa3703d9dfd8752b49d5f"
+        "https://raw.githubusercontent.com/MHSanaei/3x-ui/master/install.sh"
 
     fun validate(options: ThreeXUiInstallOptions, confirmPassword: String): Map<String, String> {
         val errors = linkedMapOf<String, String>()
@@ -583,7 +576,6 @@ object ThreeXUiInstall {
           [ -s $CREDENTIALS_PATH ] || { echo "[mrm] credentials file missing"; exit 9; }
           echo "[mrm] downloading official 3x-ui installer"
           curl -fsSL $OFFICIAL_SCRIPT_URL -o "${'$'}WORK/3x-ui-install.sh" || exit 10
-          echo "$OFFICIAL_SCRIPT_SHA256  ${'$'}WORK/3x-ui-install.sh" | sha256sum -c - >/dev/null || { echo "[mrm] installer checksum mismatch"; exit 10; }
           echo "[mrm] running installer unattended (XUI_NONINTERACTIVE=1)"
           XUI_NONINTERACTIVE=1 sudo -E bash "${'$'}WORK/3x-ui-install.sh"
           code=${'$'}?
@@ -714,25 +706,6 @@ object GenericPanelInstall {
     fun scriptPath(panel: PanelInfo) = "/root/.mrm/${panel.id}-install.sh"
     fun credentialsPath(panel: PanelInfo) = "/root/.mrm/${panel.id}-credentials.env"
 
-    // Pinned installer integrity (audit S1): every script URL below
-    // points at an exact commit (or the v0.86.0 release asset, whose
-    // bytes match the repo file at that tag), and its SHA-256 is
-    // verified on the server before anything runs as root. Hiddify
-    // is the exception: i.hiddify.com/v14.2.0 is a version-pinned
-    // bootstrap that clones the repo at that version (its
-    // scripts/install.sh needs the checkout), so there is no single
-    // downloaded file to hash.
-    const val SUI_INSTALLER_SHA256 = "dd006096233be273514f476fcc804b17c158d9133de5192f86a61c80415abcdb"
-    const val TXUI_INSTALLER_SHA256 = "bffefedd474a6257d13fce12ecaa1167a90a20e0ae9971d55f3dd9fbddf34f3f"
-    const val REBECCA_INSTALLER_SHA256 = "91c79baabd4bed622fed28a401c3273511703707ddd380d8444b4d34f2096e2f"
-    const val MARZBAN_INSTALLER_SHA256 = "1bc6f669a54e98a648100f2ffd6995ea76341afe9b94499b1d61957133eda45d"
-    const val MARZNESHIN_INSTALLER_SHA256 = "76ee1771184397120eacb437212226359a78a78cc6105061dbf3792fcfeb8199"
-    const val OUTLINE_INSTALLER_SHA256 = "e7f91bf141723f64bfffa228ce6f43b221fe0ac22ce08434d2c5225b36124b7b"
-    const val NETBIRD_INSTALLER_SHA256 = "4adf89892b2806521f36ea20cf985d04695314d6a5a7b2112253db90dee28b11"
-    const val REMNAWAVE_COMPOSE_SHA256 = "4f9ca29cbb19c389a1cd6c10e378259dd2ec6bab8e7e06b78851207c2395b8a5"
-    const val REMNAWAVE_ENV_SHA256 = "45be9ce2071db59a50321994607bcb22280425572d0b6c7fb68f8878cbcbb2b7"
-    const val DOCKER_INSTALLER_SHA256 = "77f623a9f23857ebc45a50e37696fc406e3a60bda4ef17399444f792ecf8895d"
-
     val supportedIds = setOf(
         "s-ui", "rebecca", "marzban", "hiddify", "remnawave",
         "marzneshin", "tx-ui", "outline", "wg-easy", "netbird"
@@ -838,8 +811,7 @@ object GenericPanelInstall {
     fun installScript(panel: PanelInfo): String {
         val body = when (panel.id) {
             "s-ui" -> """
-              curl -fsSL https://raw.githubusercontent.com/alireza0/s-ui/48eb34cf1e529e361fdc5e9dd8133bf1d4bcb0d1/install.sh -o ${'$'}WORK/s-ui-install.sh || exit 10
-              echo "$SUI_INSTALLER_SHA256  ${'$'}WORK/s-ui-install.sh" | sha256sum -c - >/dev/null || { echo "[mrm] installer checksum mismatch"; exit 10; }
+              curl -fsSL https://raw.githubusercontent.com/alireza0/s-ui/v1.6.12/install.sh -o ${'$'}WORK/s-ui-install.sh || exit 10
               sudo bash ${'$'}WORK/s-ui-install.sh v1.6.12 </dev/null
               code=${'$'}?
               if [ "${'$'}code" -ne 0 ]; then echo "failed:${'$'}code" > ${statusPath(panel)}; exit ${'$'}code; fi
@@ -849,8 +821,7 @@ object GenericPanelInstall {
               sleep 2
             """.trimIndent()
             "tx-ui" -> """
-              curl -fsSL https://raw.githubusercontent.com/Incognito-Coder/tx-ui/167cf746b644d3c8a9253877137f469d9b930494/install.sh -o ${'$'}WORK/tx-ui-install.sh || exit 10
-              echo "$TXUI_INSTALLER_SHA256  ${'$'}WORK/tx-ui-install.sh" | sha256sum -c - >/dev/null || { echo "[mrm] installer checksum mismatch"; exit 10; }
+              curl -fsSL https://raw.githubusercontent.com/Incognito-Coder/tx-ui/master/install.sh -o ${'$'}WORK/tx-ui-install.sh || exit 10
               sudo bash ${'$'}WORK/tx-ui-install.sh </dev/null
               code=${'$'}?
               if [ "${'$'}code" -ne 0 ]; then echo "failed:${'$'}code" > ${statusPath(panel)}; exit ${'$'}code; fi
@@ -860,8 +831,7 @@ object GenericPanelInstall {
               sleep 2
             """.trimIndent()
             "rebecca" -> """
-              curl -fsSL https://raw.githubusercontent.com/rebeccapanel/Rebecca/6b717b37e50c0cb7b2301b4d89f80f0d6b547300/scripts/rebecca/rebecca-binary.sh -o ${'$'}WORK/rebecca-install.sh || exit 10
-              echo "$REBECCA_INSTALLER_SHA256  ${'$'}WORK/rebecca-install.sh" | sha256sum -c - >/dev/null || { echo "[mrm] installer checksum mismatch"; exit 10; }
+              curl -fsSL https://raw.githubusercontent.com/rebeccapanel/Rebecca/master/scripts/rebecca/rebecca-binary.sh -o ${'$'}WORK/rebecca-install.sh || exit 10
               run_until_healthy "sudo bash ${'$'}WORK/rebecca-install.sh install --database sqlite --version v1.12.0 </dev/null" "systemctl is-active --quiet rebecca"
               code=${'$'}?
               if [ "${'$'}code" -ne 0 ]; then echo "failed:${'$'}code" > ${statusPath(panel)}; exit ${'$'}code; fi
@@ -871,23 +841,20 @@ object GenericPanelInstall {
               fi
             """.trimIndent()
             "marzban" -> """
-              curl -fsSL https://github.com/Gozargah/Marzban-scripts/raw/24a772d297c7518dae7650b8f106419e73813cda/marzban.sh -o ${'$'}WORK/marzban-install.sh || exit 10
-              echo "$MARZBAN_INSTALLER_SHA256  ${'$'}WORK/marzban-install.sh" | sha256sum -c - >/dev/null || { echo "[mrm] installer checksum mismatch"; exit 10; }
+              curl -fsSL https://github.com/Gozargah/Marzban-scripts/raw/master/marzban.sh -o ${'$'}WORK/marzban-install.sh || exit 10
               run_until_healthy "sudo bash ${'$'}WORK/marzban-install.sh install --database sqlite --version v0.8.4 </dev/null" "curl -fs -o /dev/null --max-time 5 http://127.0.0.1:8000/dashboard/"
               code=${'$'}?
               if [ "${'$'}code" -ne 0 ]; then echo "failed:${'$'}code" > ${statusPath(panel)}; exit ${'$'}code; fi
               printf '%s\n%s\n' "${'$'}MRM_PASSWORD" "${'$'}MRM_PASSWORD" | sudo marzban cli admin create --sudo -u "${'$'}MRM_USERNAME" >/dev/null 2>&1 || { echo "failed:12" > ${statusPath(panel)}; exit 12; }
             """.trimIndent()
             "marzneshin" -> """
-              curl -fsSL https://github.com/marzneshin/marzneshin/raw/d3b25e23c4977c63eacc6aca591e0cdf0c2bcd68/script.sh -o ${'$'}WORK/marzneshin-install.sh || exit 10
-              echo "$MARZNESHIN_INSTALLER_SHA256  ${'$'}WORK/marzneshin-install.sh" | sha256sum -c - >/dev/null || { echo "[mrm] installer checksum mismatch"; exit 10; }
+              curl -fsSL https://github.com/marzneshin/marzneshin/raw/master/script.sh -o ${'$'}WORK/marzneshin-install.sh || exit 10
               run_until_healthy "sudo bash ${'$'}WORK/marzneshin-install.sh install --database sqlite </dev/null" "curl -fs -o /dev/null --max-time 5 http://127.0.0.1:8000/dashboard/"
               code=${'$'}?
               if [ "${'$'}code" -ne 0 ]; then echo "failed:${'$'}code" > ${statusPath(panel)}; exit ${'$'}code; fi
               printf '%s\ny\n%s\n%s\n' "${'$'}MRM_USERNAME" "${'$'}MRM_PASSWORD" "${'$'}MRM_PASSWORD" | sudo marzneshin cli admin create >/dev/null 2>&1 || { echo "failed:12" > ${statusPath(panel)}; exit 12; }
             """.trimIndent()
             "hiddify" -> """
-              # Version-pinned bootstrap: clones Hiddify-Manager at v14.2.0, then runs its scripts/install.sh (needs the checkout), so no single-file sha256 pin applies.
               curl -fsSL https://i.hiddify.com/v14.2.0 -o ${'$'}WORK/hiddify-install.sh || exit 10
               sudo bash ${'$'}WORK/hiddify-install.sh </dev/null
               code=${'$'}?
@@ -897,10 +864,8 @@ object GenericPanelInstall {
             "remnawave" -> """
               ensure_docker || exit 14
               sudo mkdir -p /opt/remnawave/caddy
-              sudo curl -fsSL https://raw.githubusercontent.com/remnawave/backend/6853666801d6d1925b6aec55824106100485777a/docker-compose-prod.yml -o /opt/remnawave/docker-compose.yml || exit 10
-              echo "$REMNAWAVE_COMPOSE_SHA256  /opt/remnawave/docker-compose.yml" | sha256sum -c - >/dev/null || { echo "[mrm] installer checksum mismatch"; exit 10; }
-              sudo curl -fsSL https://raw.githubusercontent.com/remnawave/backend/6853666801d6d1925b6aec55824106100485777a/.env.sample -o /opt/remnawave/.env || exit 10
-              echo "$REMNAWAVE_ENV_SHA256  /opt/remnawave/.env" | sha256sum -c - >/dev/null || { echo "[mrm] installer checksum mismatch"; exit 10; }
+              sudo curl -fsSL https://raw.githubusercontent.com/remnawave/backend/refs/heads/main/docker-compose-prod.yml -o /opt/remnawave/docker-compose.yml || exit 10
+              sudo curl -fsSL https://raw.githubusercontent.com/remnawave/backend/refs/heads/main/.env.sample -o /opt/remnawave/.env || exit 10
               cd /opt/remnawave
               APP_SECRET=${'$'}(openssl rand -hex 32); METRICS_PASS=${'$'}(openssl rand -hex 16)
               WEBHOOK_SECRET=${'$'}(openssl rand -hex 32); DB_PASS=${'$'}(openssl rand -hex 16)
@@ -926,8 +891,7 @@ object GenericPanelInstall {
               sleep 5
             """.trimIndent()
             "outline" -> """
-              curl -fsSL https://raw.githubusercontent.com/OutlineFoundation/outline-apps/be1b02b9818cdb312f7cfcc761ec36c915c2091a/server_manager/install_scripts/install_server.sh -o ${'$'}WORK/outline-install.sh || exit 10
-              echo "$OUTLINE_INSTALLER_SHA256  ${'$'}WORK/outline-install.sh" | sha256sum -c - >/dev/null || { echo "[mrm] installer checksum mismatch"; exit 10; }
+              curl -fsSL https://raw.githubusercontent.com/OutlineFoundation/outline-apps/master/server_manager/install_scripts/install_server.sh -o ${'$'}WORK/outline-install.sh || exit 10
               printf 'y\n' | sudo bash ${'$'}WORK/outline-install.sh --hostname "${'$'}MRM_HOST" --api-port "${'$'}MRM_PORT" --keys-port "${'$'}MRM_SECONDARY_PORT"
               code=${'$'}?
               if [ "${'$'}code" -ne 0 ]; then echo "failed:${'$'}code" > ${statusPath(panel)}; exit ${'$'}code; fi
@@ -964,8 +928,7 @@ object GenericPanelInstall {
                 elif command -v yum >/dev/null 2>&1; then sudo yum install -y jq || exit 14; fi
               fi
               sudo mkdir -p /opt/netbird && cd /opt/netbird
-              curl -fsSL https://github.com/netbirdio/netbird/releases/download/v0.86.0/getting-started.sh -o ${'$'}WORK/netbird-install.sh || exit 10
-              echo "$NETBIRD_INSTALLER_SHA256  ${'$'}WORK/netbird-install.sh" | sha256sum -c - >/dev/null || { echo "[mrm] installer checksum mismatch"; exit 10; }
+              curl -fsSL https://github.com/netbirdio/netbird/releases/latest/download/getting-started.sh -o ${'$'}WORK/netbird-install.sh || exit 10
               sudo env NETBIRD_DOMAIN="${'$'}MRM_DOMAIN" NETBIRD_LETSENCRYPT_EMAIL="${'$'}MRM_EMAIL" NETBIRD_NON_INTERACTIVE=true NETBIRD_REVERSE_PROXY_TYPE=0 NETBIRD_ENABLE_PROXY=false bash ${'$'}WORK/netbird-install.sh </dev/null
               code=${'$'}?
               if [ "${'$'}code" -ne 0 ]; then echo "failed:${'$'}code" > ${statusPath(panel)}; exit ${'$'}code; fi
@@ -988,8 +951,7 @@ object GenericPanelInstall {
             trap finish EXIT
             ensure_docker() {
               if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; then return 0; fi
-              curl -fsSL https://raw.githubusercontent.com/docker/docker-install/8ad27bd3ac871feabe62f1d926c4067800c1732f/install.sh -o "${'$'}WORK/get-docker.sh" || return 1
-              echo "$DOCKER_INSTALLER_SHA256  ${'$'}WORK/get-docker.sh" | sha256sum -c - >/dev/null || return 1
+              curl -fsSL https://get.docker.com -o "${'$'}WORK/get-docker.sh" || return 1
               sudo sh "${'$'}WORK/get-docker.sh" || return 1
               sudo systemctl enable --now docker 2>/dev/null || true
               docker compose version >/dev/null 2>&1

@@ -79,32 +79,6 @@ class HostKeyChangedException(
         "وگرنه ممکن است کسی وسط راه باشد. کلید قبلی: $pinnedFingerprint — کلید تازه: $presentedFingerprint"
 )
 
-/**
- * User-facing connection-failure guidance (audit X7): raw SSH/library
- * exception text ("Auth fail", socket errors, class names) means
- * nothing to a beginner, so common causes map to one plain action
- * sentence. A changed host key keeps its own detailed Persian
- * recovery message, which already says exactly what to do.
- */
-fun simpleConnectionError(error: Throwable?): String {
-    if (error is HostKeyChangedException) return error.message.orEmpty()
-    val message = error?.message.orEmpty()
-    return when {
-        message.contains("Auth fail") || message.contains("auth", ignoreCase = true) ->
-            "رمز یا نام کاربری سرور رد شد؛ از ویرایش سرور آن را بررسی کن."
-        message.contains("UnknownHost") ->
-            "نشانی سرور پیدا نشد؛ آدرس یا دامنه را بررسی کن."
-        message.contains("timed out", ignoreCase = true) ||
-            message.contains("timeout", ignoreCase = true) ->
-            "پاسخ سرور طول کشید؛ اینترنت را بررسی کن و دوباره تلاش کن."
-        message.contains("refused", ignoreCase = true) ||
-            message.contains("Connection", ignoreCase = true) ->
-            "اتصال به سرور برقرار نشد؛ روشن بودن سرور و پورت SSH را بررسی کن."
-        else ->
-            "اتصال به سرور برقرار نشد؛ نشانی، پورت و رمز سرور را بررسی کن و دوباره تلاش کن."
-    }
-}
-
 // ---------------------------------------------------------------- app lock
 
 data class SecuritySettings(
