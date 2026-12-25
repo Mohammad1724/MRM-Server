@@ -1516,6 +1516,9 @@ private fun ServerDetailScreen(
         sheetVisible = toolSheet != null
     }
     BackHandler(enabled = taskPageVisible) { backFromTaskPage() }
+    // While an operation runs the drawer stays (back must not fall
+    // through to the page behind it either).
+    BackHandler(enabled = sheetVisible && sheetOpRunning && !taskPageVisible) { }
     var updateCountStale by remember(server.id) { mutableStateOf(false) }
     var latestHealth by remember(server.id) {
         mutableStateOf(HealthLatestCodec.decode(vault.get(HealthKeys.latest(server.id))))
@@ -1811,25 +1814,41 @@ private fun ServerDetailScreen(
             }
 
             if (sheetVisible) toolSheet?.let { sheet ->
-                val busyNow by rememberUpdatedState(sheetBusy)
+                // Only a real running operation may keep the drawer
+                // open. Gating dismissal on sheetBusy (which also
+                // covers status probes) left the sheet stuck: drags
+                // were rejected, and system back hid the sheet while
+                // sheetVisible stayed true, leaving an invisible
+                // scrim that swallowed every touch. Dismissal is
+                // therefore never vetoed after the fact; while an
+                // operation runs, gestures/back/outside-tap are
+                // disabled up front instead.
                 val sheetState = rememberModalBottomSheetState(
-                    skipPartiallyExpanded = true,
-                    confirmValueChange = { it != SheetValue.Hidden || !busyNow }
+                    skipPartiallyExpanded = true
                 )
                 ModalBottomSheet(
-                    onDismissRequest = { if (!sheetBusy) sheetVisible = false },
+                    onDismissRequest = {
+                        sheetVisible = false
+                        taskPageVisible = false
+                    },
                     sheetState = sheetState,
+                    sheetGesturesEnabled = !sheetOpRunning,
+                    properties = ModalBottomSheetProperties(
+                        shouldDismissOnBackPress = !sheetOpRunning,
+                        shouldDismissOnClickOutside = !sheetOpRunning
+                    ),
                     shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
                     containerColor = Surface,
                     contentColor = TextPrimary
                 ) {
+                    val sheetScroll = rememberScrollState()
+                    LaunchedEffect(taskPageVisible) { sheetScroll.scrollTo(0) }
                     Column(
                         Modifier.fillMaxWidth()
-                            .verticalScroll(rememberScrollState())
+                            .verticalScroll(sheetScroll)
                             .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                      BackHandler(enabled = taskPageVisible) { backFromTaskPage() }
                       if (!taskPageVisible) {
                         Text(
                             when (sheet) {
@@ -1904,7 +1923,7 @@ private fun ServerDetailScreen(
                                 }
                             }
                         }
-                        if (sheet != ToolSheet.UPDATE && !sheetBusy) {
+                        if (sheet != ToolSheet.UPDATE && !sheetOpRunning) {
                             TextButton(
                                 onClick = { sheetVisible = false; onMaintenance() },
                                 modifier = Modifier.align(Alignment.End)

@@ -126,7 +126,7 @@ for required in (r"\u2066", r"\u2069", r"\u200F", "fun isolate", "fun usedOfTota
 # in-sheet with back to the button list, start directly (no
 # «آپدیت فهرست» confirm), sheet cannot hide while busy; firewall asks.
 for required in ("fun openTask", "fun backFromTaskPage", "دیدن روند",
-                 "MaintenanceFeedback.progress", "SheetValue.Hidden",
+                 "MaintenanceFeedback.progress",
                  "BackHandler(enabled = taskPageVisible)"):
     if required not in main:
         errors.append(f"1.4.5 in-drawer task element missing: {required}")
@@ -501,8 +501,17 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=36" not in gradle or 'versionName="1.4.5"' not in gradle:
-    errors.append("1.4.5 version (versionCode 36, versionName 1.4.5) missing")
+if "versionCode=37" not in gradle or 'versionName="1.4.6"' not in gradle:
+    errors.append("1.4.6 version (versionCode 37, versionName 1.4.6) missing")
+# 1.4.6 drawer-dismiss fix: dismissal must never be vetoed by probe
+# busy state (stuck sheet + invisible touch-blocking scrim).
+for required in ("sheetGesturesEnabled = !sheetOpRunning",
+                 "shouldDismissOnBackPress = !sheetOpRunning",
+                 "shouldDismissOnClickOutside = !sheetOpRunning"):
+    if required not in main:
+        errors.append(f"1.4.6 drawer dismiss element missing: {required}")
+if "confirmValueChange" in main or "if (!sheetBusy) sheetVisible = false" in main:
+    errors.append("1.4.6: drawer dismissal veto is back")
 for required in ("isDebuggable = false", "isMinifyEnabled = false",
                  "isShrinkResources = false"):
     if required not in gradle:
