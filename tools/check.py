@@ -492,8 +492,8 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=31" not in gradle or 'versionName="1.4.0"' not in gradle:
-    errors.append("1.4.0 version (versionCode 31, versionName 1.4.0) missing")
+if "versionCode=32" not in gradle or 'versionName="1.4.1"' not in gradle:
+    errors.append("1.4.1 version (versionCode 32, versionName 1.4.1) missing")
 for required in ("isDebuggable = false", "isMinifyEnabled = false",
                  "isShrinkResources = false"):
     if required not in gradle:
@@ -715,7 +715,7 @@ for banned in ("apt-get update", "apt-get install", "apt-get upgrade"):
 # 1.3.1 maintenance feedback: prominent running card, live phase/log,
 # elapsed, before/after counts and package diff; entry always re-probes
 # so a cached count cannot sit beside the fresh home count.
-for required in ("در حال انجام:", "لاگ زندهٔ سرور", "آپدیت‌های آماده: قبل",
+for required in ("در حال انجام:", "نمایش لاگ کامل", "آپدیت‌های آماده: قبل",
                  "از فهرست آپدیت خارج شدند", "تازه به فهرست آپدیت اضافه شدند",
                  "if (autoLoad) probe()", "probeNow(password, afterTask = true)",
                  "MaintenanceFeedback.phase(task, log)"):
