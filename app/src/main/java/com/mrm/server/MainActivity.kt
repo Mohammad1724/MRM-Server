@@ -1456,6 +1456,7 @@ private fun HealthPage(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ServerDetailScreen(
     server: ServerProfile,
