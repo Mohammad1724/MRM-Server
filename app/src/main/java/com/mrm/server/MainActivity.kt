@@ -2010,7 +2010,7 @@ private fun ServerDetailScreen(
                     }
                     if (sheet != ToolSheet.UPDATE && !sheetOpRunning) {
                         TextButton(
-                            onClick = { closeToolSheet { onMaintenance() } },
+                            onClick = { closeToolSheet(afterClose = { onMaintenance() }) },
                             modifier = Modifier.align(Alignment.End)
                         ) {
                             Text("همهٔ ابزارهای نگهداری", color = Muted, fontSize = 12.sp)
