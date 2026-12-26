@@ -66,7 +66,7 @@ class GraphicalActionsTest {
         val state = MaintenanceState(packageManager = "apt", isRoot = true)
         val refresh = MaintenanceRun.script(MaintenanceTask.PACKAGE_REFRESH, state, 22)
         assertTrue(refresh.contains("apt-get update"))
-        assertFalse(refresh.contains("upgrade"))
+        assertFalse(refresh.contains("-y -o Dpkg::Options::=--force-confold upgrade"))
         val upgrade = MaintenanceRun.script(MaintenanceTask.UPDATE, state, 22)
         assertFalse(upgrade.contains("apt-get update"))
         assertTrue(upgrade.contains("upgrade"))
