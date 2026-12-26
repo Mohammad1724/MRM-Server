@@ -475,8 +475,7 @@ for required in ("navigationBarsPadding()", "CorruptSecurityLockScreen",
 if ".random()" in main:
     errors.append("secret path/port generation must use SecureRandom")
 # No while(true) loops: install polling stays bounded
-# (pollBounded) and the 1.4.11 drawer uses the standard
-# detectVerticalDragGestures, not a manual pointer loop.
+# (pollBounded) and the drawer writes no manual gesture loop.
 if "while (true)" in main or "awaitFirstDown" in main:
     errors.append("install polling must be bounded (pollBounded)")
 if main.count("Color(0xFF0A0B0D)") != 1:
@@ -504,35 +503,41 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=42" not in gradle or 'versionName="1.4.11"' not in gradle:
-    errors.append("1.4.11 version (versionCode 42, versionName 1.4.11) missing")
-# 1.4.7 custom drawer: ModalBottomSheet left an invisible
-# touch-blocking layer after drag-dismiss on the phone, so the
-# server-tool drawers use ToolDrawerOverlay, composed only while
-# open and removed from the tree entirely on close.
-# 1.4.11 simple drawer: one standard drag gesture on the header
-# only; no nested scroll and no manual Initial-pass drag (they
-# fought each other and flickered on the phone).
-for required in ("fun ToolDrawerOverlay",
-                 "detectVerticalDragGestures(",
-                 "dismissEnabled = !sheetOpRunning",
+if "versionCode=43" not in gradle or 'versionName="1.4.12"' not in gradle:
+    errors.append("1.4.12 version (versionCode 43, versionName 1.4.12) missing")
+# 1.4.12: back to the standard Material3 ModalBottomSheet. The
+# custom drawer (1.4.7-1.4.11) kept breaking on the phone -
+# invisible layer, full-height, flicker, no scroll-expand - so
+# drag/expand/dismiss are the library's anchored gestures, with
+# no hand-written gesture code. skipPartiallyExpanded = false
+# gives the fixed partial opening that scrolls up to expanded;
+# confirmValueChange vetoes hiding while an operation runs;
+# every close goes through hide() and only then removal from
+# the tree, so no hidden-but-composed sheet can eat touches.
+for required in ("rememberModalBottomSheetState(",
+                 "skipPartiallyExpanded = false",
+                 "confirmValueChange = { value ->",
+                 "value != SheetValue.Hidden || !sheetOpRunning",
+                 "toolSheetState.hide()",
+                 "closeToolSheet(generation = sheetGeneration)",
+                 "sheetState = toolSheetState",
                  "if (sheetVisible) toolSheet?.let",
-                 "screenHeightPx * 0.55f",
-                 "screenHeightPx * 0.92f"):
+                 "fillMaxHeight(0.98f)",
+                 "BackHandler(enabled = sheetVisible)"):
     if required not in main:
-        errors.append(f"1.4.11 custom drawer element missing: {required}")
-for banned in ("nestedScroll", "NestedScrollConnection",
-               "awaitPointerEvent(", "PointerEventPass"):
+        errors.append(f"1.4.12 standard sheet element missing: {required}")
+for banned in ("ToolDrawerOverlay", "detectVerticalDragGestures",
+               "nestedScroll", "NestedScrollConnection",
+               "awaitPointerEvent(", "PointerEventPass",
+               "sheetGesturesEnabled", "shouldDismissOnClickOutside",
+               "shouldDismissOnBackPress", "ModalBottomSheetProperties",
+               "fillMaxHeight(0.92f)", "drawerCloseRequest"):
     if banned in main:
-        errors.append(f"1.4.11: drawer gesture fight is back: {banned}")
+        errors.append(f"1.4.12: custom/unavailable drawer API is back: {banned}")
 detail = main.split("private fun ServerDetailScreen", 1)[1].split(
     "private fun SheetTaskButton", 1)[0]
-if "ModalBottomSheet(" in detail or "rememberModalBottomSheetState" in detail:
-    errors.append("1.4.7: ModalBottomSheet is back in server tools")
-if "confirmValueChange" in main:
-    errors.append("1.4.7: drawer dismissal veto is back")
-if "fillMaxHeight(0.92f)" in main or "drawerCloseRequest" in main:
-    errors.append("1.4.8: full-height drawer or close counter is back")
+if "ModalBottomSheet(" not in detail:
+    errors.append("1.4.12: standard sheet missing from server tools")
 for required in ("isDebuggable = false", "isMinifyEnabled = false",
                  "isShrinkResources = false"):
     if required not in gradle:
@@ -668,7 +673,7 @@ for banned in ("HealthSection(", "ServicesLogsSection(",
                'DetailRow("سیستم‌عامل"', 'Text("حذف سرور", color = Danger'):
     if banned in home:
         errors.append(f"home must stay decluttered, found: {banned}")
-for required in ("ToolDrawerOverlay(", "ToolGroupRow(", "ResourcesSummary(server)",
+for required in ("openToolSheet(ToolSheet.UPDATE)", "ToolGroupRow(", "ResourcesSummary(server)",
                  "sharedUpdates?.count", "onMaintenance", "DropdownMenu(",
                  "Icons.Default.MoreVert", 'Text("حذف سرور", color = Muted)'):
     if required not in home:

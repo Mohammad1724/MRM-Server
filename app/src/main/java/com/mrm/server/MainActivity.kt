@@ -16,12 +16,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.animation.core.animate
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -53,7 +48,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -1500,6 +1494,71 @@ private fun ServerDetailScreen(
     var sheetOpTask by remember(server.id) { mutableStateOf<MaintenanceTask?>(null) }
     var sheetOpRunning by remember(server.id) { mutableStateOf(false) }
     var sheetOpSucceeded by remember(server.id) { mutableStateOf<Boolean?>(null) }
+    var sheetClosing by remember(server.id) { mutableStateOf(false) }
+    var sheetHasShown by remember(server.id) { mutableStateOf(false) }
+    var sheetGeneration by remember(server.id) { mutableStateOf(0) }
+    val scope = rememberCoroutineScope()
+    // Standard Material3 sheet (1.4.12): the custom drawer kept
+    // breaking on the phone, so drag/expand/dismiss are the
+    // library's anchored gestures again. skipPartiallyExpanded =
+    // false gives the two detents he asked for: opens at the
+    // fixed partial height, scroll/drag up expands it, drag down
+    // shrinks then dismisses. While an operation runs, hiding is
+    // vetoed up front so no path can leave a hidden-but-composed
+    // sheet (the invisible touch-eating layer of 1.4.5/1.4.6).
+    val toolSheetState = rememberModalBottomSheetState(
+        skipPartiallyExpanded = false,
+        confirmValueChange = { value ->
+            value != SheetValue.Hidden || !sheetOpRunning
+        }
+    )
+    // The only close path: animate hide() to completion, then
+    // remove the sheet from the tree, so state and composition
+    // cannot disagree.
+    fun closeToolSheet(
+        afterClose: () -> Unit = {},
+        generation: Int = sheetGeneration
+    ) {
+        // A stale onDismissRequest from a previous opening must
+        // never hide a sheet the user has already reopened.
+        if (sheetClosing || sheetOpRunning || !sheetVisible) return
+        if (generation != sheetGeneration) return
+        sheetClosing = true
+        scope.launch {
+            try {
+                toolSheetState.hide()
+            } finally {
+                if (!toolSheetState.isVisible &&
+                    generation == sheetGeneration
+                ) {
+                    sheetVisible = false
+                    taskPageVisible = false
+                    afterClose()
+                }
+                sheetClosing = false
+            }
+        }
+    }
+    fun openToolSheet(sheet: ToolSheet) {
+        sheetGeneration++
+        toolSheet = sheet
+        taskPageVisible = false
+        sheetHasShown = false
+        sheetVisible = true
+    }
+    // Safety net for drag-dismiss: once the sheet has been shown
+    // and settles back to Hidden, remove it from the tree even if
+    // onDismissRequest is not delivered, so no invisible scrim
+    // can stay behind swallowing touches.
+    LaunchedEffect(toolSheetState.currentValue, sheetVisible) {
+        if (!sheetVisible) return@LaunchedEffect
+        if (toolSheetState.currentValue != SheetValue.Hidden) {
+            sheetHasShown = true
+        } else if (sheetHasShown && !sheetClosing) {
+            sheetVisible = false
+            taskPageVisible = false
+        }
+    }
 
     // A drawer button opens that task's own view inside the same
     // drawer and starts it there (dangerous firewall tasks still ask
@@ -1513,6 +1572,10 @@ private fun ServerDetailScreen(
             focusRequest++
         }
         taskPageVisible = true
+        if (!sheetVisible) {
+            sheetGeneration++
+            sheetHasShown = false
+        }
         sheetVisible = true
     }
     fun backFromTaskPage() {
@@ -1521,20 +1584,17 @@ private fun ServerDetailScreen(
         sheetVisible = toolSheet != null
     }
     // System back: one press task view -> button list, next press
-    // closes the drawer immediately. No counter or busy state can
-    // swallow extra presses; work on the server keeps running.
+    // hides and closes the drawer. While an operation runs the
+    // press is consumed here (and confirmValueChange vetoes
+    // hiding), so back never falls through to the page behind.
     BackHandler(enabled = sheetVisible) {
         if (taskPageVisible) backFromTaskPage()
-        else {
-            sheetVisible = false
-            taskPageVisible = false
-        }
+        else closeToolSheet()
     }
     var updateCountStale by remember(server.id) { mutableStateOf(false) }
     var latestHealth by remember(server.id) {
         mutableStateOf(HealthLatestCodec.decode(vault.get(HealthKeys.latest(server.id))))
     }
-    val scope = rememberCoroutineScope()
 
     fun refresh() {
         if (refreshing) return
@@ -1780,7 +1840,7 @@ private fun ServerDetailScreen(
                     0 -> "سرور به‌روز است"
                     else -> "${PersianFormat.digits(count)} آپدیت آماده"
                 },
-                { toolSheet = ToolSheet.UPDATE; taskPageVisible = false; sheetVisible = true },
+                { openToolSheet(ToolSheet.UPDATE) },
                 grouped = true,
                 statusColor = when (sharedUpdates?.count) {
                     0 -> Accent; null -> Muted; else -> Warn
@@ -1793,7 +1853,7 @@ private fun ServerDetailScreen(
                     "${MaintenanceTask.BBR.stateLabel(it)} · ساعت: " +
                         MaintenanceTask.TIME_SYNC.stateLabel(it)
                 } ?: "بررسی نشده",
-                { toolSheet = ToolSheet.OPTIMIZE; taskPageVisible = false; sheetVisible = true }, grouped = true
+                { openToolSheet(ToolSheet.OPTIMIZE) }, grouped = true
             )
             ToolDivider()
             ToolGroupRow(
@@ -1802,7 +1862,7 @@ private fun ServerDetailScreen(
                     "Fail2Ban: ${MaintenanceTask.FAIL2BAN.stateLabel(it)} · فایروال: " +
                         MaintenanceTask.UFW.stateLabel(it)
                 } ?: "بررسی نشده",
-                { toolSheet = ToolSheet.FIREWALL; taskPageVisible = false; sheetVisible = true }, grouped = true
+                { openToolSheet(ToolSheet.FIREWALL) }, grouped = true
             )
             ToolDivider()
             ToolGroupRow(
@@ -1845,22 +1905,32 @@ private fun ServerDetailScreen(
             }
         }
         if (sheetVisible) toolSheet?.let { sheet ->
-            // Custom drawer overlay (1.4.7): ModalBottomSheet
-            // left an invisible touch-blocking layer behind
-            // after drag-dismiss on the phone, so the tool
-            // drawers no longer use it at all. This overlay is
-            // only composed while sheetVisible, and closing
-            // removes it from the tree entirely.
-            ToolDrawerOverlay(
-                dismissEnabled = !sheetOpRunning,
-                resetScrollKey = taskPageVisible,
-                onDismiss = {
-                    sheetVisible = false
-                    taskPageVisible = false
-                }
+            // Standard Material3 modal sheet: composed only while
+            // sheetVisible, and every close path goes through
+            // closeToolSheet() (hide() first, removal after), so
+            // no invisible layer can outlive the sheet. Scrim tap
+            // and drag-dismiss arrive here as onDismissRequest;
+            // while an operation runs they are refused and
+            // confirmValueChange keeps the sheet from hiding.
+            ModalBottomSheet(
+                onDismissRequest = {
+                    closeToolSheet(generation = sheetGeneration)
+                },
+                sheetState = toolSheetState,
+                shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+                containerColor = Surface,
+                contentColor = TextPrimary
             ) {
+                val sheetScroll = rememberScrollState()
+                LaunchedEffect(taskPageVisible) { sheetScroll.scrollTo(0) }
+                // Full-height content is what makes the partial
+                // detent a fixed half-height opening that scrolls
+                // up to expanded; the library's nested scrolling
+                // hands the drag between sheet and content.
                 Column(
                     Modifier.fillMaxWidth()
+                        .fillMaxHeight(0.98f)
+                        .verticalScroll(sheetScroll)
                         .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -1940,7 +2010,7 @@ private fun ServerDetailScreen(
                     }
                     if (sheet != ToolSheet.UPDATE && !sheetOpRunning) {
                         TextButton(
-                            onClick = { sheetVisible = false; onMaintenance() },
+                            onClick = { closeToolSheet { onMaintenance() } },
                             modifier = Modifier.align(Alignment.End)
                         ) {
                             Text("همهٔ ابزارهای نگهداری", color = Muted, fontSize = 12.sp)
@@ -2106,186 +2176,6 @@ private fun ServerDetailScreen(
 
 /** Which grouped server-tool drawer is open (stage 1, unified sheets). */
 private enum class ToolSheet { UPDATE, OPTIMIZE, FIREWALL }
-
-/**
- * Custom bottom drawer for the server tools (1.4.11). Replaces
- * ModalBottomSheet, which on the phone left an invisible layer
- * swallowing touches after drag-dismiss. This overlay exists in
- * the tree only while open; closing removes everything, so the
- * page behind is fully touchable.
- *
- * Simple redesign (1.4.11): the 1.4.10 manual Initial-pass drag
- * fought the content's nested scroll while the panel height
- * changed under the finger, so on the phone it flickered, would
- * not stay up, and kept wanting to close. Now there is exactly
- * one gesture, on the large header/handle area only, using the
- * standard detectVerticalDragGestures; the body has no gesture
- * and no nested scroll, so its own scrolling never competes.
- *
- * Two fixed detents (his order): opens at 55% of the screen,
- * drag up grows to 92%. While dragging only the panel's vertical
- * offset moves - the height stays put, so nothing flickers.
- * On release, distance/velocity decides: up -> grown, down from
- * grown -> fixed, down from fixed -> dismiss. Height and offset
- * then animate to the chosen detent. While an operation runs
- * (dismissEnabled=false) it can grow and shrink back to fixed,
- * but cannot be dismissed by drag or scrim tap.
- */
-@Composable
-private fun ToolDrawerOverlay(
-    dismissEnabled: Boolean,
-    resetScrollKey: Any,
-    onDismiss: () -> Unit,
-    content: @Composable ColumnScope.() -> Unit
-) {
-    val scope = rememberCoroutineScope()
-    val scrollState = rememberScrollState()
-    LaunchedEffect(resetScrollKey) { scrollState.scrollTo(0) }
-    var expanded by remember { mutableStateOf(false) }
-    // Starts far below the screen; the entry animation below
-    // places it at the fixed height and slides it up.
-    var offsetPx by remember { mutableFloatStateOf(100000f) }
-    var animJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
-    var dismissing by remember { mutableStateOf(false) }
-    val density = LocalDensity.current
-    val growThresholdPx = with(density) { 56.dp.toPx() }
-    val dismissThresholdPx = with(density) { 72.dp.toPx() }
-    val flingPxPerSec = with(density) { 700.dp.toPx() }
-
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val screenHeightPx = with(density) { maxHeight.toPx() }
-        val fixedHeightPx = screenHeightPx * 0.55f
-        // Grown detent: screenHeightPx * 0.92f (heightFraction).
-        val heightFraction by animateFloatAsState(
-            targetValue = if (expanded) 0.92f else 0.55f,
-            animationSpec = tween(260),
-            label = "drawerHeight"
-        )
-        val panelHeightPx = screenHeightPx * heightFraction
-
-        fun animateOffsetTo(target: Float, thenDismiss: Boolean = false) {
-            animJob?.cancel()
-            animJob = scope.launch {
-                animate(offsetPx, target, animationSpec = tween(220)) { value, _ ->
-                    offsetPx = value
-                }
-                if (thenDismiss) onDismiss()
-            }
-        }
-        fun dismiss() {
-            if (dismissing || !dismissEnabled) return
-            dismissing = true
-            animateOffsetTo(panelHeightPx, thenDismiss = true)
-        }
-        // Release decision: velocity wins over distance, so a
-        // quick flick works even over a short drag.
-        fun settle(velocityY: Float) {
-            when {
-                velocityY < -flingPxPerSec -> {
-                    expanded = true
-                    animateOffsetTo(0f)
-                }
-                velocityY > flingPxPerSec -> when {
-                    expanded -> {
-                        expanded = false
-                        animateOffsetTo(0f)
-                    }
-                    dismissEnabled -> dismiss()
-                    else -> animateOffsetTo(0f)
-                }
-                offsetPx < -growThresholdPx -> {
-                    expanded = true
-                    animateOffsetTo(0f)
-                }
-                offsetPx > dismissThresholdPx -> when {
-                    expanded -> {
-                        expanded = false
-                        animateOffsetTo(0f)
-                    }
-                    dismissEnabled -> dismiss()
-                    else -> animateOffsetTo(0f)
-                }
-                else -> animateOffsetTo(0f)
-            }
-        }
-
-        LaunchedEffect(Unit) {
-            offsetPx = fixedHeightPx
-            animateOffsetTo(0f)
-        }
-
-        val progress = (offsetPx / panelHeightPx).coerceIn(0f, 1f)
-        Box(
-            Modifier.fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.55f * (1f - progress)))
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null
-                ) { dismiss() }
-        )
-        Column(
-            Modifier.align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .height(with(density) { panelHeightPx.toDp() })
-                .graphicsLayer { translationY = offsetPx }
-                .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
-                .background(Surface)
-        ) {
-            // The one and only drawer gesture: a large header
-            // area. Dragging moves only the offset; the height
-            // changes afterwards, animated, on release.
-            val tracker = remember { VelocityTracker() }
-            Box(
-                Modifier.fillMaxWidth().height(56.dp)
-                    .pointerInput(dismissEnabled, expanded) {
-                        detectVerticalDragGestures(
-                            onDragStart = { offset ->
-                                animJob?.cancel()
-                                animJob = null
-                                tracker.resetTracking()
-                                tracker.addPosition(
-                                    System.currentTimeMillis(), offset
-                                )
-                            },
-                            onDragEnd = {
-                                settle(tracker.calculateVelocity().y)
-                            },
-                            onDragCancel = { animateOffsetTo(0f) },
-                            onVerticalDrag = { change, dragAmount ->
-                                change.consume()
-                                tracker.addPosition(
-                                    change.uptimeMillis, change.position
-                                )
-                                val minOffset = if (expanded) 0f
-                                    else -with(density) { 120.dp.toPx() }
-                                val maxOffset = when {
-                                    expanded ->
-                                        with(density) { 160.dp.toPx() }
-                                    dismissEnabled -> panelHeightPx
-                                    else -> with(density) { 48.dp.toPx() }
-                                }
-                                offsetPx = (offsetPx + dragAmount)
-                                    .coerceIn(minOffset, maxOffset)
-                            }
-                        )
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                Box(
-                    Modifier.width(44.dp).height(5.dp)
-                        .clip(RoundedCornerShape(99.dp))
-                        .background(Muted)
-                )
-            }
-            Column(
-                Modifier.fillMaxWidth()
-                    .weight(1f)
-                    .verticalScroll(scrollState),
-                content = content
-            )
-        }
-    }
-}
 
 @Composable
 private fun SheetTaskButton(
