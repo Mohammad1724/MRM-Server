@@ -144,6 +144,9 @@ class BackupTest {
         val body = BackupRun.restoreBody(file)
         // Checksum verified before anything is written.
         assertTrue(body.contains("sha256sum -c"))
+        assertTrue(body.contains("checksum sidecar missing or symlink"))
+        assertTrue(body.contains("[ ! -L \"\$SRC\" ]"))
+        assertTrue(body.contains("[ \"\${actual%% *}\" = \"\$hash\" ]"))
         assertTrue(body.indexOf("sha256sum -c") < body.indexOf("tar -xzf"))
         // Decrypt with the temp passphrase file, never inline.
         assertTrue(body.contains("openssl enc -d -aes-256-cbc -pbkdf2"))
@@ -151,11 +154,13 @@ class BackupTest {
         // Entry validation: traversal and outside-allowed-paths rejected.
         assertTrue(body.contains("*..*|/*)"))
         assertTrue(body.contains("entry outside allowed paths"))
+        assertTrue(body.contains("unsafe symlink target"))
         assertTrue(body.contains("opt/pasarguard|opt/pasarguard/*"))
         assertTrue(body.contains("etc/mrm-tunnels|etc/mrm-tunnels/*"))
         assertTrue(body.indexOf("entry outside allowed paths") < body.indexOf("tar -xzf"))
         // Automatic pre-restore safety backup before extraction.
         assertTrue(body.contains("mrm-backup-prerestore-"))
+        assertTrue(body.contains("safety backup checksum failed"))
         assertTrue(body.indexOf("mrm-backup-prerestore-") < body.indexOf("tar -xzf"))
         // Services restarted best-effort afterwards; volume limit stated.
         assertTrue(body.contains("systemctl try-restart"))
@@ -168,6 +173,8 @@ class BackupTest {
         // Uploads land in a staged .part file first; an empty staged
         // file must never be promoted into the backup dir.
         val finalize = BackupRun.finalizeUploadCommand("mrm-backup-a.tar.gz")
+        assertTrue(finalize.contains("sha256sum mrm-backup-a.tar.gz"))
+        assertTrue(finalize.contains("chmod 600 /var/backups/mrm/mrm-backup-a.tar.gz.sha256"))
         assertTrue(finalize.contains("[ ! -s /tmp/mrm-backup-a.tar.gz.part ]"))
         assertTrue(
             finalize.indexOf("[ ! -s /tmp/mrm-backup-a.tar.gz.part ]") <
@@ -184,6 +191,16 @@ class BackupTest {
         assertTrue(body.contains("archive is empty"))
         assertTrue(body.indexOf("archive is empty") < body.indexOf("mrm-backup-prerestore-"))
         assertTrue(body.indexOf("archive is empty") < body.indexOf("systemctl stop"))
+    }
+
+    @Test
+    fun restoreRejectsShellMetacharactersInFilename() {
+        try {
+            BackupRun.restoreBody(BackupFile("mrm-backup-evil';id.tar.gz", 1, 0))
+            org.junit.Assert.fail("invalid restore filename must be rejected")
+        } catch (expected: IllegalArgumentException) {
+            // expected
+        }
     }
 
     @Test

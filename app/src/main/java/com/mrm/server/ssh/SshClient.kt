@@ -112,17 +112,49 @@ interface SshClient {
  * later one must match it.
  */
 object HostKeyPins {
- @Volatile var provider: ((serverId: String) -> String?)? = null
- @Volatile var learner: ((serverId: String, fingerprint: String, algorithm: String?) -> Unit)? = null
+ internal class Store(
+  private val provider: (String) -> String?,
+  private val learner: (String, String, String?) -> Boolean
+ ) {
+  fun lookup(serverId: String): String? = try {
+   val pin = provider(serverId)
+   if (pin != null && pin.isBlank()) throw HostKeyPinStorageException(READ_ERROR)
+   pin
+  } catch (e: HostKeyPinStorageException) {
+   throw e
+  } catch (e: Exception) {
+   throw HostKeyPinStorageException(READ_ERROR, e)
+  }
+
+  fun commit(serverId: String, fingerprint: String, algorithm: String?) {
+   val saved = try { learner(serverId, fingerprint, algorithm) } catch (e: Exception) {
+    throw HostKeyPinStorageException(WRITE_ERROR, e)
+   }
+   if (!saved) throw HostKeyPinStorageException(WRITE_ERROR)
+  }
+ }
+
+ @Volatile private var registered: Store? = null
 
  fun register(
   provider: (String) -> String?,
-  learner: (String, String, String?) -> Unit
+  learner: (String, String, String?) -> Boolean
  ) {
-  this.provider = provider
-  this.learner = learner
+  // Publish provider + learner together: a concurrent worker/activity
+  // registration must never leave a connection with half a store.
+  registered = Store(provider, learner)
  }
+
+ internal fun current(store: Store? = registered): Store =
+  store ?: throw HostKeyPinStorageException(UNAVAILABLE_ERROR)
+
+ private const val UNAVAILABLE_ERROR = "ذخیرهٔ کلیدهای SSH آماده نیست؛ اتصال برای امنیت قطع شد"
+ private const val READ_ERROR = "کلید SSH سرور خوانده نشد؛ اتصال برای امنیت قطع شد"
+ private const val WRITE_ERROR = "اثر انگشت کلید سرور ذخیره نشد؛ اتصال برای امنیت قطع شد"
 }
+
+class HostKeyPinStorageException(message: String, cause: Throwable? = null) :
+ IllegalStateException(message, cause)
 
 /**
  * JSch implementation with TOFU host-key pinning: first use records the
@@ -132,8 +164,11 @@ object HostKeyPins {
  */
 class JschSshClient : SshClient {
  private fun openSession(profile: ServerProfile, password: String): Session {
+  // Snapshot once per session; missing registration must never become TOFU.
+  val pinStore = HostKeyPins.current()
   val jsch = JSch()
   var changed: HostKeyChangedException? = null
+  var pinFailure: Exception? = null
   // TOFU staging: a first-use fingerprint is only remembered here and
   // committed through the learner AFTER authentication succeeds, so a
   // failed login (or a MITM that cannot complete auth) never pins a key.
@@ -143,7 +178,10 @@ class JschSshClient : SshClient {
    override fun check(host: String?, key: ByteArray?): Int {
     if (key == null || key.isEmpty()) return HostKeyRepository.CHANGED
     val presented = HostKeys.fingerprint(key)
-    val pinned = HostKeyPins.provider?.invoke(profile.id)
+    val pinned = try { pinStore.lookup(profile.id) } catch (e: Exception) {
+     pinFailure = e
+     return HostKeyRepository.CHANGED
+    }
     return when (HostKeys.verdict(pinned, presented)) {
      HostKeyVerdict.FIRST_USE -> {
       stagedFingerprint = presented
@@ -184,18 +222,22 @@ class JschSshClient : SshClient {
   } catch (e: Exception) {
    // Replace JSch's terse "HostKey has been changed" with the full
    // warning, including both fingerprints and the recovery path.
+   pinFailure?.let { throw it }
    changed?.let { throw it }
    throw e
   }
-  // Authentication succeeded: only now commit a first-use pin. If the
-  // pin cannot be stored, fail closed instead of connecting unpinned
-  // again next time without the user knowing.
+  (pinFailure ?: changed)?.let { failure ->
+   runCatching { session.disconnect() }
+   throw failure
+  }
+  // Authentication succeeded: only now commit a first-use pin. A false
+  // commit or a missing store must never silently leave SSH unpinned.
   stagedFingerprint?.let { fingerprint ->
    try {
-    HostKeyPins.learner?.invoke(profile.id, fingerprint, stagedAlgorithm)
+    pinStore.commit(profile.id, fingerprint, stagedAlgorithm)
    } catch (e: Exception) {
-    session.disconnect()
-    throw IllegalStateException("اثر انگشت کلید سرور ذخیره نشد؛ اتصال برای امنیت قطع شد", e)
+    runCatching { session.disconnect() }
+    throw e
    }
   }
   return session

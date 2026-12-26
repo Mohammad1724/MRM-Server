@@ -1,9 +1,14 @@
 package com.mrm.server
 
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
+import android.provider.Settings
 import android.view.WindowManager
+import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -16,7 +21,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -49,6 +53,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -69,13 +74,16 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.mrm.server.model.*
 import com.mrm.server.health.HealthScheduler
@@ -115,6 +123,13 @@ private val LivingRaised = Color(0xFF122019)
 private val LivingLine = Color(0xFF263B2F)
 private val LivingMuted = Color(0xFF9DB8A9)
 private val LivingBright = Color(0xFF65E6A8)
+private val AppBackgroundTop = Color(0xFF0B120E)
+private val AppBackgroundBottom = LivingBg
+private val AppBackground = Brush.verticalGradient(
+    listOf(AppBackgroundTop, AppBackgroundBottom)
+)
+private val AppControlShape = RoundedCornerShape(10.dp)
+private val AppCardShape = RoundedCornerShape(12.dp)
 private const val PROFILE_STORE_ID = "server_profiles_v1"
 
 /**
@@ -165,7 +180,7 @@ private fun appTypography(family: FontFamily): Typography {
         titleMedium = style(16, 24, FontWeight.SemiBold),
         titleSmall = style(14, 21, FontWeight.SemiBold),
         bodyLarge = style(15, 24, FontWeight.Normal),
-        bodyMedium = style(14, 22, FontWeight.Normal),
+        bodyMedium = style(13, 20, FontWeight.Normal),
         bodySmall = style(12, 19, FontWeight.Normal),
         labelLarge = style(14, 20, FontWeight.Bold),
         labelMedium = style(12, 17, FontWeight.SemiBold),
@@ -216,7 +231,7 @@ class MainActivity : FragmentActivity() {
         val security = when (val read = vault.readState(SecuritySettings.VAULT_ID)) {
             is VaultRead.Ok -> SecuritySettingsCodec.decode(read.value)
             VaultRead.Missing -> SecuritySettings(flagSecure = true)
-            VaultRead.Corrupt -> SecuritySettings(flagSecure = true)
+            VaultRead.Corrupt -> SecuritySettings.recovery()
         }
         if (security.flagSecure) {
             window.setFlags(
@@ -240,7 +255,7 @@ class MainActivity : FragmentActivity() {
                     onTertiary = Bg,
                     tertiaryContainer = Raised,
                     onTertiaryContainer = Warn,
-                    background = Bg,
+                    background = AppBackgroundBottom,
                     onBackground = TextPrimary,
                     surface = Surface,
                     onSurface = TextPrimary,
@@ -260,8 +275,8 @@ class MainActivity : FragmentActivity() {
                 typography = appTypography(fontFamily),
                 shapes = Shapes(
                     extraSmall = RoundedCornerShape(8.dp),
-                    small = RoundedCornerShape(10.dp),
-                    medium = RoundedCornerShape(12.dp),
+                    small = AppControlShape,
+                    medium = AppCardShape,
                     large = RoundedCornerShape(16.dp),
                     extraLarge = RoundedCornerShape(20.dp)
                 )
@@ -270,14 +285,14 @@ class MainActivity : FragmentActivity() {
                     LocalLayoutDirection provides LayoutDirection.Rtl
                 ) {
                     // Plain Text calls carry explicit sizes/weights all
-                    // over the app; merging the family (and zero
-                    // letter-spacing for joined Persian) into the
-                    // theme text style makes Vazirmatn universal
-                    // without overriding sizes or colours.
+                    // over the app. Keep Vazirmatn and a relative Persian
+                    // line height universal without overriding their sizes
+                    // or colours; explicit line heights still win.
                     ProvideTextStyle(
                         TextStyle(
                             fontFamily = fontFamily,
-                            letterSpacing = 0.sp
+                            letterSpacing = 0.sp,
+                            lineHeight = 1.5.em
                         )
                     ) {
                         MrmServerApp(vault)
@@ -317,6 +332,7 @@ fun MrmServerApp(vault: CredentialVault) {
         ) sectionBusy = false
     }
     var savedSelectedId by rememberSaveable { mutableStateOf<String?>(null) }
+    var moreOrigin by rememberSaveable { mutableStateOf(false) }
     // Persistent list: profiles (including proxy credentials) are stored
     // only as CredentialVault ciphertext; SSH passwords stay per-server
     // vault entries. No sample servers are ever seeded.
@@ -340,14 +356,19 @@ fun MrmServerApp(vault: CredentialVault) {
             when (initialSecurityRead) {
                 is VaultRead.Ok -> SecuritySettingsCodec.decode(initialSecurityRead.value)
                 VaultRead.Missing -> SecuritySettings(flagSecure = true)
-                VaultRead.Corrupt -> SecuritySettings(flagSecure = true)
+                VaultRead.Corrupt -> SecuritySettings.recovery()
             }
         )
     }
-    var locked by remember { mutableStateOf(securityCorrupt || security.effectiveLockEnabled) }
-    fun saveSecurity(updated: SecuritySettings) {
-        security = updated.sanitized()
-        vault.put(SecuritySettings.VAULT_ID, SecuritySettingsCodec.encode(security))
+    var locked by remember { mutableStateOf(securityCorrupt || security.requiresRecovery || security.effectiveLockEnabled) }
+    fun saveSecurity(updated: SecuritySettings): Boolean {
+        val cleaned = updated.sanitized()
+        if (cleaned.requiresRecovery) return false
+        val saved = runCatching {
+            vault.put(SecuritySettings.VAULT_ID, SecuritySettingsCodec.encode(cleaned))
+        }.getOrDefault(false)
+        if (saved || PinLock.onlyAttemptsChanged(security, cleaned)) security = cleaned
+        return saved
     }
     // Auto-lock: remember when the app left the foreground; on return,
     // re-lock if the chosen timeout passed (0 = immediately).
@@ -384,6 +405,10 @@ fun MrmServerApp(vault: CredentialVault) {
         selected = updated.resolveSelected(selected?.id)
         vault.put(PROFILE_STORE_ID, ServerProfileCodec.encode(updated))
     }
+    fun backFromNested() {
+        screen = if (moreOrigin) Screen.MORE else Screen.HOME
+        moreOrigin = false
+    }
     fun upsert(profile: ServerProfile) {
         val previous = servers.firstOrNull { it.id == profile.id }
         if (previous != null && (previous.host != profile.host ||
@@ -403,7 +428,7 @@ fun MrmServerApp(vault: CredentialVault) {
         selected = profile
     }
 
-    if (securityCorrupt) {
+    if (securityCorrupt || security.requiresRecovery) {
         CorruptSecurityLockScreen()
         return
     }
@@ -416,7 +441,14 @@ fun MrmServerApp(vault: CredentialVault) {
         return
     }
 
-    Box(Modifier.fillMaxSize().background(Bg)) {
+    BackHandler(enabled = !sectionBusy && screen in listOf(
+        Screen.PANELS, Screen.TUNNELS, Screen.FILES, Screen.MORE
+    )) {
+        moreOrigin = false
+        screen = Screen.HOME
+    }
+
+    Box(Modifier.fillMaxSize().background(AppBackground)) {
         // Keep every screen title below the phone status bar.
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -424,14 +456,15 @@ fun MrmServerApp(vault: CredentialVault) {
                     Screen.SERVERS -> ServersScreen(
                         servers,
                         onAdd = { screen = Screen.ADD },
-                        onBack = if (servers.isEmpty()) null else ({ screen = Screen.HOME })
+                        onBack = { backFromNested() },
+                        backDescription = if (moreOrigin) "برگشت به بیشتر" else "برگشت به خانه"
                     ) {
-                        selected = it; screen = Screen.HOME
+                        selected = it; moreOrigin = false; screen = Screen.HOME
                     }
                     Screen.ADD -> AddServerScreen(
                         vault = vault,
                         onBack = { screen = Screen.SERVERS }
-                    ) { profile -> upsert(profile); screen = Screen.HOME }
+                    ) { profile -> upsert(profile); moreOrigin = false; screen = Screen.HOME }
                     Screen.EDIT -> selected?.let { current ->
                         AddServerScreen(
                             vault = vault,
@@ -444,8 +477,8 @@ fun MrmServerApp(vault: CredentialVault) {
                             server = current,
                             vault = vault,
                             onUpdated = { updated -> upsert(updated) },
-                            onBack = { screen = Screen.SERVERS },
-                            onEdit = { screen = Screen.EDIT },
+                            onBack = { moreOrigin = false; screen = Screen.SERVERS },
+                            onEdit = { moreOrigin = false; screen = Screen.EDIT },
                             onHealth = { selected = current; screen = Screen.HEALTH },
                             onServices = { selected = current; screen = Screen.SERVICES },
                             onMaintenance = { selected = current; screen = Screen.MAINTENANCE },
@@ -468,9 +501,10 @@ fun MrmServerApp(vault: CredentialVault) {
                                 // persist() re-resolves the selection to a
                                 // remaining server (or null if none remain).
                                 persist(servers.filterNot { it.id == current.id })
+                                moreOrigin = false
                                 screen = if (servers.size > 1) Screen.HOME else Screen.SERVERS
                             },
-                            onTerminal = { screen = Screen.TERMINAL }
+                            onTerminal = { moreOrigin = false; screen = Screen.TERMINAL }
                         )
                     } ?: EmptyServersScreen("خانه") { screen = Screen.ADD }
                     Screen.FILES -> servers.resolveSelected(selected?.id)?.let {
@@ -552,7 +586,10 @@ fun MrmServerApp(vault: CredentialVault) {
                         }
                     } ?: EmptyServersScreen("بکاپ") { screen = Screen.ADD }
                     Screen.TERMINAL -> servers.resolveSelected(selected?.id)?.let {
-                        TerminalScreen(it, vault) { screen = Screen.HOME }
+                        TerminalScreen(
+                            it, vault, onBack = { backFromNested() },
+                            backDescription = if (moreOrigin) "برگشت به بیشتر" else "برگشت به سرور"
+                        )
                     } ?: EmptyServersScreen("ترمینال") { screen = Screen.ADD }
                     Screen.PANELS -> PanelsScreen(
                         servers = servers,
@@ -570,15 +607,19 @@ fun MrmServerApp(vault: CredentialVault) {
                         onAddServer = { screen = Screen.ADD }
                     )
                     Screen.MORE -> MoreScreen(
-                        onSettings = { screen = Screen.SETTINGS },
+                        onSettings = { moreOrigin = true; screen = Screen.SETTINGS },
                         onTerminal = {
+                            moreOrigin = true
                             if (servers.resolveSelected(selected?.id) != null) {
                                 screen = Screen.TERMINAL
                             } else screen = Screen.SERVERS
                         },
-                        onServers = { screen = Screen.SERVERS }
+                        onServers = { moreOrigin = true; screen = Screen.SERVERS }
                     )
-                    Screen.SETTINGS -> SettingsScreen(servers, vault, security) { saveSecurity(it) }
+                    Screen.SETTINGS -> SettingsScreen(
+                        servers, vault, security, onSecurityChange = { saveSecurity(it) },
+                        onBack = { moreOrigin = false; screen = Screen.MORE }
+                    )
                 }
             }
             // Horizontal bottom dock ONLY (flat bar, hairline top border). It hides
@@ -587,6 +628,7 @@ fun MrmServerApp(vault: CredentialVault) {
             val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
             if (screen != Screen.ADD && screen != Screen.EDIT && !imeVisible) {
                 HorizontalDock(screen, enabled = !sectionBusy) { destination ->
+                    moreOrigin = false
                     if (destination == Screen.HOME || destination == Screen.FILES) {
                         selected = servers.resolveSelected(selected?.id)
                     }
@@ -613,7 +655,7 @@ private fun HorizontalDock(
         Triple(Screen.MORE, Icons.Default.Apps, "بیشتر")
     )
     Box(
-        Modifier.fillMaxWidth().background(Bg)
+        Modifier.fillMaxWidth()
             .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 12.dp)
     ) {
         Row(
@@ -634,11 +676,24 @@ private fun HorizontalDock(
                         Screen.SERVERS, Screen.ADD, Screen.EDIT,
                         Screen.TERMINAL, Screen.SETTINGS
                     ))
+                val itemColor = when {
+                    !enabled -> if (active) LivingMuted else Faint
+                    active -> LivingBright
+                    else -> LivingMuted
+                }
+                val itemBackground = when {
+                    !active -> Color.Transparent
+                    enabled -> AccentSoft
+                    else -> LivingRaised
+                }
                 Column(
                     Modifier.weight(1f).heightIn(min = 56.dp)
                         .clip(RoundedCornerShape(20.dp))
-                        .background(if (active) AccentSoft else Color.Transparent)
-                        .semantics { selected = active }
+                        .background(itemBackground)
+                        .semantics {
+                            selected = active
+                            if (!enabled) disabled()
+                        }
                         .clickable(
                             enabled = enabled,
                             onClickLabel = label,
@@ -651,13 +706,13 @@ private fun HorizontalDock(
                     verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     Icon(
-                        icon, label,
-                        tint = if (active) LivingBright else LivingMuted,
+                        icon, null,
+                        tint = itemColor,
                         modifier = Modifier.size(23.dp)
                     )
                     Text(
                         label,
-                        color = if (active) LivingBright else LivingMuted,
+                        color = itemColor,
                         fontSize = 11.sp,
                         lineHeight = 15.sp,
                         fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
@@ -669,6 +724,57 @@ private fun HorizontalDock(
     }
 }
 
+// These private wrappers deliberately shadow Material's default pill buttons
+// in this file. All existing call sites inherit the same corner and touch target;
+// callers still control enabled state, colours and explicit layout.
+@Composable
+private fun Button(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    shape: Shape = AppControlShape,
+    colors: ButtonColors = ButtonDefaults.buttonColors(),
+    contentPadding: PaddingValues = ButtonDefaults.ContentPadding,
+    content: @Composable RowScope.() -> Unit
+) {
+    androidx.compose.material3.Button(
+        onClick = onClick, modifier = modifier.heightIn(min = 48.dp), enabled = enabled,
+        shape = shape, colors = colors, contentPadding = contentPadding, content = content
+    )
+}
+
+@Composable
+private fun OutlinedButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    shape: Shape = AppControlShape,
+    colors: ButtonColors = ButtonDefaults.outlinedButtonColors(),
+    contentPadding: PaddingValues = ButtonDefaults.ContentPadding,
+    content: @Composable RowScope.() -> Unit
+) {
+    androidx.compose.material3.OutlinedButton(
+        onClick = onClick, modifier = modifier.heightIn(min = 48.dp), enabled = enabled,
+        shape = shape, colors = colors, contentPadding = contentPadding, content = content
+    )
+}
+
+@Composable
+private fun TextButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    shape: Shape = AppControlShape,
+    colors: ButtonColors = ButtonDefaults.textButtonColors(),
+    contentPadding: PaddingValues = ButtonDefaults.TextButtonContentPadding,
+    content: @Composable RowScope.() -> Unit
+) {
+    androidx.compose.material3.TextButton(
+        onClick = onClick, modifier = modifier.heightIn(min = 48.dp), enabled = enabled,
+        shape = shape, colors = colors, contentPadding = contentPadding, content = content
+    )
+}
+
 @Composable
 private fun SurfaceCard(
     modifier: Modifier = Modifier,
@@ -676,11 +782,92 @@ private fun SurfaceCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     Column(
-        modifier.clip(RoundedCornerShape(12.dp)).background(Surface)
-            .border(1.dp, Line, RoundedCornerShape(12.dp))
+        modifier.clip(AppCardShape).background(Surface)
+            .border(1.dp, Line, AppCardShape)
             .padding(contentPadding.dp),
         content = content
     )
+}
+
+/** Shared page titles: 24sp for pages, 20sp for nested install wizards. */
+@Composable
+private fun AppHeaderTitle(
+    title: String,
+    compact: Boolean = false,
+    centered: Boolean = false
+) {
+    Text(
+        title,
+        color = TextPrimary,
+        style = if (compact) MaterialTheme.typography.headlineMedium
+            else MaterialTheme.typography.headlineLarge,
+        fontWeight = FontWeight.Bold,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+        textAlign = if (centered) TextAlign.Center else TextAlign.Start
+    )
+}
+
+/** One header shell; each page keeps its own actions and navigation callbacks. */
+@Composable
+private fun AppPageHeader(
+    title: String,
+    subtitle: String? = null,
+    subtitleColor: Color = LivingMuted,
+    icon: ImageVector? = null,
+    onBack: (() -> Unit)? = null,
+    backEnabled: Boolean = true,
+    backDescription: String = "برگشت",
+    compact: Boolean = false,
+    actions: (@Composable RowScope.() -> Unit)? = null
+) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        if (onBack != null) {
+            IconButton(
+                onClick = onBack,
+                enabled = backEnabled,
+                modifier = Modifier.size(48.dp).clip(RoundedCornerShape(16.dp))
+                    .background(LivingRaised)
+                    .border(1.dp, LivingLine, RoundedCornerShape(16.dp))
+            ) {
+                Icon(
+                    Icons.Default.ArrowForward, backDescription,
+                    tint = if (backEnabled) TextPrimary else Faint
+                )
+            }
+        }
+        if (icon != null) {
+            Box(
+                Modifier.size(48.dp).clip(RoundedCornerShape(16.dp))
+                    .background(AccentSoft)
+                    .border(1.dp, Color(0xFF2B6B4B), RoundedCornerShape(16.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, null, tint = LivingBright, modifier = Modifier.size(25.dp))
+            }
+        }
+        Column(Modifier.weight(1f)) {
+            AppHeaderTitle(title, compact = compact)
+            subtitle?.let {
+                Text(
+                    it, color = subtitleColor,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Start
+                )
+            }
+        }
+        if (actions != null) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) { actions() }
+        }
+    }
 }
 
 @Composable
@@ -688,39 +875,31 @@ private fun ServersScreen(
     servers: List<ServerProfile>,
     onAdd: () -> Unit,
     onBack: (() -> Unit)? = null,
+    backDescription: String = "برگشت به خانه",
     onOpen: (ServerProfile) -> Unit
 ) {
+    BackHandler(enabled = onBack != null) { onBack?.invoke() }
     Column(
         Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            if (onBack != null) {
-                IconButton(
-                    onClick = onBack,
-                    modifier = Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).background(Surface)
-                        .border(1.dp, Line, RoundedCornerShape(10.dp))
-                ) { Icon(Icons.Default.ArrowForward, "برگشت به خانه", tint = TextPrimary) }
-                Spacer(Modifier.width(8.dp))
-            }
-            Text(
-                "سرورها",
-                color = TextPrimary,
-                fontSize = 24.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f)
-            )
-            // The empty state already has the one add button; only show
-            // this compact add action once the list has servers.
-            if (servers.isNotEmpty()) {
-                IconButton(
-                    onClick = onAdd,
-                    modifier = Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).background(Accent)
-                ) {
-                    Icon(Icons.Default.Add, "افزودن سرور", tint = AccentInk)
+        AppPageHeader(
+            title = "سرورها",
+            onBack = onBack,
+            backDescription = backDescription,
+            actions = {
+                // The empty state already has the one add button; only show
+                // this compact add action once the list has servers.
+                if (servers.isNotEmpty()) {
+                    IconButton(
+                        onClick = onAdd,
+                        modifier = Modifier.size(48.dp).clip(RoundedCornerShape(16.dp)).background(Accent)
+                    ) {
+                        Icon(Icons.Default.Add, "افزودن سرور", tint = AccentInk)
+                    }
                 }
             }
-        }
+        )
         if (servers.isNotEmpty()) {
             // Honest fleet summary derived only from saved profiles, so a
             // single-server list does not leave half the screen blank.
@@ -757,16 +936,21 @@ private fun ServersScreen(
                             Spacer(Modifier.width(8.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(
-                                    server.name, color = TextPrimary,
+                                    PersianFormat.mixed(server.name), color = TextPrimary,
                                     fontWeight = FontWeight.Bold, fontSize = 16.sp,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    server.panelLabel, color = Muted, fontSize = 11.sp,
+                                    PersianFormat.mixed(server.panelLabel), color = Muted, fontSize = 11.sp,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis
                                 )
                             }
                             Column(horizontalAlignment = Alignment.End) {
+                                Text(
+                                    serverStatusLabel(server.status), color = serverStatusColor(server.status),
+                                    fontSize = 11.sp, lineHeight = 15.sp,
+                                    fontWeight = FontWeight.SemiBold, maxLines = 1
+                                )
                                 Text(PersianFormat.latency(server.latencyMs), color = Muted, fontSize = 12.sp, fontFamily = Mono)
                                 Text(server.lastCheckedLabel, color = Faint, fontSize = 11.sp)
                             }
@@ -838,20 +1022,28 @@ private fun EmptyServersScreen(title: String = "سرورها", onAdd: () -> Unit
         // Title must match the tapped tab: the terminal tab used to show
         // «سرورها» over the empty card, which read as the servers tab
         // having lost the saved server.
-        Text(title, color = TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        AppPageHeader(title = title)
         EmptyServersCard(onAdd)
     }
 }
 
+private fun serverStatusLabel(status: ServerStatus): String = when (status) {
+    ServerStatus.ONLINE -> "آنلاین"
+    ServerStatus.WARNING -> "هشدار"
+    ServerStatus.OFFLINE -> "آفلاین"
+    ServerStatus.UNKNOWN -> "نامشخص"
+}
+
+private fun serverStatusColor(status: ServerStatus): Color = when (status) {
+    ServerStatus.ONLINE -> Accent
+    ServerStatus.WARNING -> Warn
+    ServerStatus.OFFLINE -> Danger
+    ServerStatus.UNKNOWN -> Faint
+}
+
 @Composable
 private fun StatusDot(status: ServerStatus) {
-    val color = when (status) {
-        ServerStatus.ONLINE -> Accent
-        ServerStatus.WARNING -> Warn
-        ServerStatus.OFFLINE -> Danger
-        ServerStatus.UNKNOWN -> Faint
-    }
-    Box(Modifier.size(12.dp).clip(CircleShape).background(color))
+    Box(Modifier.size(12.dp).clip(CircleShape).background(serverStatusColor(status)))
 }
 
 @Composable
@@ -891,9 +1083,8 @@ private fun AddServerScreen(
     var host by remember(initial?.id) { mutableStateOf(initial?.host ?: "") }
     var port by remember(initial?.id) { mutableStateOf((initial?.port ?: 22).toString()) }
     var username by remember(initial?.id) { mutableStateOf(initial?.username ?: "root") }
-    var password by remember(initial?.id) {
-        mutableStateOf(initial?.let { vault.get(it.id) } ?: "")
-    }
+    val originalPassword = remember(initial?.id) { initial?.let { vault.get(it.id) } ?: "" }
+    var password by remember(initial?.id) { mutableStateOf(originalPassword) }
     var useProxy by remember(initial?.id) { mutableStateOf(initial?.proxy?.let { it.enabled && it.host.isNotBlank() } == true) }
     var proxyType by remember(initial?.id) {
         mutableStateOf(initial?.proxy?.type?.takeIf { it != ProxyType.NONE } ?: ProxyType.SOCKS5)
@@ -909,6 +1100,7 @@ private fun AddServerScreen(
         mutableStateOf(initial?.let { vault.get(HostKeys.vaultId(it.id)) })
     }
     var confirmPinReset by remember { mutableStateOf(false) }
+    var confirmDiscard by remember(initial?.id) { mutableStateOf(false) }
     var submitted by remember { mutableStateOf(false) }
     var testing by remember { mutableStateOf(false) }
     var connectionError by remember { mutableStateOf<String?>(null) }
@@ -921,6 +1113,20 @@ private fun AddServerScreen(
         username = proxyUsername.trim(),
         password = proxyPassword
     )
+    val dirty = if (initial == null) {
+        name.trim().isNotEmpty() || host.trim().isNotEmpty() || port.trim().toIntOrNull() != 22 ||
+            username.trim() != "root" || password.isNotEmpty() || currentProxy() != ProxyConfig()
+    } else {
+        name.trim() != initial.name.trim() || host.trim() != initial.host.trim() ||
+            port.trim().toIntOrNull() != initial.port || username.trim() != initial.username.trim() ||
+            password != originalPassword || currentProxy() != initial.proxy
+    }
+    fun requestBack() {
+        if (testing) return
+        if (confirmPinReset) { confirmPinReset = false; return }
+        if (confirmDiscard) { confirmDiscard = false; return }
+        if (dirty) confirmDiscard = true else onBack()
+    }
     val errors = ServerValidation.validateFields(
         name, host, port, username, password, currentProxy(), proxyPort
     )
@@ -950,37 +1156,28 @@ private fun AddServerScreen(
             kernel = if (identityChanged) null else initial?.kernel
         )
         val profile = stats?.let { base.withStats(it, label) } ?: base
-        vault.put(profile.id, password)
+        if (!runCatching { vault.put(profile.id, password) }.getOrDefault(false)) {
+            connectionError = "رمز SSH روی گوشی ذخیره نشد؛ سرور ذخیره نمی‌شود. فضای گوشی و قفل امن آن را بررسی کن و دوباره تلاش کن."
+            return
+        }
         onSaved(profile)
     }
 
-    // Consume back while testing instead of leaving mid-connection.
-    BackHandler(enabled = true) { if (!testing) onBack() }
+    // Consume back while testing; confirm only when there is unsaved input.
+    BackHandler(enabled = true) { if (!testing) requestBack() }
 
     Column(
         Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState())
             .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(
-                onClick = onBack,
-                enabled = !testing,
-                modifier = Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).background(Surface)
-                    .border(1.dp, Line, RoundedCornerShape(10.dp))
-            ) {
-                // RTL: back points right, towards the start edge.
-                Icon(Icons.Default.ArrowForward, "برگشت", tint = TextPrimary)
-            }
-            Spacer(Modifier.width(8.dp))
-            Column(Modifier.weight(1f)) {
-                Text(if (initial == null) "افزودن سرور" else "ویرایش سرور", color = TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    if (initial == null) "IP و رمز را بده؛ اتصال را همان‌جا تست می‌کنیم." else "تغییرها بعد از تست اتصال ذخیره می‌شوند.",
-                    color = Muted, fontSize = 12.sp
-                )
-            }
-        }
+        AppPageHeader(
+            title = if (initial == null) "افزودن سرور" else "ویرایش سرور",
+            subtitle = if (initial == null) "IP و رمز را بده؛ اتصال را همان‌جا تست می‌کنیم."
+                else "تغییرها بعد از تست اتصال ذخیره می‌شوند.",
+            onBack = { requestBack() },
+            backEnabled = !testing
+        )
 
         Field(
             label = "نام سرور", value = name, placeholder = "مثلاً فرانکفورت",
@@ -1103,6 +1300,23 @@ private fun AddServerScreen(
                 }
             }
         }
+        if (confirmDiscard) {
+            AlertDialog(
+                containerColor = Surface, titleContentColor = TextPrimary, textContentColor = Muted,
+                onDismissRequest = { confirmDiscard = false },
+                title = { Text("تغییرها ذخیره نشده‌اند", fontWeight = FontWeight.Bold) },
+                text = { Text("اگر از این صفحه خارج شوی، اطلاعاتی که وارد کرده‌ای از دست می‌روند.") },
+                confirmButton = {
+                    TextButton(onClick = { confirmDiscard = false; onBack() }) {
+                        Text("خروج بدون ذخیره", color = Danger)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { confirmDiscard = false }) { Text("ادامهٔ ویرایش", color = Accent) }
+                }
+            )
+        }
+
         if (confirmPinReset) {
             AlertDialog(
                 containerColor = Surface, titleContentColor = TextPrimary, textContentColor = Muted,
@@ -1168,7 +1382,7 @@ private fun AddServerScreen(
                 }
             },
             enabled = !testing,
-            modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(10.dp),
+            modifier = Modifier.fillMaxWidth().height(48.dp), shape = AppControlShape,
             colors = ButtonDefaults.buttonColors(
                 containerColor = Accent, contentColor = AccentInk,
                 disabledContainerColor = Accent.copy(alpha = .65f),
@@ -1257,7 +1471,7 @@ private fun Field(
         isError = error != null,
         modifier = modifier,
         colors = fieldColors(),
-        shape = RoundedCornerShape(10.dp),
+        shape = AppControlShape,
         singleLine = true,
         textStyle = if (ltr) {
             LocalTextStyle.current.copy(
@@ -1289,7 +1503,7 @@ private fun PasswordField(
         isError = error != null,
         modifier = modifier,
         colors = fieldColors(),
-        shape = RoundedCornerShape(10.dp),
+        shape = AppControlShape,
         singleLine = true,
         textStyle = if (ltr) {
             LocalTextStyle.current.copy(
@@ -1353,58 +1567,20 @@ private fun ServerSectionPage(
     content: @Composable () -> Unit
 ) {
     BackHandler(enabled = backEnabled) { onBack() }
-    Box(
-        Modifier.fillMaxSize().background(
-            Brush.radialGradient(
-                colors = listOf(Color(0xFF123324), Color(0xFF0A1712), LivingBg),
-                center = Offset(540f, 240f),
-                radius = 820f
-            )
-        )
-    ) {
+    Box(Modifier.fillMaxSize()) {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                 .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                IconButton(
-                    onClick = onBack,
-                    enabled = backEnabled,
-                    modifier = Modifier.size(48.dp).clip(RoundedCornerShape(16.dp))
-                        .background(LivingRaised)
-                        .border(1.dp, LivingLine, RoundedCornerShape(16.dp))
-                ) {
-                    Icon(
-                        Icons.Default.ArrowForward, "برگشت به خانه",
-                        tint = if (backEnabled) TextPrimary else Faint
-                    )
-                }
-                Box(
-                    Modifier.size(48.dp).clip(RoundedCornerShape(16.dp))
-                        .background(AccentSoft)
-                        .border(1.dp, Color(0xFF2B6B4B), RoundedCornerShape(16.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(icon, null, tint = LivingBright, modifier = Modifier.size(25.dp))
-                }
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        title, color = TextPrimary, fontSize = 21.sp,
-                        fontWeight = FontWeight.Bold, maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        PersianFormat.isolate(subtitle), color = LivingMuted,
-                        fontSize = 12.sp, maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
+            AppPageHeader(
+                title = title,
+                subtitle = PersianFormat.isolate(subtitle),
+                icon = icon,
+                onBack = onBack,
+                backEnabled = backEnabled,
+                backDescription = "برگشت به خانه"
+            )
             content()
         }
     }
@@ -1477,6 +1653,7 @@ private fun ServerDetailScreen(
     var refreshError by remember(server.id) { mutableStateOf<String?>(null) }
     var maintenanceState by remember(server.id) { mutableStateOf<MaintenanceState?>(null) }
     var maintenanceChecking by remember(server.id) { mutableStateOf(false) }
+    var maintenanceProbeFailed by remember(server.id) { mutableStateOf(false) }
     // One shared pending-update count: loaded from the vault, refreshed
     // by this probe, and written back for health/maintenance/worker.
     var sharedUpdates by remember(server.id) {
@@ -1591,7 +1768,7 @@ private fun ServerDetailScreen(
         if (taskPageVisible) backFromTaskPage()
         else closeToolSheet()
     }
-    var updateCountStale by remember(server.id) { mutableStateOf(false) }
+    var updateCountStale by remember(server.id) { mutableStateOf(sharedUpdates != null) }
     var latestHealth by remember(server.id) {
         mutableStateOf(HealthLatestCodec.decode(vault.get(HealthKeys.latest(server.id))))
     }
@@ -1626,10 +1803,12 @@ private fun ServerDetailScreen(
         refresh()
         val password = vault.get(server.id) ?: return@LaunchedEffect
         maintenanceChecking = true
+        maintenanceProbeFailed = false
         val probeStartedAt = System.currentTimeMillis() / 1000
         val result = JschSshClient().exec(server, password, MaintenanceProbe.command)
         maintenanceChecking = false
         val parsed = result.getOrNull()?.let { MaintenanceProbe.parse(it.stdout) }
+        maintenanceProbeFailed = parsed == null
         maintenanceState = parsed
         onMaintenanceState(parsed)
         val freshCount = parsed?.updatesAvailable
@@ -1664,133 +1843,148 @@ private fun ServerDetailScreen(
     val problemCount = healthReport?.issues?.count {
         it.severity != HealthSeverity.INFO && it.id != "updates"
     }
+    val maintenanceUnavailable = when {
+        maintenanceChecking -> PersianFormat.loading("در حال بررسی…") to Muted
+        maintenanceProbeFailed -> "بررسی ناموفق" to Warn
+        else -> "بررسی نشده" to Muted
+    }
+    val cachedUpdates = sharedUpdates
+    val updateStatus = when {
+        maintenanceChecking && cachedUpdates == null -> maintenanceUnavailable
+        maintenanceChecking && cachedUpdates != null ->
+            "${PersianFormat.digits(cachedUpdates.count)} آپدیت · در حال بررسی" to Muted
+        cachedUpdates == null -> maintenanceUnavailable
+        updateCountStale -> "ذخیره‌شده: ${PersianFormat.digits(cachedUpdates.count)} آپدیت" to Warn
+        cachedUpdates.count == 0 -> "سرور به‌روز است" to Accent
+        else -> "${PersianFormat.digits(cachedUpdates.count)} آپدیت آماده" to Warn
+    }
+    val updateSheetStatus = cachedUpdates?.takeIf {
+        !maintenanceChecking && !updateCountStale && it.count > 0
+    }?.let { "${PersianFormat.digits(it.count)} بسته آماده است" } ?: updateStatus.first
 
-    Box(Modifier.fillMaxSize().background(Color(0xFF0D1117))) {
+    Box(Modifier.fillMaxSize()) {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp),
+                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        server.name, color = TextPrimary, fontSize = 19.sp,
-                        fontWeight = FontWeight.Bold, maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        PersianFormat.mixed(
-                            buildString {
-                                append(
-                                    if (server.status == ServerStatus.ONLINE) {
-                                        "● آنلاین"
-                                    } else {
-                                        server.lastCheckedLabel
-                                    }
-                                )
-                                server.osName?.let { append(" · $it") }
-                            }
-                        ),
-                        color = Muted,
-                        fontSize = 11.sp, maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Box(
-                    Modifier.clip(RoundedCornerShape(999.dp))
-                        .background(Color(0xFF17251C))
-                        .padding(horizontal = 11.dp, vertical = 5.dp)
-                ) {
-                    Text(
-                        PersianFormat.mixed(
+            AppPageHeader(
+                title = PersianFormat.mixed(server.name),
+                subtitle = PersianFormat.mixed(
+                    buildString {
+                        append(
                             when {
-                                server.panel != null -> "✓ ${server.panel}"
-                                server.panelChecked -> "پنلی پیدا نشد"
-                                else -> "پنل بررسی نشده"
+                                refreshing -> PersianFormat.loading("در حال تازه‌سازی…")
+                                refreshError != null && server.status != ServerStatus.UNKNOWN ->
+                                    "آخرین وضعیت: ${serverStatusLabel(server.status)}"
+                                server.status == ServerStatus.ONLINE -> "● آنلاین"
+                                server.status == ServerStatus.WARNING || server.status == ServerStatus.OFFLINE ->
+                                    "● ${serverStatusLabel(server.status)}"
+                                else -> server.lastCheckedLabel
                             }
-                        ),
-                        color = if (server.panel != null) Accent else Muted,
-                        fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis
-                    )
-                }
-                IconButton(
-                    onClick = { refresh() },
-                    enabled = !refreshing,
-                    modifier = Modifier.size(40.dp).clip(RoundedCornerShape(12.dp))
-                        .background(Raised)
-                        .border(1.dp, LineSoft, RoundedCornerShape(12.dp))
-                ) {
-                    if (refreshing) {
-                        CircularProgressIndicator(
-                            Modifier.size(20.dp), color = Accent, strokeWidth = 2.dp
                         )
-                    } else {
-                        Icon(Icons.Default.Refresh, "تازه‌سازی آمار", tint = TextPrimary)
+                        server.osName?.let { append(" · $it") }
                     }
-                }
-                Box {
+                ),
+                actions = {
+                    Box(
+                        Modifier.widthIn(max = 104.dp).clip(RoundedCornerShape(999.dp))
+                            .background(Color(0xFF17251C))
+                            .padding(horizontal = 11.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            PersianFormat.mixed(
+                                when {
+                                    server.panel != null -> "✓ ${server.panel}"
+                                    server.panelChecked -> "پنلی پیدا نشد"
+                                    else -> "پنل بررسی نشده"
+                                }
+                            ),
+                            color = if (server.panel != null) Accent else Muted,
+                            fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis
+                        )
+                    }
                     IconButton(
-                        onClick = { showServerMenu = true },
-                        modifier = Modifier.size(40.dp).clip(RoundedCornerShape(12.dp))
-                            .background(Raised)
-                            .border(1.dp, LineSoft, RoundedCornerShape(12.dp))
+                        onClick = { refresh() },
+                        enabled = !refreshing,
+                        modifier = Modifier.size(48.dp).clip(RoundedCornerShape(16.dp))
+                            .background(LivingRaised)
+                            .border(1.dp, LivingLine, RoundedCornerShape(16.dp))
                     ) {
-                        Icon(Icons.Default.MoreVert, "گزینه‌های سرور", tint = TextPrimary)
+                        if (refreshing) {
+                            CircularProgressIndicator(
+                                Modifier.size(20.dp), color = Accent, strokeWidth = 2.dp
+                            )
+                        } else {
+                            Icon(Icons.Default.Refresh, "تازه‌سازی آمار", tint = TextPrimary)
+                        }
                     }
-                    DropdownMenu(
-                        expanded = showServerMenu,
-                        onDismissRequest = { showServerMenu = false },
-                        containerColor = Surface
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("انتخاب سرور", color = TextPrimary) },
-                            leadingIcon = {
-                                Icon(Icons.Default.Storage, null, tint = Muted)
-                            },
-                            onClick = { showServerMenu = false; onBack() }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("ویرایش سرور", color = TextPrimary) },
-                            leadingIcon = {
-                                Icon(Icons.Default.Edit, null, tint = Muted)
-                            },
-                            onClick = { showServerMenu = false; onEdit() }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("ترمینال پیشرفته", color = TextPrimary) },
-                            leadingIcon = {
-                                Icon(Icons.Default.Terminal, null, tint = Muted)
-                            },
-                            onClick = { showServerMenu = false; onTerminal() }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("حذف سرور", color = Muted) },
-                            leadingIcon = {
-                                Icon(Icons.Default.Delete, null, tint = Muted)
-                            },
-                            onClick = {
-                                showServerMenu = false
-                                confirmDelete = true
-                            }
-                        )
+                    Box {
+                        IconButton(
+                            onClick = { showServerMenu = true },
+                            modifier = Modifier.size(48.dp).clip(RoundedCornerShape(16.dp))
+                                .background(LivingRaised)
+                                .border(1.dp, LivingLine, RoundedCornerShape(16.dp))
+                        ) {
+                            Icon(Icons.Default.MoreVert, "گزینه‌های سرور", tint = TextPrimary)
+                        }
+                        DropdownMenu(
+                            expanded = showServerMenu,
+                            onDismissRequest = { showServerMenu = false },
+                            containerColor = Surface
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("انتخاب سرور", color = TextPrimary) },
+                                leadingIcon = {
+                                    Icon(Icons.Default.Storage, null, tint = Muted)
+                                },
+                                onClick = { showServerMenu = false; onBack() }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("ویرایش سرور", color = TextPrimary) },
+                                leadingIcon = {
+                                    Icon(Icons.Default.Edit, null, tint = Muted)
+                                },
+                                onClick = { showServerMenu = false; onEdit() }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("ترمینال پیشرفته", color = TextPrimary) },
+                                leadingIcon = {
+                                    Icon(Icons.Default.Terminal, null, tint = Muted)
+                                },
+                                onClick = { showServerMenu = false; onTerminal() }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("حذف سرور", color = Muted) },
+                                leadingIcon = {
+                                    Icon(Icons.Default.Delete, null, tint = Muted)
+                                },
+                                onClick = {
+                                    showServerMenu = false
+                                    confirmDelete = true
+                                }
+                            )
+                        }
                     }
                 }
-            }
+            )
 
             refreshError?.let {
                 SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 12) {
                     Text(it, color = Danger, fontSize = 12.sp)
+                    if (server.cpuPercent != null || server.ramPercent != null || server.diskPercent != null) {
+                        Text("اعداد زیر آخرین نتیجهٔ ذخیره‌شده‌اند.", color = Warn, fontSize = 12.sp)
+                    }
+                    TextButton(onClick = { refresh() }, enabled = !refreshing) {
+                        Text("تلاش دوباره", color = Accent)
+                    }
                 }
             }
 
             val maintenance = maintenanceState
             val backupStatus = when {
-                maintenance == null -> "بررسی نشده" to Muted
+                maintenance == null -> maintenanceUnavailable
                 maintenance.newestBackupEpochSeconds != null &&
                     maintenance.newestBackupEpochSeconds >
                     System.currentTimeMillis() / 1000 + 86_400 ->
@@ -1812,13 +2006,13 @@ private fun ServerDetailScreen(
                 else -> "بکاپی پیدا نشد" to Warn
             }
             val serviceStatus = when (val failed = maintenance?.failedServiceCount) {
-                null -> "بررسی نشده" to Muted
+                null -> maintenanceUnavailable
                 0 -> "واحد خرابی نیست" to Accent
                 else -> "${PersianFormat.digits(failed)} واحد خراب" to Danger
             }
             val problemStatus = when (problemCount) {
                 null -> "بررسی نشده" to Muted
-                0 -> "مشکلی پیدا نشد" to Accent
+                0 -> "در بررسی قبلی مشکلی نبود" to Accent
                 else -> "${PersianFormat.digits(problemCount)} مورد در بررسی قبلی" to Warn
             }
 
@@ -1829,22 +2023,16 @@ private fun ServerDetailScreen(
                 modifier = Modifier.padding(horizontal = 2.dp)
             )
             Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+                Modifier.fillMaxWidth().clip(AppCardShape)
                     .background(Surface)
-                    .border(1.dp, LineSoft, RoundedCornerShape(18.dp))
+                    .border(1.dp, LineSoft, AppCardShape)
             ) {
             ToolGroupRow(
                 Icons.Default.SystemUpdate, "آپدیت و آپگرید",
-                when (val count = sharedUpdates?.count) {
-                    null -> "بررسی نشده"
-                    0 -> "سرور به‌روز است"
-                    else -> "${PersianFormat.digits(count)} آپدیت آماده"
-                },
+                updateStatus.first,
                 { openToolSheet(ToolSheet.UPDATE) },
                 grouped = true,
-                statusColor = when (sharedUpdates?.count) {
-                    0 -> Accent; null -> Muted; else -> Warn
-                }
+                statusColor = updateStatus.second
             )
             ToolDivider()
             ToolGroupRow(
@@ -1852,8 +2040,9 @@ private fun ServerDetailScreen(
                 maintenance?.let {
                     "${MaintenanceTask.BBR.stateLabel(it)} · ساعت: " +
                         MaintenanceTask.TIME_SYNC.stateLabel(it)
-                } ?: "بررسی نشده",
-                { openToolSheet(ToolSheet.OPTIMIZE) }, grouped = true
+                } ?: maintenanceUnavailable.first,
+                { openToolSheet(ToolSheet.OPTIMIZE) }, grouped = true,
+                statusColor = if (maintenance == null) maintenanceUnavailable.second else Muted
             )
             ToolDivider()
             ToolGroupRow(
@@ -1861,8 +2050,9 @@ private fun ServerDetailScreen(
                 maintenance?.let {
                     "Fail2Ban: ${MaintenanceTask.FAIL2BAN.stateLabel(it)} · فایروال: " +
                         MaintenanceTask.UFW.stateLabel(it)
-                } ?: "بررسی نشده",
-                { openToolSheet(ToolSheet.FIREWALL) }, grouped = true
+                } ?: maintenanceUnavailable.first,
+                { openToolSheet(ToolSheet.FIREWALL) }, grouped = true,
+                statusColor = if (maintenance == null) maintenanceUnavailable.second else Muted
             )
             ToolDivider()
             ToolGroupRow(
@@ -1947,22 +2137,21 @@ private fun ServerDetailScreen(
                     Text(
                         PersianFormat.mixed(
                             when (sheet) {
-                                ToolSheet.UPDATE -> when (val count = sharedUpdates?.count) {
-                                    null -> "شمار آپدیت‌ها بررسی نشده"
-                                    0 -> "سرور به‌روز است"
-                                    else -> "${PersianFormat.digits(count)} بسته آماده است"
-                                }
+                                ToolSheet.UPDATE -> updateSheetStatus
                                 ToolSheet.OPTIMIZE -> maintenanceState?.let {
                                     "${MaintenanceTask.BBR.stateLabel(it)} · ساعت: " +
                                         MaintenanceTask.TIME_SYNC.stateLabel(it)
-                                } ?: "وضعیت بررسی نشده"
+                                } ?: maintenanceUnavailable.first
                                 ToolSheet.FIREWALL -> maintenanceState?.let {
                                     "Fail2Ban: ${MaintenanceTask.FAIL2BAN.stateLabel(it)}" +
                                         " · فایروال: ${MaintenanceTask.UFW.stateLabel(it)}"
-                                } ?: "وضعیت بررسی نشده"
+                                } ?: maintenanceUnavailable.first
                             }
                         ),
-                        color = Muted, fontSize = 12.sp
+                        color = when (sheet) {
+                            ToolSheet.UPDATE -> updateStatus.second
+                            else -> if (maintenanceState == null) maintenanceUnavailable.second else Muted
+                        }, fontSize = 12.sp
                     )
                     // Last/current task status stays visible here after
                     // backing out of its page; tapping a button while
@@ -2079,12 +2268,12 @@ private fun ServerDetailScreen(
                     ) {
                         IconButton(
                             onClick = { backFromTaskPage() },
-                            modifier = Modifier.size(40.dp)
-                                .clip(RoundedCornerShape(12.dp))
+                            modifier = Modifier.size(48.dp)
+                                .clip(AppCardShape)
                                 .background(Raised)
-                                .border(1.dp, LineSoft, RoundedCornerShape(12.dp))
+                                .border(1.dp, LineSoft, AppCardShape)
                         ) {
-                            Text("›", color = TextPrimary, fontSize = 22.sp)
+                            Text("›", color = TextPrimary, fontSize = 20.sp)
                         }
                         Column(Modifier.weight(1f)) {
                             Text(
@@ -2095,7 +2284,7 @@ private fun ServerDetailScreen(
                                         "آپدیت و آپگرید با هم"
                                     else -> task.label
                                 },
-                                color = TextPrimary, fontSize = 19.sp,
+                                color = TextPrimary, fontSize = 20.sp,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
@@ -2142,6 +2331,7 @@ private fun ServerDetailScreen(
                     },
                     onStateChange = { state ->
                         maintenanceState = state
+                        if (state != null) maintenanceProbeFailed = false
                         onMaintenanceState(state)
                     },
                     onUpdatesChange = { updates, startedAt ->
@@ -2150,6 +2340,7 @@ private fun ServerDetailScreen(
                             UpdateCountSnapshot(updates, startedAt)
                         )
                         sharedUpdates = winner
+                        updateCountStale = winner.count != updates
                         vault.put(
                             UpdateCountKeys.vaultId(server.id),
                             UpdateCountCodec.encode(winner)
@@ -2186,11 +2377,11 @@ private fun SheetTaskButton(
     onClick: () -> Unit
 ) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+        Modifier.fillMaxWidth().clip(AppCardShape)
             .background(if (primary) Accent else Raised)
             .then(
                 if (primary) Modifier
-                else Modifier.border(1.dp, LineSoft, RoundedCornerShape(14.dp))
+                else Modifier.border(1.dp, LineSoft, AppCardShape)
             )
             .clickable(onClickLabel = title, role = Role.Button) { onClick() }
             .padding(horizontal = 14.dp, vertical = 12.dp),
@@ -2230,8 +2421,8 @@ private fun ToolGroupRow(
         Modifier.fillMaxWidth()
             .then(
                 if (grouped) Modifier
-                else Modifier.clip(RoundedCornerShape(18.dp)).background(Surface)
-                    .border(1.dp, LineSoft, RoundedCornerShape(18.dp))
+                else Modifier.clip(AppCardShape).background(Surface)
+                    .border(1.dp, LineSoft, AppCardShape)
             )
             .clickable(onClickLabel = title, role = Role.Button) { onClick() }
             .heightIn(min = 56.dp)
@@ -2243,16 +2434,20 @@ private fun ToolGroupRow(
             Icon(icon, title, tint = Accent, modifier = Modifier.size(22.dp))
         }
         if (grouped) {
-            Text(
-                title, color = TextPrimary, fontSize = 14.sp,
-                modifier = Modifier.weight(1f), maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                PersianFormat.mixed(subtitle), color = statusColor,
-                fontSize = 11.sp, maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Column(
+                Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    title, color = TextPrimary, fontSize = 14.sp, lineHeight = 20.sp,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    PersianFormat.mixed(subtitle), color = statusColor,
+                    fontSize = 11.sp, lineHeight = 16.sp, maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
             Text("‹", color = Muted, fontSize = 16.sp)
         } else {
             Column(Modifier.weight(1f)) {
@@ -2288,10 +2483,10 @@ private fun MoreScreen(
 ) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Text("بیشتر", color = TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        AppPageHeader(title = "بیشتر")
         ToolGroupRow(
             Icons.Default.Storage, "سرورها",
             "انتخاب، افزودن و ویرایش سرورها", onServers
@@ -2310,9 +2505,9 @@ private fun MoreScreen(
 @Composable
 private fun ResourcesSummary(server: ServerProfile) {
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+        Modifier.fillMaxWidth().clip(AppCardShape)
             .background(Surface)
-            .border(1.dp, LineSoft, RoundedCornerShape(18.dp))
+            .border(1.dp, LineSoft, AppCardShape)
             .padding(14.dp)
     ) {
         Row(
@@ -2385,9 +2580,9 @@ private fun ResourceRing(
         Text(label, color = Muted, fontSize = 12.sp)
         if (detail != null) {
             Text(
-                PersianFormat.mixed(detail), color = Faint, fontSize = 10.sp,
-                modifier = Modifier.height(28.dp),
-                lineHeight = 14.sp, textAlign = TextAlign.Center,
+                PersianFormat.mixed(detail), color = Faint, fontSize = 11.sp,
+                modifier = Modifier.height(32.dp),
+                lineHeight = 16.sp, textAlign = TextAlign.Center,
                 maxLines = 2, overflow = TextOverflow.Ellipsis
             )
         }
@@ -2669,7 +2864,7 @@ private fun MaintenanceSection(
                 TextButton(
                     onClick = { probe() },
                     enabled = !probing && running == null,
-                    modifier = Modifier.align(Alignment.End).height(36.dp),
+                    modifier = Modifier.align(Alignment.End).height(48.dp),
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                 ) {
                     if (probing) {
@@ -2919,7 +3114,7 @@ private fun MaintenanceSection(
                             )
                             TextButton(
                                 onClick = { logExpanded = !logExpanded },
-                                modifier = Modifier.height(32.dp),
+                                modifier = Modifier.height(48.dp),
                                 contentPadding = PaddingValues(
                                     horizontal = 8.dp, vertical = 2.dp
                                 )
@@ -2938,8 +3133,8 @@ private fun MaintenanceSection(
                                 log.lineSequence().toList()
                                     .takeLast(if (logExpanded) 80 else 3)
                                     .joinToString("\n"),
-                                color = TermText, fontSize = 10.sp,
-                                lineHeight = 15.sp, fontFamily = Mono,
+                                color = TermText, fontSize = 11.sp,
+                                lineHeight = 16.sp, fontFamily = Mono,
                                 softWrap = logExpanded,
                                 maxLines = if (logExpanded) Int.MAX_VALUE else 3,
                                 overflow = TextOverflow.Ellipsis,
@@ -2983,9 +3178,9 @@ private fun MaintenanceSection(
                 }
                 if ((current.updatesAvailable ?: 0) > 0) {
                     Column(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                        Modifier.fillMaxWidth().clip(AppCardShape)
                             .background(Color(0xFF1D1710))
-                            .border(1.dp, Color(0xFF6B4A16), RoundedCornerShape(14.dp))
+                            .border(1.dp, Color(0xFF6B4A16), AppCardShape)
                             .padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
@@ -3289,6 +3484,43 @@ private fun MaintenanceSection(
     }
 }
 
+@Composable
+private fun BackupPassphraseFields(
+    passphrase: String,
+    confirm: String,
+    save: Boolean,
+    onPassphraseChange: (String) -> Unit,
+    onConfirmChange: (String) -> Unit,
+    onSaveChange: (Boolean) -> Unit
+) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        PasswordField(
+            "رمز بکاپ", passphrase,
+            supporting = "حداقل ۱۲ حرف؛ برای ریستور همین رمز لازم است.",
+            onChange = onPassphraseChange
+        )
+        PasswordField("تکرار رمز بکاپ", confirm, onChange = onConfirmChange)
+        Row(
+            Modifier.fillMaxWidth().toggleable(value = save, role = Role.Switch) { onSaveChange(it) },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                "ذخیرهٔ رمز در خزانهٔ رمزگذاری‌شدهٔ گوشی",
+                color = Muted, fontSize = 12.sp, modifier = Modifier.weight(1f)
+            )
+            Switch(
+                save, null,
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = AccentInk, checkedTrackColor = Accent,
+                    uncheckedThumbColor = Muted, uncheckedTrackColor = Raised,
+                    uncheckedBorderColor = Line
+                )
+            )
+        }
+    }
+}
+
 /**
  * Backup / restore stage: read-only probe of present panels/tunnels,
  * existing archives and the schedule timer; create (optionally
@@ -3314,16 +3546,21 @@ private fun BackupSection(
     var failed by remember(server.id) { mutableStateOf(false) }
     var scopeTargetId by remember(server.id) { mutableStateOf<String?>(null) }
     var encrypt by remember(server.id) { mutableStateOf(true) }
-    var passphrase by remember(server.id) {
+    var schedulePassphraseBaseline by remember(server.id) {
         mutableStateOf(vault.get("backup_pass_${server.id}") ?: "")
     }
+    var passphrase by remember(server.id) { mutableStateOf(schedulePassphraseBaseline) }
     var passphraseConfirm by remember(server.id) { mutableStateOf("") }
     var savePassphrase by remember(server.id) { mutableStateOf(true) }
     var confirmCreate by remember(server.id) { mutableStateOf(false) }
     var confirmSchedule by remember(server.id) { mutableStateOf(false) }
+    var scheduleValidationAttempted by remember(server.id) { mutableStateOf(false) }
     var restoreFile by remember(server.id) { mutableStateOf<BackupFile?>(null) }
     var restorePassphrase by remember(server.id) { mutableStateOf("") }
     var restoreAck by remember(server.id) { mutableStateOf(false) }
+    var restoreError by remember(server.id) { mutableStateOf<String?>(null) }
+    var restoreTargetName by remember(server.id) { mutableStateOf<String?>(null) }
+    var transferTarget by remember(server.id) { mutableStateOf<String?>(null) }
     var deleteFile by remember(server.id) { mutableStateOf<BackupFile?>(null) }
     var scheduleChoice by remember(server.id) { mutableStateOf<BackupSchedule?>(null) }
     var keepChoice by remember(server.id) { mutableStateOf<Int?>(null) }
@@ -3332,6 +3569,15 @@ private fun BackupSection(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val busy = busyOp != null || transferring || probing
+    val backupOutlinedColors = ButtonDefaults.outlinedButtonColors(
+        contentColor = TextPrimary, disabledContentColor = Muted
+    )
+    val restoreButtonColors = ButtonDefaults.outlinedButtonColors(
+        contentColor = Warn, disabledContentColor = Muted
+    )
+    val deleteButtonColors = ButtonDefaults.outlinedButtonColors(
+        contentColor = Danger, disabledContentColor = Muted
+    )
     BackHandler(enabled = busy) { /* consume while busy */ }
     LaunchedEffect(busy) { onBusyChange(busy) }
     DisposableEffect(Unit) { onDispose { onBusyChange(false) } }
@@ -3399,6 +3645,7 @@ private fun BackupSection(
                         busyOp = null
                         failed = false
                         status = successMessage
+                        if (op == BackupOp.SCHEDULE) schedulePassphraseBaseline = pass.orEmpty()
                         probe(afterOp = true)
                         return@launch
                     }
@@ -3428,8 +3675,10 @@ private fun BackupSection(
 
     fun download(file: BackupFile, uri: android.net.Uri) {
         val password = sshPassword() ?: return
+        transferTarget = file.name
         transferring = true
         failed = false
+        status = PersianFormat.loading("دانلود بکاپ…")
         scope.launch {
             var written = 0L
             val chunks = BackupRun.chunkCount(file.sizeBytes)
@@ -3454,6 +3703,7 @@ private fun BackupSection(
                 }
             }.exceptionOrNull()
             transferring = false
+            transferTarget = null
             if (error == null) {
                 failed = false
                 status = "بکاپ دانلود شد (${file.sizeLabel}). جایی امن نگهش دار؛ کانفیگ‌ها رمز و کلید دارند."
@@ -3474,8 +3724,10 @@ private fun BackupSection(
 
     fun upload(uri: android.net.Uri) {
         val password = sshPassword() ?: return
+        transferTarget = "upload"
         transferring = true
         failed = false
+        status = PersianFormat.loading("آپلود بکاپ…")
         scope.launch {
             val error = runCatching {
                 val displayName = context.contentResolver.query(
@@ -3521,6 +3773,7 @@ private fun BackupSection(
                 name
             }
             transferring = false
+            transferTarget = null
             error.fold(
                 { name ->
                     failed = false
@@ -3550,20 +3803,47 @@ private fun BackupSection(
             OutlinedButton(
                 onClick = { probe() },
                 enabled = !busy,
-                modifier = Modifier.fillMaxWidth().height(48.dp)
+                modifier = Modifier.fillMaxWidth().height(48.dp), colors = backupOutlinedColors
             ) {
                 if (probing) {
-                    CircularProgressIndicator(Modifier.size(16.dp), color = TextPrimary, strokeWidth = 2.dp)
+                    CircularProgressIndicator(Modifier.size(16.dp), color = LocalContentColor.current, strokeWidth = 2.dp)
                     Spacer(Modifier.width(8.dp))
                 }
                 Text(
                     if (state == null) "بررسی بکاپ‌ها" else "بررسی دوباره",
-                    color = TextPrimary, fontWeight = FontWeight.Bold
+                    color = LocalContentColor.current, fontWeight = FontWeight.Bold
                 )
+            }
+            status?.let { message ->
+                Row(
+                    Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (failed) {
+                        Icon(Icons.Default.Info, null, tint = Danger, modifier = Modifier.size(18.dp))
+                    } else if (busy) {
+                        CircularProgressIndicator(Modifier.size(16.dp), color = Accent, strokeWidth = 2.dp)
+                    }
+                    Text(
+                        message, color = if (failed) Danger else TermText, fontSize = 12.sp,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
 
             state?.let { current ->
                 val present = current.presentTargets
+                val effectiveSchedule = scheduleChoice ?: current.schedule
+                val effectiveKeep = keepChoice ?: current.keepCount
+                val effectiveScheduleEncrypt = scheduleEncryptChoice ?: current.scheduledEncrypted
+                val scheduleDirty = effectiveSchedule != current.schedule ||
+                    (effectiveSchedule != BackupSchedule.OFF &&
+                        (effectiveKeep != current.keepCount || effectiveScheduleEncrypt != current.scheduledEncrypted ||
+                            (effectiveScheduleEncrypt && passphrase != schedulePassphraseBaseline)))
+                val schedulePassphraseError = if (effectiveSchedule != BackupSchedule.OFF && effectiveScheduleEncrypt) {
+                    BackupRun.passphraseError(passphrase, passphraseConfirm)
+                } else null
+                val passphraseFieldsInManual = present.isNotEmpty() && encrypt
                 if (present.isEmpty()) {
                     Text(
                         "پنل یا تانل شناخته‌شده‌ای روی این سرور پیدا نشد؛ چیزی برای بکاپ نیست.",
@@ -3625,32 +3905,12 @@ private fun BackupSection(
                             )
                         )
                     }
-                    if (encrypt) {
-                        PasswordField(
-                            "رمز بکاپ", passphrase,
-                            supporting = "حداقل ۱۲ حرف؛ برای ریستور همین رمز لازم است."
-                        ) { passphrase = it }
-                        PasswordField("تکرار رمز بکاپ", passphraseConfirm) { passphraseConfirm = it }
-                        Row(
-                            Modifier.fillMaxWidth().toggleable(
-                                value = savePassphrase, role = Role.Switch
-                            ) { savePassphrase = it },
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                "ذخیرهٔ رمز در خزانهٔ رمزگذاری‌شدهٔ گوشی",
-                                color = Muted, fontSize = 12.sp, modifier = Modifier.weight(1f)
-                            )
-                            Switch(
-                                savePassphrase, null,
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = AccentInk, checkedTrackColor = Accent,
-                                    uncheckedThumbColor = Muted, uncheckedTrackColor = Raised,
-                                    uncheckedBorderColor = Line
-                                )
-                            )
-                        }
+                    if (passphraseFieldsInManual) {
+                        BackupPassphraseFields(
+                            passphrase = passphrase, confirm = passphraseConfirm, save = savePassphrase,
+                            onPassphraseChange = { passphrase = it }, onConfirmChange = { passphraseConfirm = it },
+                            onSaveChange = { savePassphrase = it }
+                        )
                     }
                     val createBlocker = BackupRun.blocker(current, encrypt)
                     if (createBlocker != null) {
@@ -3677,12 +3937,12 @@ private fun BackupSection(
                         )
                     ) {
                         if (busyOp == BackupOp.CREATE) {
-                            CircularProgressIndicator(Modifier.size(16.dp), color = AccentInk, strokeWidth = 2.dp)
+                            CircularProgressIndicator(Modifier.size(16.dp), color = LocalContentColor.current, strokeWidth = 2.dp)
                             Spacer(Modifier.width(8.dp))
                         }
-                        Icon(Icons.Default.Backup, null, tint = AccentInk, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Default.Backup, null, tint = LocalContentColor.current, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("ساخت بکاپ", color = AccentInk, fontWeight = FontWeight.Bold)
+                        Text("ساخت بکاپ", color = LocalContentColor.current, fontWeight = FontWeight.Bold)
                     }
                 }
 
@@ -3707,11 +3967,14 @@ private fun BackupSection(
                         ) {
                             Text(
                                 PersianFormat.isolate(file.name),
-                                color = TextPrimary, fontSize = 12.sp, fontFamily = Mono,
+                                color = TextPrimary, fontSize = 12.sp, lineHeight = 16.sp, fontFamily = Mono,
                                 modifier = Modifier.weight(1f),
-                                maxLines = 1, overflow = TextOverflow.Ellipsis
+                                maxLines = 3, overflow = TextOverflow.Ellipsis
                             )
-                            if (file.encrypted) PanelBadge("رمزگذاری‌شده", Accent)
+                            if (file.encrypted) {
+                                Spacer(Modifier.width(8.dp))
+                                PanelBadge("رمزگذاری‌شده", Accent)
+                            }
                         }
                         val dateLabel = if (file.modifiedEpochSeconds > 0) {
                             val format = java.text.SimpleDateFormat(
@@ -3738,54 +4001,78 @@ private fun BackupSection(
                                     downloadLauncher.launch(file.name)
                                 },
                                 enabled = !busy,
-                                modifier = Modifier.weight(1f).height(48.dp)
+                                modifier = Modifier.weight(1f).height(48.dp), colors = backupOutlinedColors
                             ) {
-                                Icon(Icons.Default.Download, null, tint = TextPrimary, modifier = Modifier.size(16.dp))
+                                if (transferring && transferTarget == file.name) {
+                                    CircularProgressIndicator(Modifier.size(16.dp), color = LocalContentColor.current, strokeWidth = 2.dp)
+                                } else {
+                                    Icon(Icons.Default.Download, null, tint = LocalContentColor.current, modifier = Modifier.size(16.dp))
+                                }
                                 Spacer(Modifier.width(4.dp))
-                                Text("دانلود", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text("دانلود", color = LocalContentColor.current, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
                             OutlinedButton(
                                 onClick = {
                                     restoreFile = file
                                     restoreAck = false
                                     restorePassphrase = passphrase
+                                    restoreError = null
                                 },
                                 enabled = !busy && current.canElevate,
-                                modifier = Modifier.weight(1f).height(48.dp)
+                                modifier = Modifier.weight(1f).height(48.dp), colors = restoreButtonColors
                             ) {
-                                Icon(Icons.Default.Restore, null, tint = Warn, modifier = Modifier.size(16.dp))
+                                if (busyOp == BackupOp.RESTORE && restoreTargetName == file.name) {
+                                    CircularProgressIndicator(Modifier.size(16.dp), color = LocalContentColor.current, strokeWidth = 2.dp)
+                                } else {
+                                    Icon(Icons.Default.Restore, null, tint = LocalContentColor.current, modifier = Modifier.size(16.dp))
+                                }
                                 Spacer(Modifier.width(4.dp))
-                                Text("ریستور", color = Warn, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text("ریستور", color = LocalContentColor.current, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
                             OutlinedButton(
                                 onClick = { deleteFile = file },
                                 enabled = !busy,
-                                modifier = Modifier.weight(1f).height(48.dp)
+                                modifier = Modifier.weight(1f).height(48.dp), colors = deleteButtonColors
                             ) {
-                                Icon(Icons.Default.Delete, null, tint = Danger, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Default.Delete, null, tint = LocalContentColor.current, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("حذف", color = Danger, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text("حذف", color = LocalContentColor.current, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
+                        }
+                        if (!current.canElevate) {
+                            Text(
+                                PersianFormat.mixed("برای ریستور، دسترسی root یا sudo بدون رمز تأیید نشده است."),
+                                color = Muted, fontSize = 11.sp
+                            )
+                        }
+                        if ((busyOp == BackupOp.RESTORE && restoreTargetName == file.name) ||
+                            (transferring && transferTarget == file.name)
+                        ) {
+                            status?.let { Text(it, color = if (failed) Danger else TermText, fontSize = 11.sp) }
                         }
                     }
                 }
                 OutlinedButton(
                     onClick = { uploadLauncher.launch(arrayOf("*/*")) },
                     enabled = !busy,
-                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                    modifier = Modifier.fillMaxWidth().height(48.dp), colors = backupOutlinedColors
                 ) {
-                    Icon(Icons.Default.Upload, null, tint = TextPrimary, modifier = Modifier.size(16.dp))
+                    if (transferring && transferTarget == "upload") {
+                        CircularProgressIndicator(Modifier.size(16.dp), color = LocalContentColor.current, strokeWidth = 2.dp)
+                    } else {
+                        Icon(Icons.Default.Upload, null, tint = LocalContentColor.current, modifier = Modifier.size(16.dp))
+                    }
                     Spacer(Modifier.width(8.dp))
-                    Text("آپلود آرشیو از گوشی", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Text("آپلود آرشیو از گوشی", color = LocalContentColor.current, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                }
+                if (transferring && transferTarget == "upload") {
+                    status?.let { Text(it, color = if (failed) Danger else TermText, fontSize = 11.sp) }
                 }
                 Text(
                     "آپلود و دانلود تکه‌تکه از SSH انجام می‌شود؛ آرشیو بزرگ طول می‌کشد و آپلود سقف ۱۰۰ مگابایت دارد.",
                     color = Faint, fontSize = 11.sp
                 )
 
-                val effectiveSchedule = scheduleChoice ?: current.schedule
-                val effectiveKeep = keepChoice ?: current.keepCount
-                val effectiveScheduleEncrypt = scheduleEncryptChoice ?: current.scheduledEncrypted
                 Text("بکاپ خودکار", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 Text(
                     PersianFormat.mixed(
@@ -3848,6 +4135,13 @@ private fun BackupSection(
                             )
                         )
                     }
+                    if (effectiveScheduleEncrypt && !passphraseFieldsInManual) {
+                        BackupPassphraseFields(
+                            passphrase = passphrase, confirm = passphraseConfirm, save = savePassphrase,
+                            onPassphraseChange = { passphrase = it }, onConfirmChange = { passphraseConfirm = it },
+                            onSaveChange = { savePassphrase = it }
+                        )
+                    }
                     Text(
                         "بکاپ خودکار از همهٔ پنل‌ها و تانل‌های موجود گرفته می‌شود و نسخه‌های قدیمی‌تر از سقف نگه‌داری خودکار پاک می‌شوند.",
                         color = Faint, fontSize = 11.sp
@@ -3861,26 +4155,33 @@ private fun BackupSection(
                 }
                 OutlinedButton(
                     onClick = {
-                        if (effectiveSchedule != BackupSchedule.OFF && effectiveScheduleEncrypt) {
-                            val error = BackupRun.passphraseError(passphrase, passphraseConfirm)
-                            if (error != null) {
-                                failed = true
-                                status = "برای بکاپ خودکار رمزگذاری‌شده اول رمز بکاپ بالا را کامل کن: $error"
-                                return@OutlinedButton
-                            }
-                        }
+                        scheduleValidationAttempted = true
+                        if (schedulePassphraseError != null) return@OutlinedButton
+                        scheduleValidationAttempted = false
                         confirmSchedule = true
                     },
-                    enabled = !busy && scheduleBlocker == null,
-                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                    enabled = !busy && scheduleDirty && scheduleBlocker == null,
+                    modifier = Modifier.fillMaxWidth().height(48.dp), colors = backupOutlinedColors
                 ) {
                     if (busyOp == BackupOp.SCHEDULE) {
-                        CircularProgressIndicator(Modifier.size(16.dp), color = TextPrimary, strokeWidth = 2.dp)
+                        CircularProgressIndicator(Modifier.size(16.dp), color = LocalContentColor.current, strokeWidth = 2.dp)
                         Spacer(Modifier.width(8.dp))
                     }
-                    Icon(Icons.Default.Schedule, null, tint = TextPrimary, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Default.Schedule, null, tint = LocalContentColor.current, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("اعمال بکاپ خودکار", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Text("اعمال بکاپ خودکار", color = LocalContentColor.current, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                }
+                if (!scheduleDirty && scheduleBlocker == null && !busy) {
+                    Text("تغییری برای اعمال نیست.", color = Muted, fontSize = 12.sp)
+                }
+                if (scheduleDirty && scheduleValidationAttempted && schedulePassphraseError != null) {
+                    Text(
+                        "برای بکاپ خودکار رمزگذاری‌شده اول رمز بکاپ بالا را کامل کن: $schedulePassphraseError",
+                        color = Danger, fontSize = 12.sp
+                    )
+                }
+                if (busyOp == BackupOp.SCHEDULE) {
+                    status?.let { Text(it, color = if (failed) Danger else TermText, fontSize = 11.sp) }
                 }
 
                 Text(
@@ -3891,14 +4192,11 @@ private fun BackupSection(
                 )
             }
 
-            status?.let {
-                Text(it, color = if (failed) Danger else TermText, fontSize = 12.sp)
-            }
             if (log.isNotBlank()) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     Text(
                         log,
-                        color = TermText, fontSize = 10.sp, fontFamily = Mono,
+                        color = TermText, fontSize = 11.sp, lineHeight = 16.sp, fontFamily = Mono,
                         modifier = Modifier.fillMaxWidth().heightIn(max = 190.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .background(TermBg).border(1.dp, LineSoft, RoundedCornerShape(12.dp))
@@ -4012,18 +4310,21 @@ private fun BackupSection(
     restoreFile?.let { file ->
         AlertDialog(
             containerColor = Surface, titleContentColor = TextPrimary, textContentColor = Muted,
-            onDismissRequest = { restoreFile = null },
+            onDismissRequest = { restoreFile = null; restoreError = null },
             title = { Text("ریستور بکاپ؟", fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         PersianFormat.mixed(
-                            "«${file.name}» روی کانفیگ و دادهٔ فعلی سرور نوشته می‌شود و وضعیت فعلی جایگزین می‌شود. قبل از ریستور خودکار یک بکاپ ایمنی از وضعیت فعلی گرفته می‌شود. پنل و تانل لحظه‌ای قطع و دوباره روشن می‌شوند. دیتابیس داخل Volume داکر ریستور نمی‌شود."
+                            "«${file.name}» روی کانفیگ و دادهٔ فعلی سرور نوشته می‌شود و وضعیت فعلی جایگزین می‌شود. قبل از ریستور خودکار یک بکاپ ایمنی از وضعیت فعلی گرفته می‌شود. پنل و تانل لحظه‌ای قطع و دوباره روشن می‌شوند. دیتابیس داخل Volume داکر ریستور نمی‌شود. فایل کنترل یکپارچگی لازم است؛ اگر ندارد، آرشیو را دوباره از همین اپ آپلود کن."
                         ),
                         color = Warn
                     )
                     if (file.encrypted) {
-                        PasswordField("رمز این بکاپ", restorePassphrase) { restorePassphrase = it }
+                        PasswordField("رمز این بکاپ", restorePassphrase, error = restoreError) {
+                            restorePassphrase = it
+                            restoreError = null
+                        }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(
@@ -4047,11 +4348,12 @@ private fun BackupSection(
                         if (file.encrypted) {
                             val error = BackupRun.passphraseError(restorePassphrase)
                             if (error != null) {
-                                failed = true
-                                status = error
+                                restoreError = error
                                 return@Button
                             }
                         }
+                        restoreError = null
+                        restoreTargetName = file.name
                         restoreFile = null
                         runOp(
                             BackupOp.RESTORE,
@@ -4068,7 +4370,7 @@ private fun BackupSection(
                 ) { Text("ریستور کن", fontWeight = FontWeight.Bold) }
             },
             dismissButton = {
-                OutlinedButton(onClick = { restoreFile = null }) {
+                OutlinedButton(onClick = { restoreFile = null; restoreError = null }) {
                     Text("لغو", color = TextPrimary)
                 }
             }
@@ -4210,24 +4512,38 @@ private fun ServicesLogsSection(
 ) {
     var services by remember(server.id) { mutableStateOf<List<ServiceUnit>?>(null) }
     var loading by remember(server.id) { mutableStateOf(false) }
-    var busyUnit by remember(server.id) { mutableStateOf<String?>(null) }
+    var busyOperation by remember(server.id) { mutableStateOf<Pair<String, ServiceAction>?>(null) }
+    var logBusyUnit by remember(server.id) { mutableStateOf<String?>(null) }
+    val busyUnit = busyOperation?.first
+    val busyAction = busyOperation?.second
+    val actionsBusy = busyUnit != null || logBusyUnit != null
     var query by remember(server.id) { mutableStateOf("") }
     var filter by remember(server.id) { mutableStateOf("all") }
     var confirm by remember(server.id) { mutableStateOf<Pair<ServiceUnit, ServiceAction>?>(null) }
     var logTitle by remember(server.id) { mutableStateOf<String?>(null) }
     var logText by remember(server.id) { mutableStateOf("") }
+    var logTarget by remember(server.id) { mutableStateOf<ServiceUnit?>(null) }
+    var logFailed by remember(server.id) { mutableStateOf(false) }
+    var actionSuccess by remember(server.id) { mutableStateOf<String?>(null) }
     var status by remember(server.id) { mutableStateOf<String?>(null) }
     var failed by remember(server.id) { mutableStateOf(false) }
+    val serviceButtonColors = ButtonDefaults.outlinedButtonColors(
+        contentColor = TextPrimary, disabledContentColor = Muted
+    )
+    val stopButtonColors = ButtonDefaults.outlinedButtonColors(
+        contentColor = Danger, disabledContentColor = Muted
+    )
     val scope = rememberCoroutineScope()
-    BackHandler(enabled = loading || busyUnit != null) { /* consume while busy */ }
-    LaunchedEffect(loading, busyUnit) { onBusyChange(loading || busyUnit != null) }
+    BackHandler(enabled = loading || actionsBusy) { /* consume while busy */ }
+    LaunchedEffect(loading, actionsBusy) { onBusyChange(loading || actionsBusy) }
     DisposableEffect(Unit) { onDispose { onBusyChange(false) } }
 
     fun password(): String? = vault.get(server.id).also {
         if (it == null) { failed = true; status = "رمز این سرور روی گوشی پیدا نشد." }
     }
 
-    fun load() {
+    fun load(preserveActionFeedback: Boolean = false) {
+        if (!preserveActionFeedback) actionSuccess = null
         val pass = password() ?: return
         loading = true; failed = false
         scope.launch {
@@ -4235,6 +4551,13 @@ private fun ServicesLogsSection(
             loading = false
             result.fold(
                 { r ->
+                    if (r.exitCode != 0) {
+                        failed = true
+                        val detail = r.stderr.trim().take(300).ifBlank { r.stdout.trim().take(300) }
+                        status = "سرویس‌ها گرفته نشد (${PersianFormat.exitCode(r.exitCode)})" +
+                            if (detail.isNotBlank()) ": ${PersianFormat.isolate(detail)}" else ""
+                        return@fold
+                    }
                     services = GraphicalActions.parseServices(r.stdout)
                     status = if (services.isNullOrEmpty()) {
                         "سرویسی پیدا نشد؛ شاید این سرور systemd ندارد."
@@ -4249,38 +4572,72 @@ private fun ServicesLogsSection(
         if (autoLoad && services == null) load()
     }
 
-    fun showLog(unit: ServiceUnit?) {
-        val pass = password() ?: return
-        busyUnit = unit?.name ?: "system"
+    fun showLog(unit: ServiceUnit?, retry: Boolean = false) {
+        logTarget = unit
+        if (!retry) {
+            logTitle = null
+            logFailed = false
+        }
+        logText = ""
+        actionSuccess = null
+        fun reportFailure(message: String) {
+            failed = true
+            status = message
+            logTitle = unit?.name ?: "لاگ کل سیستم"
+            logText = message
+            logFailed = true
+        }
+        val pass = password()
+        if (pass == null) {
+            logBusyUnit = null
+            reportFailure(status ?: "رمز این سرور روی گوشی پیدا نشد.")
+            return
+        }
+        logBusyUnit = unit?.name ?: "system"
         failed = false
+        status = null
         scope.launch {
             val result = JschSshClient().exec(server, pass, GraphicalActions.logCommand(unit?.name))
-            busyUnit = null
+            logBusyUnit = null
             result.fold(
                 { r ->
+                    if (r.exitCode != 0) {
+                        val detail = r.stderr.trim().take(300).ifBlank { r.stdout.trim().take(300) }
+                        reportFailure(
+                            "لاگ گرفته نشد (${PersianFormat.exitCode(r.exitCode)})" +
+                                if (detail.isNotBlank()) ": ${PersianFormat.isolate(detail)}" else ""
+                        )
+                        return@fold
+                    }
                     logTitle = unit?.name ?: "لاگ کل سیستم"
                     logText = (r.stdout.ifBlank { r.stderr }).takeLast(16_000)
                         .ifBlank { "لاگی برای نمایش نیست." }
+                    logFailed = false
                 },
-                { e -> failed = true; status = "لاگ گرفته نشد: ${PersianFormat.isolate(e.message ?: e.javaClass.simpleName)}" }
+                { e ->
+                    val message = "لاگ گرفته نشد: ${PersianFormat.isolate(e.message ?: e.javaClass.simpleName)}"
+                    reportFailure(message)
+                }
             )
         }
     }
 
     fun act(unit: ServiceUnit, action: ServiceAction) {
+        actionSuccess = null
         val pass = password() ?: return
-        busyUnit = unit.name; failed = false
+        busyOperation = unit.name to action; failed = false
         status = PersianFormat.loading("${action.label} ${unit.name}…")
         scope.launch {
             val result = JschSshClient().exec(
                 server, pass, GraphicalActions.actionCommand(unit.name, action)
             )
-            busyUnit = null
+            busyOperation = null
             result.fold(
                 { r ->
                     if (r.exitCode == 0) {
-                        status = "${action.label} ${PersianFormat.isolate(unit.name)} انجام شد."
-                        load()
+                        actionSuccess = "${action.label} ${PersianFormat.isolate(unit.name)} انجام شد."
+                        status = null
+                        load(preserveActionFeedback = true)
                     } else {
                         failed = true
                         status = "انجام نشد (کد خروج ${PersianFormat.digits(r.exitCode)}): " +
@@ -4302,25 +4659,40 @@ private fun ServicesLogsSection(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
-                    onClick = { load() }, enabled = !loading && busyUnit == null,
+                    onClick = { load() }, enabled = !loading && !actionsBusy,
                     modifier = Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = AccentInk)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Accent, contentColor = AccentInk,
+                        disabledContainerColor = Raised, disabledContentColor = Muted
+                    )
                 ) {
                     if (loading) {
-                        CircularProgressIndicator(Modifier.size(16.dp), color = AccentInk, strokeWidth = 2.dp)
+                        CircularProgressIndicator(Modifier.size(16.dp), color = LocalContentColor.current, strokeWidth = 2.dp)
                         Spacer(Modifier.width(8.dp))
                     }
-                    Text(if (services == null) "نمایش سرویس‌ها" else "تازه‌سازی سرویس‌ها", color = AccentInk, fontWeight = FontWeight.Bold)
+                    Text(if (services == null) "نمایش سرویس‌ها" else "تازه‌سازی سرویس‌ها", color = LocalContentColor.current, fontWeight = FontWeight.Bold)
                 }
                 OutlinedButton(
-                    onClick = { showLog(null) }, enabled = !loading && busyUnit == null,
-                    modifier = Modifier.weight(1f).height(48.dp)
+                    onClick = { showLog(null) }, enabled = !loading && !actionsBusy,
+                    modifier = Modifier.weight(1f).height(48.dp), colors = serviceButtonColors
                 ) {
-                    Icon(Icons.Default.Article, null, tint = TextPrimary, modifier = Modifier.size(18.dp))
+                    if (logBusyUnit == "system") {
+                        CircularProgressIndicator(Modifier.size(16.dp), color = LocalContentColor.current, strokeWidth = 2.dp)
+                    } else {
+                        Icon(Icons.Default.Article, null, tint = LocalContentColor.current, modifier = Modifier.size(18.dp))
+                    }
                     Spacer(Modifier.width(6.dp))
-                    Text("لاگ کل سیستم", color = TextPrimary, fontWeight = FontWeight.Bold)
+                    Text("لاگ کل سیستم", color = LocalContentColor.current, fontWeight = FontWeight.Bold)
                 }
             }
+            if (logBusyUnit != null) {
+                Text(
+                    PersianFormat.loading("در حال گرفتن لاگ…"),
+                    color = LivingMuted, fontSize = 12.sp
+                )
+            }
+            actionSuccess?.let { Text(it, color = TermText, fontSize = 12.sp) }
+            status?.let { Text(it, color = if (failed) Danger else TermText, fontSize = 12.sp) }
 
             services?.let { all ->
                 val failedCount = all.count { it.isFailed }
@@ -4333,7 +4705,14 @@ private fun ServicesLogsSection(
                     value = query, onValueChange = { query = it },
                     label = { Text("جستجوی سرویس") }, singleLine = true,
                     modifier = Modifier.fillMaxWidth(), colors = fieldColors(),
-                    shape = RoundedCornerShape(10.dp)
+                    shape = RoundedCornerShape(10.dp),
+                    trailingIcon = {
+                        if (query.isNotEmpty()) {
+                            IconButton(onClick = { query = "" }, modifier = Modifier.size(48.dp)) {
+                                Icon(Icons.Default.Close, contentDescription = "پاک کردن جستجو", tint = Muted)
+                            }
+                        }
+                    }
                 )
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -4358,7 +4737,19 @@ private fun ServicesLogsSection(
                         }
                 }
                 if (visible.isEmpty()) {
-                    Text("سرویسی با این فیلتر نیست.", color = Faint, fontSize = 12.sp)
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            if (all.isEmpty()) "سرویسی برای نمایش نیست."
+                            else if (query.isNotBlank()) "سرویسی با این جستجو و فیلتر پیدا نشد."
+                            else "سرویسی با این فیلتر نیست.",
+                            color = Muted, fontSize = 12.sp
+                        )
+                        if (all.isNotEmpty() && (query.isNotBlank() || filter != "all")) {
+                            TextButton(onClick = { query = ""; filter = "all" }) {
+                                Text("نمایش همهٔ سرویس‌ها", color = Accent)
+                            }
+                        }
+                    }
                 }
                 visible.take(40).forEach { unit ->
                     val color = when {
@@ -4386,41 +4777,68 @@ private fun ServicesLogsSection(
                             PanelBadge(unit.stateLabel, color)
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            val busy = busyUnit == unit.name
+                            val unitAction = if (busyUnit == unit.name) busyAction else null
+                            val actionPadding = PaddingValues(horizontal = 4.dp)
+                            val stopBlocked = GraphicalActions.isHardBlocked(unit.name, ServiceAction.STOP)
+                            val startContentColor = if (actionsBusy) Muted else Accent
+                            val stopContentColor = if (actionsBusy || stopBlocked) Muted else Danger
                             if (!unit.isRunning) {
                                 OutlinedButton(
                                     onClick = { confirm = unit to ServiceAction.START },
-                                    enabled = busyUnit == null, modifier = Modifier.weight(1f).height(44.dp)
+                                    enabled = !actionsBusy, modifier = Modifier.weight(1f).height(48.dp),
+                                    contentPadding = actionPadding, colors = serviceButtonColors
                                 ) {
-                                    Icon(Icons.Default.PlayArrow, "روشن کردن", tint = Accent, modifier = Modifier.size(18.dp))
-                                    Text("روشن", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    if (unitAction == ServiceAction.START) {
+                                        CircularProgressIndicator(Modifier.size(15.dp), color = startContentColor, strokeWidth = 2.dp)
+                                    } else {
+                                        Icon(Icons.Default.PlayArrow, "روشن کردن", tint = startContentColor, modifier = Modifier.size(18.dp))
+                                    }
+                                    Text("روشن", color = LocalContentColor.current, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                             OutlinedButton(
                                 onClick = { confirm = unit to ServiceAction.RESTART },
-                                enabled = busyUnit == null, modifier = Modifier.weight(1f).height(44.dp)
+                                enabled = !actionsBusy, modifier = Modifier.weight(1f).height(48.dp),
+                                contentPadding = actionPadding, colors = serviceButtonColors
                             ) {
-                                if (busy) CircularProgressIndicator(Modifier.size(15.dp), color = TextPrimary, strokeWidth = 2.dp)
-                                else Icon(Icons.Default.RestartAlt, "ری‌استارت", tint = TextPrimary, modifier = Modifier.size(18.dp))
-                                Text("ری‌استارت", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                if (unitAction == ServiceAction.RESTART) {
+                                    CircularProgressIndicator(Modifier.size(15.dp), color = LocalContentColor.current, strokeWidth = 2.dp)
+                                } else {
+                                    Icon(Icons.Default.RestartAlt, "ری‌استارت", tint = LocalContentColor.current, modifier = Modifier.size(18.dp))
+                                }
+                                Text("ری‌استارت", color = LocalContentColor.current, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
                             if (unit.isRunning) {
                                 OutlinedButton(
                                     onClick = { confirm = unit to ServiceAction.STOP },
-                                    enabled = busyUnit == null &&
-                                        !GraphicalActions.isHardBlocked(unit.name, ServiceAction.STOP),
-                                    modifier = Modifier.weight(1f).height(44.dp)
+                                    enabled = !actionsBusy && !stopBlocked,
+                                    modifier = Modifier.weight(1f).height(48.dp),
+                                    contentPadding = actionPadding, colors = stopButtonColors
                                 ) {
-                                    Icon(Icons.Default.Stop, "خاموش کردن", tint = Danger, modifier = Modifier.size(18.dp))
-                                    Text("خاموش", color = Danger, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    if (unitAction == ServiceAction.STOP) {
+                                        CircularProgressIndicator(Modifier.size(15.dp), color = stopContentColor, strokeWidth = 2.dp)
+                                    } else {
+                                        Icon(Icons.Default.Stop, "خاموش کردن", tint = stopContentColor, modifier = Modifier.size(18.dp))
+                                    }
+                                    Text("خاموش", color = LocalContentColor.current, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                             OutlinedButton(
-                                onClick = { showLog(unit) }, enabled = busyUnit == null,
-                                modifier = Modifier.weight(1f).height(44.dp)
+                                onClick = { showLog(unit) }, enabled = !actionsBusy,
+                                modifier = Modifier.weight(1f).height(48.dp), contentPadding = actionPadding,
+                                colors = serviceButtonColors
                             ) {
-                                Icon(Icons.Default.Article, "لاگ", tint = TextPrimary, modifier = Modifier.size(18.dp))
-                                Text("لاگ", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                if (logBusyUnit == unit.name) {
+                                    CircularProgressIndicator(Modifier.size(15.dp), color = LocalContentColor.current, strokeWidth = 2.dp)
+                                } else {
+                                    Icon(Icons.Default.Article, "لاگ", tint = LocalContentColor.current, modifier = Modifier.size(18.dp))
+                                }
+                                Text("لاگ", color = LocalContentColor.current, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        if (unit.isRunning) {
+                            GraphicalActions.protectedReason(unit.name, ServiceAction.STOP)?.let { reason ->
+                                Text(reason, color = Muted, fontSize = 12.sp, lineHeight = 18.sp)
                             }
                         }
                     }
@@ -4433,29 +4851,69 @@ private fun ServicesLogsSection(
                 }
             }
 
-            status?.let { Text(it, color = if (failed) Danger else TermText, fontSize = 12.sp) }
-            logTitle?.let { title ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        PersianFormat.mixed("لاگ: $title"), color = TextPrimary,
-                        fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis
+        }
+    }
+
+    fun closeLog() {
+        if (logBusyUnit != null) return
+        logTitle = null
+        logText = ""
+        logFailed = false
+        logTarget = null
+    }
+
+    logTitle?.let { title ->
+        AlertDialog(
+            containerColor = Surface, titleContentColor = TextPrimary, textContentColor = TermText,
+            onDismissRequest = { closeLog() },
+            title = {
+                Text(
+                    PersianFormat.mixed("لاگ: $title"),
+                    fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis
+                )
+            },
+            text = {
+                when {
+                    logBusyUnit != null -> Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        CircularProgressIndicator(Modifier.size(18.dp), color = LivingBright, strokeWidth = 2.dp)
+                        Text(PersianFormat.loading("در حال گرفتن لاگ…"), color = LivingMuted, fontSize = 12.sp)
+                    }
+                    logFailed -> Text(
+                        logText, color = Danger, fontSize = 12.sp, lineHeight = 19.sp,
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp)
+                            .verticalScroll(rememberScrollState())
                     )
-                    IconButton(onClick = { logTitle = null; logText = "" }, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.Default.Close, "بستن لاگ", tint = Muted)
+                    else -> CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        Text(
+                            logText, color = TermText, fontSize = 11.sp, fontFamily = Mono, lineHeight = 16.sp,
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp)
+                                .clip(AppCardShape).background(TermBg)
+                                .border(1.dp, LineSoft, AppCardShape)
+                                .verticalScroll(rememberScrollState()).padding(12.dp)
+                        )
                     }
                 }
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                    Text(
-                        logText, color = TermText, fontSize = 10.sp, fontFamily = Mono, lineHeight = 15.sp,
-                        modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp)
-                            .clip(RoundedCornerShape(12.dp)).background(TermBg)
-                            .border(1.dp, LineSoft, RoundedCornerShape(12.dp))
-                            .verticalScroll(rememberScrollState()).padding(12.dp)
-                    )
+            },
+            confirmButton = {
+                if (logFailed) {
+                    TextButton(onClick = { showLog(logTarget, retry = true) }, enabled = logBusyUnit == null) {
+                        Text("تلاش دوباره", color = if (logBusyUnit == null) Accent else Muted, fontWeight = FontWeight.Bold)
+                    }
+                } else {
+                    TextButton(onClick = { closeLog() }) { Text("بستن لاگ", color = Accent) }
                 }
-            }
-        }
+            },
+            dismissButton = if (logFailed) {
+                {
+                    TextButton(onClick = { closeLog() }, enabled = logBusyUnit == null) {
+                        Text("بستن لاگ", color = if (logBusyUnit == null) Muted else Faint)
+                    }
+                }
+            } else null
+        )
     }
 
     confirm?.let { (unit, action) ->
@@ -4504,6 +4962,7 @@ private fun FileManagerScreen(
     var busyLabel by remember(server.id) { mutableStateOf<String?>(null) }
     var status by remember(server.id) { mutableStateOf<String?>(null) }
     var failed by remember(server.id) { mutableStateOf(false) }
+    var loadFailure by remember(server.id) { mutableStateOf<Pair<String, String>?>(null) }
     var selected by remember(server.id) { mutableStateOf<RemoteEntry?>(null) }
     var clipboardPath by remember(server.id) { mutableStateOf<String?>(null) }
     var clipboardName by remember(server.id) { mutableStateOf<String?>(null) }
@@ -4541,6 +5000,7 @@ private fun FileManagerScreen(
     }
 
     fun load(target: String, preserveStatus: Boolean = false) {
+        loadFailure = null
         val pass = password() ?: return
         loading = true
         selected = null
@@ -4572,14 +5032,21 @@ private fun FileManagerScreen(
             }
             loading = false
             if (parsed != null) {
+                val previousPath = listing?.path
+                if (previousPath != null &&
+                    FileManager.normalizePath(previousPath) != FileManager.normalizePath(parsed.path)
+                ) search = ""
                 listing = parsed
                 path = parsed.path
                 if (!preserveStatus) status = null
             } else {
-                failed = true
-                status = "پوشه باز نشد؛ شاید وجود ندارد یا اجازهٔ خواندنش را نداری." +
+                val message = "پوشه باز نشد؛ شاید وجود ندارد یا اجازهٔ خواندنش را نداری." +
+                    " مسیر: ${PersianFormat.isolate(target)}" +
                     (lastError?.takeIf { it.isNotBlank() }
                         ?.let { " جزئیات: ${PersianFormat.isolate(it.take(240))}" } ?: "")
+                failed = true
+                status = message
+                loadFailure = target to message
             }
         }
     }
@@ -4960,6 +5427,11 @@ private fun FileManagerScreen(
     }
 
     val currentListing = listing
+    val retryLoadTarget = loadFailure?.takeIf { failed && status == it.second }?.first
+    val breadcrumbScroll = rememberScrollState()
+    LaunchedEffect(currentListing?.path ?: path, breadcrumbScroll.maxValue) {
+        if (breadcrumbScroll.maxValue > 0) breadcrumbScroll.scrollTo(breadcrumbScroll.maxValue)
+    }
     val visibleEntries = remember(currentListing, search, sortMode, showHidden) {
         val filtered = currentListing?.entries.orEmpty().filter { entry ->
             (showHidden || !entry.name.startsWith(".")) &&
@@ -4981,45 +5453,35 @@ private fun FileManagerScreen(
     val folders = renderedEntries.filter { it.isDirectory }
     val files = renderedEntries.filterNot { it.isDirectory }
 
-    Box(
-        Modifier.fillMaxSize().background(
-            Brush.verticalGradient(listOf(Color(0xFF0B120E), LivingBg))
-        )
-    ) {
+    Box(Modifier.fillMaxSize()) {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                 .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        "فایل‌های سرور", color = TextPrimary, fontSize = 24.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        PersianFormat.mixed("${server.name} · فضای ذخیره‌سازی"),
-                        color = LivingMuted, fontSize = 12.sp,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis
-                    )
+            AppPageHeader(
+                title = "فایل‌های سرور",
+                subtitle = PersianFormat.mixed("${server.name} · فضای ذخیره‌سازی"),
+                actions = {
+                    Button(
+                        onClick = { uploadLauncher.launch(arrayOf("*/*")) },
+                        enabled = !busy && currentListing != null,
+                        shape = AppControlShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Accent, contentColor = AccentInk,
+                            disabledContainerColor = Raised, disabledContentColor = Muted
+                        )
+                    ) {
+                        // Inherit the button's enabled/disabled content color.
+                        Icon(Icons.Default.Upload, null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("آپلود", fontWeight = FontWeight.Bold)
+                    }
                 }
-                Button(
-                    onClick = { uploadLauncher.launch(arrayOf("*/*")) },
-                    enabled = !busy && currentListing != null,
-                    shape = RoundedCornerShape(999.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Accent, contentColor = AccentInk,
-                        disabledContainerColor = Raised, disabledContentColor = Muted
-                    )
-                ) {
-                    Icon(Icons.Default.Upload, null, tint = AccentInk, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("آپلود", color = AccentInk, fontWeight = FontWeight.Bold)
-                }
-            }
+            )
 
             Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                Modifier.fillMaxWidth().horizontalScroll(breadcrumbScroll),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -5041,7 +5503,7 @@ private fun FileManagerScreen(
                             .padding(horizontal = 12.dp, vertical = 8.dp)
                     ) {
                         Text(
-                            PersianFormat.isolate(label),
+                            PersianFormat.mixed(label),
                             color = if (isCurrent) AccentInk else TextPrimary,
                             fontSize = 12.sp,
                             fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
@@ -5081,7 +5543,7 @@ private fun FileManagerScreen(
                         current.diskPercent?.let {
                             "دیسک ${PersianFormat.percent(it)} پر است"
                         } ?: "فضای دیسک بررسی نشده",
-                        color = TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold
+                        color = TextPrimary, fontSize = 18.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold
                     )
                     Text(
                         if (current.diskAvailableKb != null && current.diskTotalKb != null) {
@@ -5112,7 +5574,7 @@ private fun FileManagerScreen(
                     Text("پوشهٔ تازه", color = TextPrimary, fontWeight = FontWeight.Bold)
                 }
                 OutlinedButton(
-                    onClick = { load(currentListing?.path ?: path) },
+                    onClick = { load(retryLoadTarget ?: currentListing?.path ?: path) },
                     enabled = !busy,
                     modifier = Modifier.weight(1f).height(48.dp)
                 ) {
@@ -5171,10 +5633,17 @@ private fun FileManagerScreen(
                 onValueChange = { search = it },
                 label = { Text("جستجو در این پوشه") },
                 leadingIcon = { Icon(Icons.Default.Search, null, tint = Muted) },
+                trailingIcon = if (search.isNotEmpty()) {
+                    {
+                        IconButton(onClick = { search = "" }) {
+                            Icon(Icons.Default.Close, "پاک کردن جستجو", tint = Muted)
+                        }
+                    }
+                } else null,
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
                 colors = fieldColors(),
-                shape = RoundedCornerShape(16.dp)
+                shape = AppControlShape
             )
             // Four equal chips, short labels, no horizontal scroll:
             // the long «مرتب‌سازی: …» chips clipped at the screen edge.
@@ -5257,18 +5726,46 @@ private fun FileManagerScreen(
                 }
             }
 
-            status?.let {
-                Text(
-                    it,
-                    color = if (failed) Danger else LivingBright,
-                    fontSize = 12.sp, lineHeight = 19.sp
-                )
+            status?.let { message ->
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        message,
+                        color = if (failed) Danger else LivingBright,
+                        fontSize = 12.sp, lineHeight = 19.sp
+                    )
+                    retryLoadTarget?.let { target ->
+                        TextButton(onClick = { load(target) }, enabled = !busy) {
+                            Text("تلاش دوباره", color = Accent, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
             }
             if (propertiesLoading) {
                 Text(
                     PersianFormat.loading("در حال گرفتن مشخصات…"),
                     color = LivingMuted, fontSize = 12.sp
                 )
+            }
+            if (loading && currentListing != null) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CircularProgressIndicator(
+                        Modifier.size(18.dp), color = LivingBright, strokeWidth = 2.dp
+                    )
+                    Column {
+                        Text(
+                            PersianFormat.loading("در حال تازه‌سازی فهرست…"),
+                            color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            "فهرست قبلی تا پایان بررسی نمایش داده می‌شود.",
+                            color = LivingMuted, fontSize = 11.sp
+                        )
+                    }
+                }
             }
 
             when {
@@ -5293,16 +5790,21 @@ private fun FileManagerScreen(
                             "فایل‌ها هنوز باز نشده‌اند.",
                             color = TextPrimary, fontWeight = FontWeight.Bold
                         )
-                        Spacer(Modifier.height(8.dp))
-                        Button(
-                            onClick = { load("~") },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Accent, contentColor = AccentInk
-                            )
-                        ) { Text("باز کردن پوشهٔ خانه", color = AccentInk, fontWeight = FontWeight.Bold) }
+                        if (retryLoadTarget != "~") {
+                            Spacer(Modifier.height(8.dp))
+                            Button(
+                                onClick = { load("~") },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Accent, contentColor = AccentInk
+                                )
+                            ) { Text("باز کردن پوشهٔ خانه", color = AccentInk, fontWeight = FontWeight.Bold) }
+                        }
                     }
                 }
                 visibleEntries.isEmpty() -> {
+                    val hiddenOnly = search.isBlank() && !showHidden &&
+                        currentListing.entries.isNotEmpty() &&
+                        currentListing.entries.all { it.name.startsWith(".") }
                     SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 18) {
                         Icon(
                             Icons.Default.FolderOpen, null,
@@ -5310,9 +5812,22 @@ private fun FileManagerScreen(
                         )
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            if (search.isBlank()) "این پوشه خالی است." else "چیزی با این جستجو پیدا نشد.",
+                            when {
+                                search.isNotBlank() -> "چیزی با این جستجو پیدا نشد."
+                                hiddenOnly -> "فقط فایل‌های مخفی در فهرست فعلی هستند."
+                                else -> "این پوشه خالی است."
+                            },
                             color = TextPrimary, fontWeight = FontWeight.Bold
                         )
+                        if (search.isNotEmpty()) {
+                            TextButton(onClick = { search = "" }) {
+                                Text("پاک کردن جستجو", color = Accent)
+                            }
+                        } else if (hiddenOnly) {
+                            TextButton(onClick = { showHidden = true }) {
+                                Text("نمایش فایل‌های مخفی", color = Accent)
+                            }
+                        }
                     }
                 }
                 else -> {
@@ -5339,7 +5854,7 @@ private fun FileManagerScreen(
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Icon(
-                                                Icons.Default.Folder, entry.name,
+                                                Icons.Default.Folder, null,
                                                 tint = Warn, modifier = Modifier.size(38.dp)
                                             )
                                             IconButton(
@@ -5354,7 +5869,7 @@ private fun FileManagerScreen(
                                             }
                                         }
                                         Text(
-                                            PersianFormat.isolate(entry.name),
+                                            PersianFormat.mixed(entry.name),
                                             color = TextPrimary, fontWeight = FontWeight.Bold,
                                             fontSize = 14.sp, maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
@@ -5397,7 +5912,7 @@ private fun FileManagerScreen(
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     Icon(
-                                        fileEntryIcon(entry), entry.name,
+                                        fileEntryIcon(entry), null,
                                         tint = if (entry.kind == RemoteEntryKind.SYMLINK) {
                                             Warn
                                         } else LivingBright,
@@ -5405,7 +5920,7 @@ private fun FileManagerScreen(
                                     )
                                     Column(Modifier.weight(1f)) {
                                         Text(
-                                            PersianFormat.isolate(entry.name),
+                                            PersianFormat.mixed(entry.name),
                                             color = TextPrimary, fontWeight = FontWeight.Bold,
                                             fontSize = 13.sp, maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
@@ -5546,7 +6061,7 @@ private fun FileManagerScreen(
                                 onClick = action,
                                 enabled = !busy,
                                 modifier = Modifier.weight(1f).heightIn(min = 58.dp),
-                                shape = RoundedCornerShape(15.dp)
+                                shape = AppControlShape
                             ) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                     Icon(
@@ -5899,7 +6414,12 @@ private fun fileEntryIcon(entry: RemoteEntry): ImageVector = when {
 }
 
 @Composable
-private fun TerminalScreen(server: ServerProfile, vault: CredentialVault, onBack: () -> Unit) {
+private fun TerminalScreen(
+    server: ServerProfile,
+    vault: CredentialVault,
+    onBack: () -> Unit,
+    backDescription: String = "برگشت به سرور"
+) {
     var command by remember(server.id) { mutableStateOf("") }
     // Terminal output is LTR; Persian notices must render in their own
     // RTL paragraph. Mixing them into the LTR output reversed the intro
@@ -5947,21 +6467,14 @@ private fun TerminalScreen(server: ServerProfile, vault: CredentialVault, onBack
         Modifier.fillMaxSize().imePadding().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(
-                onClick = onBack, enabled = !running,
-                modifier = Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).background(Surface)
-                    .border(1.dp, Line, RoundedCornerShape(10.dp))
-            ) { Icon(Icons.Default.ArrowForward, "برگشت به سرور", tint = TextPrimary) }
-            Spacer(Modifier.width(8.dp))
-            Column(Modifier.weight(1f)) {
-                Text("ترمینال پیشرفتهٔ ${PersianFormat.isolate(server.name)}", color = TextPrimary, fontSize = 21.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    "اجرای واقعی دستور با ${PersianFormat.isolate("SSH")}؛ با احتیاط، مخصوصاً با کاربر ${PersianFormat.isolate("root")}",
-                    color = Danger, fontSize = 11.sp
-                )
-            }
-        }
+        AppPageHeader(
+            title = "ترمینال پیشرفتهٔ ${PersianFormat.isolate(server.name)}",
+            subtitle = "اجرای واقعی دستور با ${PersianFormat.isolate("SSH")}؛ با احتیاط، مخصوصاً با کاربر ${PersianFormat.isolate("root")}",
+            subtitleColor = Danger,
+            onBack = onBack,
+            backEnabled = !running,
+            backDescription = backDescription
+        )
         SurfaceCard(Modifier.fillMaxWidth().weight(1f), contentPadding = 12) {
             Column(
                 Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
@@ -6019,7 +6532,7 @@ private fun TerminalScreen(server: ServerProfile, vault: CredentialVault, onBack
             }
             Button(
                 onClick = { run(command) }, enabled = !running && command.isNotBlank(),
-                modifier = Modifier.height(52.dp),
+                modifier = Modifier.height(48.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = Accent, contentColor = AccentInk,
                     disabledContainerColor = Raised, disabledContentColor = Muted
@@ -6041,11 +6554,11 @@ private fun TerminalScreen(server: ServerProfile, vault: CredentialVault, onBack
 @Composable
 private fun CatalogTile(icon: ImageVector, installed: Boolean) {
     Box(
-        Modifier.size(44.dp).clip(RoundedCornerShape(14.dp))
+        Modifier.size(44.dp).clip(AppCardShape)
             .background(if (installed) AccentSoft else Raised)
             .border(
                 1.dp, if (installed) Accent else Line,
-                RoundedCornerShape(14.dp)
+                AppCardShape
             ),
         contentAlignment = Alignment.Center
     ) {
@@ -6078,6 +6591,42 @@ private fun tunnelIcon(category: TunnelCategory): ImageVector = when (category) 
 }
 
 @Composable
+private fun CatalogSearch(
+    query: String,
+    label: String,
+    emptyMessage: String,
+    hasResults: Boolean,
+    onQueryChange: (String) -> Unit
+) {
+    OutlinedTextField(
+        value = query,
+        onValueChange = onQueryChange,
+        label = { Text(label) },
+        leadingIcon = { Icon(Icons.Default.Search, null, tint = Muted) },
+        trailingIcon = if (query.isNotEmpty()) {
+            {
+                IconButton(onClick = { onQueryChange("") }, modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.Default.Close, "پاک کردن جستجو", tint = Muted)
+                }
+            }
+        } else null,
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        modifier = Modifier.fillMaxWidth(),
+        colors = fieldColors(),
+        shape = AppControlShape
+    )
+    if (query.isNotBlank() && !hasResults) {
+        SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 16) {
+            Text(emptyMessage, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            TextButton(onClick = { onQueryChange("") }) {
+                Text("پاک کردن جستجو", color = Accent)
+            }
+        }
+    }
+}
+
+@Composable
 private fun PanelsScreen(
     servers: List<ServerProfile>,
     initialServer: ServerProfile?,
@@ -6095,13 +6644,14 @@ private fun PanelsScreen(
         mutableStateOf(PanelCatalog.byDetectedName(server?.panel)?.id)
     }
     var wizardPanelId by remember(server?.id) { mutableStateOf<String?>(null) }
+    var query by remember { mutableStateOf("") }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
             .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text("پنل‌ها", color = TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        AppPageHeader(title = "پنل‌ها")
         if (server == null) {
             SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 16) {
                 Text("اول یک سرور اضافه کن", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
@@ -6191,16 +6741,27 @@ private fun PanelsScreen(
             }
         }
 
-        PanelCatalog.all.forEach { panel ->
+        val searchTerm = query.trim()
+        val visiblePanels = PanelCatalog.all.filter { panel ->
+            searchTerm.isEmpty() || panel.name.contains(searchTerm, ignoreCase = true) ||
+                panel.description.contains(searchTerm, ignoreCase = true)
+        }
+        CatalogSearch(
+            query = query, label = "جستجوی پنل", emptyMessage = "پنلی با این جستجو پیدا نشد.",
+            hasResults = visiblePanels.isNotEmpty(), onQueryChange = { query = it }
+        )
+        visiblePanels.forEach { panel ->
             val detected = server.panel?.equals(panel.name, ignoreCase = true) == true
             val open = openPanelId == panel.id
             SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 12) {
                 // Only the header toggles the accordion; taps on the
                 // expanded body (buttons, log text) must not collapse it.
                 Row(
-                    Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable {
-                        openPanelId = if (open) null else panel.id
-                    },
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        .clickable(onClickLabel = if (open) "بستن" else "باز کردن", role = Role.Button) {
+                            openPanelId = if (open) null else panel.id
+                        }
+                        .semantics { stateDescription = if (open) "باز است" else "بسته است" },
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     CatalogTile(panelIcon(panel.id), detected)
@@ -6225,8 +6786,7 @@ private fun PanelsScreen(
                     }
                     Icon(
                         if (open) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                        if (open) "بستن" else "باز کردن",
-                        tint = Muted, modifier = Modifier.size(22.dp)
+                        null, tint = Muted, modifier = Modifier.size(22.dp)
                     )
                 }
                 if (open) {
@@ -6250,20 +6810,25 @@ private fun PanelsScreen(
     }
 }
 
-/** Small status pill in a panel row: «نصب است» or the availability label. */
+/** Small status pill shared by panels, services, backups and maintenance. */
 @Composable
 private fun PanelBadge(label: String, color: Color) {
     Text(
         label,
         color = color,
         fontSize = 11.sp,
+        lineHeight = 15.sp,
         fontWeight = FontWeight.Bold,
-        maxLines = 1,
+        softWrap = true,
+        maxLines = Int.MAX_VALUE,
+        overflow = TextOverflow.Ellipsis,
+        textAlign = TextAlign.Center,
         modifier = Modifier
+            .widthIn(max = 144.dp)
             .clip(RoundedCornerShape(999.dp))
             .background(Raised)
             .border(1.dp, LineSoft, RoundedCornerShape(999.dp))
-            .padding(horizontal = 8.dp, vertical = 4.dp)
+            .padding(horizontal = 6.dp, vertical = 4.dp)
     )
 }
 
@@ -6368,7 +6933,7 @@ private fun PanelDetail(
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     Text(
                         command,
-                        color = TermText, fontSize = 10.sp,
+                        color = TermText, fontSize = 11.sp, lineHeight = 16.sp,
                         modifier = Modifier.fillMaxWidth().heightIn(max = 110.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .background(TermBg).border(1.dp, LineSoft, RoundedCornerShape(12.dp))
@@ -6546,7 +7111,7 @@ private fun PasarGuardManageActions(server: ServerProfile, vault: CredentialVaul
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Text(
                     log,
-                    color = TermText, fontSize = 10.sp,
+                    color = TermText, fontSize = 11.sp, lineHeight = 16.sp,
                     modifier = Modifier.fillMaxWidth().heightIn(max = 190.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .background(TermBg).border(1.dp, LineSoft, RoundedCornerShape(12.dp))
@@ -6712,6 +7277,22 @@ private fun rememberWizardStep(vararg keys: Any?): MutableState<WizardStep> {
 }
 
 @Composable
+private fun WizardFailureRecovery(onEdit: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            "تنظیمات فعلی حفظ می‌شوند؛ این دکمه نصب را دوباره شروع نمی‌کند.",
+            color = Muted, fontSize = 12.sp
+        )
+        OutlinedButton(
+            onClick = onEdit,
+            modifier = Modifier.fillMaxWidth().height(48.dp), shape = AppControlShape
+        ) {
+            Text("بازگشت به تنظیمات", color = TextPrimary, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
 private fun PasarGuardWizard(
     server: ServerProfile,
     vault: CredentialVault,
@@ -6798,7 +7379,12 @@ private fun PasarGuardWizard(
         val password = sshPassword() ?: return
         error = null
         // Encrypted handover: admin credentials live only in the vault.
-        vault.put("panel_admin_${server.id}", "${options.adminUsername}\n${options.adminPassword}")
+        if (!runCatching {
+                vault.put("panel_admin_${server.id}", "${options.adminUsername}\n${options.adminPassword}")
+            }.getOrDefault(false)) {
+            error = "اطلاعات مدیر روی گوشی ذخیره نشد؛ برای امنیت نصب شروع نمی‌شود."
+            return
+        }
         step = WizardStep.INSTALLING
         progress = PasarGuardInstall.InstallProgress(PasarGuardInstall.InstallState.RUNNING, null, "")
         scope.launch {
@@ -6831,35 +7417,26 @@ private fun PasarGuardWizard(
     }
 
     SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 16) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(
-                onClick = {
-                    when (step) {
-                        WizardStep.PRECHECK, WizardStep.RESULT -> closeWizard()
-                        WizardStep.FORM -> step = WizardStep.PRECHECK
-                        WizardStep.CONFIRM -> step = WizardStep.FORM
-                        WizardStep.INSTALLING -> Unit
-                    }
-                },
-                enabled = step != WizardStep.INSTALLING,
-                modifier = Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).background(Surface)
-                    .border(1.dp, Line, RoundedCornerShape(10.dp))
-            ) { Icon(Icons.Default.ArrowForward, "برگشت", tint = TextPrimary) }
-            Spacer(Modifier.width(8.dp))
-            Column(Modifier.weight(1f)) {
-                Text("نصب PasarGuard", color = TextPrimary, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                Text(
-                    when (step) {
-                        WizardStep.PRECHECK -> PersianFormat.mixed("گام ۱ از ۳: پیش‌بررسی سرور")
-                        WizardStep.FORM -> PersianFormat.mixed("گام ۲ از ۳: دامنه و مدیر پنل")
-                        WizardStep.CONFIRM -> PersianFormat.mixed("گام ۳ از ۳: تأیید نهایی")
-                        WizardStep.INSTALLING -> PersianFormat.loading("در حال نصب روی سرور…")
-                        WizardStep.RESULT -> "نتیجهٔ نصب"
-                    },
-                    color = Muted, fontSize = 12.sp
-                )
-            }
-        }
+        AppPageHeader(
+            title = PersianFormat.mixed("نصب PasarGuard"),
+            subtitle = when (step) {
+                WizardStep.PRECHECK -> PersianFormat.mixed("گام ۱ از ۳: پیش‌بررسی سرور")
+                WizardStep.FORM -> PersianFormat.mixed("گام ۲ از ۳: دامنه و مدیر پنل")
+                WizardStep.CONFIRM -> PersianFormat.mixed("گام ۳ از ۳: تأیید نهایی")
+                WizardStep.INSTALLING -> PersianFormat.loading("در حال نصب روی سرور…")
+                WizardStep.RESULT -> "نتیجهٔ نصب"
+            },
+            onBack = {
+                when (step) {
+                    WizardStep.PRECHECK, WizardStep.RESULT -> closeWizard()
+                    WizardStep.FORM -> step = WizardStep.PRECHECK
+                    WizardStep.CONFIRM -> step = WizardStep.FORM
+                    WizardStep.INSTALLING -> Unit
+                }
+            },
+            backEnabled = step != WizardStep.INSTALLING,
+            compact = true
+        )
         Spacer(Modifier.height(8.dp))
         error?.let {
             Text(it, color = Danger, fontSize = 12.sp)
@@ -6958,7 +7535,7 @@ private fun PasarGuardWizard(
                     Spacer(Modifier.height(8.dp))
                     Button(
                         onClick = { startInstall() },
-                        modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth().height(48.dp), shape = AppControlShape,
                         colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = AccentInk)
                     ) { Text("شروع نصب", color = AccentInk, fontWeight = FontWeight.Bold, fontSize = 16.sp) }
                 }
@@ -7038,6 +7615,7 @@ private fun PasarGuardWizard(
                             "لاگ کامل روی سرور در ${PersianFormat.isolate(PasarGuardInstall.LOG_PATH)} است.",
                             color = Faint, fontSize = 12.sp
                         )
+                        WizardFailureRecovery { step = WizardStep.FORM }
                     }
                     Spacer(Modifier.height(8.dp))
                     Button(
@@ -7146,10 +7724,15 @@ private fun ThreeXUiWizard(
         // Encrypted handover: chosen credentials live in the phone vault
         // (AES-GCM); on the server they only exist in a 0600 file that
         // the install script deletes via trap.
-        vault.put(
-            "panel_admin_3x-ui_${server.id}",
-            "${options.adminUsername}\n${options.adminPassword}\n${options.port}\n${options.normalizedPath}"
-        )
+        if (!runCatching {
+                vault.put(
+                    "panel_admin_3x-ui_${server.id}",
+                    "${options.adminUsername}\n${options.adminPassword}\n${options.port}\n${options.normalizedPath}"
+                )
+            }.getOrDefault(false)) {
+            error = "اطلاعات مدیر روی گوشی ذخیره نشد؛ برای امنیت نصب شروع نمی‌شود."
+            return
+        }
         step = WizardStep.INSTALLING
         progress = PasarGuardInstall.InstallProgress(PasarGuardInstall.InstallState.RUNNING, null, "")
         scope.launch {
@@ -7180,38 +7763,26 @@ private fun ThreeXUiWizard(
     }
 
     SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 16) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(
-                onClick = {
-                    when (step) {
-                        WizardStep.PRECHECK, WizardStep.RESULT -> closeWizard()
-                        WizardStep.FORM -> step = WizardStep.PRECHECK
-                        WizardStep.CONFIRM -> step = WizardStep.FORM
-                        WizardStep.INSTALLING -> Unit
-                    }
-                },
-                enabled = step != WizardStep.INSTALLING,
-                modifier = Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).background(Surface)
-                    .border(1.dp, Line, RoundedCornerShape(10.dp))
-            ) { Icon(Icons.Default.ArrowForward, "برگشت", tint = TextPrimary) }
-            Spacer(Modifier.width(8.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    PersianFormat.mixed("نصب 3x-ui"),
-                    color = TextPrimary, fontSize = 19.sp, fontWeight = FontWeight.Bold
-                )
-                Text(
-                    when (step) {
-                        WizardStep.PRECHECK -> PersianFormat.mixed("گام ۱ از ۳: پیش‌بررسی سرور")
-                        WizardStep.FORM -> PersianFormat.mixed("گام ۲ از ۳: پورت، مسیر مخفی و مدیر پنل")
-                        WizardStep.CONFIRM -> PersianFormat.mixed("گام ۳ از ۳: تأیید نهایی")
-                        WizardStep.INSTALLING -> PersianFormat.loading("در حال نصب روی سرور…")
-                        WizardStep.RESULT -> "نتیجهٔ نصب"
-                    },
-                    color = Muted, fontSize = 12.sp
-                )
-            }
-        }
+        AppPageHeader(
+            title = PersianFormat.mixed("نصب 3x-ui"),
+            subtitle = when (step) {
+                WizardStep.PRECHECK -> PersianFormat.mixed("گام ۱ از ۳: پیش‌بررسی سرور")
+                WizardStep.FORM -> PersianFormat.mixed("گام ۲ از ۳: پورت، مسیر مخفی و مدیر پنل")
+                WizardStep.CONFIRM -> PersianFormat.mixed("گام ۳ از ۳: تأیید نهایی")
+                WizardStep.INSTALLING -> PersianFormat.loading("در حال نصب روی سرور…")
+                WizardStep.RESULT -> "نتیجهٔ نصب"
+            },
+            onBack = {
+                when (step) {
+                    WizardStep.PRECHECK, WizardStep.RESULT -> closeWizard()
+                    WizardStep.FORM -> step = WizardStep.PRECHECK
+                    WizardStep.CONFIRM -> step = WizardStep.FORM
+                    WizardStep.INSTALLING -> Unit
+                }
+            },
+            backEnabled = step != WizardStep.INSTALLING,
+            compact = true
+        )
         Spacer(Modifier.height(8.dp))
         error?.let {
             Text(it, color = Danger, fontSize = 12.sp)
@@ -7311,7 +7882,7 @@ private fun ThreeXUiWizard(
                     Spacer(Modifier.height(8.dp))
                     Button(
                         onClick = { startInstall() },
-                        modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth().height(48.dp), shape = AppControlShape,
                         colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = AccentInk)
                     ) { Text("شروع نصب", color = AccentInk, fontWeight = FontWeight.Bold, fontSize = 16.sp) }
                 }
@@ -7386,6 +7957,7 @@ private fun ThreeXUiWizard(
                             "لاگ کامل روی سرور در ${PersianFormat.isolate(ThreeXUiInstall.LOG_PATH)} است.",
                             color = Faint, fontSize = 12.sp
                         )
+                        WizardFailureRecovery { step = WizardStep.FORM }
                     }
                     Spacer(Modifier.height(8.dp))
                     Button(
@@ -7527,15 +8099,24 @@ private fun GenericPanelWizard(
                 }
             }
             // Encrypted handover record for every panel.
-            vault.put(
-                "panel_admin_${panel.id}_${server.id}",
-                listOf(
-                    GenericPanelInstall.dashboardUrl(panel, options, server.host),
-                    options.adminUsername,
-                    options.adminPassword,
-                    handover.orEmpty()
-                ).joinToString("\n")
-            )
+            val saved = runCatching {
+                vault.put(
+                    "panel_admin_${panel.id}_${server.id}",
+                    listOf(
+                        GenericPanelInstall.dashboardUrl(panel, options, server.host, health?.scheme),
+                        options.adminUsername,
+                        options.adminPassword,
+                        handover.orEmpty()
+                    ).joinToString("\n")
+                )
+            }.getOrDefault(false)
+            if (saved) {
+                GenericPanelInstall.deleteHandoverCommand(panel)?.let { command ->
+                    JschSshClient().exec(server, password, command)
+                }
+            } else {
+                error = "اطلاعات پنل روی گوشی ذخیره نشد؛ اگر لینک یا کلید محرمانه نمایش داده شد، همین‌جا کپی و امن نگهش دار."
+            }
             onInstalled(server.copy(panel = panel.name, panelChecked = true))
             step = WizardStep.RESULT
         }
@@ -7590,40 +8171,26 @@ private fun GenericPanelWizard(
     }
 
     SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 16) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(
-                onClick = {
-                    when (step) {
-                        WizardStep.PRECHECK, WizardStep.RESULT -> closeWizard()
-                        WizardStep.FORM -> step = WizardStep.PRECHECK
-                        WizardStep.CONFIRM -> step = WizardStep.FORM
-                        WizardStep.INSTALLING -> Unit
-                    }
-                },
-                enabled = step != WizardStep.INSTALLING,
-                modifier = Modifier.size(48.dp).clip(RoundedCornerShape(10.dp))
-                    .background(Surface)
-                    .border(1.dp, Line, RoundedCornerShape(10.dp))
-            ) { Icon(Icons.Default.ArrowForward, "برگشت", tint = TextPrimary) }
-            Spacer(Modifier.width(8.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    PersianFormat.mixed("نصب ${panel.name}"),
-                    color = TextPrimary, fontSize = 19.sp, fontWeight = FontWeight.Bold,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    when (step) {
-                        WizardStep.PRECHECK -> PersianFormat.mixed("گام ۱ از ۳: پیش‌بررسی سرور")
-                        WizardStep.FORM -> PersianFormat.mixed("گام ۲ از ۳: تنظیمات نصب")
-                        WizardStep.CONFIRM -> PersianFormat.mixed("گام ۳ از ۳: تأیید نهایی")
-                        WizardStep.INSTALLING -> PersianFormat.loading("در حال نصب روی سرور…")
-                        WizardStep.RESULT -> "نتیجهٔ نصب"
-                    },
-                    color = Muted, fontSize = 12.sp
-                )
-            }
-        }
+        AppPageHeader(
+            title = PersianFormat.mixed("نصب ${panel.name}"),
+            subtitle = when (step) {
+                WizardStep.PRECHECK -> PersianFormat.mixed("گام ۱ از ۳: پیش‌بررسی سرور")
+                WizardStep.FORM -> PersianFormat.mixed("گام ۲ از ۳: تنظیمات نصب")
+                WizardStep.CONFIRM -> PersianFormat.mixed("گام ۳ از ۳: تأیید نهایی")
+                WizardStep.INSTALLING -> PersianFormat.loading("در حال نصب روی سرور…")
+                WizardStep.RESULT -> "نتیجهٔ نصب"
+            },
+            onBack = {
+                when (step) {
+                    WizardStep.PRECHECK, WizardStep.RESULT -> closeWizard()
+                    WizardStep.FORM -> step = WizardStep.PRECHECK
+                    WizardStep.CONFIRM -> step = WizardStep.FORM
+                    WizardStep.INSTALLING -> Unit
+                }
+            },
+            backEnabled = step != WizardStep.INSTALLING,
+            compact = true
+        )
         Spacer(Modifier.height(8.dp))
         error?.let {
             Text(it, color = Danger, fontSize = 12.sp)
@@ -7681,7 +8248,9 @@ private fun GenericPanelWizard(
                             supporting = when {
                                 GenericPanelInstall.needsDomain(panel) ->
                                     "رکورد دامنه باید به همین سرور اشاره کند تا گواهی SSL گرفته شود."
-                                panel.id == "wg-easy" || panel.id == "outline" ->
+                                panel.id == "wg-easy" ->
+                                    "با دامنه، ریورس‌پروکسی HTTPS را خودت وصل کن؛ بدون دامنه، رابط وب فقط با تونل SSH باز می‌شود."
+                                panel.id == "outline" ->
                                     "خالی بماند، نشانی سرور استفاده می‌شود."
                                 else -> "با دامنه، داشبورد با SSL باز می‌شود."
                             },
@@ -7819,8 +8388,8 @@ private fun GenericPanelWizard(
                     Spacer(Modifier.height(8.dp))
                     Button(
                         onClick = { startInstall() },
-                        modifier = Modifier.fillMaxWidth().height(52.dp),
-                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        shape = AppControlShape,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = Accent, contentColor = AccentInk
                         )
@@ -7897,7 +8466,7 @@ private fun GenericPanelWizard(
                         )
                         DetailRow(
                             "نشانی پنل",
-                            GenericPanelInstall.dashboardUrl(panel, options, server.host),
+                            GenericPanelInstall.dashboardUrl(panel, options, server.host, health?.scheme),
                             ltr = true, copyable = true
                         )
                         if (GenericPanelInstall.needsCredentials(panel)) {
@@ -7945,6 +8514,7 @@ private fun GenericPanelWizard(
                             "لاگ کامل روی سرور در ${PersianFormat.isolate(GenericPanelInstall.logPath(panel))} است.",
                             color = Faint, fontSize = 12.sp
                         )
+                        WizardFailureRecovery { step = WizardStep.FORM }
                     }
                     Spacer(Modifier.height(8.dp))
                     Button(
@@ -7979,14 +8549,39 @@ private fun TunnelsScreen(
     val server = servers.firstOrNull { it.id == serverId } ?: servers.firstOrNull()
     var openTunnelId by remember(server?.id) { mutableStateOf<String?>(null) }
     var wizardTunnelId by remember(server?.id) { mutableStateOf<String?>(null) }
+    var query by remember { mutableStateOf("") }
     var precheck by remember(server?.id) { mutableStateOf<TunnelPrecheck?>(null) }
-    val scope = rememberCoroutineScope()
+    var precheckChecking by remember(server?.id) { mutableStateOf(server != null) }
+    var precheckError by remember(server?.id) { mutableStateOf<String?>(null) }
+    var precheckRequest by remember(server?.id) { mutableStateOf(0) }
 
-    LaunchedEffect(server?.id) {
+    LaunchedEffect(server?.id, precheckRequest) {
         val current = server ?: return@LaunchedEffect
-        val password = vault.get(current.id) ?: return@LaunchedEffect
-        JschSshClient().exec(current, password, TunnelPrecheckProbe.command)
-            .onSuccess { precheck = TunnelPrecheckProbe.parse(it.stdout) }
+        precheckChecking = true
+        precheckError = null
+        val password = vault.get(current.id)
+        if (password == null) {
+            precheckChecking = false
+            precheckError = "رمز این سرور روی گوشی پیدا نشد؛ سرور را ویرایش و رمز را دوباره وارد کن."
+            return@LaunchedEffect
+        }
+        val result = JschSshClient().exec(current, password, TunnelPrecheckProbe.command)
+        precheckChecking = false
+        result.fold(
+            { response ->
+                val parsed = TunnelPrecheckProbe.parse(response.stdout)
+                val complete = response.exitCode == 0 &&
+                    response.stdout.lineSequence().any { it.trim().startsWith("units=") }
+                when {
+                    !complete || parsed.systemdAvailable == null ->
+                        precheckError = "بررسی تانل‌ها ناموفق بود؛ اتصال و دسترسی سرور را بررسی کن و دوباره تلاش کن."
+                    parsed.systemdAvailable == false ->
+                        precheckError = PersianFormat.mixed("systemd روی سرور پیدا نشد؛ وضعیت نصب تانل‌ها قابل بررسی نیست.")
+                    else -> precheck = parsed
+                }
+            },
+            { precheckError = "بررسی تانل‌ها ناموفق بود؛ اتصال و دسترسی سرور را بررسی کن و دوباره تلاش کن." }
+        )
     }
 
     Column(
@@ -7994,7 +8589,7 @@ private fun TunnelsScreen(
             .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text("تانل‌ها", color = TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        AppPageHeader(title = "تانل‌ها")
         if (server == null) {
             SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 16) {
                 Text("اول یک سرور اضافه کن", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
@@ -8024,7 +8619,6 @@ private fun TunnelsScreen(
                             onSelectServer(candidate)
                             openTunnelId = null
                             wizardTunnelId = null
-                            precheck = null
                         },
                         label = { Text(PersianFormat.isolate(candidate.name), fontSize = 12.sp) },
                         colors = chipColors()
@@ -8060,25 +8654,65 @@ private fun TunnelsScreen(
                 vault = vault,
                 onClose = {
                     wizardTunnelId = null
-                    scope.launch {
-                        val password = vault.get(server.id) ?: return@launch
-                        JschSshClient().exec(server, password, TunnelPrecheckProbe.command)
-                            .onSuccess { precheck = TunnelPrecheckProbe.parse(it.stdout) }
-                    }
+                    precheckRequest++
                 }
             )
             return@Column
         }
 
-        TunnelCatalog.all.forEach { tunnel ->
+        if (precheckChecking || precheckError != null) {
+            SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 12) {
+                Row(
+                    Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (precheckChecking) {
+                        CircularProgressIndicator(Modifier.size(18.dp), color = Accent, strokeWidth = 2.dp)
+                    } else {
+                        Icon(Icons.Default.Info, null, tint = Warn, modifier = Modifier.size(20.dp))
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            if (precheckChecking) PersianFormat.loading("در حال بررسی تانل‌های نصب‌شده…")
+                            else precheckError.orEmpty(),
+                            color = if (precheckChecking) TextPrimary else Warn,
+                            fontSize = 13.sp, fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            if (precheck != null) "وضعیت نصب قبلی نمایش داده می‌شود."
+                            else "وضعیت نصب هنوز تأیید نشده است.",
+                            color = Muted, fontSize = 12.sp
+                        )
+                    }
+                }
+                if (precheckError != null && !precheckChecking) {
+                    TextButton(onClick = { precheckRequest++ }) {
+                        Text("تلاش دوباره", color = Accent)
+                    }
+                }
+            }
+        }
+
+        val searchTerm = query.trim()
+        val visibleTunnels = TunnelCatalog.all.filter { tunnel ->
+            searchTerm.isEmpty() || tunnel.name.contains(searchTerm, ignoreCase = true) ||
+                tunnel.description.contains(searchTerm, ignoreCase = true)
+        }
+        CatalogSearch(
+            query = query, label = "جستجوی تانل", emptyMessage = "تانلی با این جستجو پیدا نشد.",
+            hasResults = visibleTunnels.isNotEmpty(), onQueryChange = { query = it }
+        )
+        visibleTunnels.forEach { tunnel ->
             val installed = TunnelInstall.unitName(tunnel) in
                 (precheck?.installedUnits ?: emptySet())
             val open = openTunnelId == tunnel.id
             SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 12) {
                 Row(
-                    Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable {
-                        openTunnelId = if (open) null else tunnel.id
-                    },
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        .clickable(onClickLabel = if (open) "بستن" else "باز کردن", role = Role.Button) {
+                            openTunnelId = if (open) null else tunnel.id
+                        }
+                        .semantics { stateDescription = if (open) "باز است" else "بسته است" },
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     CatalogTile(tunnelIcon(tunnel.category), installed)
@@ -8103,8 +8737,7 @@ private fun TunnelsScreen(
                     }
                     Icon(
                         if (open) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                        if (open) "بستن" else "باز کردن",
-                        tint = Muted, modifier = Modifier.size(22.dp)
+                        null, tint = Muted, modifier = Modifier.size(22.dp)
                     )
                 }
                 if (open) {
@@ -8215,25 +8848,28 @@ private fun TunnelManageActions(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TunnelInstall.ManageAction.entries.forEach { action ->
-                OutlinedButton(
-                    onClick = {
-                        if (action.needsConfirmation) confirm = action else run(action)
-                    },
-                    enabled = running == null,
-                    modifier = Modifier.weight(1f).height(48.dp)
-                ) {
-                    if (running == action) {
-                        CircularProgressIndicator(
-                            Modifier.size(16.dp), color = Accent, strokeWidth = 2.dp
-                        )
-                    } else {
+        TunnelInstall.ManageAction.entries.chunked(2).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { action ->
+                    OutlinedButton(
+                        onClick = {
+                            if (action.needsConfirmation) confirm = action else run(action)
+                        },
+                        enabled = running == null,
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+                    ) {
+                        if (running == action) {
+                            CircularProgressIndicator(
+                                Modifier.size(16.dp), color = Accent, strokeWidth = 2.dp
+                            )
+                            Spacer(Modifier.width(6.dp))
+                        }
                         Text(
                             action.label,
                             color = if (action == TunnelInstall.ManageAction.STOP) Danger else TextPrimary,
                             fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis
+                            maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center
                         )
                     }
                 }
@@ -8400,16 +9036,22 @@ private fun TunnelWizard(
             ).onSuccess { result ->
                 handover = result.stdout.trim().takeIf { it.isNotBlank() }
             }
-            // Handover holds secrets: vault on the phone, delete on server.
-            vault.put(
-                "tunnel_${tunnel.id}_${server.id}",
-                listOf(
-                    tunnel.name, role.name, handover.orEmpty()
-                ).joinToString("\n")
-            )
-            JschSshClient().exec(
-                server, password, TunnelInstall.deleteHandoverCommand(tunnel)
-            )
+            // Handover holds secrets: delete on server only after a committed vault write.
+            val saved = runCatching {
+                vault.put(
+                    "tunnel_${tunnel.id}_${server.id}",
+                    listOf(
+                        tunnel.name, role.name, handover.orEmpty()
+                    ).joinToString("\n")
+                )
+            }.getOrDefault(false)
+            if (saved) {
+                JschSshClient().exec(
+                    server, password, TunnelInstall.deleteHandoverCommand(tunnel)
+                )
+            } else {
+                error = "اطلاعات تانل روی گوشی ذخیره نشد؛ فایل تحویل برای امنیت روی سرور نگه داشته شد. آن را همین‌جا کپی کن."
+            }
             step = WizardStep.RESULT
         }
     }
@@ -8463,40 +9105,26 @@ private fun TunnelWizard(
     }
 
     SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 16) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(
-                onClick = {
-                    when (step) {
-                        WizardStep.PRECHECK, WizardStep.RESULT -> closeWizard()
-                        WizardStep.FORM -> step = WizardStep.PRECHECK
-                        WizardStep.CONFIRM -> step = WizardStep.FORM
-                        WizardStep.INSTALLING -> Unit
-                    }
-                },
-                enabled = step != WizardStep.INSTALLING,
-                modifier = Modifier.size(48.dp).clip(RoundedCornerShape(10.dp))
-                    .background(Surface)
-                    .border(1.dp, Line, RoundedCornerShape(10.dp))
-            ) { Icon(Icons.Default.ArrowForward, "برگشت", tint = TextPrimary) }
-            Spacer(Modifier.width(8.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    PersianFormat.mixed("نصب ${tunnel.name}"),
-                    color = TextPrimary, fontSize = 19.sp, fontWeight = FontWeight.Bold,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    when (step) {
-                        WizardStep.PRECHECK -> PersianFormat.mixed("گام ۱ از ۳: پیش‌بررسی سرور")
-                        WizardStep.FORM -> PersianFormat.mixed("گام ۲ از ۳: تنظیمات تانل")
-                        WizardStep.CONFIRM -> PersianFormat.mixed("گام ۳ از ۳: تأیید نهایی")
-                        WizardStep.INSTALLING -> PersianFormat.loading("در حال نصب روی سرور…")
-                        WizardStep.RESULT -> "نتیجهٔ نصب"
-                    },
-                    color = Muted, fontSize = 12.sp
-                )
-            }
-        }
+        AppPageHeader(
+            title = PersianFormat.mixed("نصب ${tunnel.name}"),
+            subtitle = when (step) {
+                WizardStep.PRECHECK -> PersianFormat.mixed("گام ۱ از ۳: پیش‌بررسی سرور")
+                WizardStep.FORM -> PersianFormat.mixed("گام ۲ از ۳: تنظیمات تانل")
+                WizardStep.CONFIRM -> PersianFormat.mixed("گام ۳ از ۳: تأیید نهایی")
+                WizardStep.INSTALLING -> PersianFormat.loading("در حال نصب روی سرور…")
+                WizardStep.RESULT -> "نتیجهٔ نصب"
+            },
+            onBack = {
+                when (step) {
+                    WizardStep.PRECHECK, WizardStep.RESULT -> closeWizard()
+                    WizardStep.FORM -> step = WizardStep.PRECHECK
+                    WizardStep.CONFIRM -> step = WizardStep.FORM
+                    WizardStep.INSTALLING -> Unit
+                }
+            },
+            backEnabled = step != WizardStep.INSTALLING,
+            compact = true
+        )
         Spacer(Modifier.height(8.dp))
         error?.let {
             Text(it, color = Danger, fontSize = 12.sp)
@@ -8798,8 +9426,8 @@ private fun TunnelWizard(
                     Spacer(Modifier.height(8.dp))
                     Button(
                         onClick = { startInstall() },
-                        modifier = Modifier.fillMaxWidth().height(52.dp),
-                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        shape = AppControlShape,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = Accent, contentColor = AccentInk
                         )
@@ -8930,6 +9558,7 @@ private fun TunnelWizard(
                             "لاگ کامل روی سرور در ${PersianFormat.isolate(TunnelInstall.logPath(tunnel))} است.",
                             color = Faint, fontSize = 12.sp
                         )
+                        WizardFailureRecovery { step = WizardStep.FORM }
                     }
                     Spacer(Modifier.height(8.dp))
                     Button(
@@ -9082,7 +9711,7 @@ private fun HealthSection(
                                 rep.score >= 60 -> Warn
                                 else -> Danger
                             },
-                            fontSize = 34.sp, lineHeight = 36.sp,
+                            fontSize = 32.sp, lineHeight = 42.sp,
                             fontWeight = FontWeight.Bold, fontFamily = Mono
                         )
                         Text(PersianFormat.mixed("امتیاز سلامت از ۱۰۰"), color = Faint, fontSize = 11.sp)
@@ -9225,18 +9854,54 @@ private fun SettingsScreen(
     servers: List<ServerProfile>,
     vault: CredentialVault,
     security: SecuritySettings,
-    onSecurityChange: (SecuritySettings) -> Unit
+    onSecurityChange: (SecuritySettings) -> Boolean,
+    onBack: () -> Unit
 ) {
+    BackHandler(enabled = true) { onBack() }
     val context = LocalContext.current
+    val activity = context as? FragmentActivity
     var settings by remember {
         mutableStateOf(HealthSettingsCodec.decode(vault.get(HealthKeys.SETTINGS)))
     }
     var status by remember { mutableStateOf<String?>(null) }
+    fun notificationsAllowed(): Boolean =
+        android.os.Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(
+            context, android.Manifest.permission.POST_NOTIFICATIONS
+        ) == PackageManager.PERMISSION_GRANTED
+    var notificationPermissionDenied by remember {
+        mutableStateOf(settings.enabled && !notificationsAllowed())
+    }
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
-        status = if (granted) "اجازهٔ نوتیفیکیشن داده شد."
-        else "بدون اجازهٔ نوتیفیکیشن، هشدارها فقط داخل اپ دیده می‌شوند."
+        notificationPermissionDenied = !granted
+        status = if (granted) "اجازهٔ نوتیفیکیشن داده شد." else null
+    }
+    DisposableEffect(activity, settings.enabled) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val denied = settings.enabled && !notificationsAllowed()
+                if (notificationPermissionDenied && !denied && settings.enabled) {
+                    status = "اجازهٔ نوتیفیکیشن داده شد."
+                }
+                notificationPermissionDenied = denied
+            }
+        }
+        activity?.lifecycle?.addObserver(observer)
+        onDispose { activity?.lifecycle?.removeObserver(observer) }
+    }
+
+    fun openNotificationSettings() {
+        val intents = listOf(
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
+        )
+        for (intent in intents) {
+            if (context !is android.app.Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (runCatching { context.startActivity(intent) }.isSuccess) return
+        }
+        status = "تنظیمات اعلان باز نشد؛ از تنظیمات اندروید، بخش اپ‌ها، اعلان‌های MRM Server را روشن کن."
     }
 
     fun save(updated: HealthSettings) {
@@ -9250,7 +9915,7 @@ private fun SettingsScreen(
             .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text("تنظیمات", color = TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        AppPageHeader(title = "تنظیمات", onBack = onBack, backDescription = "برگشت به بیشتر")
 
         SecuritySection(security, onSecurityChange)
 
@@ -9287,6 +9952,21 @@ private fun SettingsScreen(
                             uncheckedThumbColor = Muted, uncheckedTrackColor = Raised
                         )
                     )
+                }
+                if (settings.enabled && notificationPermissionDenied) {
+                    Text(
+                        "بدون اجازهٔ نوتیفیکیشن، هشدارها فقط داخل اپ دیده می‌شوند.",
+                        color = Warn, fontSize = 12.sp
+                    )
+                    OutlinedButton(
+                        onClick = { openNotificationSettings() },
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = TextPrimary)
+                    ) {
+                        Icon(Icons.Default.Notifications, null, tint = TextPrimary, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("باز کردن تنظیمات اعلان", color = TextPrimary, fontWeight = FontWeight.Bold)
+                    }
                 }
                 Text("هر چند دقیقه بررسی شود؟", color = Muted, fontSize = 12.sp)
                 Row(
@@ -9332,9 +10012,15 @@ private fun SettingsScreen(
                         status = "بررسی همهٔ سرورها در صف قرار گرفت؛ نتیجه در جزئیات هر سرور و تاریخچه دیده می‌شود."
                     },
                     enabled = servers.isNotEmpty(),
-                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = TextPrimary, disabledContentColor = Muted
+                    )
                 ) {
-                    Text("بررسی همهٔ سرورها همین حالا", color = TextPrimary, fontWeight = FontWeight.Bold)
+                    Text("بررسی همهٔ سرورها همین حالا", color = LocalContentColor.current, fontWeight = FontWeight.Bold)
+                }
+                if (servers.isEmpty()) {
+                    Text("اول یک سرور اضافه کن تا بررسی همهٔ سرورها در دسترس باشد.", color = Muted, fontSize = 11.sp)
                 }
                 status?.let { Text(it, color = TermText, fontSize = 12.sp) }
                 Text(
@@ -9349,27 +10035,44 @@ private fun SettingsScreen(
         SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 12) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("آستانه‌های هشدار", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                ThresholdRow("پردازنده", PersianFormat.percent(settings.cpuWarnPercent)) { delta ->
+                ThresholdRow(
+                    "پردازنده", PersianFormat.percent(settings.cpuWarnPercent),
+                    canDecrease = settings.cpuWarnPercent > 50, canIncrease = settings.cpuWarnPercent < 99
+                ) { delta ->
                     save(settings.copy(cpuWarnPercent = settings.cpuWarnPercent + delta * 5))
                 }
-                ThresholdRow("رم", PersianFormat.percent(settings.ramWarnPercent)) { delta ->
+                ThresholdRow(
+                    "رم", PersianFormat.percent(settings.ramWarnPercent),
+                    canDecrease = settings.ramWarnPercent > 50, canIncrease = settings.ramWarnPercent < 99
+                ) { delta ->
                     save(settings.copy(ramWarnPercent = settings.ramWarnPercent + delta * 5))
                 }
-                ThresholdRow("دیسک", PersianFormat.percent(settings.diskWarnPercent)) { delta ->
+                ThresholdRow(
+                    "دیسک", PersianFormat.percent(settings.diskWarnPercent),
+                    canDecrease = settings.diskWarnPercent > 50, canIncrease = settings.diskWarnPercent < 99
+                ) { delta ->
                     save(settings.copy(diskWarnPercent = settings.diskWarnPercent + delta * 5))
                 }
                 ThresholdRow(
                     "سن بکاپ",
-                    PersianFormat.mixed("${PersianFormat.digits(settings.backupMaxAgeDays)} روز")
+                    PersianFormat.mixed("${PersianFormat.digits(settings.backupMaxAgeDays)} روز"),
+                    canDecrease = settings.backupMaxAgeDays > 1, canIncrease = settings.backupMaxAgeDays < 90
                 ) { delta ->
                     save(settings.copy(backupMaxAgeDays = settings.backupMaxAgeDays + delta))
                 }
                 ThresholdRow(
                     "بسته در فهرست آپدیت",
-                    PersianFormat.isolate(PersianFormat.digits(settings.updatesWarnCount))
+                    PersianFormat.isolate(PersianFormat.digits(settings.updatesWarnCount)),
+                    canDecrease = settings.updatesWarnCount > 1, canIncrease = settings.updatesWarnCount < 500
                 ) { delta ->
                     save(settings.copy(updatesWarnCount = settings.updatesWarnCount + delta * 5))
                 }
+                Text(
+                    PersianFormat.mixed(
+                        "محدوده‌ها: پردازنده، رم و دیسک ۵۰ تا ۹۹٪؛ سن بکاپ ۱ تا ۹۰ روز؛ بسته‌های آپدیت ۱ تا ۵۰۰."
+                    ),
+                    color = Faint, fontSize = 11.sp
+                )
                 Text(
                     PersianFormat.mixed(
                         "رسیدن به آستانه هشدار است و ۱۰ درصد بالاتر از آن مشکل جدی حساب می‌شود."
@@ -9427,7 +10130,13 @@ private fun SettingsScreen(
 }
 
 @Composable
-private fun ThresholdRow(label: String, value: String, onDelta: (Int) -> Unit) {
+private fun ThresholdRow(
+    label: String,
+    value: String,
+    canDecrease: Boolean,
+    canIncrease: Boolean,
+    onDelta: (Int) -> Unit
+) {
     Row(
         Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -9435,17 +10144,19 @@ private fun ThresholdRow(label: String, value: String, onDelta: (Int) -> Unit) {
     ) {
         Text(label, color = TextPrimary, fontSize = 14.sp, modifier = Modifier.weight(1f))
         IconButton(
-            onClick = { onDelta(-1) },
-            modifier = Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).background(Raised)
-        ) { Icon(Icons.Default.Remove, "کم کردن $label", tint = TextPrimary) }
+            onClick = { onDelta(-1) }, enabled = canDecrease,
+            modifier = Modifier.size(48.dp).clip(AppControlShape)
+                .background(if (canDecrease) Raised else Surface)
+        ) { Icon(Icons.Default.Remove, "کم کردن $label", tint = if (canDecrease) TextPrimary else Muted) }
         Text(
             value, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold,
             fontFamily = Mono, modifier = Modifier.width(72.dp), textAlign = TextAlign.Center
         )
         IconButton(
-            onClick = { onDelta(1) },
-            modifier = Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).background(Raised)
-        ) { Icon(Icons.Default.Add, "زیاد کردن $label", tint = TextPrimary) }
+            onClick = { onDelta(1) }, enabled = canIncrease,
+            modifier = Modifier.size(48.dp).clip(AppControlShape)
+                .background(if (canIncrease) Raised else Surface)
+        ) { Icon(Icons.Default.Add, "زیاد کردن $label", tint = if (canIncrease) TextPrimary else Muted) }
     }
 }
 
@@ -9470,16 +10181,16 @@ private fun copySensitive(context: android.content.Context, text: String) {
 // ------------------------------------------------------------ app lock
 
 /**
- * Security settings exist but cannot be decrypted (keystore key lost
- * or data damaged). Fail closed: no PIN can be verified, so there is
+ * Security settings exist but cannot be decrypted or are invalid (keystore
+ * key lost or data damaged). Fail closed: no PIN can be verified, so there is
  * deliberately no unlock path here — recovery is clearing the app
  * data in Android settings and adding the servers again.
  */
 @Composable
 private fun CorruptSecurityLockScreen() {
     Column(
-        Modifier.fillMaxSize().background(Bg).statusBarsPadding()
-            .navigationBarsPadding().padding(24.dp),
+        Modifier.fillMaxSize().background(AppBackground).statusBarsPadding()
+            .navigationBarsPadding().verticalScroll(rememberScrollState()).padding(24.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -9488,13 +10199,10 @@ private fun CorruptSecurityLockScreen() {
             modifier = Modifier.size(48.dp)
         )
         Spacer(Modifier.height(16.dp))
-        Text(
-            "تنظیمات امنیت خوانده نشد",
-            color = TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold
-        )
+        AppHeaderTitle("تنظیمات امنیت خوانده نشد", centered = true)
         Spacer(Modifier.height(8.dp))
         Text(
-            "تنظیمات قفل اپ روی گوشی هست ولی رمزگشایی نمی‌شود؛ برای امنیت، اپ قفل می‌ماند و بدون PIN باز نمی‌شود.",
+            "تنظیمات قفل اپ روی گوشی هست ولی رمزگشایی یا اعتبارسنجی نمی‌شود؛ برای امنیت، اپ قفل می‌ماند و بدون PIN باز نمی‌شود.",
             color = Muted, fontSize = 13.sp
         )
         Spacer(Modifier.height(8.dp))
@@ -9508,47 +10216,48 @@ private fun CorruptSecurityLockScreen() {
 @Composable
 private fun LockScreen(
     security: SecuritySettings,
-    onSecurityChange: (SecuritySettings) -> Unit,
+    onSecurityChange: (SecuritySettings) -> Boolean,
     onUnlocked: () -> Unit
 ) {
     val context = LocalContext.current
     val activity = context as? FragmentActivity
     var pin by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
+    var pinError by remember { mutableStateOf<String?>(null) }
+    var biometricError by remember { mutableStateOf<String?>(null) }
     var nowSeconds by remember { mutableStateOf(System.currentTimeMillis() / 1000) }
     val lockedOut = PinLock.isLockedOut(security, nowSeconds)
     LaunchedEffect(security.lockedUntilEpochSeconds) {
+        nowSeconds = System.currentTimeMillis() / 1000
         while (System.currentTimeMillis() / 1000 < security.lockedUntilEpochSeconds) {
             delay(1000)
             nowSeconds = System.currentTimeMillis() / 1000
         }
     }
     fun unlock() {
-        onSecurityChange(
-            security.copy(failedAttempts = 0, lockedUntilEpochSeconds = 0)
-        )
-        onUnlocked()
+        if (onSecurityChange(PinLock.clearAttempts(security))) {
+            onUnlocked()
+        } else {
+            pinError = "تنظیمات امنیتی ذخیره نشد؛ برای امنیت اپ قفل می‌ماند. دوباره تلاش کن."
+        }
     }
     fun tryPin() {
-        if (lockedOut) return
+        val now = System.currentTimeMillis() / 1000
+        if (PinLock.isLockedOut(security, now)) return
         if (PinLock.verify(pin, security.pinSalt, security.pinHash)) {
             unlock()
         } else {
-            val failed = security.failedAttempts + 1
+            val updated = PinLock.failedAttempt(security, now)
+            val failed = updated.failedAttempts
             val wait = PinLock.lockoutSeconds(failed)
-            onSecurityChange(
-                security.copy(
-                    failedAttempts = failed,
-                    lockedUntilEpochSeconds =
-                        System.currentTimeMillis() / 1000 + wait
-                )
-            )
+            val saved = onSecurityChange(updated)
+            nowSeconds = now
             pin = ""
-            error = if (wait > 0) {
+            pinError = if (wait > 0) {
                 PersianFormat.mixed(
                     "PIN اشتباه بود؛ ${PersianFormat.digits(wait.toInt())} ثانیه صبر کن و دوباره تلاش کن."
                 )
-            } else "PIN اشتباه است؛ دوباره تلاش کن."
+            } else PersianFormat.mixed("PIN اشتباه است؛ دوباره تلاش کن.")
+            if (!saved) pinError += " ذخیرهٔ محدودیت تلاش ناموفق بود."
         }
     }
     // Offer biometrics immediately when enabled; PIN always remains.
@@ -9557,12 +10266,12 @@ private fun LockScreen(
             BiometricUnlock.isAvailable(activity)
         ) {
             BiometricUnlock.prompt(activity, onSuccess = { unlock() },
-                onError = { error = it })
+                onError = { biometricError = it })
         }
     }
     Column(
-        Modifier.fillMaxSize().background(Bg).statusBarsPadding()
-            .navigationBarsPadding().imePadding().padding(24.dp),
+        Modifier.fillMaxSize().background(AppBackground).statusBarsPadding()
+            .navigationBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(24.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -9571,7 +10280,7 @@ private fun LockScreen(
             modifier = Modifier.size(48.dp)
         )
         Spacer(Modifier.height(16.dp))
-        Text("MRM Server قفل است", color = TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        AppHeaderTitle(PersianFormat.mixed("MRM Server قفل است"), centered = true)
         Text(
             "برای دیدن سرورها و رمزها PIN را وارد کن.",
             color = Muted, fontSize = 13.sp
@@ -9581,11 +10290,19 @@ private fun LockScreen(
             value = pin,
             onValueChange = {
                 pin = it.filter(Char::isDigit).take(PinLock.MAX_LENGTH)
-                error = null
+                pinError = null
+                biometricError = null
             },
             label = { Text("PIN") },
             singleLine = true,
             enabled = !lockedOut,
+            isError = pinError != null,
+            supportingText = {
+                Text(
+                    pinError ?: PersianFormat.mixed("PIN چهار تا هشت رقمی است."),
+                    color = if (pinError != null) Danger else Muted
+                )
+            },
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(
                 keyboardType = KeyboardType.NumberPassword,
@@ -9596,7 +10313,7 @@ private fun LockScreen(
             shape = RoundedCornerShape(10.dp),
             modifier = Modifier.fillMaxWidth()
         )
-        error?.let {
+        biometricError?.let {
             Spacer(Modifier.height(8.dp))
             Text(it, color = Danger, fontSize = 13.sp)
         }
@@ -9605,7 +10322,7 @@ private fun LockScreen(
             Text(
                 PersianFormat.mixed(
                     "به‌خاطر تلاش‌های اشتباه، ورود موقتاً بسته است؛ " +
-                        "${PersianFormat.digits((security.lockedUntilEpochSeconds - nowSeconds).toInt())} ثانیه دیگر تلاش کن."
+                        "${PersianFormat.digits((security.lockedUntilEpochSeconds - nowSeconds).coerceAtLeast(1).toInt())} ثانیه دیگر تلاش کن."
                 ),
                 color = Warn, fontSize = 13.sp
             )
@@ -9614,8 +10331,8 @@ private fun LockScreen(
         Button(
             onClick = { tryPin() },
             enabled = !lockedOut && pin.length >= PinLock.MIN_LENGTH,
-            modifier = Modifier.fillMaxWidth().height(52.dp),
-            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier.fillMaxWidth().height(48.dp),
+            shape = AppControlShape,
             colors = ButtonDefaults.buttonColors(
                 containerColor = Accent, contentColor = AccentInk,
                 disabledContainerColor = Raised, disabledContentColor = Faint
@@ -9630,7 +10347,7 @@ private fun LockScreen(
             OutlinedButton(
                 onClick = {
                     BiometricUnlock.prompt(activity, onSuccess = { unlock() },
-                        onError = { error = it })
+                        onError = { biometricError = it })
                 },
                 modifier = Modifier.fillMaxWidth().height(48.dp),
                 shape = RoundedCornerShape(10.dp)
@@ -9646,7 +10363,7 @@ private fun LockScreen(
 @Composable
 private fun SecuritySection(
     security: SecuritySettings,
-    onSecurityChange: (SecuritySettings) -> Unit
+    onSecurityChange: (SecuritySettings) -> Boolean
 ) {
     val context = LocalContext.current
     val activity = context as? FragmentActivity
@@ -9657,10 +10374,86 @@ private fun SecuritySection(
     var newPin by remember { mutableStateOf("") }
     var repeatPin by remember { mutableStateOf("") }
     var dialogError by remember { mutableStateOf<String?>(null) }
+    var dialogErrorField by remember { mutableStateOf<String?>(null) }
+    var nowSeconds by remember { mutableStateOf(System.currentTimeMillis() / 1000) }
+    val lockedOut = PinLock.isLockedOut(security, nowSeconds)
+    LaunchedEffect(dialog, security.lockedUntilEpochSeconds) {
+        nowSeconds = System.currentTimeMillis() / 1000
+        while (dialog != null && System.currentTimeMillis() / 1000 < security.lockedUntilEpochSeconds) {
+            delay(1000)
+            nowSeconds = System.currentTimeMillis() / 1000
+        }
+    }
 
+    fun clearDialogError() {
+        dialogError = null
+        dialogErrorField = null
+    }
     fun closeDialog() {
         dialog = null; currentPin = ""; newPin = ""; repeatPin = ""
-        dialogError = null
+        clearDialogError()
+    }
+    fun storageFailure() {
+        dialogError = "تنظیمات امنیتی ذخیره نشد؛ تغییر اعمال نشد. دوباره تلاش کن."
+        dialogErrorField = null
+    }
+    fun wrongCurrentPin() {
+        val now = System.currentTimeMillis() / 1000
+        val updated = PinLock.failedAttempt(security, now)
+        val wait = PinLock.lockoutSeconds(updated.failedAttempts)
+        val saved = onSecurityChange(updated)
+        nowSeconds = now
+        currentPin = ""
+        dialogError = if (wait > 0) {
+            "PIN فعلی اشتباه است؛ ${PersianFormat.digits(wait.toInt())} ثانیه صبر کن."
+        } else "PIN فعلی اشتباه است."
+        if (!saved) dialogError += " ذخیرهٔ محدودیت تلاش ناموفق بود."
+        dialogErrorField = "current"
+    }
+    fun submitDialog(mode: String) {
+        if (mode != "set" && PinLock.isLockedOut(security, System.currentTimeMillis() / 1000)) return
+        when (mode) {
+            "set", "change" -> {
+                when {
+                    mode == "change" && !PinLock.verify(
+                        currentPin, security.pinSalt, security.pinHash
+                    ) -> wrongCurrentPin()
+                    !PinLock.isValidPin(newPin) -> {
+                        dialogError = "PIN باید چهار تا هشت رقم باشد."
+                        dialogErrorField = "new"
+                    }
+                    newPin != repeatPin -> {
+                        dialogError = "تکرار PIN با PIN تازه یکی نیست."
+                        dialogErrorField = "repeat"
+                    }
+                    else -> {
+                        val (salt, hash) = PinLock.hash(newPin)
+                        if (!onSecurityChange(PinLock.clearAttempts(security.copy(
+                            lockEnabled = true, pinSalt = salt, pinHash = hash
+                        )))) {
+                            storageFailure()
+                            return
+                        }
+                        status = if (mode == "set") {
+                            "قفل اپ روشن شد."
+                        } else "PIN عوض شد."
+                        closeDialog()
+                    }
+                }
+            }
+            else -> {
+                if (PinLock.verify(currentPin, security.pinSalt, security.pinHash)) {
+                    if (!onSecurityChange(PinLock.clearAttempts(security.copy(
+                        lockEnabled = false, biometricEnabled = false, pinSalt = null, pinHash = null
+                    )))) {
+                        storageFailure()
+                        return
+                    }
+                    status = "قفل اپ خاموش شد."
+                    closeDialog()
+                } else wrongCurrentPin()
+            }
+        }
     }
     fun applyFlagSecure(enabled: Boolean) {
         val window = activity?.window ?: return
@@ -9716,8 +10509,9 @@ private fun SecuritySection(
                         value = security.biometricEnabled && biometricAvailable,
                         enabled = biometricAvailable, role = Role.Switch
                     ) { enabled ->
-                        onSecurityChange(security.copy(biometricEnabled = enabled))
-                        status = if (enabled) {
+                        status = if (!onSecurityChange(security.copy(biometricEnabled = enabled))) {
+                            "تنظیمات امنیتی ذخیره نشد؛ تغییر اعمال نشد. دوباره تلاش کن."
+                        } else if (enabled) {
                             "باز کردن با اثر انگشت روشن شد."
                         } else "باز کردن با اثر انگشت خاموش شد؛ فقط PIN می‌ماند."
                     },
@@ -9754,7 +10548,8 @@ private fun SecuritySection(
                         FilterChip(
                             selected = security.autoLockMinutes == minutes,
                             onClick = {
-                                onSecurityChange(security.copy(autoLockMinutes = minutes))
+                                status = if (onSecurityChange(security.copy(autoLockMinutes = minutes))) null
+                                else "تنظیمات امنیتی ذخیره نشد؛ تغییر اعمال نشد. دوباره تلاش کن."
                             },
                             label = {
                                 Text(
@@ -9784,11 +10579,13 @@ private fun SecuritySection(
                 Modifier.fillMaxWidth().toggleable(
                     value = security.flagSecure, role = Role.Switch
                 ) { enabled ->
-                    onSecurityChange(security.copy(flagSecure = enabled))
-                    applyFlagSecure(enabled)
-                    status = if (enabled) {
-                        "جلوگیری از اسکرین‌شات روشن شد."
-                    } else "جلوگیری از اسکرین‌شات خاموش شد."
+                    status = if (!onSecurityChange(security.copy(flagSecure = enabled))) {
+                        "تنظیمات امنیتی ذخیره نشد؛ تغییر اعمال نشد. دوباره تلاش کن."
+                    } else {
+                        applyFlagSecure(enabled)
+                        if (enabled) "جلوگیری از اسکرین‌شات روشن شد."
+                        else "جلوگیری از اسکرین‌شات خاموش شد."
+                    }
                 },
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
@@ -9809,12 +10606,13 @@ private fun SecuritySection(
                     )
                 )
             }
-            status?.let { Text(it, color = TermText, fontSize = 12.sp) }
+            status?.let { Text(it, color = if (it.contains("ذخیره نشد")) Danger else TermText, fontSize = 12.sp) }
         }
     }
 
     if (dialog != null) {
         val mode = dialog!!
+        val submit = { submitDialog(mode) }
         AlertDialog(
             containerColor = Surface, titleContentColor = TextPrimary, textContentColor = Muted,
             onDismissRequest = { closeDialog() },
@@ -9828,7 +10626,10 @@ private fun SecuritySection(
                 )
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Text(
                         when (mode) {
                             "set" -> "PIN چهار تا هشت رقمی انتخاب کن؛ اگر یادت برود راه بازیابی نیست و باید اپ را پاک و سرورها را دوباره اضافه کنی."
@@ -9838,66 +10639,42 @@ private fun SecuritySection(
                         color = Muted, fontSize = 13.sp
                     )
                     if (mode != "set") {
-                        PinField("PIN فعلی", currentPin) { currentPin = it }
+                        PinField(
+                            "PIN فعلی", currentPin,
+                            error = if (dialogErrorField == "current") dialogError else null,
+                            enabled = !lockedOut,
+                            imeAction = if (mode == "disable") ImeAction.Done else ImeAction.Next,
+                            onDone = if (mode == "disable") submit else null
+                        ) { currentPin = it; clearDialogError() }
+                        if (lockedOut) {
+                            Text(
+                                PersianFormat.mixed("ورود موقتاً بسته است؛ ${PersianFormat.digits(
+                                    (security.lockedUntilEpochSeconds - nowSeconds).coerceAtLeast(1).toInt()
+                                )} ثانیه دیگر تلاش کن."),
+                                color = Warn, fontSize = 13.sp
+                            )
+                        }
                     }
                     if (mode != "disable") {
-                        PinField("PIN تازه", newPin) { newPin = it }
-                        PinField("تکرار PIN تازه", repeatPin) { repeatPin = it }
+                        PinField(
+                            "PIN تازه", newPin,
+                            supporting = "چهار تا هشت رقم",
+                            error = if (dialogErrorField == "new") dialogError else null,
+                            imeAction = ImeAction.Next
+                        ) { newPin = it; clearDialogError() }
+                        PinField(
+                            "تکرار PIN تازه", repeatPin,
+                            error = if (dialogErrorField == "repeat") dialogError else null,
+                            imeAction = ImeAction.Done, onDone = submit
+                        ) { repeatPin = it; clearDialogError() }
                     }
-                    dialogError?.let { Text(it, color = Danger, fontSize = 13.sp) }
+                    if (dialogErrorField == null) {
+                        dialogError?.let { Text(PersianFormat.mixed(it), color = Danger, fontSize = 13.sp) }
+                    }
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
-                    when (mode) {
-                        "set", "change" -> {
-                            when {
-                                mode == "change" && !PinLock.verify(
-                                    currentPin, security.pinSalt, security.pinHash
-                                ) -> dialogError = "PIN فعلی اشتباه است."
-                                !PinLock.isValidPin(newPin) ->
-                                    dialogError = "PIN باید چهار تا هشت رقم باشد."
-                                newPin != repeatPin ->
-                                    dialogError = "تکرار PIN با PIN تازه یکی نیست."
-                                else -> {
-                                    val (salt, hash) = PinLock.hash(newPin)
-                                    onSecurityChange(
-                                        security.copy(
-                                            lockEnabled = true,
-                                            pinSalt = salt, pinHash = hash,
-                                            failedAttempts = 0,
-                                            lockedUntilEpochSeconds = 0
-                                        )
-                                    )
-                                    status = if (mode == "set") {
-                                        "قفل اپ روشن شد."
-                                    } else "PIN عوض شد."
-                                    closeDialog()
-                                }
-                            }
-                        }
-                        else -> {
-                            if (PinLock.verify(
-                                    currentPin, security.pinSalt, security.pinHash
-                                )
-                            ) {
-                                onSecurityChange(
-                                    security.copy(
-                                        lockEnabled = false,
-                                        biometricEnabled = false,
-                                        pinSalt = null, pinHash = null,
-                                        failedAttempts = 0,
-                                        lockedUntilEpochSeconds = 0
-                                    )
-                                )
-                                status = "قفل اپ خاموش شد."
-                                closeDialog()
-                            } else {
-                                dialogError = "PIN اشتباه است."
-                            }
-                        }
-                    }
-                }) {
+                TextButton(onClick = submit, enabled = mode == "set" || !lockedOut) {
                     Text(
                         when (mode) {
                             "set" -> "روشن کن"
@@ -9916,17 +10693,32 @@ private fun SecuritySection(
 }
 
 @Composable
-private fun PinField(label: String, value: String, onChange: (String) -> Unit) {
+private fun PinField(
+    label: String,
+    value: String,
+    supporting: String? = null,
+    error: String? = null,
+    enabled: Boolean = true,
+    imeAction: ImeAction = ImeAction.Next,
+    onDone: (() -> Unit)? = null,
+    onChange: (String) -> Unit
+) {
     OutlinedTextField(
         value = value,
         onValueChange = { onChange(it.filter(Char::isDigit).take(PinLock.MAX_LENGTH)) },
-        label = { Text(label) },
+        label = { Text(PersianFormat.mixed(label)) },
+        supportingText = (error ?: supporting)?.let { { Text(PersianFormat.mixed(it)) } },
+        isError = error != null,
+        enabled = enabled,
         singleLine = true,
         visualTransformation = PasswordVisualTransformation(),
         keyboardOptions = KeyboardOptions(
             keyboardType = KeyboardType.NumberPassword,
-            imeAction = ImeAction.Next
+            imeAction = imeAction
         ),
+        keyboardActions = if (onDone != null) {
+            KeyboardActions(onDone = { onDone?.invoke() })
+        } else KeyboardActions.Default,
         colors = fieldColors(),
         shape = RoundedCornerShape(10.dp),
         modifier = Modifier.fillMaxWidth()

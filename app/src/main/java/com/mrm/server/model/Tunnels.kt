@@ -129,7 +129,7 @@ object TunnelCatalog {
         TunnelInfo(
             "tailscale", "Tailscale",
             "VPN مش WireGuard با هماهنگی Tailscale؛ کلید احراز لازم دارد و خروجی‌کردن سرور به تأیید در کنسول Tailscale هم نیاز دارد.",
-            TunnelCategory.OVERLAY, "1.106.7", 0, "udp"
+            TunnelCategory.OVERLAY, InstallerSources.TAILSCALE_VERSION, 0, "udp"
         ),
         TunnelInfo(
             "zerotier", "ZeroTier",

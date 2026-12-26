@@ -90,7 +90,9 @@ data class SecuritySettings(
     val pinSalt: String? = null,
     val pinHash: String? = null,
     val failedAttempts: Int = 0,
-    val lockedUntilEpochSeconds: Long = 0
+    val lockedUntilEpochSeconds: Long = 0,
+    /** Invalid stored security must not silently turn off a previously enabled lock. */
+    val requiresRecovery: Boolean = false
 ) {
     /** True only for real PIN material: base64 salt of 16 bytes and
      *  hash of 32 bytes, exactly what [PinLock.hash] produces. A
@@ -98,27 +100,34 @@ data class SecuritySettings(
     val hasPin: Boolean
         get() = PinLock.isValidMaterial(pinSalt, pinHash)
 
-    /** A lock without a PIN would brick the app; never honour it. */
-    val effectiveLockEnabled: Boolean get() = lockEnabled && hasPin
+    /** Only real PIN material can unlock; corrupt claims require explicit recovery. */
+    val effectiveLockEnabled: Boolean get() = lockEnabled && hasPin && !requiresRecovery
 
     fun sanitized(): SecuritySettings {
         val pinOk = hasPin
+        val hasMaterial = !pinSalt.isNullOrEmpty() || !pinHash.isNullOrEmpty()
+        val invalidClaim = (lockEnabled || biometricEnabled) && !pinOk
+        val recovery = requiresRecovery || invalidClaim || (hasMaterial && !pinOk) ||
+            failedAttempts < 0 || lockedUntilEpochSeconds < 0
         return copy(
-            // Invalid PIN material is dropped, and a lock that depended
-            // on it is disabled instead of bricking the app.
+            // Do not treat corrupt material as a set PIN, but never silently
+            // turn a claimed lock off: the recovery screen remains mandatory.
             lockEnabled = lockEnabled && pinOk,
             biometricEnabled = biometricEnabled && pinOk,
             pinSalt = if (pinOk) pinSalt else null,
             pinHash = if (pinOk) pinHash else null,
             autoLockMinutes = autoLockMinutes.coerceIn(AUTO_LOCK_CHOICES),
             failedAttempts = failedAttempts.coerceIn(0, 100),
-            lockedUntilEpochSeconds = lockedUntilEpochSeconds.coerceAtLeast(0)
+            lockedUntilEpochSeconds = lockedUntilEpochSeconds.coerceAtLeast(0),
+            flagSecure = flagSecure || recovery,
+            requiresRecovery = recovery
         )
     }
 
     companion object {
         val AUTO_LOCK_CHOICES = listOf(0, 1, 5, 15, 30)
         const val VAULT_ID = "security_settings_v1"
+        fun recovery() = SecuritySettings(flagSecure = true, requiresRecovery = true)
     }
 }
 
@@ -133,23 +142,28 @@ object SecuritySettingsCodec {
     ).joinToString("|")
 
     fun decode(text: String?): SecuritySettings {
-        if (text.isNullOrBlank()) return SecuritySettings()
+        if (text == null) return SecuritySettings() // only callers without a stored entry
+        if (text.isBlank()) return SecuritySettings.recovery()
         val raw = text.split("|")
-        if (raw.isEmpty() || raw[0] != "v1") return SecuritySettings()
-        // Tolerant versioned decode: an older/shorter record pads its
-        // missing trailing fields with defaults instead of resetting
-        // every setting (including the PIN) to factory state.
+        if (raw.size < 2 || raw.size > 9 || raw[0] != "v1") return SecuritySettings.recovery()
+        // Old v1 records can omit trailing optional fields. Reject malformed
+        // values rather than silently disabling a lock or screenshot protection.
         val defaults = listOf("v1", "false", "false", "5", "false", "", "", "0", "0")
         val f = List(9) { i -> raw.getOrElse(i) { defaults[i] } }
+        fun boolean(index: Int): Boolean? = f[index].toBooleanStrictOrNull()
+        fun integer(index: Int): Int? = f[index].toIntOrNull()
+        val lock = boolean(1) ?: return SecuritySettings.recovery()
+        val biometric = boolean(2) ?: return SecuritySettings.recovery()
+        val auto = integer(3) ?: return SecuritySettings.recovery()
+        val flag = boolean(4) ?: return SecuritySettings.recovery()
+        val attempts = integer(7) ?: return SecuritySettings.recovery()
+        val until = f[8].toLongOrNull() ?: return SecuritySettings.recovery()
+        if (attempts < 0 || until < 0) return SecuritySettings.recovery()
         return SecuritySettings(
-            lockEnabled = f[1].toBooleanStrictOrNull() ?: false,
-            biometricEnabled = f[2].toBooleanStrictOrNull() ?: false,
-            autoLockMinutes = f[3].toIntOrNull() ?: 5,
-            flagSecure = f[4].toBooleanStrictOrNull() ?: false,
-            pinSalt = f[5].takeIf { it.isNotEmpty() },
-            pinHash = f[6].takeIf { it.isNotEmpty() },
-            failedAttempts = f[7].toIntOrNull() ?: 0,
-            lockedUntilEpochSeconds = f[8].toLongOrNull() ?: 0
+            lockEnabled = lock, biometricEnabled = biometric, autoLockMinutes = auto,
+            flagSecure = flag, pinSalt = f[5].takeIf { it.isNotEmpty() },
+            pinHash = f[6].takeIf { it.isNotEmpty() }, failedAttempts = attempts,
+            lockedUntilEpochSeconds = until
         ).sanitized()
     }
 }
@@ -185,9 +199,9 @@ object PinLock {
 
     fun verify(pin: String, saltBase64: String?, hashBase64: String?): Boolean {
         if (saltBase64.isNullOrBlank() || hashBase64.isNullOrBlank()) return false
-        val salt = runCatching { Base64.getDecoder().decode(saltBase64) }.getOrNull()
+        val salt = runCatching { Base64.getDecoder().decode(saltBase64.trim()) }.getOrNull()
             ?: return false
-        val expected = runCatching { Base64.getDecoder().decode(hashBase64) }.getOrNull()
+        val expected = runCatching { Base64.getDecoder().decode(hashBase64.trim()) }.getOrNull()
             ?: return false
         if (salt.size != 16 || expected.size != KEY_BITS / 8) return false
         val actual = Base64.getDecoder().decode(hash(pin, salt).second)
@@ -204,6 +218,25 @@ object PinLock {
 
     fun isLockedOut(settings: SecuritySettings, nowEpochSeconds: Long): Boolean =
         settings.lockedUntilEpochSeconds > nowEpochSeconds
+
+    fun failedAttempt(settings: SecuritySettings, nowEpochSeconds: Long): SecuritySettings {
+        val failed = (settings.failedAttempts.coerceIn(0, 100) + 1).coerceAtMost(100)
+        val wait = lockoutSeconds(failed)
+        return settings.copy(
+            failedAttempts = failed,
+            lockedUntilEpochSeconds = if (wait > 0) nowEpochSeconds + wait else 0
+        )
+    }
+
+    fun clearAttempts(settings: SecuritySettings): SecuritySettings =
+        settings.copy(failedAttempts = 0, lockedUntilEpochSeconds = 0)
+
+    /** Rate-limit state can still protect this process if disk persistence fails. */
+    fun onlyAttemptsChanged(previous: SecuritySettings, updated: SecuritySettings): Boolean =
+        updated.copy(
+            failedAttempts = previous.failedAttempts,
+            lockedUntilEpochSeconds = previous.lockedUntilEpochSeconds
+        ) == previous
 
     /** True when background time exceeded the chosen auto-lock timeout. */
     fun shouldAutoLock(

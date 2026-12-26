@@ -1,5 +1,6 @@
 package com.mrm.server
 
+import com.mrm.server.model.InstallerSources
 import com.mrm.server.model.TunnelCatalog
 import com.mrm.server.model.TunnelInstall
 import com.mrm.server.model.TunnelOptions
@@ -10,6 +11,7 @@ import com.mrm.server.model.TunnelSetup
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 class TunnelsTest {
@@ -164,24 +166,25 @@ class TunnelsTest {
             "frp_sha256_checksums.txt",
             "AminMGMT/BackPack/releases/download/v2.1.0",
             "peer_auth = \"required\"",
-            "Erfan-XRay/Kariz/v2.9.1/scripts/kariz.sh",
+            InstallerSources.KARIZ_URL,
             "install --version v2.9.1",
-            "Musixal/Backhaul/releases/download/v0.7.2",
-            "rathole-org/rathole v0.5.0",
-            "go-gost/gost/releases/download/v3.3.3",
-            "jpillora/chisel/releases/download/v1.13.1",
-            "erebe/wstunnel/releases/download/v11.1.0",
-            "ekzhang/bore v0.6.0",
+            InstallerSources.BACKHAUL_AMD64_URL,
+            InstallerSources.RATHOLE_AMD64_ASSET,
+            InstallerSources.GOST_AMD64_URL,
+            InstallerSources.CHISEL_AMD64_URL,
+            InstallerSources.WSTUNNEL_AMD64_URL,
+            InstallerSources.BORE_AMD64_URL,
             "ppa:amnezia/ppa",
-            "get.hy2.sh",
+            InstallerSources.HYSTERIA_URL,
             "--version v2.14.1",
-            "SagerNet/sing-box/releases/download/v1.14.10",
-            "XTLS/Xray-core/releases/download/v26.11.9",
-            "shadowsocks/shadowsocks-rust v1.25.0",
+            InstallerSources.SING_BOX_AMD64_URL,
+            InstallerSources.XRAY_AMD64_URL,
+            InstallerSources.SHADOWSOCKS_AMD64_URL,
             "cloudflare/cloudflared/releases/download/2026.12.2",
-            "tailscale.com/install.sh",
-            "install.zerotier.com",
-            "slackhq/nebula/releases/download/v1.12.0",
+            InstallerSources.TAILSCALE_URL,
+            "TAILSCALE_VERSION=${InstallerSources.TAILSCALE_VERSION}",
+            InstallerSources.ZEROTIER_URL,
+            InstallerSources.NEBULA_AMD64_URL,
             "systemctl enable",
             "journalctl"
         ).forEach { needle ->
@@ -191,6 +194,92 @@ class TunnelsTest {
         assertTrue(all.contains("web_port = 0"))
         assertTrue(all.contains("--restrict-to"))
         assertFalse(all.contains("curl -fsSL https://i.jpillora.com"))
+    }
+
+    @Test
+    fun tunnelBinariesUseArchitectureSpecificDigests() {
+        val assets = mapOf(
+            "frp" to listOf(InstallerSources.FRP_AMD64_SHA256, InstallerSources.FRP_ARM64_SHA256),
+            "backpack" to listOf(InstallerSources.BACKPACK_AMD64_SHA256, InstallerSources.BACKPACK_ARM64_SHA256),
+            "backhaul" to listOf(InstallerSources.BACKHAUL_AMD64_SHA256, InstallerSources.BACKHAUL_ARM64_SHA256),
+            "gost" to listOf(InstallerSources.GOST_AMD64_SHA256, InstallerSources.GOST_ARM64_SHA256),
+            "chisel" to listOf(InstallerSources.CHISEL_AMD64_SHA256, InstallerSources.CHISEL_ARM64_SHA256),
+            "wstunnel" to listOf(InstallerSources.WSTUNNEL_AMD64_SHA256, InstallerSources.WSTUNNEL_ARM64_SHA256),
+            "bore" to listOf(InstallerSources.BORE_AMD64_SHA256, InstallerSources.BORE_ARM64_SHA256),
+            "sing-box" to listOf(InstallerSources.SING_BOX_AMD64_SHA256, InstallerSources.SING_BOX_ARM64_SHA256),
+            "tuic" to listOf(InstallerSources.SING_BOX_AMD64_SHA256, InstallerSources.SING_BOX_ARM64_SHA256),
+            "xray" to listOf(InstallerSources.XRAY_AMD64_SHA256, InstallerSources.XRAY_ARM64_SHA256),
+            "shadowsocks" to listOf(InstallerSources.SHADOWSOCKS_AMD64_SHA256, InstallerSources.SHADOWSOCKS_ARM64_SHA256),
+            "nebula" to listOf(InstallerSources.NEBULA_AMD64_SHA256, InstallerSources.NEBULA_ARM64_SHA256)
+        )
+        assets.forEach { (id, digests) ->
+            val script = TunnelInstall.installScript(tunnel(id))
+            assertTrue(script.contains("download_arch()"))
+            assertTrue(script.contains("download_checked"))
+            digests.forEach { assertTrue(it, script.contains(it)) }
+        }
+        val rathole = TunnelInstall.installScript(tunnel("rathole"))
+        assertTrue(rathole.contains(InstallerSources.RATHOLE_AMD64_ASSET))
+        assertTrue(rathole.contains(InstallerSources.RATHOLE_ARM64_ASSET))
+        assertFalse(rathole.contains("github_asset"))
+    }
+
+    @Test
+    fun chiselAndBoreServicesUseNativeEnvironmentAuth() {
+        val chisel = TunnelInstall.installScript(tunnel("chisel"))
+        val bore = TunnelInstall.installScript(tunnel("bore"))
+        for (script in listOf(chisel, bore)) {
+            assertTrue(script.contains("write_auth_env() {"))
+            assertTrue(script.contains("[ -n \"\$value\" ] || fail 9"))
+            assertTrue(script.contains("sudo -n install -m 600 /dev/stdin \"\$CFG/env\""))
+            assertTrue(script.contains("sudo -n test -s \"\$2\" || fail 13"))
+            assertTrue(script.contains("env_line=\"EnvironmentFile=\$2\""))
+            assertTrue(script.contains("sudo -n tee"))
+            assertTrue(script.contains("<<UNIT_EOF || fail 21"))
+        }
+        assertTrue(chisel.contains("write_auth_env AUTH \"\$MRM_USERNAME:\$MRM_SECRET\""))
+        assertTrue(chisel.contains("[ -n \"\$MRM_USERNAME\" ] || fail 9"))
+        assertTrue(chisel.contains("[ -n \"\$MRM_SECRET\" ] || fail 9"))
+        assertTrue(bore.contains("write_auth_env BORE_SECRET \"\$MRM_SECRET\""))
+
+        val chiselUnits = chisel.lineSequence().filter {
+            it.contains("write_unit ") && it.contains("/chisel ")
+        }.toList()
+        val boreUnits = bore.lineSequence().filter {
+            it.contains("write_unit ") && it.contains("/bore ")
+        }.toList()
+        assertEquals(2, chiselUnits.size)
+        assertEquals(2, boreUnits.size)
+        for (line in chiselUnits) {
+            assertTrue(line, line.contains("\"\$CFG/env\""))
+            assertTrue(line, line.contains("test -n \"\$\$AUTH\""))
+            assertFalse(line, line.contains("--auth"))
+        }
+        for (line in boreUnits) {
+            assertTrue(line, line.contains("\"\$CFG/env\""))
+            assertTrue(line, line.contains("test -n \"\$\$BORE_SECRET\""))
+            assertFalse(line, line.contains("--secret"))
+        }
+        assertFalse(chisel.contains("\$MRM_SECONDARY_PORT}"))
+        assertTrue(chisel.contains("R:0.0.0.0:\$MRM_SECONDARY_PORT:127.0.0.1:\$MRM_LOCAL_PORT"))
+        // Handover remains explicit for manual clients; only service argv is secret-free.
+        assertTrue(chisel.contains("--auth \$MRM_USERNAME:\$MRM_SECRET"))
+        assertTrue(bore.contains("--secret \$MRM_SECRET"))
+    }
+
+    @Test
+    fun chiselAndBoreGeneratedScriptsHaveValidBashSyntax() {
+        val bashAvailable = runCatching {
+            ProcessBuilder("bash", "--version").start().waitFor() == 0
+        }.getOrDefault(false)
+        assumeTrue("Bash unavailable", bashAvailable)
+        for (id in listOf("chisel", "bore")) {
+            val script = TunnelInstall.installScript(tunnel(id))
+            val process = ProcessBuilder("bash", "-n").redirectErrorStream(true).start()
+            process.outputStream.bufferedWriter(Charsets.UTF_8).use { it.write(script) }
+            val output = process.inputStream.bufferedReader(Charsets.UTF_8).readText()
+            assertEquals("$id: $output", 0, process.waitFor())
+        }
     }
 
     @Test
@@ -326,6 +415,21 @@ class TunnelsTest {
             tunnel("gost"), validOptions("gost", TunnelRole.SOCKS)
         )
         assertFalse(socks.contains("_udp"))
+    }
+
+    @Test
+    fun cloudflareAndTailscaleSecretsUseFilesNotArgv() {
+        val cloudflare = TunnelInstall.installScript(tunnel("cloudflare"))
+        assertTrue(cloudflare.contains(InstallerSources.CLOUDFLARE_AMD64_SHA256))
+        assertTrue(cloudflare.contains(InstallerSources.CLOUDFLARE_ARM64_SHA256))
+        assertTrue(cloudflare.contains("printf '%s' \"\$MRM_SECRET\" | sudo -n install -m 600 /dev/stdin /etc/cloudflared/token"))
+        assertTrue(cloudflare.contains("--token-file /etc/cloudflared/token"))
+        assertFalse(cloudflare.contains("service install \"\$MRM_SECRET\""))
+        val tailscale = TunnelInstall.installScript(tunnel("tailscale"))
+        assertTrue(tailscale.contains("TAILSCALE_VERSION=${InstallerSources.TAILSCALE_VERSION}"))
+        assertTrue(tailscale.contains("chmod 600 \"\$WORK/tailscale.key\""))
+        assertTrue(tailscale.contains("--auth-key=\"file:\$WORK/tailscale.key\""))
+        assertFalse(tailscale.contains("--auth-key=\"\$MRM_SECRET\""))
     }
 
     @Test

@@ -56,7 +56,8 @@ object GraphicalActions {
 
     val servicesCommand: String = """
         LC_ALL=C; export LC_ALL
-        systemctl list-units --type=service --all --no-legend --plain --no-pager 2>/dev/null | head -n 300
+        units=${'$'}(systemctl list-units --type=service --all --no-legend --plain --no-pager 2>/dev/null) || exit ${'$'}?
+        printf '%s\n' "${'$'}units" | sed -n '1,300p'
     """.trimIndent()
 
     fun parseServices(output: String): List<ServiceUnit> =
@@ -103,13 +104,13 @@ object GraphicalActions {
     fun logCommand(unit: String?): String {
         if (unit == null) {
             return "LC_ALL=C; export LC_ALL\n" +
-                "(journalctl -n 120 --no-pager -o short-iso 2>/dev/null || " +
-                "sudo -n journalctl -n 120 --no-pager -o short-iso 2>/dev/null) | tail -n 120"
+                "journalctl -n 120 --no-pager -o short-iso 2>/dev/null || " +
+                "sudo -n journalctl -n 120 --no-pager -o short-iso 2>/dev/null"
         }
         require(isValidUnit(unit)) { "invalid unit" }
         val quoted = shellQuote(unit)
         return "LC_ALL=C; export LC_ALL\n" +
-            "(journalctl -u $quoted -n 120 --no-pager -o short-iso 2>/dev/null || " +
-            "sudo -n journalctl -u $quoted -n 120 --no-pager -o short-iso 2>/dev/null) | tail -n 120"
+            "journalctl -u $quoted -n 120 --no-pager -o short-iso 2>/dev/null || " +
+            "sudo -n journalctl -u $quoted -n 120 --no-pager -o short-iso 2>/dev/null"
     }
 }

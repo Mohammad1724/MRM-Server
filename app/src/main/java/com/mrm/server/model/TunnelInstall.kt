@@ -91,7 +91,8 @@ object TunnelInstall {
             }
             trap finish EXIT
             fail() { echo "failed:${'$'}1" > ${statusPath(tunnel)}; exit "${'$'}1"; }
-            $YAML_JSON_DQ_HELPERS
+            ${YAML_JSON_DQ_HELPERS.trimIndent().prependIndent("            ")}
+            ${VERIFIED_DOWNLOAD_HELPER.trimIndent().prependIndent("            ")}
             BIN=${binDir(tunnel)}
             CFG=${configDir(tunnel)}
             HAND=${handoverPath(tunnel)}
@@ -105,10 +106,12 @@ object TunnelInstall {
             }
             ARCH=${'$'}(arch_name) || ARCH=""
             download() { curl -fsSL "${'$'}1" -o "${'$'}2" || fail 10; }
-            github_asset() {
-              url=${'$'}(curl -fsSL "https://api.github.com/repos/${'$'}1/releases/tags/${'$'}2" | grep -o 'https://[^"]*releases/download/[^"]*' | grep -E "${'$'}3" | head -n 1)
-              [ -n "${'$'}url" ] || fail 10
-              download "${'$'}url" "${'$'}4"
+            download_arch() {
+              case "${'$'}ARCH" in
+                amd64) download_checked "${'$'}1" "${'$'}5" "${'$'}2" || fail 10 ;;
+                arm64) download_checked "${'$'}3" "${'$'}5" "${'$'}4" || fail 10 ;;
+                *) fail 11 ;;
+              esac
             }
             ensure_pkg() {
               command -v "${'$'}1" >/dev/null 2>&1 && return 0
@@ -122,14 +125,34 @@ object TunnelInstall {
                 fail 14
               fi
             }
+            write_auth_env() {
+              local key=${'$'}1 value=${'$'}2
+              [ -n "${'$'}value" ] || fail 9
+              case "${'$'}value" in *${'$'}'\n'*|*${'$'}'\r'*) fail 9 ;; esac
+              # systemd EnvironmentFile quoting; never put secrets in ExecStart.
+              value=${'$'}{value//\\/\\\\}
+              value=${'$'}{value//\"/\\\"}
+              printf '%s="%s"\n' "${'$'}key" "${'$'}value" |
+                sudo -n install -m 600 /dev/stdin "${'$'}CFG/env" || fail 13
+            }
             write_unit() {
-              sudo tee "/etc/systemd/system/${'$'}UNIT" >/dev/null <<UNIT_EOF
+              local env_line= guard_line=
+              if [ -n "${'$'}{2:-}" ]; then
+                sudo -n test -s "${'$'}2" || fail 13
+                env_line="EnvironmentFile=${'$'}2"
+              fi
+              if [ -n "${'$'}{3:-}" ]; then
+                guard_line="ExecStartPre=/bin/sh -c '${'$'}3'"
+              fi
+              sudo -n tee "/etc/systemd/system/${'$'}UNIT" >/dev/null <<UNIT_EOF || fail 21
             [Unit]
             Description=MRM tunnel ${tunnel.name}
             After=network-online.target
             Wants=network-online.target
             [Service]
             Type=simple
+            ${'$'}env_line
+            ${'$'}guard_line
             ExecStart=${'$'}1
             Restart=on-failure
             RestartSec=5
@@ -165,7 +188,7 @@ object TunnelInstall {
               sudo chmod 700 "${'$'}CFG"
               : > "${'$'}HAND"; chmod 600 "${'$'}HAND"
               echo "[mrm] setting up ${tunnel.name} ${tunnel.version} role=${'$'}MRM_ROLE"
-            ${body.prependIndent("  ")}
+            ${body.prependIndent("            ")}
               unset MRM_SECRET MRM_EXTRA
               echo "[mrm] tunnel setup finished"
               exit 0
@@ -273,7 +296,7 @@ object TunnelInstall {
 
     private fun frpBody(tunnel: TunnelInfo): String = """
         [ -n "${'$'}ARCH" ] || fail 11
-        download "https://github.com/fatedier/frp/releases/download/v0.72.1/frp_0.72.1_linux_${'$'}ARCH.tar.gz" ${'$'}WORK/frp.tar.gz
+        download_arch ${InstallerSources.FRP_AMD64_URL} ${InstallerSources.FRP_AMD64_SHA256} ${InstallerSources.FRP_ARM64_URL} ${InstallerSources.FRP_ARM64_SHA256} "${'$'}WORK/frp.tar.gz"
         download "https://github.com/fatedier/frp/releases/download/v0.72.1/frp_sha256_checksums.txt" ${'$'}WORK/frp-checksums.txt
         (cd "${'$'}WORK" && grep "frp_0.72.1_linux_${'$'}ARCH.tar.gz" frp-checksums.txt | sed 's| .*|  frp.tar.gz|' | sha256sum -c -) || fail 12
         rm -rf ${'$'}WORK/frp-extract && mkdir -p ${'$'}WORK/frp-extract
@@ -334,7 +357,7 @@ object TunnelInstall {
 
     private fun backpackBody(tunnel: TunnelInfo): String = """
         [ -n "${'$'}ARCH" ] || fail 11
-        download "https://github.com/AminMGMT/BackPack/releases/download/v2.1.0/backpack_linux_${'$'}ARCH.tar.gz" ${'$'}WORK/backpack.tar.gz
+        download_arch ${InstallerSources.BACKPACK_AMD64_URL} ${InstallerSources.BACKPACK_AMD64_SHA256} ${InstallerSources.BACKPACK_ARM64_URL} ${InstallerSources.BACKPACK_ARM64_SHA256} "${'$'}WORK/backpack.tar.gz"
         download "https://github.com/AminMGMT/BackPack/releases/download/v2.1.0/SHA256SUMS" ${'$'}WORK/backpack-sums.txt
         (cd "${'$'}WORK" && grep -E "backpack_linux_${'$'}ARCH.tar.gz" backpack-sums.txt | sed 's| .*|  backpack.tar.gz|' | sha256sum -c -) || fail 12
         rm -rf ${'$'}WORK/backpack-extract && mkdir -p ${'$'}WORK/backpack-extract
@@ -394,7 +417,7 @@ object TunnelInstall {
 
     private fun karizBody(tunnel: TunnelInfo): String = """
         [ -n "${'$'}ARCH" ] || fail 11
-        download "https://raw.githubusercontent.com/Erfan-XRay/Kariz/v2.9.1/scripts/kariz.sh" ${'$'}WORK/kariz.sh
+        download_checked ${InstallerSources.KARIZ_URL} ${'$'}WORK/kariz.sh ${InstallerSources.KARIZ_SHA256} || fail 10
         sudo bash ${'$'}WORK/kariz.sh install --version v2.9.1 || fail 12
         [ -x /usr/local/bin/kariz ] || fail 12
         backup_file "${'$'}CFG/config.toml"
@@ -452,7 +475,7 @@ object TunnelInstall {
 
     private fun backhaulBody(tunnel: TunnelInfo): String = """
         [ -n "${'$'}ARCH" ] || fail 11
-        download "https://github.com/Musixal/Backhaul/releases/download/v0.7.2/backhaul_linux_${'$'}ARCH.tar.gz" ${'$'}WORK/backhaul.tar.gz
+        download_arch ${InstallerSources.BACKHAUL_AMD64_URL} ${InstallerSources.BACKHAUL_AMD64_SHA256} ${InstallerSources.BACKHAUL_ARM64_URL} ${InstallerSources.BACKHAUL_ARM64_SHA256} "${'$'}WORK/backhaul.tar.gz"
         rm -rf ${'$'}WORK/backhaul-extract && mkdir -p ${'$'}WORK/backhaul-extract
         tar -xzf ${'$'}WORK/backhaul.tar.gz -C ${'$'}WORK/backhaul-extract || fail 12
         sudo install -m 0755 ${'$'}WORK/backhaul-extract/backhaul "${'$'}BIN/backhaul" || fail 12
@@ -506,9 +529,9 @@ object TunnelInstall {
         [ -n "${'$'}ARCH" ] || fail 11
         ensure_pkg unzip unzip
         if [ "${'$'}ARCH" = "amd64" ]; then
-          github_asset rathole-org/rathole v0.5.0 'x86_64-unknown-linux-gnu\.zip' ${'$'}WORK/rathole.zip
+          download ${InstallerSources.RATHOLE_AMD64_ASSET} "${'$'}WORK/rathole.zip"
         else
-          github_asset rathole-org/rathole v0.5.0 'aarch64.*linux.*\.zip' ${'$'}WORK/rathole.zip
+          download ${InstallerSources.RATHOLE_ARM64_ASSET} "${'$'}WORK/rathole.zip"
         fi
         rm -rf ${'$'}WORK/rathole-extract && mkdir -p ${'$'}WORK/rathole-extract
         unzip -o -q ${'$'}WORK/rathole.zip -d ${'$'}WORK/rathole-extract || fail 12
@@ -566,7 +589,7 @@ object TunnelInstall {
 
     private fun gostBody(tunnel: TunnelInfo): String = """
         [ -n "${'$'}ARCH" ] || fail 11
-        download "https://github.com/go-gost/gost/releases/download/v3.3.3/gost_3.3.3_linux_${'$'}ARCH.tar.gz" ${'$'}WORK/gost.tar.gz
+        download_arch ${InstallerSources.GOST_AMD64_URL} ${InstallerSources.GOST_AMD64_SHA256} ${InstallerSources.GOST_ARM64_URL} ${InstallerSources.GOST_ARM64_SHA256} "${'$'}WORK/gost.tar.gz"
         rm -rf ${'$'}WORK/gost-extract && mkdir -p ${'$'}WORK/gost-extract
         tar -xzf ${'$'}WORK/gost.tar.gz -C ${'$'}WORK/gost-extract || fail 12
         sudo install -m 0755 ${'$'}WORK/gost-extract/gost "${'$'}BIN/gost" || fail 12
@@ -666,28 +689,27 @@ object TunnelInstall {
 
     private fun chiselBody(tunnel: TunnelInfo): String = """
         [ -n "${'$'}ARCH" ] || fail 11
-        download "https://github.com/jpillora/chisel/releases/download/v1.13.1/chisel_1.13.1_linux_${'$'}ARCH.gz" ${'$'}WORK/chisel.gz
+        download_arch ${InstallerSources.CHISEL_AMD64_URL} ${InstallerSources.CHISEL_AMD64_SHA256} ${InstallerSources.CHISEL_ARM64_URL} ${InstallerSources.CHISEL_ARM64_SHA256} "${'$'}WORK/chisel.gz"
         gunzip -c ${'$'}WORK/chisel.gz > ${'$'}WORK/chisel-bin || fail 12
         sudo install -m 0755 ${'$'}WORK/chisel-bin "${'$'}BIN/chisel" || fail 12
-        printf 'AUTH=%s:%s\n' "${'$'}MRM_USERNAME" "${'$'}MRM_SECRET" | sudo tee "${'$'}CFG/env" >/dev/null
-        sudo chmod 600 "${'$'}CFG/env"
+        [ -n "${'$'}MRM_USERNAME" ] || fail 9
+        [ -n "${'$'}MRM_SECRET" ] || fail 9
+        write_auth_env AUTH "${'$'}MRM_USERNAME:${'$'}MRM_SECRET"
         if [ "${'$'}MRM_ROLE" = "SERVER" ]; then
           if [ ! -f "${'$'}CFG/server.key" ]; then
             "${'$'}BIN/chisel" server --keygen "${'$'}CFG/server.key" > "${'$'}CFG/keygen.out" 2>&1 || fail 13
           fi
           sudo chmod 600 "${'$'}CFG/server.key"
           fp=${'$'}(grep -oiE '[A-Za-z0-9+/=_-]{20,}' "${'$'}CFG/keygen.out" 2>/dev/null | tail -n 1)
-          write_unit "${'$'}BIN/chisel server --host 0.0.0.0 --port ${'$'}MRM_PORT --keyfile ${'$'}CFG/server.key --auth ${'$'}{AUTH} --socks5 --reverse"
-          sudo sed -i "s|^\[Service\]|[Service]\nEnvironmentFile=${'$'}CFG/env|" "/etc/systemd/system/${'$'}UNIT"
+          write_unit "${'$'}BIN/chisel server --host 0.0.0.0 --port ${'$'}MRM_PORT --keyfile ${'$'}CFG/server.key --socks5 --reverse" "${'$'}CFG/env" 'test -n "${'$'}${'$'}AUTH"'
           open_firewall "${'$'}MRM_PORT" tcp
           cat > "${'$'}HAND" <<EOF
         # Chisel client (foreign server): reverse-expose local service
         # fingerprint: ${'$'}fp
-        chisel client --fingerprint ${'$'}fp --auth ${'$'}MRM_USERNAME}:${'$'}MRM_SECRET http://${'$'}MRM_HOST}:${'$'}MRM_PORT R:0.0.0.0:${'$'}MRM_SECONDARY_PORT}:127.0.0.1:${'$'}MRM_LOCAL_PORT
+        chisel client --fingerprint ${'$'}fp --auth ${'$'}MRM_USERNAME}:${'$'}MRM_SECRET http://${'$'}MRM_HOST}:${'$'}MRM_PORT R:0.0.0.0:${'$'}MRM_SECONDARY_PORT:127.0.0.1:${'$'}MRM_LOCAL_PORT
         EOF
         else
-          write_unit "${'$'}BIN/chisel client --fingerprint ${'$'}MRM_EXTRA --auth ${'$'}{AUTH} http://${'$'}MRM_REMOTE_HOST}:${'$'}MRM_REMOTE_PORT R:0.0.0.0:${'$'}MRM_SECONDARY_PORT}:127.0.0.1:${'$'}MRM_LOCAL_PORT"
-          sudo sed -i "s|^\[Service\]|[Service]\nEnvironmentFile=${'$'}CFG/env|" "/etc/systemd/system/${'$'}UNIT"
+          write_unit "${'$'}BIN/chisel client --fingerprint ${'$'}MRM_EXTRA http://${'$'}MRM_REMOTE_HOST}:${'$'}MRM_REMOTE_PORT R:0.0.0.0:${'$'}MRM_SECONDARY_PORT:127.0.0.1:${'$'}MRM_LOCAL_PORT" "${'$'}CFG/env" 'test -n "${'$'}${'$'}AUTH"'
           echo "Chisel client -> ${'$'}MRM_REMOTE_HOST:${'$'}MRM_REMOTE_PORT} public ${'$'}MRM_SECONDARY_PORT local ${'$'}MRM_LOCAL_PORT" > "${'$'}HAND"
         fi
         finish_service
@@ -703,25 +725,21 @@ object TunnelInstall {
 
     private fun wstunnelBody(tunnel: TunnelInfo): String = """
         [ -n "${'$'}ARCH" ] || fail 11
-        download "https://github.com/erebe/wstunnel/releases/download/v11.1.0/wstunnel_11.1.0_linux_${'$'}ARCH.tar.gz" ${'$'}WORK/wstunnel.tar.gz
+        download_arch ${InstallerSources.WSTUNNEL_AMD64_URL} ${InstallerSources.WSTUNNEL_AMD64_SHA256} ${InstallerSources.WSTUNNEL_ARM64_URL} ${InstallerSources.WSTUNNEL_ARM64_SHA256} "${'$'}WORK/wstunnel.tar.gz"
         rm -rf ${'$'}WORK/wstunnel-extract && mkdir -p ${'$'}WORK/wstunnel-extract
         tar -xzf ${'$'}WORK/wstunnel.tar.gz -C ${'$'}WORK/wstunnel-extract || fail 12
         sudo install -m 0755 ${'$'}WORK/wstunnel-extract/wstunnel "${'$'}BIN/wstunnel" || fail 12
         if [ "${'$'}MRM_ROLE" = "SERVER" ]; then
-          printf 'WSTUNNEL_RESTRICT_HTTP_UPGRADE_PATH_PREFIX=%s\n' "${'$'}MRM_SECRET" | sudo tee "${'$'}CFG/env" >/dev/null
-          sudo chmod 600 "${'$'}CFG/env"
-          write_unit "${'$'}BIN/wstunnel server wss://[::]:${'$'}MRM_PORT --restrict-to 127.0.0.1:${'$'}MRM_SECONDARY_PORT --restrict-to 127.0.0.1:${'$'}MRM_LOCAL_PORT"
-          sudo sed -i "s|^\[Service\]|[Service]\nEnvironmentFile=${'$'}CFG/env|" "/etc/systemd/system/${'$'}UNIT"
+          write_auth_env WSTUNNEL_RESTRICT_HTTP_UPGRADE_PATH_PREFIX "${'$'}MRM_SECRET"
+          write_unit "${'$'}BIN/wstunnel server wss://[::]:${'$'}MRM_PORT --restrict-to 127.0.0.1:${'$'}MRM_SECONDARY_PORT --restrict-to 127.0.0.1:${'$'}MRM_LOCAL_PORT" "${'$'}CFG/env" 'test -n "${'$'}${'$'}WSTUNNEL_RESTRICT_HTTP_UPGRADE_PATH_PREFIX"'
           open_firewall "${'$'}MRM_PORT" tcp
           cat > "${'$'}HAND" <<EOF
         # wstunnel client (foreign server): reverse-expose local service
-        wstunnel client -P ${'$'}MRM_SECRET -R 'tcp://0.0.0.0:${'$'}MRM_SECONDARY_PORT}:127.0.0.1:${'$'}MRM_LOCAL_PORT' wss://${'$'}MRM_HOST}:${'$'}MRM_PORT
+        wstunnel client -P ${'$'}MRM_SECRET -R 'tcp://0.0.0.0:${'$'}MRM_SECONDARY_PORT:127.0.0.1:${'$'}MRM_LOCAL_PORT' wss://${'$'}MRM_HOST}:${'$'}MRM_PORT
         EOF
         else
-          printf 'WSTUNNEL_HTTP_UPGRADE_PATH_PREFIX=%s\n' "${'$'}MRM_SECRET" | sudo tee "${'$'}CFG/env" >/dev/null
-          sudo chmod 600 "${'$'}CFG/env"
-          write_unit "${'$'}BIN/wstunnel client -R tcp://0.0.0.0:${'$'}MRM_SECONDARY_PORT}:127.0.0.1:${'$'}MRM_LOCAL_PORT wss://${'$'}MRM_REMOTE_HOST}:${'$'}MRM_REMOTE_PORT"
-          sudo sed -i "s|^\[Service\]|[Service]\nEnvironmentFile=${'$'}CFG/env|" "/etc/systemd/system/${'$'}UNIT"
+          write_auth_env WSTUNNEL_HTTP_UPGRADE_PATH_PREFIX "${'$'}MRM_SECRET"
+          write_unit "${'$'}BIN/wstunnel client -R tcp://0.0.0.0:${'$'}MRM_SECONDARY_PORT:127.0.0.1:${'$'}MRM_LOCAL_PORT wss://${'$'}MRM_REMOTE_HOST}:${'$'}MRM_REMOTE_PORT" "${'$'}CFG/env" 'test -n "${'$'}${'$'}WSTUNNEL_HTTP_UPGRADE_PATH_PREFIX"'
           echo "wstunnel client -> ${'$'}MRM_REMOTE_HOST:${'$'}MRM_REMOTE_PORT} public ${'$'}MRM_SECONDARY_PORT local ${'$'}MRM_LOCAL_PORT" > "${'$'}HAND"
         fi
         finish_service
@@ -729,19 +747,13 @@ object TunnelInstall {
 
     private fun boreBody(tunnel: TunnelInfo): String = """
         [ -n "${'$'}ARCH" ] || fail 11
-        if [ "${'$'}ARCH" = "amd64" ]; then
-          github_asset ekzhang/bore v0.6.0 'x86_64-unknown-linux-musl\.tar\.gz' ${'$'}WORK/bore.tar.gz
-        else
-          github_asset ekzhang/bore v0.6.0 'aarch64-unknown-linux-musl\.tar\.gz' ${'$'}WORK/bore.tar.gz
-        fi
+        download_arch ${InstallerSources.BORE_AMD64_URL} ${InstallerSources.BORE_AMD64_SHA256} ${InstallerSources.BORE_ARM64_URL} ${InstallerSources.BORE_ARM64_SHA256} "${'$'}WORK/bore.tar.gz"
         rm -rf ${'$'}WORK/bore-extract && mkdir -p ${'$'}WORK/bore-extract
         tar -xzf ${'$'}WORK/bore.tar.gz -C ${'$'}WORK/bore-extract || fail 12
         sudo install -m 0755 ${'$'}WORK/bore-extract/bore "${'$'}BIN/bore" || fail 12
-        printf 'BORE_SECRET=%s\n' "${'$'}MRM_SECRET" | sudo tee "${'$'}CFG/env" >/dev/null
-        sudo chmod 600 "${'$'}CFG/env"
+        write_auth_env BORE_SECRET "${'$'}MRM_SECRET"
         if [ "${'$'}MRM_ROLE" = "SERVER" ]; then
-          write_unit "${'$'}BIN/bore server --min-port ${'$'}MRM_SECONDARY_PORT --max-port ${'$'}MRM_SECONDARY_PORT --secret ${'$'}{BORE_SECRET}"
-          sudo sed -i "s|^\[Service\]|[Service]\nEnvironmentFile=${'$'}CFG/env|" "/etc/systemd/system/${'$'}UNIT"
+          write_unit "${'$'}BIN/bore server --min-port ${'$'}MRM_SECONDARY_PORT --max-port ${'$'}MRM_SECONDARY_PORT" "${'$'}CFG/env" 'test -n "${'$'}${'$'}BORE_SECRET"'
           open_firewall 7835 tcp
           open_firewall "${'$'}MRM_SECONDARY_PORT" tcp
           cat > "${'$'}HAND" <<EOF
@@ -749,8 +761,7 @@ object TunnelInstall {
         bore local ${'$'}MRM_LOCAL_PORT --to ${'$'}MRM_HOST --port ${'$'}MRM_SECONDARY_PORT --secret ${'$'}MRM_SECRET
         EOF
         else
-          write_unit "${'$'}BIN/bore local ${'$'}MRM_LOCAL_PORT --to ${'$'}MRM_REMOTE_HOST --port ${'$'}MRM_SECONDARY_PORT --secret ${'$'}{BORE_SECRET}"
-          sudo sed -i "s|^\[Service\]|[Service]\nEnvironmentFile=${'$'}CFG/env|" "/etc/systemd/system/${'$'}UNIT"
+          write_unit "${'$'}BIN/bore local ${'$'}MRM_LOCAL_PORT --to ${'$'}MRM_REMOTE_HOST --port ${'$'}MRM_SECONDARY_PORT" "${'$'}CFG/env" 'test -n "${'$'}${'$'}BORE_SECRET"'
           echo "bore client -> ${'$'}MRM_REMOTE_HOST public ${'$'}MRM_SECONDARY_PORT local ${'$'}MRM_LOCAL_PORT" > "${'$'}HAND"
         fi
         finish_service
@@ -863,7 +874,7 @@ object TunnelInstall {
     }
 
     private fun hysteriaBody(tunnel: TunnelInfo): String = """
-        download "https://get.hy2.sh/" ${'$'}WORK/hy2-install.sh
+        download_checked ${InstallerSources.HYSTERIA_URL} ${'$'}WORK/hy2-install.sh ${InstallerSources.HYSTERIA_SHA256} || fail 10
         sudo bash ${'$'}WORK/hy2-install.sh --version v2.14.1 || fail 12
         [ -x /usr/local/bin/hysteria ] || fail 12
         sudo mkdir -p /etc/hysteria
@@ -917,7 +928,7 @@ object TunnelInstall {
 
     private fun singBoxBinary(tunnel: TunnelInfo): String = """
         [ -n "${'$'}ARCH" ] || fail 11
-        download "https://github.com/SagerNet/sing-box/releases/download/v1.14.10/sing-box-1.14.10-linux-${'$'}ARCH.tar.gz" ${'$'}WORK/sing-box.tar.gz
+        download_arch ${InstallerSources.SING_BOX_AMD64_URL} ${InstallerSources.SING_BOX_AMD64_SHA256} ${InstallerSources.SING_BOX_ARM64_URL} ${InstallerSources.SING_BOX_ARM64_SHA256} "${'$'}WORK/sing-box.tar.gz"
         rm -rf ${'$'}WORK/sing-box-extract && mkdir -p ${'$'}WORK/sing-box-extract
         tar -xzf ${'$'}WORK/sing-box.tar.gz -C ${'$'}WORK/sing-box-extract --strip-components=1 || fail 12
         sudo install -m 0755 ${'$'}WORK/sing-box-extract/sing-box "${'$'}BIN/sing-box" || fail 12
@@ -977,8 +988,7 @@ object TunnelInstall {
     private fun xrayBody(tunnel: TunnelInfo): String = """
         [ -n "${'$'}ARCH" ] || fail 11
         ensure_pkg unzip unzip
-        if [ "${'$'}ARCH" = "amd64" ]; then asset=Xray-linux-64.zip; else asset=Xray-linux-arm64-v8a.zip; fi
-        download "https://github.com/XTLS/Xray-core/releases/download/v26.11.9/${'$'}asset" ${'$'}WORK/xray.zip
+        download_arch ${InstallerSources.XRAY_AMD64_URL} ${InstallerSources.XRAY_AMD64_SHA256} ${InstallerSources.XRAY_ARM64_URL} ${InstallerSources.XRAY_ARM64_SHA256} "${'$'}WORK/xray.zip"
         rm -rf ${'$'}WORK/xray-extract && mkdir -p ${'$'}WORK/xray-extract
         unzip -o -q ${'$'}WORK/xray.zip -d ${'$'}WORK/xray-extract || fail 12
         sudo install -m 0755 ${'$'}WORK/xray-extract/xray "${'$'}BIN/xray" || fail 12
@@ -1141,11 +1151,7 @@ object TunnelInstall {
     private fun shadowsocksBody(tunnel: TunnelInfo): String = """
         [ -n "${'$'}ARCH" ] || fail 11
         ensure_pkg xz xz-utils
-        if [ "${'$'}ARCH" = "amd64" ]; then
-          github_asset shadowsocks/shadowsocks-rust v1.25.0 'x86_64-unknown-linux-gnu\.tar\.xz' ${'$'}WORK/ss.tar.xz
-        else
-          github_asset shadowsocks/shadowsocks-rust v1.25.0 'aarch64-unknown-linux-gnu\.tar\.xz' ${'$'}WORK/ss.tar.xz
-        fi
+        download_arch ${InstallerSources.SHADOWSOCKS_AMD64_URL} ${InstallerSources.SHADOWSOCKS_AMD64_SHA256} ${InstallerSources.SHADOWSOCKS_ARM64_URL} ${InstallerSources.SHADOWSOCKS_ARM64_SHA256} "${'$'}WORK/ss.tar.xz"
         rm -rf ${'$'}WORK/ss-extract && mkdir -p ${'$'}WORK/ss-extract
         tar -xJf ${'$'}WORK/ss.tar.xz -C ${'$'}WORK/ss-extract || fail 12
         sudo install -m 0755 ${'$'}WORK/ss-extract/ssserver "${'$'}BIN/ssserver" || fail 12
@@ -1182,10 +1188,51 @@ object TunnelInstall {
 
     private fun cloudflareBody(tunnel: TunnelInfo): String = """
         [ -n "${'$'}ARCH" ] || fail 11
-        download "https://github.com/cloudflare/cloudflared/releases/download/2026.12.2/cloudflared-linux-${'$'}ARCH" ${'$'}WORK/cloudflared-bin
+        [ -n "${'$'}MRM_SECRET" ] || fail 9
+        case "${'$'}ARCH" in
+          amd64) download_checked ${InstallerSources.CLOUDFLARE_AMD64_URL} "${'$'}WORK/cloudflared-bin" ${InstallerSources.CLOUDFLARE_AMD64_SHA256} || fail 10 ;;
+          arm64) download_checked ${InstallerSources.CLOUDFLARE_ARM64_URL} "${'$'}WORK/cloudflared-bin" ${InstallerSources.CLOUDFLARE_ARM64_SHA256} || fail 10 ;;
+          *) fail 11 ;;
+        esac
         sudo install -m 0755 ${'$'}WORK/cloudflared-bin "${'$'}BIN/cloudflared" || fail 12
-        sudo "${'$'}BIN/cloudflared" service uninstall >/dev/null 2>&1 || true
-        sudo "${'$'}BIN/cloudflared" service install "${'$'}MRM_SECRET" >/dev/null 2>&1 || fail 13
+        sudo -n "${'$'}BIN/cloudflared" service uninstall >/dev/null 2>&1 || true
+        sudo -n mkdir -p /etc/cloudflared || fail 13
+        sudo -n rm -f /etc/cloudflared/token || fail 13
+        printf '%s' "${'$'}MRM_SECRET" | sudo -n install -m 600 /dev/stdin /etc/cloudflared/token || fail 13
+        # Match the official Linux templates without passing the token to service install (argv).
+        sudo -n tee /etc/systemd/system/cloudflared.service >/dev/null <<EOF || fail 13
+        [Unit]
+        Description=Cloudflare Tunnel client
+        After=network-online.target
+        Wants=network-online.target
+        [Service]
+        TimeoutStartSec=15
+        Type=notify
+        ExecStart=${'$'}BIN/cloudflared --no-autoupdate tunnel run --token-file /etc/cloudflared/token
+        Restart=on-failure
+        RestartSec=5s
+        [Install]
+        WantedBy=multi-user.target
+        EOF
+        sudo -n tee /etc/systemd/system/cloudflared-update.service >/dev/null <<EOF || fail 13
+        [Unit]
+        Description=Update cloudflared
+        After=network-online.target
+        Wants=network-online.target
+        [Service]
+        ExecStart=/bin/bash -c '${'$'}BIN/cloudflared update; code=\${'$'}?; if [ \${'$'}code -eq 11 ]; then systemctl restart cloudflared; exit 0; fi; exit \${'$'}code'
+        EOF
+        sudo -n tee /etc/systemd/system/cloudflared-update.timer >/dev/null <<EOF || fail 13
+        [Unit]
+        Description=Update cloudflared
+        [Timer]
+        OnCalendar=daily
+        RandomizedDelaySec=6h
+        [Install]
+        WantedBy=timers.target
+        EOF
+        sudo -n systemctl daemon-reload || fail 21
+        sudo -n systemctl enable --now cloudflared-update.timer || fail 21
         cat > "${'$'}HAND" <<EOF
         Cloudflare Tunnel is connected from ${'$'}MRM_HOST.
         Configure public hostnames and routes for this tunnel in the Cloudflare dashboard.
@@ -1195,16 +1242,19 @@ object TunnelInstall {
     """.trimIndent()
 
     private fun tailscaleBody(tunnel: TunnelInfo): String = """
-        download "https://tailscale.com/install.sh" ${'$'}WORK/tailscale-install.sh
-        sudo sh ${'$'}WORK/tailscale-install.sh || fail 12
+        download_checked ${InstallerSources.TAILSCALE_URL} ${'$'}WORK/tailscale-install.sh ${InstallerSources.TAILSCALE_SHA256} || fail 10
+        sudo env TAILSCALE_VERSION=${InstallerSources.TAILSCALE_VERSION} sh ${'$'}WORK/tailscale-install.sh || fail 12
         command -v tailscale >/dev/null 2>&1 || fail 12
+        [ -n "${'$'}MRM_SECRET" ] || fail 9
+        printf '%s' "${'$'}MRM_SECRET" > "${'$'}WORK/tailscale.key" && chmod 600 "${'$'}WORK/tailscale.key" || fail 13
         if [ "${'$'}MRM_EXIT_NODE" = "1" ]; then
           printf 'net.ipv4.ip_forward=1\nnet.ipv6.conf.all.forwarding=1\n' | sudo tee /etc/sysctl.d/99-mrm-tunnel.conf >/dev/null
           sudo sysctl -w net.ipv4.ip_forward=1 net.ipv6.conf.all.forwarding=1 >/dev/null || true
-          sudo tailscale up --authkey="${'$'}MRM_SECRET" --hostname="${'$'}MRM_DOMAIN" --advertise-exit-node --accept-dns=false || fail 13
+          sudo -n tailscale up --auth-key="file:${'$'}WORK/tailscale.key" --hostname="${'$'}MRM_DOMAIN" --advertise-exit-node --accept-dns=false || fail 13
         else
-          sudo tailscale up --authkey="${'$'}MRM_SECRET" --hostname="${'$'}MRM_DOMAIN" --accept-dns=false || fail 13
+          sudo -n tailscale up --auth-key="file:${'$'}WORK/tailscale.key" --hostname="${'$'}MRM_DOMAIN" --accept-dns=false || fail 13
         fi
+        rm -f "${'$'}WORK/tailscale.key" || fail 13
         ts_ip=${'$'}(tailscale ip -4 2>/dev/null | head -n 1)
         cat > "${'$'}HAND" <<EOF
         Tailscale host: ${'$'}MRM_DOMAIN
@@ -1216,7 +1266,7 @@ object TunnelInstall {
     """.trimIndent()
 
     private fun zerotierBody(tunnel: TunnelInfo): String = """
-        download "https://install.zerotier.com" ${'$'}WORK/zerotier-install.sh
+        download_checked ${InstallerSources.ZEROTIER_URL} ${'$'}WORK/zerotier-install.sh ${InstallerSources.ZEROTIER_SHA256} || fail 10
         sudo bash ${'$'}WORK/zerotier-install.sh || fail 12
         command -v zerotier-cli >/dev/null 2>&1 || fail 12
         finish_service
@@ -1242,7 +1292,7 @@ object TunnelInstall {
 
     private fun nebulaBody(tunnel: TunnelInfo): String = """
         [ -n "${'$'}ARCH" ] || fail 11
-        download "https://github.com/slackhq/nebula/releases/download/v1.12.0/nebula-linux-${'$'}ARCH.tar.gz" ${'$'}WORK/nebula.tar.gz
+        download_arch ${InstallerSources.NEBULA_AMD64_URL} ${InstallerSources.NEBULA_AMD64_SHA256} ${InstallerSources.NEBULA_ARM64_URL} ${InstallerSources.NEBULA_ARM64_SHA256} "${'$'}WORK/nebula.tar.gz"
         rm -rf ${'$'}WORK/nebula-extract && mkdir -p ${'$'}WORK/nebula-extract
         tar -xzf ${'$'}WORK/nebula.tar.gz -C ${'$'}WORK/nebula-extract || fail 12
         sudo install -m 0755 ${'$'}WORK/nebula-extract/nebula "${'$'}BIN/nebula" || fail 12

@@ -53,6 +53,9 @@ class GraphicalActionsTest {
 
     @Test fun commandsAreGraphicalBackendOnly() {
         assertTrue(GraphicalActions.servicesCommand.contains("list-units"))
+        assertTrue(GraphicalActions.servicesCommand.contains("|| exit \$?"))
+        assertFalse(GraphicalActions.servicesCommand.contains("| head -n"))
+        assertFalse(GraphicalActions.logCommand(null).contains("| tail -n"))
         assertTrue(GraphicalActions.actionCommand("cron.service", ServiceAction.RESTART)
             .contains("systemctl restart 'cron.service'"))
         assertTrue(GraphicalActions.logCommand("cron.service").contains("journalctl -u 'cron.service'"))
