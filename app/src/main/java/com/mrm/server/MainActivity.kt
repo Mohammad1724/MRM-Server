@@ -479,13 +479,10 @@ fun MrmServerApp(vault: CredentialVault) {
                             onUpdated = { updated -> upsert(updated) },
                             onBack = { moreOrigin = false; screen = Screen.SERVERS },
                             onEdit = { moreOrigin = false; screen = Screen.EDIT },
-                            onHealth = { selected = current; screen = Screen.HEALTH },
-                            onServices = { selected = current; screen = Screen.SERVICES },
                             onMaintenance = { selected = current; screen = Screen.MAINTENANCE },
                             onMaintenanceState = { state ->
                                 cachedMaintenance = state?.let { current.id to it }
                             },
-                            onBackup = { selected = current; screen = Screen.BACKUP },
                             onDelete = {
                                 vault.remove(current.id)
                                 vault.remove(HostKeys.vaultId(current.id))
@@ -1552,10 +1549,8 @@ private fun epochTimeLabel(epochSeconds: Long): String {
 }
 
 /**
- * One living-core node, one page. Health, services, maintenance and
- * backup used to stack under the home core and made it endless; each
- * now opens as its own page (uispace drawer/page reference, rebuilt
- * natively) and home keeps only core, pulse, stats and update.
+ * Standalone section routes (including restored screens) share a page shell.
+ * From home, services, health and backup use the same sheet as the maintenance tools.
  */
 @Composable
 private fun ServerSectionPage(
@@ -1640,10 +1635,7 @@ private fun ServerDetailScreen(
     onUpdated: (ServerProfile) -> Unit,
     onBack: () -> Unit,
     onEdit: () -> Unit,
-    onHealth: () -> Unit,
-    onServices: () -> Unit,
     onMaintenance: () -> Unit,
-    onBackup: () -> Unit,
     onDelete: () -> Unit,
     onTerminal: () -> Unit,
     onMaintenanceState: (MaintenanceState?) -> Unit = {}
@@ -1654,6 +1646,7 @@ private fun ServerDetailScreen(
     var maintenanceState by remember(server.id) { mutableStateOf<MaintenanceState?>(null) }
     var maintenanceChecking by remember(server.id) { mutableStateOf(false) }
     var maintenanceProbeFailed by remember(server.id) { mutableStateOf(false) }
+    var maintenanceRefreshRequest by remember(server.id) { mutableStateOf(0) }
     // One shared pending-update count: loaded from the vault, refreshed
     // by this probe, and written back for health/maintenance/worker.
     var sharedUpdates by remember(server.id) {
@@ -1668,6 +1661,7 @@ private fun ServerDetailScreen(
     var taskPageVisible by remember(server.id) { mutableStateOf(false) }
     var focusRequest by remember(server.id) { mutableStateOf(0) }
     var sheetBusy by remember(server.id) { mutableStateOf(false) }
+    var sheetSectionBusy by remember(server.id) { mutableStateOf(false) }
     var sheetOpTask by remember(server.id) { mutableStateOf<MaintenanceTask?>(null) }
     var sheetOpRunning by remember(server.id) { mutableStateOf(false) }
     var sheetOpSucceeded by remember(server.id) { mutableStateOf<Boolean?>(null) }
@@ -1686,7 +1680,7 @@ private fun ServerDetailScreen(
     val toolSheetState = rememberModalBottomSheetState(
         skipPartiallyExpanded = false,
         confirmValueChange = { value ->
-            value != SheetValue.Hidden || !sheetOpRunning
+            value != SheetValue.Hidden || !sheetOpRunning && !sheetSectionBusy
         }
     )
     // The only close path: animate hide() to completion, then
@@ -1698,7 +1692,7 @@ private fun ServerDetailScreen(
     ) {
         // A stale onDismissRequest from a previous opening must
         // never hide a sheet the user has already reopened.
-        if (sheetClosing || sheetOpRunning || !sheetVisible) return
+        if (sheetClosing || sheetOpRunning || sheetSectionBusy || !sheetVisible) return
         if (generation != sheetGeneration) return
         sheetClosing = true
         scope.launch {
@@ -1720,6 +1714,7 @@ private fun ServerDetailScreen(
         sheetGeneration++
         toolSheet = sheet
         taskPageVisible = false
+        sheetSectionBusy = false
         sheetHasShown = false
         sheetVisible = true
     }
@@ -1735,6 +1730,14 @@ private fun ServerDetailScreen(
             sheetVisible = false
             taskPageVisible = false
         }
+    }
+    // These tools used to navigate away and re-probe on returning home.
+    // In a sheet home stays composed, so refresh its statuses on close.
+    LaunchedEffect(sheetVisible, toolSheet) {
+        if (!sheetVisible && toolSheet in listOf(
+                ToolSheet.SERVICES, ToolSheet.HEALTH, ToolSheet.BACKUP
+            )
+        ) maintenanceRefreshRequest++
     }
 
     // A drawer button opens that task's own view inside the same
@@ -1799,7 +1802,7 @@ private fun ServerDetailScreen(
     // probe when home opens, written to the shared count every other
     // surface reads. Failure keeps the last shared count (labelled by
     // its check time) and never invents a number.
-    LaunchedEffect(server.id) {
+    LaunchedEffect(server.id, maintenanceRefreshRequest) {
         refresh()
         val password = vault.get(server.id) ?: return@LaunchedEffect
         maintenanceChecking = true
@@ -1827,6 +1830,15 @@ private fun ServerDetailScreen(
             // the last recorded one and is labelled as such below.
             updateCountStale = sharedUpdates != null
         }
+    }
+
+    fun recordUpdates(updates: Int, startedAt: Long) {
+        val winner = UpdateCountCodec.newer(
+            sharedUpdates, UpdateCountSnapshot(updates, startedAt)
+        )
+        sharedUpdates = winner
+        updateCountStale = winner.count != updates
+        vault.put(UpdateCountKeys.vaultId(server.id), UpdateCountCodec.encode(winner))
     }
 
     // Problems tile and the action card read the stored health report
@@ -2057,19 +2069,19 @@ private fun ServerDetailScreen(
             ToolDivider()
             ToolGroupRow(
                 Icons.Default.Apps, "سرویس‌ها و لاگ‌ها",
-                serviceStatus.first, onServices,
+                serviceStatus.first, { openToolSheet(ToolSheet.SERVICES) },
                 grouped = true, statusColor = serviceStatus.second
             )
             ToolDivider()
             ToolGroupRow(
                 Icons.Default.Favorite, "مشکل‌ها و سلامت",
-                problemStatus.first, onHealth,
+                problemStatus.first, { openToolSheet(ToolSheet.HEALTH) },
                 grouped = true, statusColor = problemStatus.second
             )
             ToolDivider()
             ToolGroupRow(
                 Icons.Default.Backup, "بکاپ و ریستور",
-                backupStatus.first, onBackup,
+                backupStatus.first, { openToolSheet(ToolSheet.BACKUP) },
                 grouped = true, statusColor = backupStatus.second
             )
             }
@@ -2130,6 +2142,9 @@ private fun ServerDetailScreen(
                             ToolSheet.UPDATE -> "آپدیت و آپگرید"
                             ToolSheet.OPTIMIZE -> "اپتیمایز، BBR و ساعت"
                             ToolSheet.FIREWALL -> "فایروال و Fail2Ban"
+                            ToolSheet.SERVICES -> "سرویس‌ها و لاگ‌ها"
+                            ToolSheet.HEALTH -> "مشکل‌ها و سلامت"
+                            ToolSheet.BACKUP -> "بکاپ و ریستور"
                         },
                         color = TextPrimary, fontSize = 18.sp,
                         fontWeight = FontWeight.Bold
@@ -2146,10 +2161,16 @@ private fun ServerDetailScreen(
                                     "Fail2Ban: ${MaintenanceTask.FAIL2BAN.stateLabel(it)}" +
                                         " · فایروال: ${MaintenanceTask.UFW.stateLabel(it)}"
                                 } ?: maintenanceUnavailable.first
+                                ToolSheet.SERVICES -> serviceStatus.first
+                                ToolSheet.HEALTH -> problemStatus.first
+                                ToolSheet.BACKUP -> backupStatus.first
                             }
                         ),
                         color = when (sheet) {
                             ToolSheet.UPDATE -> updateStatus.second
+                            ToolSheet.SERVICES -> serviceStatus.second
+                            ToolSheet.HEALTH -> problemStatus.second
+                            ToolSheet.BACKUP -> backupStatus.second
                             else -> if (maintenanceState == null) maintenanceUnavailable.second else Muted
                         }, fontSize = 12.sp
                     )
@@ -2169,6 +2190,7 @@ private fun ServerDetailScreen(
                             ToolSheet.FIREWALL -> op in listOf(
                                 MaintenanceTask.FAIL2BAN, MaintenanceTask.UFW
                             )
+                            else -> false
                         }
                         if (belongs) Row(
                             Modifier.fillMaxWidth(),
@@ -2197,7 +2219,7 @@ private fun ServerDetailScreen(
                             }
                         }
                     }
-                    if (sheet != ToolSheet.UPDATE && !sheetOpRunning) {
+                    if (sheet.isMaintenance && sheet != ToolSheet.UPDATE && !sheetOpRunning) {
                         TextButton(
                             onClick = { closeToolSheet(afterClose = { onMaintenance() }) },
                             modifier = Modifier.align(Alignment.End)
@@ -2256,6 +2278,22 @@ private fun ServerDetailScreen(
                                 } ?: "وضعیت بررسی نشده"
                             ) { openTask(MaintenanceTask.UFW) }
                         }
+                        ToolSheet.SERVICES, ToolSheet.HEALTH, ToolSheet.BACKUP -> {
+                            key(sheet) {
+                                ServerToolSection(
+                                    sheet = sheet,
+                                    server = server,
+                                    vault = vault,
+                                    sharedUpdates = sharedUpdates?.count,
+                                    onUpdated = onUpdated,
+                                    onBusyChange = { busy ->
+                                        if (toolSheet == sheet) sheetSectionBusy = busy
+                                    },
+                                    onUpdatesChange = ::recordUpdates,
+                                    onReportChange = { latestHealth = it }
+                                )
+                            }
+                        }
                     }
                   } else {
                     // Task page inside the same drawer: back at
@@ -2307,7 +2345,7 @@ private fun ServerDetailScreen(
                   // The section stays composed (hidden) on the
                   // button list, so polling continues after
                   // backing out and status stays live here.
-                  sheetTask?.let { task ->
+                  if (sheet.isMaintenance) sheetTask?.let { task ->
                     Box(
                         Modifier.then(
                             if (taskPageVisible) Modifier.fillMaxWidth()
@@ -2334,18 +2372,7 @@ private fun ServerDetailScreen(
                         if (state != null) maintenanceProbeFailed = false
                         onMaintenanceState(state)
                     },
-                    onUpdatesChange = { updates, startedAt ->
-                        val winner = UpdateCountCodec.newer(
-                            sharedUpdates,
-                            UpdateCountSnapshot(updates, startedAt)
-                        )
-                        sharedUpdates = winner
-                        updateCountStale = winner.count != updates
-                        vault.put(
-                            UpdateCountKeys.vaultId(server.id),
-                            UpdateCountCodec.encode(winner)
-                        )
-                    }
+                    onUpdatesChange = ::recordUpdates
                 )
                     }
                   }
@@ -2365,8 +2392,13 @@ private fun ServerDetailScreen(
 }
 
 
-/** Which grouped server-tool drawer is open (stage 1, unified sheets). */
-private enum class ToolSheet { UPDATE, OPTIMIZE, FIREWALL }
+/** All grouped server tools share the same Material bottom sheet. */
+private enum class ToolSheet {
+    UPDATE, OPTIMIZE, FIREWALL, SERVICES, HEALTH, BACKUP;
+
+    val isMaintenance: Boolean
+        get() = this == UPDATE || this == OPTIMIZE || this == FIREWALL
+}
 
 @Composable
 private fun SheetTaskButton(
@@ -2404,6 +2436,38 @@ private fun SheetTaskButton(
                 fontFamily = Mono
             )
         }
+    }
+}
+
+/** The existing section controls, rendered inside the same sheet as maintenance. */
+@Composable
+private fun ServerToolSection(
+    sheet: ToolSheet,
+    server: ServerProfile,
+    vault: CredentialVault,
+    sharedUpdates: Int?,
+    onUpdated: (ServerProfile) -> Unit,
+    onBusyChange: (Boolean) -> Unit,
+    onUpdatesChange: (Int, Long) -> Unit,
+    onReportChange: (HealthReport?) -> Unit
+) {
+    when (sheet) {
+        ToolSheet.SERVICES -> ServicesLogsSection(
+            server, vault, autoLoad = true, onBusyChange = onBusyChange
+        )
+        ToolSheet.HEALTH -> HealthSection(
+            server = server,
+            vault = vault,
+            onUpdated = onUpdated,
+            sharedUpdates = sharedUpdates,
+            onBusyChange = onBusyChange,
+            onUpdatesChange = onUpdatesChange,
+            onReportChange = onReportChange
+        )
+        ToolSheet.BACKUP -> BackupSection(
+            server, vault, autoLoad = true, onBusyChange = onBusyChange
+        )
+        else -> Unit
     }
 }
 

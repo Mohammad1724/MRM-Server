@@ -542,6 +542,31 @@ detail = main.split("private fun ServerDetailScreen", 1)[1].split(
     "private fun SheetTaskButton", 1)[0]
 if "ModalBottomSheet(" not in detail:
     errors.append("1.4.12: standard sheet missing from server tools")
+# All six home tools use the same sheet; sections retain their controls,
+# busy guard and shared status without navigating away from home.
+for sheet in ("UPDATE", "OPTIMIZE", "FIREWALL", "SERVICES", "HEALTH", "BACKUP"):
+    if not re.search(rf'openToolSheet\(ToolSheet\.{sheet}\)', detail):
+        errors.append(f"home tool must open the shared sheet: {sheet}")
+for required in ("ToolSheet.SERVICES, ToolSheet.HEALTH, ToolSheet.BACKUP ->",
+                 "key(sheet)", "ServerToolSection(", "sheetSectionBusy", "!sheetSectionBusy",
+                 "if (toolSheet == sheet) sheetSectionBusy = busy", "onReportChange = { latestHealth = it }",
+                 "onUpdatesChange = ::recordUpdates", "maintenanceRefreshRequest++",
+                 "if (sheet.isMaintenance) sheetTask?.let", "LaunchedEffect(sheetVisible, toolSheet)"):
+    if required not in detail:
+        errors.append(f"shared server tool section behavior missing: {required}")
+if re.search(r'\b(?:serviceStatus|problemStatus|backupStatus)\.first,\s*on(?:Services|Health|Backup)', detail):
+    errors.append("services, health and backup must not navigate away from home")
+for section in ("ServicesLogsSection(", "HealthSection(", "BackupSection("):
+    if section in detail:
+        errors.append(f"home must delegate section content to the shared sheet: {section}")
+section_sheet = main.split("private fun ServerToolSection", 1)[1].split("private fun ToolGroupRow", 1)[0]
+for required in ("ToolSheet.SERVICES -> ServicesLogsSection(", "ToolSheet.HEALTH -> HealthSection(",
+                 "ToolSheet.BACKUP -> BackupSection(", "sharedUpdates = sharedUpdates",
+                 "onUpdatesChange = onUpdatesChange", "onReportChange = onReportChange"):
+    if required not in section_sheet:
+        errors.append(f"shared server tool section wiring missing: {required}")
+if section_sheet.count("autoLoad = true, onBusyChange = onBusyChange") != 2:
+    errors.append("services and backup must preserve auto-load and busy reporting inside the sheet")
 for required in ("isDebuggable = false", "isMinifyEnabled = false",
                  "isShrinkResources = false"):
     if required not in gradle:
@@ -665,10 +690,10 @@ if "val latestHealth = remember" in main:
     errors.append("latestHealth is reassigned by HealthSection; "
                   "it cannot be a val")
 
-# Home declutter (phone screenshot 2026-12-23): health, services,
-# maintenance and backup are separate pages opened from home tiles.
-# One shared pending-update count feeds home/health/maintenance/
-# worker, and delete moved into the overflow menu, muted.
+# Home declutter (phone screenshot 2026-12-23): health, services and
+# backup share the tool sheet from home; standalone routes remain for
+# restored screens. One shared pending-update count feeds home/health/
+# maintenance/worker, and delete moved into the overflow menu, muted.
 home = main.split("private fun ServerDetailScreen", 1)[1].split(
     "private fun SheetTaskButton", 1)[0]
 for banned in ("HealthSection(", "ServicesLogsSection(",
