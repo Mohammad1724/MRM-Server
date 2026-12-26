@@ -2239,12 +2239,12 @@ private fun ToolDrawerOverlay(
                 Modifier.fillMaxWidth().height(56.dp)
                     .pointerInput(dismissEnabled, expanded) {
                         detectVerticalDragGestures(
-                            onDragStart = { change ->
+                            onDragStart = { offset ->
                                 animJob?.cancel()
                                 animJob = null
                                 tracker.resetTracking()
                                 tracker.addPosition(
-                                    change.uptimeMillis, change.position
+                                    System.currentTimeMillis(), offset
                                 )
                             },
                             onDragEnd = {
