@@ -69,15 +69,7 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
           chmod +x gradlew
-          set -o pipefail
-          ./gradlew :app:testReleaseUnitTest :app:assembleRelease 2>&1 | tee "$RUNNER_TEMP/mrm-gradle.log" || {
-            status=$?
-            grep -E '(^e:|error:|What went wrong|Execution failed|FAILED|Could not|Exception|^> |^\* What)' "$RUNNER_TEMP/mrm-gradle.log" | tail -15 | cut -c1-500 | while IFS= read -r line; do
-              line=${line//'%'/'%25'}; line=${line//$'\r'/'%0D'}; line=${line//$'\n'/'%0A'}
-              printf '::error::%s\n' "$line"
-            done || true
-            exit "$status"
-          }
+          ./gradlew :app:testReleaseUnitTest :app:assembleRelease
       - uses: actions/upload-artifact@v4
         with:
           name: MRM-Server-release-APK

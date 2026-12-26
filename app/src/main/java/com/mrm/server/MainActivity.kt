@@ -1860,6 +1860,39 @@ private fun ServerDetailScreen(
         maintenanceProbeFailed -> "بررسی ناموفق" to Warn
         else -> "بررسی نشده" to Muted
     }
+    val maintenance = maintenanceState
+    val backupStatus = when {
+        maintenance == null -> maintenanceUnavailable
+        maintenance.newestBackupEpochSeconds != null &&
+            maintenance.newestBackupEpochSeconds >
+            System.currentTimeMillis() / 1000 + 86_400 ->
+            "تاریخ بکاپ جلوتر از ساعت گوشی است" to Warn
+        maintenance.newestBackupEpochSeconds != null -> {
+            val ageDays = ((System.currentTimeMillis() / 1000 -
+                maintenance.newestBackupEpochSeconds) / 86_400)
+                .coerceAtLeast(0)
+            val label = when (ageDays) {
+                0L -> "آخرین بکاپ امروز"
+                1L -> "آخرین بکاپ دیروز"
+                else -> "آخرین بکاپ ${PersianFormat.digits(ageDays)} روز پیش"
+            }
+            label to if (ageDays >= 7 || !maintenance.backupChecked) {
+                Warn
+            } else Accent
+        }
+        !maintenance.backupChecked -> "بررسی کامل نشد" to Warn
+        else -> "بکاپی پیدا نشد" to Warn
+    }
+    val serviceStatus = when (val failed = maintenance?.failedServiceCount) {
+        null -> maintenanceUnavailable
+        0 -> "واحد خرابی نیست" to Accent
+        else -> "${PersianFormat.digits(failed)} واحد خراب" to Danger
+    }
+    val problemStatus = when (problemCount) {
+        null -> "بررسی نشده" to Muted
+        0 -> "در بررسی قبلی مشکلی نبود" to Accent
+        else -> "${PersianFormat.digits(problemCount)} مورد در بررسی قبلی" to Warn
+    }
     val cachedUpdates = sharedUpdates
     val updateStatus = when {
         maintenanceChecking && cachedUpdates == null -> maintenanceUnavailable
@@ -1992,40 +2025,6 @@ private fun ServerDetailScreen(
                         Text("تلاش دوباره", color = Accent)
                     }
                 }
-            }
-
-            val maintenance = maintenanceState
-            val backupStatus = when {
-                maintenance == null -> maintenanceUnavailable
-                maintenance.newestBackupEpochSeconds != null &&
-                    maintenance.newestBackupEpochSeconds >
-                    System.currentTimeMillis() / 1000 + 86_400 ->
-                    "تاریخ بکاپ جلوتر از ساعت گوشی است" to Warn
-                maintenance.newestBackupEpochSeconds != null -> {
-                    val ageDays = ((System.currentTimeMillis() / 1000 -
-                        maintenance.newestBackupEpochSeconds) / 86_400)
-                        .coerceAtLeast(0)
-                    val label = when (ageDays) {
-                        0L -> "آخرین بکاپ امروز"
-                        1L -> "آخرین بکاپ دیروز"
-                        else -> "آخرین بکاپ ${PersianFormat.digits(ageDays)} روز پیش"
-                    }
-                    label to if (ageDays >= 7 || !maintenance.backupChecked) {
-                        Warn
-                    } else Accent
-                }
-                !maintenance.backupChecked -> "بررسی کامل نشد" to Warn
-                else -> "بکاپی پیدا نشد" to Warn
-            }
-            val serviceStatus = when (val failed = maintenance?.failedServiceCount) {
-                null -> maintenanceUnavailable
-                0 -> "واحد خرابی نیست" to Accent
-                else -> "${PersianFormat.digits(failed)} واحد خراب" to Danger
-            }
-            val problemStatus = when (problemCount) {
-                null -> "بررسی نشده" to Muted
-                0 -> "در بررسی قبلی مشکلی نبود" to Accent
-                else -> "${PersianFormat.digits(problemCount)} مورد در بررسی قبلی" to Warn
             }
 
             ResourcesSummary(server)

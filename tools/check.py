@@ -556,6 +556,10 @@ for required in ("ToolSheet.SERVICES, ToolSheet.HEALTH, ToolSheet.BACKUP ->",
         errors.append(f"shared server tool section behavior missing: {required}")
 if re.search(r'\b(?:serviceStatus|problemStatus|backupStatus)\.first,\s*on(?:Services|Health|Backup)', detail):
     errors.append("services, health and backup must not navigate away from home")
+for status in ("serviceStatus", "problemStatus", "backupStatus"):
+    declaration = re.search(rf'^\s*val {status} =', detail, re.MULTILINE)
+    if not declaration or declaration.start() > detail.find("Box(Modifier.fillMaxSize())"):
+        errors.append(f"home tool status must be in scope for both row and sheet: {status}")
 for section in ("ServicesLogsSection(", "HealthSection(", "BackupSection("):
     if section in detail:
         errors.append(f"home must delegate section content to the shared sheet: {section}")
