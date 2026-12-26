@@ -18,6 +18,11 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
@@ -1499,7 +1504,6 @@ private fun ServerDetailScreen(
     var sheetOpTask by remember(server.id) { mutableStateOf<MaintenanceTask?>(null) }
     var sheetOpRunning by remember(server.id) { mutableStateOf(false) }
     var sheetOpSucceeded by remember(server.id) { mutableStateOf<Boolean?>(null) }
-    var drawerCloseRequest by remember(server.id) { mutableStateOf(0) }
 
     // A drawer button opens that task's own view inside the same
     // drawer and starts it there (dangerous firewall tasks still ask
@@ -1520,13 +1524,14 @@ private fun ServerDetailScreen(
         taskPageVisible = false
         sheetVisible = toolSheet != null
     }
-    // System back: task view -> button list, then close the drawer.
-    // While an operation runs the drawer stays and back is consumed.
+    // System back: one press task view -> button list, next press
+    // closes the drawer immediately. No counter or busy state can
+    // swallow extra presses; work on the server keeps running.
     BackHandler(enabled = sheetVisible) {
-        when {
-            taskPageVisible -> backFromTaskPage()
-            sheetOpRunning -> Unit
-            else -> drawerCloseRequest++
+        if (taskPageVisible) backFromTaskPage()
+        else {
+            sheetVisible = false
+            taskPageVisible = false
         }
     }
     var updateCountStale by remember(server.id) { mutableStateOf(false) }
@@ -1852,17 +1857,14 @@ private fun ServerDetailScreen(
             // removes it from the tree entirely.
             ToolDrawerOverlay(
                 dismissEnabled = !sheetOpRunning,
-                closeRequest = drawerCloseRequest,
+                resetScrollKey = taskPageVisible,
                 onDismiss = {
                     sheetVisible = false
                     taskPageVisible = false
                 }
             ) {
-                val sheetScroll = rememberScrollState()
-                LaunchedEffect(taskPageVisible) { sheetScroll.scrollTo(0) }
                 Column(
                     Modifier.fillMaxWidth()
-                        .verticalScroll(sheetScroll)
                         .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -2113,53 +2115,138 @@ private enum class ToolSheet { UPDATE, OPTIMIZE, FIREWALL }
  * Custom bottom drawer for the server tools (1.4.7). Replaces
  * ModalBottomSheet, which on the phone left an invisible layer
  * swallowing touches after drag-dismiss. This overlay exists in
- * the tree only while open; closing animates the panel down and
- * then removes everything, so the page behind is fully touchable.
- * While an operation runs (dismissEnabled=false) drag, scrim tap
- * and back cannot close it.
+ * the tree only while open; closing removes everything, so the
+ * page behind is fully touchable.
+ *
+ * Two fixed detents (his order, 1.4.9): it opens at a fixed
+ * height (55% of the screen, not content height); dragging or
+ * scrolling up grows it to 92%, dragging down first returns it
+ * to the fixed height and further dragging dismisses it. The
+ * inner content scrolls once the drawer is fully grown (and
+ * scrolls back to its top before the drawer shrinks). While an
+ * operation runs (dismissEnabled=false) it can still grow, but
+ * cannot shrink below the fixed height or be dismissed by drag
+ * or scrim tap.
  */
 @Composable
 private fun ToolDrawerOverlay(
     dismissEnabled: Boolean,
-    closeRequest: Int,
+    resetScrollKey: Any,
     onDismiss: () -> Unit,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val scope = rememberCoroutineScope()
-    var panelHeight by remember { mutableStateOf(0f) }
-    val offset = remember { Animatable(1400f) }
-    var closing by remember { mutableStateOf(false) }
-    fun requestClose() {
-        if (!dismissEnabled || closing) return
-        closing = true
-        scope.launch {
-            offset.animateTo(maxOf(panelHeight, 700f), tween(220))
-            onDismiss()
+    val offset = remember { Animatable(900f) }
+    val scrollState = rememberScrollState()
+    LaunchedEffect(resetScrollKey) { scrollState.scrollTo(0) }
+    LaunchedEffect(Unit) { offset.animateTo(0f, tween(240)) }
+    val dragThreshold = with(LocalDensity.current) { 56.dp.toPx() }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val density = LocalDensity.current
+        val screenHeightPx = with(density) { maxHeight.toPx() }
+        val fixedHeightPx = screenHeightPx * 0.55f
+        val grownHeightPx = screenHeightPx * 0.92f
+        val panelHeight = remember { Animatable(fixedHeightPx) }
+        fun settleDrag() {
+            when {
+                dismissEnabled && offset.value > dragThreshold -> onDismiss()
+                else -> scope.launch {
+                    offset.animateTo(0f, tween(180))
+                    val target = if (panelHeight.value >
+                        (fixedHeightPx + grownHeightPx) / 2f
+                    ) grownHeightPx else fixedHeightPx
+                    panelHeight.animateTo(target, tween(220))
+                }
+            }
         }
-    }
-    LaunchedEffect(Unit) { offset.animateTo(0f, tween(260)) }
-    val initialCloseRequest = remember { closeRequest }
-    LaunchedEffect(closeRequest) {
-        if (closeRequest > initialCloseRequest) requestClose()
-    }
-    val dragThreshold = with(LocalDensity.current) { 110.dp.toPx() }
-    Box(Modifier.fillMaxSize()) {
-        val progress = if (panelHeight > 0f) {
-            (offset.value / panelHeight).coerceIn(0f, 1f)
-        } else 1f
+        // One drag delta, shared by the handle and nested scroll:
+        // up grows the drawer, down shrinks it to the fixed
+        // height first and only then moves it toward dismissal.
+        // Returns the consumed delta.
+        suspend fun applyDrag(dy: Float): Float = when {
+            dy < 0f && offset.value > 0f -> {
+                val used = maxOf(dy, -offset.value)
+                offset.snapTo(offset.value + used)
+                used
+            }
+            dy < 0f && panelHeight.value < grownHeightPx -> {
+                val used = maxOf(dy, panelHeight.value - grownHeightPx)
+                panelHeight.snapTo(panelHeight.value - used)
+                used
+            }
+            dy > 0f && panelHeight.value > fixedHeightPx -> {
+                val used = minOf(dy, panelHeight.value - fixedHeightPx)
+                panelHeight.snapTo(panelHeight.value - used)
+                used
+            }
+            dy > 0f && dismissEnabled -> {
+                offset.snapTo(offset.value + dy)
+                dy
+            }
+            else -> 0f
+        }
+        // Scrolling up grows the drawer before the content
+        // scrolls; scrolling down scrolls the content back to
+        // its top first, then shrinks/dismisses the drawer.
+        val nested = remember(dismissEnabled, fixedHeightPx, grownHeightPx) {
+            object : NestedScrollConnection {
+                override fun onPreScroll(
+                    available: Offset, source: NestedScrollSource
+                ): Offset {
+                    val dy = available.y
+                    // Consume only what the drawer itself uses;
+                    // the rest scrolls the content (once grown).
+                    val consumed = when {
+                        dy < 0f && offset.value > 0f ->
+                            maxOf(dy, -offset.value)
+                        dy < 0f && panelHeight.value < grownHeightPx ->
+                            maxOf(dy, panelHeight.value - grownHeightPx)
+                        dy > 0f && scrollState.value == 0 &&
+                            panelHeight.value > fixedHeightPx ->
+                            minOf(dy, panelHeight.value - fixedHeightPx)
+                        dy > 0f && scrollState.value == 0 &&
+                            dismissEnabled -> dy
+                        else -> 0f
+                    }
+                    if (consumed != 0f) {
+                        scope.launch { applyDrag(consumed) }
+                    }
+                    return Offset(0f, consumed)
+                }
+                override suspend fun onPreFling(
+                    available: Velocity
+                ): Velocity {
+                    if (offset.value > 0f ||
+                        panelHeight.value !in
+                        listOf(fixedHeightPx, grownHeightPx)
+                    ) {
+                        settleDrag()
+                        return available
+                    }
+                    return Velocity.Zero
+                }
+                override suspend fun onPostFling(
+                    consumed: Velocity, available: Velocity
+                ): Velocity {
+                    settleDrag()
+                    return Velocity.Zero
+                }
+            }
+        }
+        val progress = (offset.value / panelHeight.value)
+            .coerceIn(0f, 1f)
         Box(
             Modifier.fillMaxSize()
                 .background(Color.Black.copy(alpha = 0.55f * (1f - progress)))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null
-                ) { requestClose() }
+                ) { if (dismissEnabled) onDismiss() }
         )
         Column(
             Modifier.align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .fillMaxHeight(0.92f)
-                .onSizeChanged { panelHeight = it.height.toFloat() }
+                .height(with(density) { panelHeight.value.toDp() })
                 .graphicsLayer { translationY = offset.value }
                 .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
                 .background(Surface)
@@ -2167,22 +2254,12 @@ private fun ToolDrawerOverlay(
             Box(
                 Modifier.fillMaxWidth().height(30.dp)
                     .pointerInput(dismissEnabled) {
-                        if (!dismissEnabled) return@pointerInput
                         detectVerticalDragGestures(
-                            onDragEnd = {
-                                if (offset.value > dragThreshold) requestClose()
-                                else scope.launch { offset.animateTo(0f, tween(200)) }
-                            },
-                            onDragCancel = {
-                                scope.launch { offset.animateTo(0f, tween(200)) }
-                            }
+                            onDragEnd = { settleDrag() },
+                            onDragCancel = { settleDrag() }
                         ) { change, dragAmount ->
                             change.consume()
-                            scope.launch {
-                                offset.snapTo(
-                                    (offset.value + dragAmount).coerceAtLeast(0f)
-                                )
-                            }
+                            scope.launch { applyDrag(dragAmount) }
                         }
                     },
                 contentAlignment = Alignment.Center
@@ -2193,7 +2270,13 @@ private fun ToolDrawerOverlay(
                         .background(Muted)
                 )
             }
-            Column(Modifier.fillMaxSize(), content = content)
+            Column(
+                Modifier.fillMaxWidth()
+                    .weight(1f)
+                    .nestedScroll(nested)
+                    .verticalScroll(scrollState),
+                content = content
+            )
         }
     }
 }

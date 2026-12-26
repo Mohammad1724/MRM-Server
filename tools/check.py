@@ -501,23 +501,28 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=38" not in gradle or 'versionName="1.4.7"' not in gradle:
-    errors.append("1.4.7 version (versionCode 38, versionName 1.4.7) missing")
+if "versionCode=40" not in gradle or 'versionName="1.4.9"' not in gradle:
+    errors.append("1.4.9 version (versionCode 40, versionName 1.4.9) missing")
 # 1.4.7 custom drawer: ModalBottomSheet left an invisible
 # touch-blocking layer after drag-dismiss on the phone, so the
 # server-tool drawers use ToolDrawerOverlay, composed only while
 # open and removed from the tree entirely on close.
 for required in ("fun ToolDrawerOverlay", "detectVerticalDragGestures",
                  "dismissEnabled = !sheetOpRunning",
-                 "if (sheetVisible) toolSheet?.let"):
+                 "if (sheetVisible) toolSheet?.let",
+                 "screenHeightPx * 0.55f",
+                 "screenHeightPx * 0.92f",
+                 "nestedScroll(nested)"):
     if required not in main:
-        errors.append(f"1.4.7 custom drawer element missing: {required}")
+        errors.append(f"1.4.9 custom drawer element missing: {required}")
 detail = main.split("private fun ServerDetailScreen", 1)[1].split(
     "private fun SheetTaskButton", 1)[0]
 if "ModalBottomSheet(" in detail or "rememberModalBottomSheetState" in detail:
     errors.append("1.4.7: ModalBottomSheet is back in server tools")
 if "confirmValueChange" in main:
     errors.append("1.4.7: drawer dismissal veto is back")
+if "fillMaxHeight(0.92f)" in main or "drawerCloseRequest" in main:
+    errors.append("1.4.8: full-height drawer or close counter is back")
 for required in ("isDebuggable = false", "isMinifyEnabled = false",
                  "isShrinkResources = false"):
     if required not in gradle:
