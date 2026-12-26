@@ -474,7 +474,9 @@ for required in ("navigationBarsPadding()", "CorruptSecurityLockScreen",
         errors.append(f"UI hardening missing: {required}")
 if ".random()" in main:
     errors.append("secret path/port generation must use SecureRandom")
-if "while (true)" in main:
+# The one allowed while(true) is the drawer drag-gesture loop
+# (1.4.10); install polling must stay bounded (pollBounded).
+if main.count("while (true)") != 1 or "awaitFirstDown" not in main:
     errors.append("install polling must be bounded (pollBounded)")
 if main.count("Color(0xFF0A0B0D)") != 1:
     errors.append("terminal background must go through the TermBg token")
@@ -501,20 +503,22 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=40" not in gradle or 'versionName="1.4.9"' not in gradle:
-    errors.append("1.4.9 version (versionCode 40, versionName 1.4.9) missing")
+if "versionCode=41" not in gradle or 'versionName="1.4.10"' not in gradle:
+    errors.append("1.4.10 version (versionCode 41, versionName 1.4.10) missing")
 # 1.4.7 custom drawer: ModalBottomSheet left an invisible
 # touch-blocking layer after drag-dismiss on the phone, so the
 # server-tool drawers use ToolDrawerOverlay, composed only while
 # open and removed from the tree entirely on close.
-for required in ("fun ToolDrawerOverlay", "detectVerticalDragGestures",
+for required in ("fun ToolDrawerOverlay",
+                 "awaitVerticalTouchSlopOrCancellation",
+                 "PointerEventPass.Initial",
                  "dismissEnabled = !sheetOpRunning",
                  "if (sheetVisible) toolSheet?.let",
                  "screenHeightPx * 0.55f",
                  "screenHeightPx * 0.92f",
                  "nestedScroll(nested)"):
     if required not in main:
-        errors.append(f"1.4.9 custom drawer element missing: {required}")
+        errors.append(f"1.4.10 custom drawer element missing: {required}")
 detail = main.split("private fun ServerDetailScreen", 1)[1].split(
     "private fun SheetTaskButton", 1)[0]
 if "ModalBottomSheet(" in detail or "rememberModalBottomSheetState" in detail:

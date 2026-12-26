@@ -16,7 +16,10 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitVerticalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.verticalDrag
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -24,7 +27,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animate
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -2126,6 +2129,20 @@ private enum class ToolSheet { UPDATE, OPTIMIZE, FIREWALL }
  * operation runs (dismissEnabled=false) it can still grow, but
  * cannot shrink below the fixed height or be dismissed by drag
  * or scrim tap.
+ *
+ * Drag handling (1.4.10): on the phone the drawer would not
+ * drag-close at all. The drag relied on the content's nested
+ * scroll (which never fires when the content fits the fixed
+ * height, so nothing consumed the downward drag) and on async
+ * Animatable updates queued behind the settle check. Now the
+ * whole panel intercepts vertical drags in the Initial pointer
+ * pass, before the scrollable content or buttons see them:
+ * dragging down from the handle, header or body (while the
+ * content is scrolled to its top) shrinks/dismisses directly,
+ * dragging up grows it. Drags the drawer does not claim (content
+ * scrolling once grown, taps) pass through untouched. Offset
+ * and height are plain state updated synchronously, so the
+ * release check always sees the real drag distance.
  */
 @Composable
 private fun ToolDrawerOverlay(
@@ -2135,89 +2152,103 @@ private fun ToolDrawerOverlay(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val scope = rememberCoroutineScope()
-    val offset = remember { Animatable(900f) }
+    var offsetPx by remember { mutableFloatStateOf(900f) }
+    var animJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val scrollState = rememberScrollState()
     LaunchedEffect(resetScrollKey) { scrollState.scrollTo(0) }
-    LaunchedEffect(Unit) { offset.animateTo(0f, tween(240)) }
     val dragThreshold = with(LocalDensity.current) { 56.dp.toPx() }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val density = LocalDensity.current
         val screenHeightPx = with(density) { maxHeight.toPx() }
         val fixedHeightPx = screenHeightPx * 0.55f
         val grownHeightPx = screenHeightPx * 0.92f
-        val panelHeight = remember { Animatable(fixedHeightPx) }
-        fun settleDrag() {
-            when {
-                dismissEnabled && offset.value > dragThreshold -> onDismiss()
-                else -> scope.launch {
-                    offset.animateTo(0f, tween(180))
-                    val target = if (panelHeight.value >
-                        (fixedHeightPx + grownHeightPx) / 2f
-                    ) grownHeightPx else fixedHeightPx
-                    panelHeight.animateTo(target, tween(220))
+        var panelHeightPx by remember { mutableFloatStateOf(fixedHeightPx) }
+        LaunchedEffect(Unit) {
+            animJob = scope.launch {
+                animate(offsetPx, 0f, animationSpec = tween(240)) { value, _ ->
+                    offsetPx = value
                 }
             }
         }
-        // One drag delta, shared by the handle and nested scroll:
-        // up grows the drawer, down shrinks it to the fixed
-        // height first and only then moves it toward dismissal.
-        // Returns the consumed delta.
-        suspend fun applyDrag(dy: Float): Float = when {
-            dy < 0f && offset.value > 0f -> {
-                val used = maxOf(dy, -offset.value)
-                offset.snapTo(offset.value + used)
-                used
+        fun settleDrag() {
+            if (dismissEnabled && offsetPx > dragThreshold) {
+                onDismiss()
+                return
             }
-            dy < 0f && panelHeight.value < grownHeightPx -> {
-                val used = maxOf(dy, panelHeight.value - grownHeightPx)
-                panelHeight.snapTo(panelHeight.value - used)
-                used
+            animJob?.cancel()
+            animJob = scope.launch {
+                animate(offsetPx, 0f, animationSpec = tween(180)) { value, _ ->
+                    offsetPx = value
+                }
+                val target = if (panelHeightPx >
+                    (fixedHeightPx + grownHeightPx) / 2f
+                ) grownHeightPx else fixedHeightPx
+                animate(
+                    panelHeightPx, target, animationSpec = tween(220)
+                ) { value, _ -> panelHeightPx = value }
             }
-            dy > 0f && panelHeight.value > fixedHeightPx -> {
-                val used = minOf(dy, panelHeight.value - fixedHeightPx)
-                panelHeight.snapTo(panelHeight.value - used)
-                used
-            }
-            dy > 0f && dismissEnabled -> {
-                offset.snapTo(offset.value + dy)
-                dy
-            }
-            else -> 0f
         }
-        // Scrolling up grows the drawer before the content
-        // scrolls; scrolling down scrolls the content back to
-        // its top first, then shrinks/dismisses the drawer.
+        // One drag delta, applied synchronously: up grows the
+        // drawer, down shrinks it to the fixed height first and
+        // only then moves it toward dismissal. Returns the
+        // consumed delta.
+        fun applyDrag(dy: Float): Float {
+            animJob?.cancel()
+            animJob = null
+            return when {
+                dy < 0f && offsetPx > 0f -> {
+                    val used = maxOf(dy, -offsetPx)
+                    offsetPx += used
+                    used
+                }
+                dy < 0f && panelHeightPx < grownHeightPx -> {
+                    val used = maxOf(dy, panelHeightPx - grownHeightPx)
+                    panelHeightPx -= used
+                    used
+                }
+                dy > 0f && panelHeightPx > fixedHeightPx -> {
+                    val used = minOf(dy, panelHeightPx - fixedHeightPx)
+                    panelHeightPx -= used
+                    used
+                }
+                dy > 0f && dismissEnabled -> {
+                    offsetPx += dy
+                    dy
+                }
+                else -> 0f
+            }
+        }
+        // Content scrolling that reaches its top mid-gesture
+        // hands the rest of the drag to the drawer here; the
+        // panel's own Initial-pass drag below covers drags that
+        // start on the handle/header/body at the top.
         val nested = remember(dismissEnabled, fixedHeightPx, grownHeightPx) {
             object : NestedScrollConnection {
                 override fun onPreScroll(
                     available: Offset, source: NestedScrollSource
                 ): Offset {
                     val dy = available.y
-                    // Consume only what the drawer itself uses;
-                    // the rest scrolls the content (once grown).
                     val consumed = when {
-                        dy < 0f && offset.value > 0f ->
-                            maxOf(dy, -offset.value)
-                        dy < 0f && panelHeight.value < grownHeightPx ->
-                            maxOf(dy, panelHeight.value - grownHeightPx)
+                        dy < 0f && offsetPx > 0f ->
+                            maxOf(dy, -offsetPx)
+                        dy < 0f && panelHeightPx < grownHeightPx ->
+                            maxOf(dy, panelHeightPx - grownHeightPx)
                         dy > 0f && scrollState.value == 0 &&
-                            panelHeight.value > fixedHeightPx ->
-                            minOf(dy, panelHeight.value - fixedHeightPx)
+                            panelHeightPx > fixedHeightPx ->
+                            minOf(dy, panelHeightPx - fixedHeightPx)
                         dy > 0f && scrollState.value == 0 &&
                             dismissEnabled -> dy
                         else -> 0f
                     }
-                    if (consumed != 0f) {
-                        scope.launch { applyDrag(consumed) }
-                    }
+                    if (consumed != 0f) applyDrag(consumed)
                     return Offset(0f, consumed)
                 }
                 override suspend fun onPreFling(
                     available: Velocity
                 ): Velocity {
-                    if (offset.value > 0f ||
-                        panelHeight.value !in
-                        listOf(fixedHeightPx, grownHeightPx)
+                    if (offsetPx > 0f ||
+                        (panelHeightPx != fixedHeightPx &&
+                            panelHeightPx != grownHeightPx)
                     ) {
                         settleDrag()
                         return available
@@ -2232,8 +2263,7 @@ private fun ToolDrawerOverlay(
                 }
             }
         }
-        val progress = (offset.value / panelHeight.value)
-            .coerceIn(0f, 1f)
+        val progress = (offsetPx / panelHeightPx).coerceIn(0f, 1f)
         Box(
             Modifier.fillMaxSize()
                 .background(Color.Black.copy(alpha = 0.55f * (1f - progress)))
@@ -2245,22 +2275,60 @@ private fun ToolDrawerOverlay(
         Column(
             Modifier.align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .height(with(density) { panelHeight.value.toDp() })
-                .graphicsLayer { translationY = offset.value }
+                .height(with(density) { panelHeightPx.toDp() })
+                .graphicsLayer { translationY = offsetPx }
                 .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
                 .background(Surface)
+                .pointerInput(dismissEnabled, fixedHeightPx, grownHeightPx) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val down = awaitFirstDown(
+                                requireUnconsumed = false,
+                                pass = PointerEventPass.Initial
+                            )
+                            var qualified = false
+                            val slop = awaitVerticalTouchSlopOrCancellation(
+                                down.id, PointerEventPass.Initial
+                            ) { change, over ->
+                                qualified = when {
+                                    over > 0f -> scrollState.value == 0 &&
+                                        (panelHeightPx > fixedHeightPx ||
+                                            dismissEnabled)
+                                    over < 0f -> offsetPx > 0f ||
+                                        panelHeightPx < grownHeightPx
+                                    else -> false
+                                }
+                                if (qualified) {
+                                    change.consume()
+                                    applyDrag(over)
+                                }
+                            }
+                            if (slop != null && qualified) {
+                                var settled = false
+                                try {
+                                    verticalDrag(
+                                        down.id, PointerEventPass.Initial
+                                    ) { change ->
+                                        val dy = change.position.y -
+                                            change.previousPosition.y
+                                        if (dy != 0f) {
+                                            change.consume()
+                                            applyDrag(dy)
+                                        }
+                                    }
+                                } finally {
+                                    if (!settled) {
+                                        settled = true
+                                        settleDrag()
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
         ) {
             Box(
-                Modifier.fillMaxWidth().height(30.dp)
-                    .pointerInput(dismissEnabled) {
-                        detectVerticalDragGestures(
-                            onDragEnd = { settleDrag() },
-                            onDragCancel = { settleDrag() }
-                        ) { change, dragAmount ->
-                            change.consume()
-                            scope.launch { applyDrag(dragAmount) }
-                        }
-                    },
+                Modifier.fillMaxWidth().height(36.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Box(
