@@ -17,8 +17,6 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.awaitVerticalTouchSlopOrCancellation
-import androidx.compose.foundation.gestures.verticalDrag
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -2286,41 +2284,51 @@ private fun ToolDrawerOverlay(
                                 requireUnconsumed = false,
                                 pass = PointerEventPass.Initial
                             )
-                            var qualified = false
-                            val slop = awaitVerticalTouchSlopOrCancellation(
-                                down.id, PointerEventPass.Initial
-                            ) { change, over ->
-                                qualified = when {
-                                    over > 0f -> scrollState.value == 0 &&
-                                        (panelHeightPx > fixedHeightPx ||
-                                            dismissEnabled)
-                                    over < 0f -> offsetPx > 0f ||
-                                        panelHeightPx < grownHeightPx
-                                    else -> false
+                            // Manual Initial-pass drag: this Compose
+                            // version's slop/drag helpers take no pass.
+                            var dragging = false
+                            var rejected = false
+                            var totalY = 0f
+                            var lastY = down.position.y
+                            while (true) {
+                                val event = awaitPointerEvent(
+                                    PointerEventPass.Initial
+                                )
+                                val change = event.changes
+                                    .firstOrNull { it.id == down.id }
+                                    ?: break
+                                if (!change.pressed) {
+                                    if (dragging) settleDrag()
+                                    break
                                 }
-                                if (qualified) {
+                                val dy = change.position.y - lastY
+                                lastY = change.position.y
+                                if (rejected) continue
+                                if (!dragging) {
+                                    totalY += dy
+                                    if (kotlin.math.abs(totalY) <=
+                                        viewConfiguration.touchSlop
+                                    ) continue
+                                    val qualified = when {
+                                        totalY > 0f ->
+                                            scrollState.value == 0 &&
+                                                (panelHeightPx >
+                                                    fixedHeightPx ||
+                                                    dismissEnabled)
+                                        totalY < 0f -> offsetPx > 0f ||
+                                            panelHeightPx < grownHeightPx
+                                        else -> false
+                                    }
+                                    if (!qualified) {
+                                        rejected = true
+                                        continue
+                                    }
+                                    dragging = true
                                     change.consume()
-                                    applyDrag(over)
-                                }
-                            }
-                            if (slop != null && qualified) {
-                                var settled = false
-                                try {
-                                    verticalDrag(
-                                        down.id, PointerEventPass.Initial
-                                    ) { change ->
-                                        val dy = change.position.y -
-                                            change.previousPosition.y
-                                        if (dy != 0f) {
-                                            change.consume()
-                                            applyDrag(dy)
-                                        }
-                                    }
-                                } finally {
-                                    if (!settled) {
-                                        settled = true
-                                        settleDrag()
-                                    }
+                                    applyDrag(totalY)
+                                } else if (dy != 0f) {
+                                    change.consume()
+                                    applyDrag(dy)
                                 }
                             }
                         }

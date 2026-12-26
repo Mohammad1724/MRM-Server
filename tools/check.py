@@ -474,9 +474,10 @@ for required in ("navigationBarsPadding()", "CorruptSecurityLockScreen",
         errors.append(f"UI hardening missing: {required}")
 if ".random()" in main:
     errors.append("secret path/port generation must use SecureRandom")
-# The one allowed while(true) is the drawer drag-gesture loop
-# (1.4.10); install polling must stay bounded (pollBounded).
-if main.count("while (true)") != 1 or "awaitFirstDown" not in main:
+# The two allowed while(true) loops are the drawer drag gesture
+# (outer down-wait + manual Initial-pass drag, 1.4.10); install
+# polling must stay bounded (pollBounded).
+if main.count("while (true)") != 2 or "awaitFirstDown" not in main:
     errors.append("install polling must be bounded (pollBounded)")
 if main.count("Color(0xFF0A0B0D)") != 1:
     errors.append("terminal background must go through the TermBg token")
@@ -510,7 +511,7 @@ if "versionCode=41" not in gradle or 'versionName="1.4.10"' not in gradle:
 # server-tool drawers use ToolDrawerOverlay, composed only while
 # open and removed from the tree entirely on close.
 for required in ("fun ToolDrawerOverlay",
-                 "awaitVerticalTouchSlopOrCancellation",
+                 "awaitPointerEvent(",
                  "PointerEventPass.Initial",
                  "dismissEnabled = !sheetOpRunning",
                  "if (sheetVisible) toolSheet?.let",
