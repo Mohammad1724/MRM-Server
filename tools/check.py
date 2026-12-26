@@ -474,10 +474,10 @@ for required in ("navigationBarsPadding()", "CorruptSecurityLockScreen",
         errors.append(f"UI hardening missing: {required}")
 if ".random()" in main:
     errors.append("secret path/port generation must use SecureRandom")
-# The two allowed while(true) loops are the drawer drag gesture
-# (outer down-wait + manual Initial-pass drag, 1.4.10); install
-# polling must stay bounded (pollBounded).
-if main.count("while (true)") != 2 or "awaitFirstDown" not in main:
+# No while(true) loops: install polling stays bounded
+# (pollBounded) and the 1.4.11 drawer uses the standard
+# detectVerticalDragGestures, not a manual pointer loop.
+if "while (true)" in main or "awaitFirstDown" in main:
     errors.append("install polling must be bounded (pollBounded)")
 if main.count("Color(0xFF0A0B0D)") != 1:
     errors.append("terminal background must go through the TermBg token")
@@ -504,22 +504,27 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=41" not in gradle or 'versionName="1.4.10"' not in gradle:
-    errors.append("1.4.10 version (versionCode 41, versionName 1.4.10) missing")
+if "versionCode=42" not in gradle or 'versionName="1.4.11"' not in gradle:
+    errors.append("1.4.11 version (versionCode 42, versionName 1.4.11) missing")
 # 1.4.7 custom drawer: ModalBottomSheet left an invisible
 # touch-blocking layer after drag-dismiss on the phone, so the
 # server-tool drawers use ToolDrawerOverlay, composed only while
 # open and removed from the tree entirely on close.
+# 1.4.11 simple drawer: one standard drag gesture on the header
+# only; no nested scroll and no manual Initial-pass drag (they
+# fought each other and flickered on the phone).
 for required in ("fun ToolDrawerOverlay",
-                 "awaitPointerEvent(",
-                 "PointerEventPass.Initial",
+                 "detectVerticalDragGestures(",
                  "dismissEnabled = !sheetOpRunning",
                  "if (sheetVisible) toolSheet?.let",
                  "screenHeightPx * 0.55f",
-                 "screenHeightPx * 0.92f",
-                 "nestedScroll(nested)"):
+                 "screenHeightPx * 0.92f"):
     if required not in main:
-        errors.append(f"1.4.10 custom drawer element missing: {required}")
+        errors.append(f"1.4.11 custom drawer element missing: {required}")
+for banned in ("nestedScroll", "NestedScrollConnection",
+               "awaitPointerEvent(", "PointerEventPass"):
+    if banned in main:
+        errors.append(f"1.4.11: drawer gesture fight is back: {banned}")
 detail = main.split("private fun ServerDetailScreen", 1)[1].split(
     "private fun SheetTaskButton", 1)[0]
 if "ModalBottomSheet(" in detail or "rememberModalBottomSheetState" in detail:
