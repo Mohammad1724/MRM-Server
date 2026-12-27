@@ -25,15 +25,35 @@ object PersianFormat {
     // numbers and the Ubuntu version range reversed, because bare
     // Persian digits are weak (AN) and separators are neutral. Isolate
     // every such token; the Persian words around them keep RTL order.
+    // Latin tokens may contain digits and separators (Fail2Ban,
+    // AES-256, Etc/UTC, 3x-ui) and paths may have several segments
+    // (/var/mrmbackups/); splitting them into pieces let RTL order
+    // flip them on the phone.
     private val mixedToken = Regex(
-        "(?:/[A-Za-z0-9._-]+/?)" +
-            "|(?:[A-Za-z]+(?:[-._][A-Za-z0-9]+)*)" +
+        "(?:/[A-Za-z0-9._-]+)+/?" +
+            "|(?:[A-Za-z][A-Za-z0-9]*(?:[-._/][A-Za-z0-9]+)*)" +
             "|(?:[۰-۹0-9]+(?:[\u066B·.:/-][۰-۹0-9]+)*)"
     )
 
-    /** Isolate Latin/digit tokens inside mixed Persian text. */
-    fun mixed(text: String): String =
-        mixedToken.replace(text) { isolate(it.value) }
+    /** Isolate Latin/digit tokens inside mixed Persian text.
+     *  Already-isolated spans pass through untouched, so applying
+     *  mixed() to a pre-formatted phrase cannot nest isolates and
+     *  reorder it (ring detail «۷·۳ از ۷۶·۴ گیگ»). */
+    fun mixed(text: String): String {
+        val out = StringBuilder()
+        var rest = text
+        while (true) {
+            val start = rest.indexOf(LRI)
+            if (start < 0) break
+            val end = rest.indexOf(PDI, start)
+            if (end < 0) break
+            out.append(mixedToken.replace(rest.substring(0, start)) { isolate(it.value) })
+            out.append(rest.substring(start, end + 1))
+            rest = rest.substring(end + 1)
+        }
+        out.append(mixedToken.replace(rest) { isolate(it.value) })
+        return out.toString()
+    }
 
     /**
      * Loading/status line («در حال گرفتن لاگ…»). On the phone the
@@ -69,8 +89,14 @@ object PersianFormat {
     fun latinPhrase(text: String): String =
         isolate(text.trim().replace(' ', '\u00A0'))
 
-    fun latency(valueMs: Int?): String =
-        valueMs?.let { "$RLM${isolate(digits(it.coerceAtLeast(0)))} میلی‌ثانیه" } ?: "بررسی نشده"
+    /** Raw milliseconds read as a meaningless big number on the
+     *  phone («۲۸۲۰ میلی‌ثانیه»); a second or more reads in seconds. */
+    fun latency(valueMs: Int?): String {
+        val ms = valueMs?.coerceAtLeast(0) ?: return "بررسی نشده"
+        if (ms < 1000) return "$RLM${isolate(digits(ms))} میلی‌ثانیه"
+        val tenths = (ms + 50) / 100
+        return "$RLM${isolate("${digits(tenths / 10)}·${digits(tenths % 10)}")} ثانیه"
+    }
 
     /** Bare latency number for the big tile, isolated like every token. */
     fun latencyNumber(valueMs: Int?): String =

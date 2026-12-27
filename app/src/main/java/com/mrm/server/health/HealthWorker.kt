@@ -258,14 +258,14 @@ class HealthCheckWorker(
         // alerts after permission is granted instead of vanishing.
         val delivered = when {
             fresh.isNotEmpty() -> {
-                val title = "هشدار سلامت ${server.name} — امتیاز ${PersianFormat.digits(report.score)}"
+                val title = "هشدار سلامت ${server.name}"
                 val body = fresh.joinToString("\n") { "• ${it.title}: ${it.detail}" }
                 notify(server.id, title, body)
             }
             recovered -> notify(
                 server.id,
                 "سرور ${server.name} سالم شد",
-                "مشکل‌های قبلی رفع شده‌اند؛ امتیاز سلامت ${PersianFormat.digits(report.score)} از ۱۰۰ است."
+                "مشکل‌های قبلی رفع شده‌اند."
             )
             else -> true
         }

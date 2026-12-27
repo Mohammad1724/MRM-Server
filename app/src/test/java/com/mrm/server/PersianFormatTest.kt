@@ -29,7 +29,7 @@ class PersianFormatTest {
 
     @Test fun latencyPhraseStaysRtlWithIsolatedNumber() {
         assertEquals("$rlm${lri}۸۲$pdi میلی‌ثانیه", PersianFormat.latency(82))
-        assertEquals("$rlm${lri}۲۱۱۴$pdi میلی‌ثانیه", PersianFormat.latency(2114))
+        assertEquals("$rlm${lri}۲·۱$pdi ثانیه", PersianFormat.latency(2114))
         assertEquals("${lri}۲۱۱۴$pdi", PersianFormat.latencyNumber(2114))
         assertEquals("بررسی نشده", PersianFormat.latency(null))
         assertEquals("—", PersianFormat.latencyNumber(null))
@@ -94,6 +94,27 @@ class PersianFormatTest {
             PersianFormat.mixed("اوبونتو ۲۲٫۰۴ تا ۲۶٫۰۴، حداقل ۱ گیگ رم.")
         )
         assertEquals("متن فارسی ساده", PersianFormat.mixed("متن فارسی ساده"))
+        // Phone defects 1.4.18: Latin tokens with digits/separators
+        // split apart and flipped inside Persian sentences.
+        assertEquals(
+            "${lri}Fail2Ban$pdi: نصب نیست",
+            PersianFormat.mixed("Fail2Ban: نصب نیست")
+        )
+        assertEquals(
+            "${lri}AES-256$pdi؛ رمز",
+            PersianFormat.mixed("AES-256؛ رمز")
+        )
+        assertEquals(
+            "در ${lri}/var/mrmbackups/$pdi می‌ماند",
+            PersianFormat.mixed("در /var/mrmbackups/ می‌ماند")
+        )
+        assertEquals(
+            "منطقهٔ زمانی: ${lri}Etc/UTC$pdi",
+            PersianFormat.mixed("منطقهٔ زمانی: Etc/UTC")
+        )
+        // mixed() on a pre-formatted phrase must not nest isolates.
+        val compact = PersianFormat.usedOfTotalCompact(7_660_000, 80_111_206)
+        assertEquals(compact, PersianFormat.mixed(compact))
     }
 
     @Test fun coresAndClockTokensAreIsolated() {

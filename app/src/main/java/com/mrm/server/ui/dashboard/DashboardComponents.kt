@@ -102,15 +102,17 @@ fun DashboardHeader(
             // Slim header (1.4.17): server name + connection status
             // only. Address and OS live in the status card below, so
             // they are not repeated here.
-            Column(
+            Row(
                 Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(MrmSpacing.Xs)
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(MrmSpacing.Sm)
             ) {
                 Text(
                     PersianFormat.mixed(serverName),
                     style = MaterialTheme.typography.headlineLarge,
                     color = MrmColors.PrimaryText,
-                    softWrap = true
+                    softWrap = true,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
                 StatusBadge(statusLabel, status)
             }
@@ -142,7 +144,7 @@ fun DashboardHeader(
 @Composable
 private fun DashboardDetailRow(label: String, value: String, ltr: Boolean = false) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = MrmSpacing.Xxs),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(MrmSpacing.Sm)
     ) {
@@ -188,8 +190,6 @@ private fun DashboardDetailRow(label: String, value: String, ltr: Boolean = fals
  */
 @Composable
 fun DashboardStatusCard(
-    statusLabel: String,
-    status: MrmStatus,
     uptimeLabel: String,
     hostLabel: String,
     lastCheckedLabel: String,
@@ -200,20 +200,13 @@ fun DashboardStatusCard(
 ) {
     PremiumCard(modifier = Modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(MrmSpacing.Xxs)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(MrmSpacing.Sm)
-            ) {
-                Text(
-                    "وضعیت سرور",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MrmColors.PrimaryText,
-                    softWrap = true,
-                    modifier = Modifier.weight(1f)
-                )
-                StatusBadge(statusLabel, status)
-            }
+            // Connection status lives once, in the header badge.
+            Text(
+                "وضعیت سرور",
+                style = MaterialTheme.typography.titleMedium,
+                color = MrmColors.PrimaryText,
+                softWrap = true
+            )
             DashboardDetailRow("زمان روشن بودن", uptimeLabel)
             DashboardDetailRow("نشانی سرور", hostLabel, ltr = true)
             DashboardDetailRow("آخرین بررسی", lastCheckedLabel)
@@ -294,16 +287,17 @@ fun DashboardResourceRing(
         Spacer(Modifier.height(MrmSpacing.Xxs + 2.dp))
         Text(
             label,
+            modifier = Modifier.heightIn(min = 20.dp),
             style = MaterialTheme.typography.labelMedium,
             color = MrmColors.SecondaryText,
             softWrap = true,
             textAlign = TextAlign.Center
         )
         Text(
-            PersianFormat.mixed(detail),
+            detail,
             style = MaterialTheme.typography.bodySmall,
             color = MrmColors.SecondaryText,
-            modifier = Modifier.heightIn(min = 18.dp).padding(horizontal = 1.dp),
+            modifier = Modifier.heightIn(min = 36.dp).padding(horizontal = 1.dp),
             textAlign = TextAlign.Center,
             softWrap = true
         )
@@ -333,12 +327,6 @@ fun DashboardResourcesCard(
                 DashboardResourceRing("رم", ramPercent, ramDetail, Modifier.weight(1f))
                 DashboardResourceRing("دیسک", diskPercent, diskDetail, Modifier.weight(1f))
             }
-            Text(
-                "درصد پردازنده میانگین مصرف همهٔ هسته‌ها در نمونهٔ کوتاه است؛ «بار» میانگین ۱ دقیقه‌ای صف اجراست و با درصد مصرف یکی نیست.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MrmColors.SecondaryText,
-                softWrap = true
-            )
         }
     }
 }
@@ -448,8 +436,6 @@ private fun DashboardPreview() {
                 }
             )
             DashboardStatusCard(
-                statusLabel = "آنلاین",
-                status = MrmStatus.Success,
                 uptimeLabel = PersianFormat.uptime(16L * 86_400 + 15L * 3_600),
                 hostLabel = "server.example.com:22",
                 lastCheckedLabel = "آخرین بررسی ۰۸:۰۰",
@@ -459,9 +445,9 @@ private fun DashboardPreview() {
                 panelLabel = "PasarGuard نصب است"
             )
             DashboardResourcesCard(
-                cpuLabel = "پردازنده · ۴ هسته",
+                cpuLabel = "پردازنده",
                 cpuPercent = 10,
-                cpuDetail = "بار ۱دقیقه‌ای ۰·۴۲",
+                cpuDetail = "۴ هسته · بار ۰·۴۲",
                 ramPercent = 16,
                 ramDetail = "۱·۲ از ۷·۷ گیگ",
                 diskPercent = 30,

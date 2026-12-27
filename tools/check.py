@@ -224,7 +224,7 @@ for banned in ("0xFF7C3AED", "0xFFA78BFA", "0xFF38BDF8", "GlassCard",
     if banned in main:
         errors.append(f"pre-redesign purple/glass element returned: {banned}")
 for required in ("Color(0xFF0E0F12)", "Color(0xFF141519)", "Color(0xFF24262E)",
-                 "Color(0xFF2EBC7A)", "AccentInk", "SurfaceCard", "chipColors()"):
+                 "Color(0xFF20B982)", "AccentInk", "SurfaceCard", "chipColors()"):
     if required not in main:
         errors.append(f"redesign token/component missing: {required}")
 
@@ -509,15 +509,27 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=48" not in gradle or 'versionName="1.4.17"' not in gradle:
-    errors.append("1.4.17 version (versionCode 48, versionName 1.4.17) missing")
+if "versionCode=49" not in gradle or 'versionName="1.4.18"' not in gradle:
+    errors.append("1.4.18 version (versionCode 49, versionName 1.4.18) missing")
+# 1.4.18 screenshot round: bidi Latin tokens stay whole, no health
+# score, no ring explanation, one online/backup/up-to-date message,
+# upgrade not primary when nothing to install, stale health labelled.
+for banned in ("امتیاز سلامت", "امتیاز ${", "درصد پردازنده میانگین",
+               "۰ آپدیت · در حال بررسی", "تغییری برای اعمال نیست"):
+    if banned in main:
+        errors.append(f"1.4.18 banned wording back: {banned}")
+for required in ("بررسی قدیمی است", "nothingToInstall",
+                 "همهٔ ابزارهای نگهداری سرور", "کاری لازم نیست",
+                 "takeUnless { probing }", "if (scheduleDirty) OutlinedButton"):
+    if required not in main:
+        errors.append(f"1.4.18 fix missing: {required}")
 # 1.4.17 pre-phase-3 dashboard fixes: slim header (name + status only,
 # address/OS only in the status card), honest SSH response-time label
 # (not ping), CPU percent vs 1-minute load distinguished, health row
 # with real severity counts/check time/coverage, update vs upgrade
 # wording explicit, Fail2Ban spelling locked everywhere.
 for required in ("زمان پاسخ SSH (تقریبی)", "بار ۱دقیقه‌ای",
-                 "میانگین مصرف همهٔ هسته‌ها", "مشکل جدی", "پوشش بررسی",
+                 "مشکل جدی", "پوشش بررسی",
                  "آپدیت یعنی تازه‌کردن فهرست بسته‌ها",
                  "این آپگرید است، نه آپدیت"):
     if required not in main and required not in dash_src:
@@ -603,7 +615,7 @@ for required in (".navigationBarsPadding()",
                  "overview.kind != UpdateOverviewKind.UP_TO_DATE",
                  "latinPhrase",
                  "contentDescription = buildString",
-                 "Color(0xFFB9C0CC)", "Color(0xFFB7D2C0)"):
+                 "Color(0xFFB9C0CC)", "Color(0xFFA5ABB2)"):
     if required not in main and required not in dash_src:
         errors.append(f"1.4.13 UX element missing: {required}")
 # 1.4.12: back to the standard Material3 ModalBottomSheet. The
@@ -1089,7 +1101,7 @@ manual_sizes = {int(size) for size in re.findall(r'fontSize\s*=\s*(\d+)\.sp', ma
 allowed_sizes = {11, 12, 13, 14, 15, 16, 18, 20, 24, 28, 32}
 if not manual_sizes <= allowed_sizes:
     errors.append(f"text sizes outside the shared scale: {sorted(manual_sizes - allowed_sizes)}")
-for required in ("fun DashboardResourceRing", "Modifier.heightIn(min = 18.dp)",
+for required in ("fun DashboardResourceRing", "Modifier.heightIn(min = 36.dp)",
                  "softWrap = true", "contentDescription = buildString"):
     if required not in dash_src:
         errors.append(f"resource detail typography missing: {required}")
@@ -1195,7 +1207,7 @@ if re.search(r'fun openTask\(task: MaintenanceTask, start: Boolean = true\)', ma
     errors.append("viewing an update task must not implicitly execute it")
 update_actions = ui_function("UpdateActions")
 for required in ("UpdateOverviewCard", "UpdatePackagePreview", 'title = "آپدیت"',
-                 "فقط فهرست بسته‌ها از مخزن تازه می‌شود؛ هیچ بسته‌ای نصب نمی‌شود", "آپگرید بسته‌ها", "آپدیت و آپگرید با هم",
+                 "فقط فهرست تازه می‌شود؛ چیزی نصب نمی‌شود", "آپگرید بسته‌ها", "آپدیت و آپگرید با هم",
                  "آپگرید کامل سرور", "ری‌استارت لازم است"):
     if required not in update_actions:
         errors.append(f"update drawer action/evidence missing: {required}")
@@ -1391,7 +1403,7 @@ if re.search(r'if \(running == action\)\s*\{[^{}]*\{[^{}]*\}\s*[^{}]*\}\s*else\s
 
 # Backup/restore: global feedback stays near the top; validation stays inside the restore dialog.
 backup_ui = ui_function("BackupSection")
-for required in ("status?.let { message ->", "if (failed)", "else if (busy)",
+for required in ("status?.takeUnless { probing }?.let { message ->", "if (failed)", "else if (busy)",
                  "Icons.Default.Info", "modifier = Modifier.weight(1f)", "restoreError = error",
                  "PasswordField(\"رمز این بکاپ\", restorePassphrase, error = restoreError)",
                  "restoreError = null", "enabled = restoreAck", "BackupRun.passphraseError(restorePassphrase)",
@@ -1401,7 +1413,7 @@ for required in ("status?.let { message ->", "if (failed)", "else if (busy)",
                  "busyOp == BackupOp.RESTORE && restoreTargetName == file.name"):
     if required not in backup_ui:
         errors.append(f"backup feedback missing: {required}")
-if not (0 <= backup_ui.find("status?.let { message ->") < backup_ui.find("state?.let { current ->")):
+if not (0 <= backup_ui.find("status?.takeUnless { probing }?.let { message ->") < backup_ui.find("state?.let { current ->")):
     errors.append("backup status must be shown near the top, before the long state section")
 if re.search(r'^            status\?\.let\s*\{\s*Text\(it', backup_ui, re.MULTILINE):
     errors.append("backup global status must not return to the bottom as plain text")
@@ -1588,7 +1600,7 @@ for required in ("schedulePassphraseBaseline", "mutableStateOf(schedulePassphras
                  "effectiveScheduleEncrypt != current.scheduledEncrypted", "passphrase != schedulePassphraseBaseline",
                  "val passphraseFieldsInManual = present.isNotEmpty() && encrypt", "if (passphraseFieldsInManual)",
                  "if (effectiveScheduleEncrypt && !passphraseFieldsInManual)",
-                 "enabled = !busy && scheduleDirty && scheduleBlocker == null", "تغییری برای اعمال نیست.",
+                 "enabled = !busy && scheduleDirty && scheduleBlocker == null", "if (scheduleDirty) OutlinedButton",
                  "scheduleDirty && scheduleValidationAttempted && schedulePassphraseError != null"):
     if required not in backup_ui:
         errors.append(f"backup schedule UX missing: {required}")
