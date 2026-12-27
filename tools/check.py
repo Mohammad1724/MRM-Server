@@ -513,8 +513,11 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=53" not in gradle or 'versionName="1.4.22"' not in gradle:
-    errors.append("1.4.22 version (versionCode 53, versionName 1.4.22) missing")
+if "versionCode=54" not in gradle or 'versionName="1.4.23"' not in gradle:
+    errors.append("1.4.23 version (versionCode 54, versionName 1.4.23) missing")
+# 1.4.23 premium files polish on the 1.4.22 phase-5 page:
+# compact cards, bright type tiles, neutral sort chips (emerald only
+# for the primary action), LTR breadcrumb order, hidden-name bidi.
 # 1.4.22 Design System phase 5: files page rebuilt from phase-1
 # tokens/components in ui/files (reference-inspired, not copied; the
 # app dock stays), honest listing data only (no invented folder item

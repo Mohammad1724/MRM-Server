@@ -13,7 +13,7 @@ val stableStorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
 
 android {
  namespace="com.mrm.server"; compileSdk=35
- defaultConfig { applicationId="com.mrm.server"; minSdk=26; targetSdk=35; versionCode=53; versionName="1.4.22" }
+ defaultConfig { applicationId="com.mrm.server"; minSdk=26; targetSdk=35; versionCode=54; versionName="1.4.23" }
  signingConfigs {
   if (hasStableSigning) {
    create("stable") {

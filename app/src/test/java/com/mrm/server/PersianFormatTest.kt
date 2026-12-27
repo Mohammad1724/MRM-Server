@@ -94,6 +94,10 @@ class PersianFormatTest {
             PersianFormat.mixed("اوبونتو ۲۲٫۰۴ تا ۲۶٫۰۴، حداقل ۱ گیگ رم.")
         )
         assertEquals("متن فارسی ساده", PersianFormat.mixed("متن فارسی ساده"))
+        // Hidden file names keep their leading dot (1.4.23 phone shot
+        // showed «cache.» with the dot at the visual end).
+        assertEquals("\u2066.cache\u2069", PersianFormat.mixed(".cache"))
+        assertEquals("\u2066.bash_history\u2069", PersianFormat.mixed(".bash_history"))
         // Phone defects 1.4.18: Latin tokens with digits/separators
         // split apart and flipped inside Persian sentences.
         assertEquals(

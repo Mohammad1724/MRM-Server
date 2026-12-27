@@ -31,7 +31,7 @@ object PersianFormat {
     // flip them on the phone.
     private val mixedToken = Regex(
         "(?:/[A-Za-z0-9._-]+)+/?" +
-            "|(?:[A-Za-z][A-Za-z0-9]*(?:[-._/][A-Za-z0-9]+)*)" +
+            "|(?:\.?[A-Za-z][A-Za-z0-9_]*(?:[-._/][A-Za-z0-9_]+)*)" +
             "|(?:[۰-۹0-9]+(?:[\u066B·.:/-][۰-۹0-9]+)*)"
     )
 

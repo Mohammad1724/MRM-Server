@@ -26,7 +26,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Article
 import androidx.compose.material.icons.filled.AudioFile
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ContentCopy
@@ -127,12 +126,12 @@ fun FilesHeader(entryCount: Int?, serverName: String) {
     ) {
         Box(
             Modifier.size(52.dp).clip(RoundedCornerShape(14.dp))
-                .background(MrmColors.PrimaryContainer),
+                .background(MrmColors.Primary),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 Icons.Default.Folder, contentDescription = null,
-                tint = MrmColors.Primary, modifier = Modifier.size(30.dp)
+                tint = MrmColors.OnPrimary, modifier = Modifier.size(30.dp)
             )
         }
         Column(Modifier.weight(1f)) {
@@ -178,71 +177,48 @@ fun FileServerCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(MrmSpacing.Sm)
             ) {
-                Column(Modifier.weight(1f)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(MrmSpacing.Xs)
-                    ) {
-                        Icon(
-                            Icons.Default.CheckCircle, contentDescription = null,
-                            tint = if (status == MrmStatus.Success) {
-                                MrmColors.Success
-                            } else {
-                                MrmColors.SecondaryText
-                            },
-                            modifier = Modifier.size(MrmIconSizes.Medium)
-                        )
-                        Text(
-                            statusLabel,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = if (status == MrmStatus.Success) {
-                                MrmColors.Success
-                            } else {
-                                MrmColors.PrimaryText
-                            },
-                            softWrap = true
-                        )
-                    }
-                    Text(
-                        "SSH",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MrmColors.SecondaryText
+                Box(
+                    Modifier.size(48.dp).clip(RoundedCornerShape(12.dp))
+                        .background(MrmColors.ElevatedSurface),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Default.Storage, contentDescription = null,
+                        tint = MrmColors.Primary,
+                        modifier = Modifier.size(MrmIconSizes.Large)
                     )
                 }
-                Box(
-                    Modifier.width(1.dp).height(40.dp)
-                        .background(MrmColors.BorderSoft)
-                )
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        "سرور مقصد",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MrmColors.SecondaryText, softWrap = true
-                    )
+                Column(
+                    Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(MrmSpacing.Xxs)
+                ) {
                     Text(
                         PersianFormat.mixed(serverName),
-                        style = MaterialTheme.typography.titleSmall,
+                        style = MaterialTheme.typography.titleMedium,
                         color = MrmColors.PrimaryText, softWrap = true
                     )
                     Text(
-                        PersianFormat.isolate(hostLabel),
+                        PersianFormat.mixed("سرور مقصد · " +
+                            PersianFormat.isolate(hostLabel)),
                         style = MaterialTheme.typography.bodySmall,
                         color = MrmColors.SecondaryText,
                         fontFamily = FontFamily.Monospace, softWrap = true
                     )
                 }
+                StatusBadge(statusLabel, status)
             }
             if (diskPercent != null || diskLabel != null) {
-                Column(verticalArrangement = Arrangement.spacedBy(MrmSpacing.Xxs)) {
+                Column(verticalArrangement = Arrangement.spacedBy(MrmSpacing.Xs)) {
                     Row(
                         Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(MrmSpacing.Xs)
                     ) {
                         Text(
                             diskPercent?.let {
                                 "دیسک ${PersianFormat.percent(it)} پر است"
                             } ?: "فضای دیسک بررسی نشده",
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.labelLarge,
                             color = MrmColors.PrimaryText, softWrap = true,
                             modifier = Modifier.weight(1f)
                         )
@@ -257,26 +233,40 @@ fun FileServerCard(
                     if (diskPercent != null) {
                         LinearProgressIndicator(
                             progress = { diskPercent.coerceIn(0, 100) / 100f },
-                            modifier = Modifier.fillMaxWidth().height(6.dp)
+                            modifier = Modifier.fillMaxWidth().height(8.dp)
                                 .clip(RoundedCornerShape(999.dp))
                                 .semantics {
                                     contentDescription =
                                         "دیسک ${PersianFormat.percent(diskPercent)} پر است"
                                 },
-                            color = MrmColors.Primary,
+                            color = if (diskPercent >= 90) {
+                                MrmColors.Warning
+                            } else {
+                                MrmColors.Primary
+                            },
                             trackColor = MrmColors.ElevatedSurface
                         )
                     }
                 }
             }
             if (pathLabel != null) {
-                Text(
-                    PersianFormat.isolate(pathLabel),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MrmColors.SecondaryText,
-                    fontFamily = FontFamily.Monospace,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(MrmSpacing.Xs)
+                ) {
+                    Icon(
+                        Icons.Default.FolderOpen, contentDescription = null,
+                        tint = MrmColors.SecondaryText,
+                        modifier = Modifier.size(MrmIconSizes.Small)
+                    )
+                    Text(
+                        "مسیر فعلی: " + PersianFormat.isolate(pathLabel),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MrmColors.SecondaryText,
+                        fontFamily = FontFamily.Monospace,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
     }
@@ -288,7 +278,7 @@ fun FileSearchBar(value: String, onValueChange: (String) -> Unit, enabled: Boole
         value = value,
         onValueChange = onValueChange,
         enabled = enabled,
-        label = { Text("جستجوی فایل یا پوشه در این پوشه") },
+        placeholder = { Text("جستجوی فایل یا پوشه…") },
         leadingIcon = {
             Icon(Icons.Default.Search, contentDescription = null, tint = MrmColors.SecondaryText)
         },
@@ -310,8 +300,8 @@ fun FileSearchBar(value: String, onValueChange: (String) -> Unit, enabled: Boole
             disabledContainerColor = MrmColors.Surface,
             focusedBorderColor = MrmColors.Primary,
             unfocusedBorderColor = MrmColors.Border,
-            focusedLabelColor = MrmColors.Primary,
-            unfocusedLabelColor = MrmColors.SecondaryText,
+            focusedPlaceholderColor = MrmColors.SecondaryText,
+            unfocusedPlaceholderColor = MrmColors.SecondaryText,
             focusedTextColor = MrmColors.PrimaryText,
             unfocusedTextColor = MrmColors.PrimaryText
         ),
@@ -328,26 +318,16 @@ fun FileSortRow(
     onToggleHidden: () -> Unit,
     enabled: Boolean
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(MrmSpacing.Xs)) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(MrmSpacing.Xxs)
-        ) {
-            Icon(
-                Icons.Default.Sort, contentDescription = null,
-                tint = MrmColors.SecondaryText,
-                modifier = Modifier.size(MrmIconSizes.Small)
-            )
-            Text(
-                "مرتب‌سازی و فیلتر",
-                style = MaterialTheme.typography.labelMedium,
-                color = MrmColors.SecondaryText, softWrap = true
-            )
-        }
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(MrmSpacing.Xs)
-        ) {
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(MrmSpacing.Xs)
+    ) {
+        Icon(
+            Icons.Default.Sort, contentDescription = "مرتب‌سازی و فیلتر",
+            tint = MrmColors.SecondaryText,
+            modifier = Modifier.size(MrmIconSizes.Medium)
+        )
             listOf(
                 "name" to "نام",
                 "size" to "حجم",
@@ -386,7 +366,6 @@ fun FileSortRow(
                 label = { Text("مخفی‌ها", softWrap = true) },
                 colors = fileChipColors()
             )
-        }
     }
 }
 
@@ -395,9 +374,9 @@ private fun fileChipColors() = FilterChipDefaults.filterChipColors(
     containerColor = MrmColors.Surface,
     labelColor = MrmColors.SecondaryText,
     iconColor = MrmColors.SecondaryText,
-    selectedContainerColor = MrmColors.PrimaryContainer,
-    selectedLabelColor = MrmColors.Success,
-    selectedLeadingIconColor = MrmColors.Success,
+    selectedContainerColor = MrmColors.ElevatedSurface,
+    selectedLabelColor = MrmColors.PrimaryText,
+    selectedLeadingIconColor = MrmColors.PrimaryText,
     disabledContainerColor = MrmColors.Surface,
     disabledLabelColor = MrmColors.DisabledContent
 )
@@ -426,7 +405,7 @@ fun FileBreadcrumb(
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(MrmSpacing.Xxs)
+            horizontalArrangement = Arrangement.spacedBy(MrmSpacing.Xs)
         ) {
             if (canGoBack) {
                 Box(
@@ -439,75 +418,92 @@ fun FileBreadcrumb(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        "بازگشت",
-                        style = MaterialTheme.typography.labelMedium,
+                        "‹ بازگشت",
+                        style = MaterialTheme.typography.labelLarge,
                         color = MrmColors.PrimaryText, softWrap = true
                     )
                 }
             }
-            Row(
-                Modifier.weight(1f).horizontalScroll(rememberScrollState()),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(MrmSpacing.Xxs)
-            ) {
-                Icon(
-                    Icons.Default.Home, contentDescription = "پوشهٔ خانه",
-                    tint = MrmColors.Primary,
-                    modifier = Modifier.size(MrmIconSizes.Medium)
-                )
-                crumbs.forEachIndexed { index, (label, target) ->
-                    val isCurrent = index == crumbs.lastIndex
-                    Text(
-                        "/",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MrmColors.SecondaryText
+            // Path order is LTR (root → current) even inside the RTL
+            // page, so «where am I» reads in one direction.
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Row(
+                    Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(MrmSpacing.Xxs)
+                ) {
+                    Icon(
+                        Icons.Default.Home, contentDescription = "پوشهٔ خانه",
+                        tint = MrmColors.Primary,
+                        modifier = Modifier.size(MrmIconSizes.Medium)
                     )
-                    Box(
-                        Modifier.heightIn(min = MrmSpacing.MinTouchTarget)
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(
-                                if (isCurrent) MrmColors.PrimaryContainer
-                                else Color.Transparent
+                    crumbs.forEachIndexed { index, (label, target) ->
+                        val isCurrent = index == crumbs.lastIndex
+                        Text(
+                            "/",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MrmColors.SecondaryText
+                        )
+                        Box(
+                            Modifier.heightIn(min = MrmSpacing.MinTouchTarget)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(
+                                    if (isCurrent) MrmColors.PrimaryContainer
+                                    else Color.Transparent
+                                )
+                                .clickable(
+                                    enabled = enabled && !isCurrent,
+                                    role = Role.Button
+                                ) { onCrumb(target) }
+                                .padding(horizontal = MrmSpacing.Sm)
+                                .semantics {
+                                    contentDescription =
+                                        if (isCurrent) {
+                                            "پوشهٔ فعلی: $label"
+                                        } else {
+                                            "رفتن به $label"
+                                        }
+                                    selected = isCurrent
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                PersianFormat.mixed(label),
+                                style = if (isCurrent) {
+                                    MaterialTheme.typography.labelLarge
+                                } else {
+                                    MaterialTheme.typography.bodyMedium
+                                },
+                                color = if (isCurrent) MrmColors.Success
+                                else MrmColors.SecondaryText,
+                                maxLines = 1
                             )
-                            .clickable(
-                                enabled = enabled && !isCurrent, role = Role.Button
-                            ) { onCrumb(target) }
-                            .padding(horizontal = MrmSpacing.Sm)
-                            .semantics {
-                                contentDescription =
-                                    if (isCurrent) "پوشهٔ فعلی: $label" else "رفتن به $label"
-                                selected = isCurrent
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            PersianFormat.mixed(label),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (isCurrent) MrmColors.Success
-                            else MrmColors.PrimaryText,
-                            maxLines = 1
-                        )
+                        }
                     }
-                }
-                if (showRoot) {
-                    Text(
-                        "/",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MrmColors.SecondaryText
-                    )
-                    Box(
-                        Modifier.heightIn(min = MrmSpacing.MinTouchTarget)
-                            .clip(RoundedCornerShape(999.dp))
-                            .clickable(enabled = enabled, role = Role.Button) { onRoot() }
-                            .padding(horizontal = MrmSpacing.Sm)
-                            .semantics { contentDescription = "رفتن به ریشه" },
-                        contentAlignment = Alignment.Center
-                    ) {
+                    if (showRoot) {
                         Text(
-                            "ریشه",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MrmColors.PrimaryText, maxLines = 1
+                            "/",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MrmColors.SecondaryText
                         )
+                        Box(
+                            Modifier.heightIn(min = MrmSpacing.MinTouchTarget)
+                                .clip(RoundedCornerShape(999.dp))
+                                .clickable(
+                                    enabled = enabled, role = Role.Button
+                                ) { onRoot() }
+                                .padding(horizontal = MrmSpacing.Sm)
+                                .semantics {
+                                    contentDescription = "رفتن به ریشه"
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                "ریشه",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MrmColors.SecondaryText, maxLines = 1
+                            )
+                        }
                     }
                 }
             }
@@ -558,17 +554,17 @@ private fun fileEntryIcon(entry: RemoteEntry): ImageVector = when {
 
 /** Token-only type tints (reference-inspired, no new palette colours). */
 private fun fileIconColors(entry: RemoteEntry): Pair<Color, Color> = when {
-    entry.isDirectory -> MrmColors.WarningContainer to MrmColors.Warning
+    entry.isDirectory -> MrmColors.Warning to MrmColors.Background
     entry.kind == RemoteEntryKind.SYMLINK ->
         MrmColors.ElevatedSurface to MrmColors.SecondaryText
     entry.extension in setOf("zip", "tar", "gz", "xz", "bz2", "7z", "rar") ->
-        MrmColors.WarningContainer to MrmColors.Warning
-    entry.extension == "pdf" -> MrmColors.ErrorContainer to MrmColors.Error
+        MrmColors.Warning to MrmColors.Background
+    entry.extension == "pdf" -> MrmColors.Error to MrmColors.PrimaryText
     entry.extension in setOf(
         "jpg", "jpeg", "png", "gif", "webp", "svg",
         "json", "yml", "yaml", "toml", "ini", "conf", "env",
         "sh", "py", "kt", "js", "ts", "php", "rb", "go"
-    ) -> MrmColors.PrimaryContainer to MrmColors.Primary
+    ) -> MrmColors.Primary to MrmColors.OnPrimary
     else -> MrmColors.ElevatedSurface to MrmColors.SecondaryText
 }
 
@@ -603,7 +599,7 @@ fun FileEntryCard(
                 onClick = onClick,
                 onLongClick = onLongClick
             )
-            .padding(horizontal = MrmSpacing.Sm, vertical = MrmSpacing.Sm)
+            .padding(horizontal = MrmSpacing.Sm, vertical = MrmSpacing.Xs)
             .semantics {
                 contentDescription =
                     "$kindLabel ${entry.name}" +
@@ -615,13 +611,13 @@ fun FileEntryCard(
         horizontalArrangement = Arrangement.spacedBy(MrmSpacing.Sm)
     ) {
         Box(
-            Modifier.size(52.dp).clip(RoundedCornerShape(14.dp))
+            Modifier.size(48.dp).clip(RoundedCornerShape(12.dp))
                 .background(tileColor),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 fileEntryIcon(entry), contentDescription = null,
-                tint = iconTint, modifier = Modifier.size(30.dp)
+                tint = iconTint, modifier = Modifier.size(28.dp)
             )
         }
         Column(
@@ -635,18 +631,17 @@ fun FileEntryCard(
                 maxLines = 2, overflow = TextOverflow.Ellipsis
             )
             Text(
-                if (entry.isDirectory || entry.kind == RemoteEntryKind.SYMLINK) {
-                    kindLabel
-                } else {
-                    PersianFormat.mixed(
-                        "$kindLabel · ${PersianFormat.bytes(entry.sizeBytes)}"
-                    )
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MrmColors.SecondaryText, softWrap = true
-            )
-            Text(
-                PersianFormat.fileListMeta(entry.modifiedEpochSeconds),
+                PersianFormat.mixed(
+                    if (entry.isDirectory ||
+                        entry.kind == RemoteEntryKind.SYMLINK
+                    ) {
+                        "$kindLabel · " +
+                            PersianFormat.fileListMeta(entry.modifiedEpochSeconds)
+                    } else {
+                        "$kindLabel · ${PersianFormat.bytes(entry.sizeBytes)} · " +
+                            PersianFormat.fileListMeta(entry.modifiedEpochSeconds)
+                    }
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MrmColors.SecondaryText, softWrap = true
             )
@@ -677,12 +672,13 @@ private fun FileActionTile(
         else -> MrmColors.PrimaryText
     }
     Column(
-        Modifier.widthIn(min = 72.dp).heightIn(min = 64.dp)
+        Modifier.widthIn(min = if (primary) 116.dp else 64.dp).heightIn(min = 60.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(
                 when {
                     primary && enabled -> MrmColors.Primary
                     primary -> MrmColors.DisabledContainer
+                    destructive && enabled -> MrmColors.ErrorContainer
                     else -> MrmColors.ElevatedSurface
                 }
             )
@@ -932,10 +928,28 @@ fun FileTransferCard(
 
 @Composable
 fun FilesSectionHeader(title: String, count: Int) {
-    SectionHeader(
-        title = title,
-        subtitle = "${PersianFormat.digits(count)} مورد"
-    )
+    Row(
+        Modifier.fillMaxWidth().padding(top = MrmSpacing.Xs),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(MrmSpacing.Xs)
+    ) {
+        Text(
+            title,
+            style = MaterialTheme.typography.titleSmall,
+            color = MrmColors.PrimaryText, softWrap = true
+        )
+        Box(
+            Modifier.clip(RoundedCornerShape(999.dp))
+                .background(MrmColors.ElevatedSurface)
+                .padding(horizontal = MrmSpacing.Xs, vertical = MrmSpacing.Xxs)
+        ) {
+            Text(
+                "${PersianFormat.digits(count)} مورد",
+                style = MaterialTheme.typography.labelMedium,
+                color = MrmColors.SecondaryText
+            )
+        }
+    }
 }
 
 @Composable

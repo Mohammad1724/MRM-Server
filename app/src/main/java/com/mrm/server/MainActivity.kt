@@ -6653,7 +6653,7 @@ private fun FileManagerScreen(
                     start = MrmSpacing.Md, end = MrmSpacing.Md,
                     top = MrmSpacing.Xs, bottom = 176.dp
                 ),
-            verticalArrangement = Arrangement.spacedBy(MrmSpacing.Sm)
+            verticalArrangement = Arrangement.spacedBy(MrmSpacing.Xs)
         ) {
             FilesHeader(
                 entryCount = currentListing?.entries?.size,
