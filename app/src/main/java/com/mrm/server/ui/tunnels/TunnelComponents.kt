@@ -81,17 +81,25 @@ enum class TunnelFilter(val label: String) {
 
 @Composable
 fun TunnelsHeader(tunnelCount: Int, installedCount: Int?) {
-    SectionHeader(
-        title = "تانل‌ها",
-        subtitle = buildString {
-            append(PersianFormat.digits(tunnelCount))
-            append(" تانل")
-            if (installedCount != null && installedCount > 0) {
-                append(" · نصب‌شده روی این سرور: ")
-                append(PersianFormat.digits(installedCount))
-            }
-        }
-    )
+    Column(verticalArrangement = Arrangement.spacedBy(MrmSpacing.Xxs)) {
+        Text(
+            "تانل‌ها",
+            style = MaterialTheme.typography.titleLarge,
+            color = MrmColors.PrimaryText
+        )
+        Text(
+            buildString {
+                append(PersianFormat.digits(tunnelCount))
+                append(" تانل")
+                if (installedCount != null && installedCount > 0) {
+                    append(" · نصب‌شده روی این سرور: ")
+                    append(PersianFormat.digits(installedCount))
+                }
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            color = MrmColors.SecondaryText
+        )
+    }
 }
 
 /**
@@ -104,11 +112,12 @@ fun TunnelServerCard(
     serverName: String,
     hostLabel: String,
     statusLabel: String,
-    status: MrmStatus,
-    panelLabel: String,
-    lastCheckedLabel: String
+    status: MrmStatus
 ) {
-    PremiumCard(Modifier.fillMaxWidth()) {
+    PremiumCard(
+        Modifier.fillMaxWidth(),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(MrmSpacing.Sm)
+    ) {
         Column(verticalArrangement = Arrangement.spacedBy(MrmSpacing.Xxs)) {
             Row(
                 Modifier.fillMaxWidth(),
@@ -129,12 +138,6 @@ fun TunnelServerCard(
                 style = MaterialTheme.typography.bodySmall.copy(
                     fontFamily = FontFamily.Monospace
                 ),
-                color = MrmColors.SecondaryText,
-                softWrap = true
-            )
-            Text(
-                PersianFormat.mixed("$panelLabel · $lastCheckedLabel"),
-                style = MaterialTheme.typography.bodySmall,
                 color = MrmColors.SecondaryText,
                 softWrap = true
             )
@@ -201,9 +204,10 @@ fun TunnelCard(
 ) {
     PremiumCard(
         Modifier.fillMaxWidth(),
-        elevated = installed
+        elevated = installed,
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(MrmSpacing.Sm)
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(MrmSpacing.Sm)) {
+        Column(verticalArrangement = Arrangement.spacedBy(MrmSpacing.Xs)) {
             Row(
                 Modifier.fillMaxWidth()
                     .heightIn(min = MrmSpacing.MinTouchTarget)
@@ -218,7 +222,7 @@ fun TunnelCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
-                    Modifier.size(44.dp).clip(MrmShapes.Control)
+                    Modifier.size(36.dp).clip(MrmShapes.Control)
                         .background(
                             if (installed) MrmColors.PrimaryContainer
                             else MrmColors.ElevatedSurface
@@ -281,12 +285,16 @@ fun TunnelMetaLine(
     portProtocol: String
 ) {
     val portPart = if (defaultPort > 0) {
-        "پورت پیش‌فرض ${PersianFormat.digits(defaultPort)} ${portProtocol.uppercase()}"
+        "پورت پیش‌فرض: " + PersianFormat.isolate(
+            "${PersianFormat.digits(defaultPort)} ${portProtocol.uppercase()}"
+        )
     } else {
         "بدون پورت ورودی"
     }
     Text(
-        PersianFormat.mixed("$categoryLabel · نسخهٔ $version · $portPart"),
+        PersianFormat.mixed(
+            "$categoryLabel · نسخهٔ ${PersianFormat.isolate(version)} · $portPart"
+        ),
         style = MaterialTheme.typography.bodySmall,
         color = MrmColors.SecondaryText,
         softWrap = true
@@ -329,9 +337,7 @@ private fun TunnelsPreview() {
                     serverName = "سرور نمونه",
                     hostLabel = "example.com:22",
                     statusLabel = "آنلاین",
-                    status = MrmStatus.Success,
-                    panelLabel = "PasarGuard",
-                    lastCheckedLabel = "آخرین بررسی: امروز"
+            status = MrmStatus.Success
                 )
                 TunnelFilterRow(TunnelFilter.ALL, installedCount = 1) {}
                 TunnelCard(

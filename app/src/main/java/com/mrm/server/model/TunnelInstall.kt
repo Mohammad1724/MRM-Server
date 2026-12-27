@@ -36,6 +36,71 @@ object TunnelInstall {
         else -> "mrm-tunnel-${tunnel.id}.service"
     }
 
+    /**
+     * Real systemd units that prove this tunnel is installed, whether
+     * MRM created them (mrm-tunnel-<id>) or the user installed the
+     * tunnel themselves (e.g. BackPack's own backpack-iran-3090-*
+     * units). The 1.4.20 probe only looked for the MRM unit, so a
+     * working BackPack installed outside the app read «نصب نیست».
+     * Patterns are anchored name prefixes of the actual upstream
+     * units; xray/sing-box stay MRM-only because panel cores share
+     * those names and must not be claimed as this tunnel.
+     */
+    private fun detectionPatterns(tunnel: TunnelInfo): List<Regex> {
+        fun prefixed(vararg names: String) = names.map {
+            Regex("^" + Regex.escape(it) + "($|[-@].*)\\.service$")
+        }
+        val own = prefixed("mrm-tunnel-${tunnel.id}")
+        val external = when (tunnel.id) {
+            "frp" -> prefixed("frps", "frpc")
+            "backpack" -> prefixed("backpack")
+            "kariz" -> prefixed("kariz")
+            "backhaul" -> prefixed("backhaul")
+            "rathole" -> prefixed("rathole")
+            "gost" -> prefixed("gost")
+            "chisel" -> prefixed("chisel")
+            "wstunnel" -> prefixed("wstunnel")
+            "bore" -> prefixed("bore")
+            "wireguard" -> prefixed("wg-quick")
+            "amneziawg" -> prefixed("awg-quick")
+            "hysteria2" -> prefixed("hysteria-server", "hysteria2", "hysteria")
+            "tuic" -> prefixed("tuic")
+            "shadowsocks" -> prefixed("shadowsocks", "shadowsocks-libev", "ss-server")
+            "cloudflare" -> prefixed("cloudflared")
+            "tailscale" -> prefixed("tailscaled")
+            "zerotier" -> prefixed("zerotier-one")
+            "nebula" -> prefixed("nebula")
+            else -> emptyList()
+        }
+        return own + external
+    }
+
+    /** Detected real units for this tunnel, MRM unit first. */
+    fun detectedUnits(tunnel: TunnelInfo, units: Set<String>): List<String> {
+        val patterns = detectionPatterns(tunnel)
+        return units.filter { unit -> patterns.any { it.matches(unit) } }
+            .sortedWith(compareBy({ it != unitName(tunnel) }, { it }))
+    }
+
+    fun isInstalled(tunnel: TunnelInfo, units: Set<String>): Boolean =
+        detectedUnits(tunnel, units).isNotEmpty()
+
+    /**
+     * The unit manage actions act on: the MRM unit when present,
+     * otherwise the main external unit (helper units such as
+     * backpack-monitor/backpack-webui are evidence of install, not
+     * the tunnel itself).
+     */
+    fun primaryUnit(tunnel: TunnelInfo, units: Set<String>): String {
+        val detected = detectedUnits(tunnel, units)
+        return detected.firstOrNull { it == unitName(tunnel) }
+            ?: detected.firstOrNull {
+                !it.contains("monitor") && !it.contains("webui")
+            }
+            ?: detected.firstOrNull()
+            ?: unitName(tunnel)
+    }
+
     fun credentialsFile(options: TunnelOptions, serverHost: String): String = listOf(
         "MRM_ROLE=${shellQuote(options.role.name)}",
         "MRM_PORT=${shellQuote(options.port.toString())}",
@@ -282,15 +347,26 @@ object TunnelInstall {
         STOP("توقف و غیرفعال‌کردن", true)
     }
 
-    fun manageCommand(tunnel: TunnelInfo, action: ManageAction): String =
-        when (action) {
-            ManageAction.RESTART ->
-                "sudo -n systemctl restart ${unitName(tunnel)} && systemctl is-active ${unitName(tunnel)}"
-            ManageAction.LOGS ->
-                "timeout 15 sudo -n journalctl -u ${unitName(tunnel)} -n 120 --no-pager 2>&1 | tail -n 120"
-            ManageAction.STOP ->
-                "sudo -n systemctl disable --now ${unitName(tunnel)} && echo stopped"
+    fun manageCommand(
+        tunnel: TunnelInfo,
+        action: ManageAction,
+        unit: String = unitName(tunnel)
+    ): String {
+        // Only a detected unit of this tunnel may be acted on; the
+        // name comes from the server probe, so validate its shape
+        // before it reaches a shell command.
+        require(unit.matches(Regex("^[A-Za-z0-9_.@:-]+\\.service$"))) {
+            "invalid unit name"
         }
+        return when (action) {
+            ManageAction.RESTART ->
+                "sudo -n systemctl restart $unit && systemctl is-active $unit"
+            ManageAction.LOGS ->
+                "timeout 15 sudo -n journalctl -u $unit -n 120 --no-pager 2>&1 | tail -n 120"
+            ManageAction.STOP ->
+                "sudo -n systemctl disable --now $unit && echo stopped"
+        }
+    }
 
     // ---- per-tunnel bodies (bash, secrets only via $MRM_* env) ----
 

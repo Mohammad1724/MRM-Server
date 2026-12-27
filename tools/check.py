@@ -513,8 +513,14 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=51" not in gradle or 'versionName="1.4.20"' not in gradle:
-    errors.append("1.4.20 version (versionCode 51, versionName 1.4.20) missing")
+if "versionCode=52" not in gradle or 'versionName="1.4.21"' not in gradle:
+    errors.append("1.4.21 version (versionCode 52, versionName 1.4.21) missing")
+# 1.4.21: tunnels installed outside MRM (BackPack's own units) are
+# detected from the real unit list; manage actions use that unit.
+for required in ("fun detectedUnits", "fun isInstalled", "fun primaryUnit",
+                 "backpack", "list-unit-files --type=service"):
+    if required not in model_src:
+        errors.append(f"1.4.21 external tunnel detection missing: {required}")
 # 1.4.20 Design System phase 4: tunnels page rebuilt from phase-1
 # tokens/components in ui/tunnels, honest install states (the probe
 # only reports existing units, never Running/Stopped/Failed),

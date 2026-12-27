@@ -433,6 +433,44 @@ class TunnelsTest {
     }
 
     @Test
+    fun externalUnitsAreDetectedHonestly() {
+        // BackPack installed outside MRM (the user's real units).
+        val units = setOf(
+            "backpack-iran-3090-kharej.service",
+            "backpack-monitor.service",
+            "backpack-webui.service",
+            "ssh.service", "docker.service"
+        )
+        assertTrue(TunnelInstall.isInstalled(tunnel("backpack"), units))
+        assertEquals(
+            "backpack-iran-3090-kharej.service",
+            TunnelInstall.primaryUnit(tunnel("backpack"), units)
+        )
+        assertFalse(TunnelInstall.isInstalled(tunnel("kariz"), units))
+        // Similar real-world unit names for other tunnels.
+        assertTrue(TunnelInstall.isInstalled(
+            tunnel("frp"), setOf("frps.service")))
+        assertTrue(TunnelInstall.isInstalled(
+            tunnel("wireguard"), setOf("wg-quick@wg0.service")))
+        assertTrue(TunnelInstall.isInstalled(
+            tunnel("tailscale"), setOf("tailscaled.service")))
+        assertTrue(TunnelInstall.isInstalled(
+            tunnel("cloudflare"), setOf("cloudflared.service")))
+        // Panel cores are never claimed as the MRM tunnel.
+        assertFalse(TunnelInstall.isInstalled(
+            tunnel("xray"), setOf("xray.service")))
+        assertFalse(TunnelInstall.isInstalled(
+            tunnel("sing-box"), setOf("sing-box.service")))
+        // Manage actions act on the detected real unit.
+        assertTrue(
+            TunnelInstall.manageCommand(
+                tunnel("backpack"), TunnelInstall.ManageAction.RESTART,
+                "backpack-iran-3090-kharej.service"
+            ).contains("restart backpack-iran-3090-kharej.service")
+        )
+    }
+
+    @Test
     fun healthAndManageCommands() {
         val health = TunnelInstall.parseHealth(
             "service=active\nlistening=1\nunit=mrm-tunnel-frp.service\n"

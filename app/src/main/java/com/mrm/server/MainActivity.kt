@@ -7887,8 +7887,6 @@ private fun PanelsScreen(
                 ServerStatus.OFFLINE -> MrmStatus.Error
                 ServerStatus.UNKNOWN -> MrmStatus.Neutral
             },
-            panelLabel = server.panelLabel,
-            lastCheckedLabel = server.lastCheckedLabel
         )
 
         when (wizardPanelId) {
@@ -9797,7 +9795,7 @@ private fun TunnelsScreen(
         TunnelsHeader(
             tunnelCount = TunnelCatalog.all.size,
             installedCount = precheck?.let { probe ->
-                TunnelCatalog.all.count { TunnelInstall.unitName(it) in probe.installedUnits }
+                TunnelCatalog.all.count { TunnelInstall.isInstalled(it, probe.installedUnits) }
             }
         )
         if (server == null) {
@@ -9889,7 +9887,7 @@ private fun TunnelsScreen(
         }
 
         fun isInstalled(tunnel: TunnelInfo): Boolean =
-            TunnelInstall.unitName(tunnel) in (precheck?.installedUnits ?: emptySet())
+            TunnelInstall.isInstalled(tunnel, precheck?.installedUnits ?: emptySet())
         val searchTerm = query.trim()
         val searchedTunnels = TunnelCatalog.all.filter { tunnel ->
             searchTerm.isEmpty() || tunnel.name.contains(searchTerm, ignoreCase = true) ||
@@ -9971,16 +9969,36 @@ private fun TunnelsScreen(
                     portProtocol = tunnel.portProtocol
                 )
                 if (installed) {
-                    TunnelManageActions(tunnel = tunnel, server = server, vault = vault)
+                    val detected = TunnelInstall.detectedUnits(
+                        tunnel, precheck?.installedUnits ?: emptySet()
+                    )
+                    Text(
+                        PersianFormat.mixed(
+                            "واحد سرویس شناسایی‌شده: " +
+                                detected.joinToString("، ") {
+                                    PersianFormat.isolate(it)
+                                }
+                        ),
+                        color = MrmColors.SecondaryText, fontSize = 12.sp
+                    )
+                    TunnelManageActions(
+                        tunnel = tunnel, server = server, vault = vault,
+                        unit = TunnelInstall.primaryUnit(
+                            tunnel, precheck?.installedUnits ?: emptySet()
+                        )
+                    )
+                    SecondaryButton(
+                        text = PersianFormat.mixed("پیکربندی دوبارهٔ ${tunnel.name}"),
+                        onClick = { wizardTunnelId = tunnel.id },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else {
+                    PrimaryButton(
+                        text = PersianFormat.mixed("شروع نصب ${tunnel.name}"),
+                        onClick = { wizardTunnelId = tunnel.id },
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
-                PrimaryButton(
-                    text = PersianFormat.mixed(
-                        if (installed) "پیکربندی دوبارهٔ ${tunnel.name}"
-                        else "شروع نصب ${tunnel.name}"
-                    ),
-                    onClick = { wizardTunnelId = tunnel.id },
-                    modifier = Modifier.fillMaxWidth()
-                )
             }
         }
     }
@@ -9990,7 +10008,8 @@ private fun TunnelsScreen(
 private fun TunnelManageActions(
     tunnel: TunnelInfo,
     server: ServerProfile,
-    vault: CredentialVault
+    vault: CredentialVault,
+    unit: String = TunnelInstall.unitName(tunnel)
 ) {
     var confirm by remember(server.id, tunnel.id) {
         mutableStateOf<TunnelInstall.ManageAction?>(null)
@@ -10014,7 +10033,7 @@ private fun TunnelManageActions(
         failed = false
         scope.launch {
             val result = JschSshClient().exec(
-                server, password, TunnelInstall.manageCommand(tunnel, action)
+                server, password, TunnelInstall.manageCommand(tunnel, action, unit)
             )
             running = null
             result.fold(
