@@ -816,12 +816,13 @@ object MaintenanceProbe {
             elif systemctl list-unit-files >/dev/null 2>&1; then time_available=0; fi
           fi
         fi
-        if [ -z "${'$'}ntp_sync" ] && command -v chronyc >/dev/null 2>&1; then
+        if { [ -z "${'$'}ntp_sync" ] || [ "${'$'}ntp_sync" = no ]; } && command -v chronyc >/dev/null 2>&1; then
           tracking=${'$'}(chronyc tracking 2>/dev/null)
           if [ -n "${'$'}tracking" ]; then
             ref=${'$'}(printf '%s\n' "${'$'}tracking" | sed -n 's/^Reference ID[[:space:]]*:[[:space:]]*\([^ ]*\).*/\1/p' | head -n 1)
             stratum=${'$'}(printf '%s\n' "${'$'}tracking" | sed -n 's/^Stratum[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p' | head -n 1)
-            if printf '%s\n' "${'$'}tracking" | grep -Eq '^Leap status[[:space:]]*:[[:space:]]*(Normal|Insert second|Delete second)' && [ -n "${'$'}ref" ] && [ "${'$'}ref" != '00000000' ] && [ -n "${'$'}stratum" ] && [ "${'$'}stratum" -gt 0 ] && [ "${'$'}stratum" -lt 16 ]; then ntp_sync=yes; else ntp_sync=no; fi
+            if printf '%s\n' "${'$'}tracking" | grep -Eq '^Leap status[[:space:]]*:[[:space:]]*(Normal|Insert second|Delete second)' && [ -n "${'$'}ref" ] && [ "${'$'}ref" != '00000000' ] && [ -n "${'$'}stratum" ] && [ "${'$'}stratum" -gt 0 ] && [ "${'$'}stratum" -lt 16 ]; then ntp_sync=yes
+            elif [ -z "${'$'}ntp_sync" ]; then ntp_sync=no; fi
           fi
         fi
         case "${'$'}ntp_enabled" in yes|true|1) ntp_enabled=1;; no|false|0) ntp_enabled=0;; *) ntp_enabled="";; esac

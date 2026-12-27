@@ -463,6 +463,7 @@ class MaintenanceTest {
         assertTrue(MaintenanceProbe.command.contains("ntp_enabled="))
         assertTrue(MaintenanceProbe.command.contains("time_available="))
         assertTrue(MaintenanceProbe.command.contains("System clock synchronized"))
+        assertTrue(MaintenanceProbe.command.contains("|| [ \"${'$'}ntp_sync\" = no ]"))
     }
 
     @Test

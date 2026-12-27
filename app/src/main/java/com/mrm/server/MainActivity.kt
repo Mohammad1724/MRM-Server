@@ -2497,7 +2497,7 @@ private fun OptimizationActions(
             enabled = enabled, onClick = onBbr
         )
         UpdateActionButton(
-            title = if (state?.timeSyncActive == true && state.ntpEnabled != false) "وضعیت ساعت" else "فقط همگام‌سازی ساعت",
+            title = if (state != null && state.timeSyncActive == true && state.ntpEnabled != false) "وضعیت ساعت" else "فقط همگام‌سازی ساعت",
             subtitle = when (state?.let { MaintenanceTask.TIME_SYNC.optimizationHint(it) }) {
                 OptimizationHint.TIME_SYNCED -> "ساعت همین حالا همگام است؛ تغییری لازم نیست"
                 OptimizationHint.TIME_UNSUPPORTED -> "ابزار همگام‌سازی پیدا نشد؛ جزئیات را ببین"
