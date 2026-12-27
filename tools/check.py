@@ -513,8 +513,44 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=52" not in gradle or 'versionName="1.4.21"' not in gradle:
-    errors.append("1.4.21 version (versionCode 52, versionName 1.4.21) missing")
+if "versionCode=53" not in gradle or 'versionName="1.4.22"' not in gradle:
+    errors.append("1.4.22 version (versionCode 53, versionName 1.4.22) missing")
+# 1.4.22 Design System phase 5: files page rebuilt from phase-1
+# tokens/components in ui/files (reference-inspired, not copied; the
+# app dock stays), honest listing data only (no invented folder item
+# counts), search/sort/hidden filter, breadcrumb, bottom action bar
+# with irreversible delete confirmation, SSH/SFTP/operations unchanged.
+files_ui_dir = root/"app/src/main/java/com/mrm/server/ui/files"
+files_ui_src = ""
+for files_file in sorted(files_ui_dir.glob("*.kt")):
+    files_ui_src += files_file.read_text()
+for required in ("fun FilesHeader", "fun FileServerCard", "fun FileSearchBar",
+                 "fun FileSortRow", "fun FileBreadcrumb", "fun FileEntryCard",
+                 "fun FileActionBar", "fun FileClipboardBar",
+                 "fun FileTransferCard", "fun FilesEmptyState", "@Preview",
+                 "PremiumCard", "PrimaryButton", "StatusBadge",
+                 "SectionHeader", "EmptyState", "ProgressIndicator",
+                 "MrmColors.Background", "MinTouchTarget",
+                 "مدیریت فایل‌ها", "سرور مقصد", "ایجاد جدید", "مخفی‌ها",
+                 "PersianFormat.mixed(entry.name)",
+                 "PersianFormat.fileListMeta(entry.modifiedEpochSeconds)",
+                 "fileEntryIcon(entry), contentDescription = null"):
+    if required not in files_ui_src:
+        errors.append(f"1.4.22 files element missing: {required}")
+for required in ("FilesHeader(", "FileServerCard(", "FileSearchBar(",
+                 "FileSortRow(", "FileBreadcrumb(", "FileEntryCard(",
+                 "FileActionBar(", "FileClipboardBar(", "FileTransferCard(",
+                 "FilesEmptyState(", "LoadingState(", "ErrorState(",
+                 "ConfirmationDialog(", "برگشتی ندارد",
+                 "uploadLauncher.launch(arrayOf(\"*/*\"))",
+                 "downloadLauncher.launch(entry.name)"):
+    if required not in main:
+        errors.append(f"1.4.22 files wiring missing: {required}")
+for banned in ("Brush.verticalGradient", "Brush.radialGradient", "Glass",
+               "203.0.113", "198.51.100", "192.0.2", "192.168.1.100",
+               "مورد در پوشه"):
+    if banned in files_ui_src:
+        errors.append(f"1.4.22 files must stay flat/honest, found: {banned}")
 # 1.4.21: tunnels installed outside MRM (BackPack's own units) are
 # detected from the real unit list; manage actions use that unit.
 for required in ("fun detectedUnits", "fun isInstalled", "fun primaryUnit",
@@ -835,8 +871,8 @@ if 'listOf("uptime", "df -h /", "free -h"' in main:
 # living-core home was replaced by the action-first home in 1.3.0.)
 for required in ("fun ToolGroupRow", "fun MoreScreen", "fun ResourcesSummary",
                  "updatesAvailable", "بسته آماده است",
-                 "fun FileManagerScreen", "فایل‌های سرور", "فضای ذخیره‌سازی",
-                 "چسباندن", "پوشهٔ تازه", "مخفی‌ها",
+                 "fun FileManagerScreen",
+                 "چسباندن", "پوشهٔ تازه",
                  "ModalBottomSheet", "combinedClickable",
                  "CreateDocument", "OpenDocument",
                  "downloadFile", "uploadFile", "cancelTransfer"):
@@ -931,7 +967,7 @@ if "current.host != server.host" not in worker_src3:
 # order, sort chips fit, file rows date-only, graphical catalogs.
 for required in ("آنلاین", "fun CatalogTile", "panelIcon(panel.id)",
                  "tunnelIcon(tunnel.category)", "روی این سرور فعال است",
-                 "روی این سرور نصب است", "fileListMeta("):
+                 "روی این سرور نصب است"):
     if required not in main:
         errors.append(f"1.2.2 screenshot fix missing: {required}")
 if "مرتب‌سازی: $label" in main:
@@ -1033,22 +1069,13 @@ maint_new = (root/"app/src/main/java/com/mrm/server/model/Maintenance.kt").read_
 if "UPDATE_AND_UPGRADE" not in maint_new:
     errors.append("combined update+upgrade task missing")
 
-# UI regression: disabled upload must use the button's content color,
-# and status badges must wrap without taking all the space from names.
-file_ui = main.split("private fun FileManagerScreen", 1)[1].split(
-    "private fun fileEntryIcon", 1)[0]
-upload_marker = 'onClick = { uploadLauncher.launch(arrayOf("*/*")) }'
-if upload_marker not in file_ui:
-    errors.append("file upload button missing from UI")
-else:
-    upload = file_ui.split(upload_marker, 1)[1].split("\n            Row(", 1)[0]
-    for required in ("enabled = !busy && currentListing != null", "contentColor = AccentInk",
-                     "disabledContainerColor = Raised", "disabledContentColor = Muted",
-                     "Icons.Default.Upload", 'Text("آپلود"'):
-        if required not in upload:
-            errors.append(f"file upload button missing: {required}")
-    if re.search(r'\b(tint|color)\s*=\s*(?!LocalContentColor\.current\b)', upload):
-        errors.append("file upload icon/text must inherit enabled and disabled button colors")
+# UI regression (1.4.22): upload lives in the files action bar; the
+# launcher wiring and busy/listing gating stay in FileManagerScreen.
+file_ui = main.split("private fun FileManagerScreen", 1)[1]
+if 'onUpload = { uploadLauncher.launch(arrayOf("*/*")) }' not in file_ui:
+    errors.append("file upload action missing from UI")
+if "enabled = !busy && currentListing != null" not in file_ui:
+    errors.append("file actions must stay gated on busy/listing state")
 
 badge = main.split("private fun PanelBadge", 1)[1].split("private fun PanelDetail", 1)[0]
 if not re.search(r'maxLines\s*=\s*Int\.MAX_VALUE\b', badge):
@@ -1133,7 +1160,7 @@ for name, required in (("AddServerScreen", "if (!testing) requestBack()"),
     if required not in ui_function(name):
         errors.append(f"{name} must preserve its system-back behavior")
 for name in ("ServersScreen", "EmptyServersScreen", "AddServerScreen", "ServerSectionPage",
-             "MoreScreen", "FileManagerScreen", "TerminalScreen",
+             "MoreScreen", "TerminalScreen",
              "SettingsScreen", "PasarGuardWizard",
              "ThreeXUiWizard", "GenericPanelWizard", "TunnelWizard"):
     if "AppPageHeader(" not in ui_function(name):
@@ -1196,7 +1223,7 @@ for name in ("SurfaceCard", "SheetTaskButton", "ToolGroupRow", "CatalogTile"):
 for name, required in (("ServerDetailScreen", "AppCardShape"),
                        ("MaintenanceSection", "AppCardShape"),
                        ("ServicesLogsSection", "contentPadding = actionPadding"),
-                       ("FileManagerScreen", "shape = AppControlShape")):
+                       ("FileManagerScreen", "FileActionBar(")):
     if required not in ui_function(name):
         errors.append(f"{name} must use shared controls: {required}")
 for name in ("ServerDetailScreen", "ServicesLogsSection", "TerminalScreen", "PasarGuardWizard",
@@ -1369,25 +1396,26 @@ for required in ("if (loading && currentListing != null)", "در حال تازه
                  "فهرست قبلی تا پایان بررسی نمایش داده می‌شود."):
     if required not in file_ui:
         errors.append(f"file manager loading feedback missing: {required}")
-for required in ("trailingIcon = if (search.isNotEmpty())", "پاک کردن جستجو",
-                 "val hiddenOnly = search.isBlank() && !showHidden", "entries.all { it.name.startsWith(\".\") }",
-                 "فقط فایل‌های مخفی در فهرست فعلی هستند.", "showHidden = true", "نمایش فایل‌های مخفی"):
+# 1.4.22: search/breadcrumb/entry presentation lives in ui/files;
+# the behaviour (clear search, hidden-only empty state, current
+# breadcrumb, mixed-name order, non-repeating icon descriptions)
+# is gated there plus its wiring here.
+for required in ("val hiddenOnly = search.isBlank() && !showHidden",
+                 "entries.all { it.name.startsWith(\".\") }",
+                 "فقط فایل‌های مخفی در فهرست فعلی هستند",
+                 "showHidden = true", "نمایش فایل‌های مخفی",
+                 "FileBreadcrumb(", "onCrumb = { load(it) }"):
     if required not in file_ui:
         errors.append(f"file manager search/empty state missing: {required}")
-for required in ("val breadcrumbScroll = rememberScrollState()", "horizontalScroll(breadcrumbScroll)",
-                 "LaunchedEffect(currentListing?.path ?: path, breadcrumbScroll.maxValue)",
-                 "breadcrumbScroll.scrollTo(breadcrumbScroll.maxValue)"):
-    if required not in file_ui:
-        errors.append(f"file manager current breadcrumb missing: {required}")
-if file_ui.count("PersianFormat.mixed(entry.name)") < 2:
-    errors.append("file and folder names must preserve mixed Persian/Latin order")
-if not re.search(r'PersianFormat\.mixed\(label\),\s*color = if \(isCurrent\)', file_ui):
-    errors.append("breadcrumb names must preserve mixed Persian/Latin order")
-for required in ("Icons.Default.Folder, null", "fileEntryIcon(entry), null",
-                 "PersianFormat.isolate(current.path)", "PersianFormat.isolate(entryPath(entry))"):
-    if required not in file_ui:
-        errors.append(f"file manager accessible names/paths missing: {required}")
-if "Icons.Default.Folder, entry.name" in file_ui or "fileEntryIcon(entry), entry.name" in file_ui:
+for required in ("trailingIcon = if (value.isNotEmpty())", "پاک کردن جستجو",
+                 "horizontalScroll(rememberScrollState())",
+                 "پوشهٔ فعلی: $label", "PersianFormat.mixed(label)",
+                 "PersianFormat.mixed(entry.name)",
+                 "fileEntryIcon(entry), contentDescription = null",
+                 "PersianFormat.isolate(pathLabel)"):
+    if required not in files_ui_src:
+        errors.append(f"file manager presentation missing: {required}")
+if "fileEntryIcon(entry), entry.name" in files_ui_src:
     errors.append("file/folder icons must not repeat the visible name for screen readers")
 
 # Services: log loading must not masquerade as a restart, and output must open visibly.
@@ -1597,15 +1625,15 @@ for required in ("loadFailure = null", "val previousPath = listing?.path", "list
                  "val retryLoadTarget = loadFailure?.takeIf { failed && status == it.second }?.first",
                  "load(retryLoadTarget ?: currentListing?.path ?: path)",
                  "loadFailure = target to message", "PersianFormat.isolate(target)",
-                 "retryLoadTarget?.let { target ->", "TextButton(onClick = { load(target) }, enabled = !busy)",
-                 "تلاش دوباره", 'if (retryLoadTarget != "~")', 'onClick = { load("~") }'):
+                 "retryLoadTarget?.let { target ->", "onClick = { load(target) }",
+                 "تلاش دوباره", 'if (retryLoadTarget != "~")', '{ load("~") }'):
     if required not in file_ui:
         errors.append(f"file manager folder navigation/retry missing: {required}")
 if not re.search(r'if \(parsed != null\) \{\s*val previousPath = listing\?\.path\s*if \(previousPath != null &&\s*FileManager\.normalizePath\(previousPath\) != FileManager\.normalizePath\(parsed\.path\)\s*\) search = ""\s*listing = parsed', file_ui):
     errors.append("file manager search must reset only after a successful, different folder")
 if not re.search(r'\} else \{\s*val message = "پوشه باز نشد.*?failed = true\s*status = message\s*loadFailure = target to message', file_ui, re.DOTALL):
     errors.append("file manager must associate the failed target with its current error")
-if not re.search(r'status\?\.let \{ message ->.*?retryLoadTarget\?\.let \{ target ->\s*TextButton\(onClick = \{ load\(target\) \}, enabled = !busy\)', file_ui, re.DOTALL):
+if not re.search(r'status\?\.let \{ message ->.*?retryLoadTarget\?\.let \{ target ->.*?onClick = \{ load\(target\) \}', file_ui, re.DOTALL):
     errors.append("file manager retry must be shown beside the current folder error")
 
 # UX services/logs: keep action success separate from refresh feedback and retry the same log.

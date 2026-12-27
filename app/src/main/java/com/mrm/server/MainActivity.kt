@@ -110,6 +110,17 @@ import com.mrm.server.ui.designsystem.MrmTheme
 import com.mrm.server.ui.designsystem.PremiumCard
 import com.mrm.server.ui.designsystem.PrimaryButton
 import com.mrm.server.ui.designsystem.SecondaryButton
+import com.mrm.server.ui.files.FileActionBar
+import com.mrm.server.ui.files.FileBreadcrumb
+import com.mrm.server.ui.files.FileClipboardBar
+import com.mrm.server.ui.files.FileEntryCard
+import com.mrm.server.ui.files.FileSearchBar
+import com.mrm.server.ui.files.FileServerCard
+import com.mrm.server.ui.files.FileSortRow
+import com.mrm.server.ui.files.FileTransferCard
+import com.mrm.server.ui.files.FilesEmptyState
+import com.mrm.server.ui.files.FilesHeader
+import com.mrm.server.ui.files.FilesSectionHeader
 import com.mrm.server.ui.panels.PanelCard
 import com.mrm.server.ui.panels.PanelFilter
 import com.mrm.server.ui.panels.PanelFilterRow
@@ -6614,10 +6625,6 @@ private fun FileManagerScreen(
 
     val currentListing = listing
     val retryLoadTarget = loadFailure?.takeIf { failed && status == it.second }?.first
-    val breadcrumbScroll = rememberScrollState()
-    LaunchedEffect(currentListing?.path ?: path, breadcrumbScroll.maxValue) {
-        if (breadcrumbScroll.maxValue > 0) breadcrumbScroll.scrollTo(breadcrumbScroll.maxValue)
-    }
     val visibleEntries = remember(currentListing, search, sortMode, showHidden) {
         val filtered = currentListing?.entries.orEmpty().filter { entry ->
             (showHidden || !entry.name.startsWith(".")) &&
@@ -6642,313 +6649,143 @@ private fun FileManagerScreen(
     Box(Modifier.fillMaxSize()) {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(
+                    start = MrmSpacing.Md, end = MrmSpacing.Md,
+                    top = MrmSpacing.Xs, bottom = 176.dp
+                ),
+            verticalArrangement = Arrangement.spacedBy(MrmSpacing.Sm)
         ) {
-            AppPageHeader(
-                title = "فایل‌های سرور",
-                subtitle = PersianFormat.mixed("${server.name} · فضای ذخیره‌سازی"),
-                actions = {
-                    Button(
-                        onClick = { uploadLauncher.launch(arrayOf("*/*")) },
-                        enabled = !busy && currentListing != null,
-                        shape = AppControlShape,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Accent, contentColor = AccentInk,
-                            disabledContainerColor = Raised, disabledContentColor = Muted
-                        )
-                    ) {
-                        // Inherit the button's enabled/disabled content color.
-                        Icon(Icons.Default.Upload, null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("آپلود", fontWeight = FontWeight.Bold)
-                    }
-                }
+            FilesHeader(
+                entryCount = currentListing?.entries?.size,
+                serverName = server.name
             )
 
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(breadcrumbScroll),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                val crumbs = FileManager.breadcrumbs(
-                    currentListing?.path ?: path,
-                    currentListing?.homePath ?: "~"
-                )
-                crumbs.forEachIndexed { index, (label, target) ->
-                    val isCurrent = index == crumbs.lastIndex
-                    Box(
-                        Modifier.clip(RoundedCornerShape(999.dp))
-                            .background(if (isCurrent) Accent else Color(0xFF15231B))
-                            .border(
-                                1.dp,
-                                if (isCurrent) Accent else Color(0xFF294234),
-                                RoundedCornerShape(999.dp)
-                            )
-                            .clickable(enabled = !busy && !isCurrent) { load(target) }
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
+            FileServerCard(
+                serverName = server.name,
+                hostLabel = "${server.host}:${server.port}",
+                statusLabel = when (server.status) {
+                    ServerStatus.ONLINE -> "آنلاین"
+                    ServerStatus.WARNING -> "هشدار"
+                    ServerStatus.OFFLINE -> "آفلاین"
+                    ServerStatus.UNKNOWN -> "بررسی نشده"
+                },
+                status = when (server.status) {
+                    ServerStatus.ONLINE -> MrmStatus.Success
+                    ServerStatus.WARNING -> MrmStatus.Warning
+                    ServerStatus.OFFLINE -> MrmStatus.Error
+                    ServerStatus.UNKNOWN -> MrmStatus.Neutral
+                },
+                diskPercent = currentListing?.diskPercent,
+                diskLabel = currentListing?.let { current ->
+                    if (current.diskAvailableKb != null &&
+                        current.diskTotalKb != null
                     ) {
-                        Text(
-                            PersianFormat.mixed(label),
-                            color = if (isCurrent) AccentInk else TextPrimary,
-                            fontSize = 12.sp,
-                            fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
-                            maxLines = 1
-                        )
-                    }
-                    if (!isCurrent) {
-                        Text("‹", color = LivingMuted, fontSize = 16.sp)
-                    }
-                }
-                if (crumbs.none { it.second == "/" }) {
-                    Box(
-                        Modifier.clip(RoundedCornerShape(999.dp))
-                            .background(Color(0xFF15231B))
-                            .border(1.dp, Color(0xFF294234), RoundedCornerShape(999.dp))
-                            .clickable(enabled = !busy) { load("/") }
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
-                    ) {
-                        Text("ریشه", color = TextPrimary, fontSize = 12.sp)
-                    }
-                }
-            }
-
-            currentListing?.let { current ->
-                Column(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp))
-                        .background(
-                            Brush.linearGradient(
-                                listOf(Color(0xFF173D2A), Color(0xFF10231A))
-                            )
-                        )
-                        .border(1.dp, Color(0xFF2B5A40), RoundedCornerShape(26.dp))
-                        .padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(7.dp)
-                ) {
-                    Text(
-                        current.diskPercent?.let {
-                            "دیسک ${PersianFormat.percent(it)} پر است"
-                        } ?: "فضای دیسک بررسی نشده",
-                        color = TextPrimary, fontSize = 18.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        if (current.diskAvailableKb != null && current.diskTotalKb != null) {
-                            "آزاد: ${PersianFormat.kibibytes(current.diskAvailableKb)}" +
-                                " از ${PersianFormat.kibibytes(current.diskTotalKb)}"
-                        } else {
-                            "حجم آزاد از سرور گرفته نشد."
-                        },
-                        color = Color(0xFFA9C6B5), fontSize = 12.sp
-                    )
-                    current.diskPercent?.let { ResourceBar("", it) }
-                    Text(
-                        PersianFormat.isolate(current.path),
-                        color = LivingMuted, fontSize = 11.sp, fontFamily = Mono,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    onClick = { newFolderName = ""; showMkdir = true },
-                    enabled = !busy && currentListing != null,
-                    modifier = Modifier.weight(1f).height(48.dp)
-                ) {
-                    Icon(Icons.Default.CreateNewFolder, null, tint = Accent, modifier = Modifier.size(19.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("پوشهٔ تازه", color = TextPrimary, fontWeight = FontWeight.Bold)
-                }
-                OutlinedButton(
-                    onClick = { load(retryLoadTarget ?: currentListing?.path ?: path) },
-                    enabled = !busy,
-                    modifier = Modifier.weight(1f).height(48.dp)
-                ) {
-                    if (loading) {
-                        CircularProgressIndicator(
-                            Modifier.size(16.dp), color = LivingBright, strokeWidth = 2.dp
-                        )
+                        "آزاد: ${PersianFormat.kibibytes(current.diskAvailableKb)}" +
+                            " از ${PersianFormat.kibibytes(current.diskTotalKb)}"
                     } else {
-                        Icon(Icons.Default.Refresh, null, tint = TextPrimary, modifier = Modifier.size(19.dp))
+                        null
                     }
-                    Spacer(Modifier.width(6.dp))
-                    Text("تازه‌سازی", color = TextPrimary, fontWeight = FontWeight.Bold)
-                }
-            }
+                },
+                pathLabel = currentListing?.path
+            )
 
-            if (clipboardPath != null) {
-                Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
-                        .background(Color(0xFF18251D))
-                        .border(1.dp, Color(0xFF355743), RoundedCornerShape(20.dp))
-                        .padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        if (clipboardMove) Icons.Default.ContentCut else Icons.Default.ContentCopy,
-                        null, tint = LivingBright
-                    )
-                    Text(
-                        PersianFormat.mixed(
-                            "${if (clipboardMove) "برای جابه‌جایی" else "برای کپی"}: ${clipboardName.orEmpty()}"
-                        ),
-                        color = TextPrimary, fontSize = 12.sp,
-                        modifier = Modifier.weight(1f),
-                        maxLines = 2, overflow = TextOverflow.Ellipsis
-                    )
-                    Button(
-                        onClick = { requestPaste() },
-                        enabled = !busy,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Accent, contentColor = AccentInk
-                        )
-                    ) { Text("چسباندن", color = AccentInk, fontWeight = FontWeight.Bold) }
-                    IconButton(
-                        onClick = {
-                            clipboardPath = null
-                            clipboardName = null
-                        },
-                        modifier = Modifier.size(48.dp)
-                    ) { Icon(Icons.Default.Close, "لغو انتخاب", tint = Muted) }
-                }
-            }
-
-            OutlinedTextField(
+            FileSearchBar(
                 value = search,
                 onValueChange = { search = it },
-                label = { Text("جستجو در این پوشه") },
-                leadingIcon = { Icon(Icons.Default.Search, null, tint = Muted) },
-                trailingIcon = if (search.isNotEmpty()) {
-                    {
-                        IconButton(onClick = { search = "" }) {
-                            Icon(Icons.Default.Close, "پاک کردن جستجو", tint = Muted)
-                        }
-                    }
-                } else null,
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-                colors = fieldColors(),
-                shape = AppControlShape
+                enabled = !busy
             )
-            // Four equal chips, short labels, no horizontal scroll:
-            // the long «مرتب‌سازی: …» chips clipped at the screen edge.
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                listOf(
-                    "name" to "نام",
-                    "size" to "حجم",
-                    "date" to "تاریخ"
-                ).forEach { (id, label) ->
-                    FilterChip(
-                        selected = sortMode == id,
-                        onClick = { sortMode = id },
-                        modifier = Modifier.weight(1f),
-                        label = {
-                            Text(
-                                label, fontSize = 11.sp, maxLines = 1,
-                                modifier = Modifier.fillMaxWidth(),
-                                textAlign = TextAlign.Center
-                            )
-                        },
-                        colors = chipColors()
-                    )
-                }
-                FilterChip(
-                    selected = showHidden,
-                    onClick = { showHidden = !showHidden },
-                    modifier = Modifier.weight(1f),
-                    label = {
-                        Text(
-                            "مخفی‌ها", fontSize = 11.sp, maxLines = 1,
-                            modifier = Modifier.fillMaxWidth(),
-                            textAlign = TextAlign.Center
-                        )
-                    },
-                    colors = chipColors()
+            FileSortRow(
+                sortMode = sortMode,
+                onSort = { sortMode = it },
+                showHidden = showHidden,
+                onToggleHidden = { showHidden = !showHidden },
+                enabled = !busy
+            )
+
+            val crumbs = FileManager.breadcrumbs(
+                currentListing?.path ?: path,
+                currentListing?.homePath ?: "~"
+            )
+            FileBreadcrumb(
+                crumbs = crumbs,
+                showRoot = crumbs.none { it.second == "/" },
+                canGoBack = parentForBack != null,
+                enabled = !busy,
+                onCrumb = { load(it) },
+                onRoot = { load("/") },
+                onBack = { parentForBack?.let { load(it) } }
+            )
+
+            if (clipboardPath != null) {
+                FileClipboardBar(
+                    name = clipboardName.orEmpty(),
+                    move = clipboardMove,
+                    enabled = !busy,
+                    onPaste = { requestPaste() },
+                    onCancel = {
+                        clipboardPath = null
+                        clipboardName = null
+                    }
                 )
             }
 
             transferLabel?.let { label ->
-                Column(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
-                        .background(Color(0xFF18251D))
-                        .border(1.dp, Color(0xFF355743), RoundedCornerShape(20.dp))
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(
-                            Modifier.size(18.dp), color = LivingBright, strokeWidth = 2.dp
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            PersianFormat.mixed(label), color = TextPrimary,
-                            fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f),
-                            maxLines = 1, overflow = TextOverflow.Ellipsis
-                        )
-                        TextButton(onClick = { cancelTransfer = true }) {
-                            Text("لغو", color = Danger, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                    val total = transferTotal
-                    if (total != null && total > 0) {
-                        ResourceBar(
-                            "",
-                            (transferDone * 100 / total).toInt().coerceIn(0, 100)
-                        )
-                        Text(
-                            "${PersianFormat.bytes(transferDone)} از ${PersianFormat.bytes(total)}",
-                            color = LivingMuted, fontSize = 11.sp
-                        )
-                    } else {
-                        Text(
-                            PersianFormat.bytes(transferDone),
-                            color = LivingMuted, fontSize = 11.sp
-                        )
-                    }
-                }
+                FileTransferCard(
+                    label = label,
+                    doneBytes = transferDone,
+                    totalBytes = transferTotal,
+                    onCancel = { cancelTransfer = true }
+                )
             }
 
             status?.let { message ->
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        message,
-                        color = if (failed) Danger else LivingBright,
-                        fontSize = 12.sp, lineHeight = 19.sp
+                if (failed && retryLoadTarget != null && currentListing == null) {
+                    ErrorState(
+                        title = "پوشه باز نشد",
+                        message = message,
+                        onRetry = { load(retryLoadTarget) }
                     )
-                    retryLoadTarget?.let { target ->
-                        TextButton(onClick = { load(target) }, enabled = !busy) {
-                            Text("تلاش دوباره", color = Accent, fontWeight = FontWeight.SemiBold)
+                } else {
+                    PremiumCard(Modifier.fillMaxWidth()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(MrmSpacing.Xxs)) {
+                            Text(
+                                message,
+                                color = if (failed) MrmColors.Error
+                                else MrmColors.Success,
+                                style = MaterialTheme.typography.bodyMedium,
+                                softWrap = true
+                            )
+                            retryLoadTarget?.let { target ->
+                                TextButton(
+                                    onClick = { load(target) },
+                                    enabled = !busy,
+                                    modifier = Modifier.heightIn(min = 48.dp)
+                                ) {
+                                    Text(
+                                        "تلاش دوباره",
+                                        color = MrmColors.Primary,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
             if (propertiesLoading) {
-                Text(
-                    PersianFormat.loading("در حال گرفتن مشخصات…"),
-                    color = LivingMuted, fontSize = 12.sp
-                )
+                LoadingState(PersianFormat.loading("در حال گرفتن مشخصات…"))
             }
             if (loading && currentListing != null) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    CircularProgressIndicator(
-                        Modifier.size(18.dp), color = LivingBright, strokeWidth = 2.dp
-                    )
-                    Column {
-                        Text(
-                            PersianFormat.loading("در حال تازه‌سازی فهرست…"),
-                            color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold
+                PremiumCard(Modifier.fillMaxWidth()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(MrmSpacing.Xxs)) {
+                        LoadingState(
+                            PersianFormat.loading("در حال تازه‌سازی فهرست…")
                         )
                         Text(
                             "فهرست قبلی تا پایان بررسی نمایش داده می‌شود.",
-                            color = LivingMuted, fontSize = 11.sp
+                            color = MrmColors.SecondaryText,
+                            style = MaterialTheme.typography.bodySmall,
+                            softWrap = true
                         )
                     }
                 }
@@ -6956,317 +6793,172 @@ private fun FileManagerScreen(
 
             when {
                 loading && currentListing == null -> {
-                    Box(
-                        Modifier.fillMaxWidth().height(220.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            CircularProgressIndicator(color = LivingBright)
-                            Spacer(Modifier.height(10.dp))
-                            Text(
-                                PersianFormat.loading("در حال باز کردن پوشه…"),
-                                color = LivingMuted, fontSize = 12.sp
-                            )
-                        }
-                    }
+                    LoadingState(PersianFormat.loading("در حال باز کردن پوشه…"))
                 }
                 currentListing == null -> {
-                    SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 16) {
-                        Text(
-                            "فایل‌ها هنوز باز نشده‌اند.",
-                            color = TextPrimary, fontWeight = FontWeight.Bold
-                        )
-                        if (retryLoadTarget != "~") {
-                            Spacer(Modifier.height(8.dp))
-                            Button(
-                                onClick = { load("~") },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = Accent, contentColor = AccentInk
-                                )
-                            ) { Text("باز کردن پوشهٔ خانه", color = AccentInk, fontWeight = FontWeight.Bold) }
+                    FilesEmptyState(
+                        title = "فایل‌ها هنوز باز نشده‌اند",
+                        message = "پوشهٔ خانه را باز کن تا فایل‌های سرور دیده شوند.",
+                        actionText = if (retryLoadTarget != "~") {
+                            "باز کردن پوشهٔ خانه"
+                        } else {
+                            null
+                        },
+                        onAction = if (retryLoadTarget != "~") {
+                            { load("~") }
+                        } else {
+                            null
                         }
-                    }
+                    )
                 }
                 visibleEntries.isEmpty() -> {
                     val hiddenOnly = search.isBlank() && !showHidden &&
                         currentListing.entries.isNotEmpty() &&
                         currentListing.entries.all { it.name.startsWith(".") }
-                    SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 18) {
-                        Icon(
-                            Icons.Default.FolderOpen, null,
-                            tint = LivingMuted, modifier = Modifier.size(36.dp)
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            when {
-                                search.isNotBlank() -> "چیزی با این جستجو پیدا نشد."
-                                hiddenOnly -> "فقط فایل‌های مخفی در فهرست فعلی هستند."
-                                else -> "این پوشه خالی است."
-                            },
-                            color = TextPrimary, fontWeight = FontWeight.Bold
-                        )
-                        if (search.isNotEmpty()) {
-                            TextButton(onClick = { search = "" }) {
-                                Text("پاک کردن جستجو", color = Accent)
-                            }
-                        } else if (hiddenOnly) {
-                            TextButton(onClick = { showHidden = true }) {
-                                Text("نمایش فایل‌های مخفی", color = Accent)
-                            }
+                    FilesEmptyState(
+                        title = when {
+                            search.isNotBlank() -> "چیزی با این جستجو پیدا نشد"
+                            hiddenOnly -> "فقط فایل‌های مخفی در فهرست فعلی هستند"
+                            else -> "این پوشه خالی است"
+                        },
+                        message = when {
+                            search.isNotBlank() ->
+                                "نام دیگری را جستجو کن یا جستجو را پاک کن."
+                            hiddenOnly ->
+                                "برای دیدنشان نمایش فایل‌های مخفی را روشن کن."
+                            else ->
+                                "با «ایجاد جدید» پوشه بساز یا فایل آپلود کن."
+                        },
+                        actionText = when {
+                            search.isNotEmpty() -> "پاک کردن جستجو"
+                            hiddenOnly -> "نمایش فایل‌های مخفی"
+                            else -> null
+                        },
+                        onAction = when {
+                            search.isNotEmpty() -> ({ search = "" })
+                            hiddenOnly -> ({ showHidden = true })
+                            else -> null
                         }
-                    }
+                    )
                 }
                 else -> {
                     if (folders.isNotEmpty()) {
-                        folders.chunked(2).forEach { rowFolders ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                rowFolders.forEach { entry ->
-                                    Column(
-                                        Modifier.weight(1f).heightIn(min = 128.dp)
-                                            .clip(RoundedCornerShape(24.dp))
-                                            .background(Color(0xFF101A14))
-                                            .border(1.dp, LivingLine, RoundedCornerShape(24.dp))
-                                            .combinedClickable(
-                                                enabled = !busy,
-                                                onClick = { load(entryPath(entry)) },
-                                                onLongClick = { selected = entry }
-                                            )
-                                            .padding(16.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Row(
-                                            Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Icon(
-                                                Icons.Default.Folder, null,
-                                                tint = Warn, modifier = Modifier.size(38.dp)
-                                            )
-                                            IconButton(
-                                                onClick = { selected = entry },
-                                                modifier = Modifier.size(48.dp)
-                                            ) {
-                                                Icon(
-                                                    Icons.Default.MoreVert,
-                                                    "کارهای پوشهٔ ${entry.name}",
-                                                    tint = LivingMuted
-                                                )
-                                            }
-                                        }
-                                        Text(
-                                            PersianFormat.mixed(entry.name),
-                                            color = TextPrimary, fontWeight = FontWeight.Bold,
-                                            fontSize = 14.sp, maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            PersianFormat.fileListMeta(
-                                                entry.modifiedEpochSeconds
-                                            ),
-                                            color = LivingMuted, fontSize = 11.sp,
-                                            maxLines = 2, overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-                                if (rowFolders.size == 1) Spacer(Modifier.weight(1f))
-                            }
+                        FilesSectionHeader("پوشه‌ها", folders.size)
+                        folders.forEach { entry ->
+                            FileEntryCard(
+                                entry = entry,
+                                selected = selected?.name == entry.name &&
+                                    selected?.kind == entry.kind,
+                                enabled = !busy,
+                                onClick = { load(entryPath(entry)) },
+                                onLongClick = { selected = entry },
+                                onMenu = { selected = entry }
+                            )
                         }
                     }
                     if (files.isNotEmpty()) {
-                        Column(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
-                                .background(Color(0xFF0E1712))
-                                .border(1.dp, LivingLine, RoundedCornerShape(24.dp))
-                        ) {
-                            files.forEachIndexed { index, entry ->
-                                Row(
-                                    Modifier.fillMaxWidth()
-                                        .combinedClickable(
-                                            enabled = !busy,
-                                            onClick = {
-                                                if (entry.kind == RemoteEntryKind.SYMLINK) {
-                                                    load(entryPath(entry))
-                                                } else {
-                                                    selected = entry
-                                                }
-                                            },
-                                            onLongClick = { selected = entry }
-                                        )
-                                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    Icon(
-                                        fileEntryIcon(entry), null,
-                                        tint = if (entry.kind == RemoteEntryKind.SYMLINK) {
-                                            Warn
-                                        } else LivingBright,
-                                        modifier = Modifier.size(28.dp)
-                                    )
-                                    Column(Modifier.weight(1f)) {
-                                        Text(
-                                            PersianFormat.mixed(entry.name),
-                                            color = TextPrimary, fontWeight = FontWeight.Bold,
-                                            fontSize = 13.sp, maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            PersianFormat.fileListMeta(
-                                                entry.modifiedEpochSeconds
-                                            ),
-                                            color = LivingMuted, fontSize = 11.sp,
-                                            maxLines = 1, overflow = TextOverflow.Ellipsis
-                                        )
+                        FilesSectionHeader("فایل‌ها", files.size)
+                        files.forEach { entry ->
+                            FileEntryCard(
+                                entry = entry,
+                                selected = selected?.name == entry.name &&
+                                    selected?.kind == entry.kind,
+                                enabled = !busy,
+                                onClick = {
+                                    if (entry.kind == RemoteEntryKind.SYMLINK) {
+                                        load(entryPath(entry))
+                                    } else {
+                                        selected = entry
                                     }
-                                    Text(
-                                        if (entry.kind == RemoteEntryKind.SYMLINK) {
-                                            "پیوند"
-                                        } else {
-                                            PersianFormat.bytes(entry.sizeBytes)
-                                        },
-                                        color = LivingMuted, fontSize = 11.sp
-                                    )
-                                    IconButton(
-                                        onClick = { selected = entry },
-                                        modifier = Modifier.size(48.dp)
-                                    ) {
-                                        Icon(
-                                            Icons.Default.MoreVert,
-                                            "کارهای فایل ${entry.name}",
-                                            tint = LivingMuted
-                                        )
-                                    }
-                                }
-                                if (index != files.lastIndex) {
-                                    Box(
-                                        Modifier.fillMaxWidth().height(1.dp)
-                                            .background(Color(0xFF1D2C23))
-                                    )
-                                }
-                            }
+                                },
+                                onLongClick = { selected = entry },
+                                onMenu = { selected = entry }
+                            )
                         }
                     }
                     if (visibleEntries.size > renderedEntries.size) {
-                        OutlinedButton(
+                        SecondaryButton(
+                            text = "نمایش بیشتر (${PersianFormat.digits(renderedEntries.size)} از ${PersianFormat.digits(visibleEntries.size)})",
                             onClick = { renderLimit += 200 },
-                            modifier = Modifier.fillMaxWidth().height(48.dp)
-                        ) {
-                            Text(
-                                "نمایش بیشتر (${PersianFormat.digits(renderedEntries.size)} از ${PersianFormat.digits(visibleEntries.size)})",
-                                color = TextPrimary, fontWeight = FontWeight.Bold
-                            )
-                        }
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
                     if (currentListing.truncated) {
                         Text(
                             "فقط ${PersianFormat.digits(FileManager.MAX_ENTRIES)} مورد اول گرفته شد؛ جستجو هم فقط روی همین‌هاست. برای بقیه وارد زیرپوشه شو.",
-                            color = Warn, fontSize = 11.sp
+                            color = MrmColors.Warning,
+                            style = MaterialTheme.typography.bodySmall,
+                            softWrap = true
                         )
                     }
                 }
             }
         }
-    }
 
-    selected?.let { entry ->
-        ModalBottomSheet(
-            onDismissRequest = { if (!busy) selected = null },
-            containerColor = Color(0xFF18251D),
-            contentColor = TextPrimary
+        Box(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .padding(
+                    start = MrmSpacing.Md, end = MrmSpacing.Md,
+                    bottom = MrmSpacing.Sm
+                )
         ) {
-            Column(
-                Modifier.fillMaxWidth()
-                    .padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        fileEntryIcon(entry), null,
-                        tint = if (entry.isDirectory) Warn else LivingBright,
-                        modifier = Modifier.size(34.dp)
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            PersianFormat.mixed("${entry.name} انتخاب شد"),
-                            color = TextPrimary, fontWeight = FontWeight.Bold,
-                            fontSize = 16.sp, maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            PersianFormat.isolate(entryPath(entry)),
-                            color = LivingMuted, fontSize = 11.sp, fontFamily = Mono,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-                val actions = buildList {
-                    add(Triple(Icons.Default.ContentCopy, "کپی") {
+            val entry = selected
+            FileActionBar(
+                selectedName = entry?.name,
+                canDownload = entry != null &&
+                    (entry.kind == RemoteEntryKind.FILE ||
+                        entry.kind == RemoteEntryKind.SYMLINK),
+                enabled = !busy && currentListing != null,
+                onNewFolder = { newFolderName = ""; showMkdir = true },
+                onUpload = { uploadLauncher.launch(arrayOf("*/*")) },
+                onRefresh = {
+                    load(retryLoadTarget ?: currentListing?.path ?: path)
+                },
+                onCopy = {
+                    if (entry != null) {
                         clipboardPath = entryPath(entry)
                         clipboardName = entry.name
                         clipboardMove = false
                         selected = null
                         status = "«${entry.name}» برای کپی انتخاب شد؛ به پوشهٔ مقصد برو و چسباندن را بزن."
                         failed = false
-                    })
-                    add(Triple(Icons.Default.ContentCut, "جابه‌جایی") {
+                    }
+                },
+                onMove = {
+                    if (entry != null) {
                         clipboardPath = entryPath(entry)
                         clipboardName = entry.name
                         clipboardMove = true
                         selected = null
                         status = "«${entry.name}» برای جابه‌جایی انتخاب شد؛ به پوشهٔ مقصد برو و چسباندن را بزن."
                         failed = false
-                    })
-                    add(Triple(Icons.Default.DriveFileRenameOutline, "تغییر نام") {
+                    }
+                },
+                onRename = {
+                    if (entry != null) {
                         renameEntry = entry
                         renameText = entry.name
                         selected = null
-                    })
-                    if (entry.kind == RemoteEntryKind.FILE ||
-                        entry.kind == RemoteEntryKind.SYMLINK
-                    ) {
-                        add(Triple(Icons.Default.Download, "دانلود") {
-                            pendingDownload = entry
-                            selected = null
-                            downloadLauncher.launch(entry.name)
-                        })
                     }
-                    add(Triple(Icons.Default.Info, "مشخصات") {
-                        showProperties(entry)
-                    })
-                    add(Triple(Icons.Default.Delete, "حذف") {
+                },
+                onDownload = {
+                    if (entry != null) {
+                        pendingDownload = entry
+                        selected = null
+                        downloadLauncher.launch(entry.name)
+                    }
+                },
+                onProperties = {
+                    if (entry != null) showProperties(entry)
+                },
+                onDelete = {
+                    if (entry != null) {
                         deleteEntry = entry
                         selected = null
-                    })
-                }
-                actions.chunked(3).forEach { rowActions ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        rowActions.forEach { (icon, label, action) ->
-                            OutlinedButton(
-                                onClick = action,
-                                enabled = !busy,
-                                modifier = Modifier.weight(1f).heightIn(min = 58.dp),
-                                shape = AppControlShape
-                            ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Icon(
-                                        icon, label,
-                                        tint = if (label == "حذف") Danger else LivingBright,
-                                        modifier = Modifier.size(21.dp)
-                                    )
-                                    Text(
-                                        label,
-                                        color = if (label == "حذف") Danger else TextPrimary,
-                                        fontSize = 11.sp, fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            }
-                        }
-                        repeat(3 - rowActions.size) { Spacer(Modifier.weight(1f)) }
                     }
-                }
-            }
+                },
+                onClearSelection = { selected = null }
+            )
         }
     }
 
@@ -7360,43 +7052,28 @@ private fun FileManagerScreen(
     }
 
     deleteEntry?.let { entry ->
-        AlertDialog(
-            containerColor = Surface, titleContentColor = TextPrimary,
-            textContentColor = Muted,
-            onDismissRequest = { deleteEntry = null },
-            title = { Text("حذف شود؟", fontWeight = FontWeight.Bold) },
-            text = {
-                Text(
-                    PersianFormat.mixed(
-                        "«${entry.name}» از ${entryPath(entry)} حذف می‌شود." +
-                            if (entry.isDirectory) {
-                                "\n\nاین پوشه و همهٔ داخلش پاک می‌شود و برگشتی ندارد."
-                            } else {
-                                "\n\nاین کار برگشتی ندارد."
-                            }
+        ConfirmationDialog(
+            title = "حذف شود؟",
+            message = PersianFormat.mixed(
+                "«${entry.name}» از ${entryPath(entry)} حذف می‌شود." +
+                    if (entry.isDirectory) {
+                        "\n\nاین پوشه و همهٔ داخلش پاک می‌شود و برگشتی ندارد."
+                    } else {
+                        "\n\nاین کار برگشتی ندارد."
+                    }
+            ),
+            confirmText = "حذف کن",
+            destructive = true,
+            onDismiss = { deleteEntry = null },
+            onConfirm = {
+                if (!busy) {
+                    deleteEntry = null
+                    runOperation(
+                        "حذف ${entry.name}",
+                        FileManager.deleteCommand(entryPath(entry), useSudoForWrite()),
+                        "«${entry.name}» حذف شد.",
+                        timeoutMs = 15 * 60_000
                     )
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        deleteEntry = null
-                        runOperation(
-                            "حذف ${entry.name}",
-                            FileManager.deleteCommand(entryPath(entry), useSudoForWrite()),
-                            "«${entry.name}» حذف شد.",
-                            timeoutMs = 15 * 60_000
-                        )
-                    },
-                    enabled = !busy,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Danger, contentColor = Bg
-                    )
-                ) { Text("حذف کن", fontWeight = FontWeight.Bold) }
-            },
-            dismissButton = {
-                OutlinedButton(onClick = { deleteEntry = null }) {
-                    Text("لغو", color = TextPrimary)
                 }
             }
         )
@@ -7576,27 +7253,6 @@ private fun FileManagerScreen(
             }
         )
     }
-}
-
-private fun fileEntryIcon(entry: RemoteEntry): ImageVector = when {
-    entry.isDirectory -> Icons.Default.Folder
-    entry.kind == RemoteEntryKind.SYMLINK -> Icons.Default.Link
-    entry.extension in setOf("jpg", "jpeg", "png", "gif", "webp", "svg") ->
-        Icons.Default.Image
-    entry.extension in setOf("mp4", "mkv", "mov", "avi", "webm") ->
-        Icons.Default.Movie
-    entry.extension in setOf("mp3", "wav", "ogg", "flac") ->
-        Icons.Default.AudioFile
-    entry.extension in setOf("zip", "tar", "gz", "xz", "bz2", "7z", "rar") ->
-        Icons.Default.Archive
-    entry.extension in setOf("json", "yml", "yaml", "toml", "ini", "conf", "env") ->
-        Icons.Default.Settings
-    entry.extension in setOf("sh", "py", "kt", "js", "ts", "php", "rb", "go") ->
-        Icons.Default.Code
-    entry.extension in setOf("log", "txt", "md") -> Icons.Default.Article
-    entry.extension == "pdf" -> Icons.Default.PictureAsPdf
-    entry.extension in setOf("db", "sqlite", "sqlite3") -> Icons.Default.Storage
-    else -> Icons.Default.InsertDriveFile
 }
 
 @Composable
