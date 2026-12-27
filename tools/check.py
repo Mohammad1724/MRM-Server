@@ -513,8 +513,38 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=50" not in gradle or 'versionName="1.4.19"' not in gradle:
-    errors.append("1.4.19 version (versionCode 50, versionName 1.4.19) missing")
+if "versionCode=51" not in gradle or 'versionName="1.4.20"' not in gradle:
+    errors.append("1.4.20 version (versionCode 51, versionName 1.4.20) missing")
+# 1.4.20 Design System phase 4: tunnels page rebuilt from phase-1
+# tokens/components in ui/tunnels, honest install states (the probe
+# only reports existing units, never Running/Stopped/Failed),
+# search+filter, wizard/manage behaviour unchanged, other pages
+# untouched.
+tunnels_ui_dir = root/"app/src/main/java/com/mrm/server/ui/tunnels"
+tunnels_ui_src = ""
+for tunnels_file in sorted(tunnels_ui_dir.glob("*.kt")):
+    tunnels_ui_src += tunnels_file.read_text()
+for required in ("enum class TunnelFilter", "fun TunnelsHeader",
+                 "fun TunnelServerCard", "fun TunnelFilterRow",
+                 "fun TunnelCard", "fun TunnelMetaLine",
+                 "fun TunnelsEmptyState", "@Preview", "PremiumCard",
+                 "StatusBadge", "SectionHeader", "EmptyState",
+                 "MrmColors.Background", "MinTouchTarget",
+                 "نصب است", "نصب نیست", "بررسی نشده",
+                 "بدون پورت ورودی"):
+    if required not in tunnels_ui_src:
+        errors.append(f"1.4.20 tunnels element missing: {required}")
+for required in ("TunnelsHeader(", "TunnelServerCard(", "TunnelFilterRow(",
+                 "TunnelCard(", "TunnelMetaLine(", "TunnelsEmptyState(",
+                 "TunnelFilter.INSTALLED", "TunnelFilter.INSTALLABLE",
+                 "precheck == null", "LoadingState(", "ErrorState("):
+    if required not in main:
+        errors.append(f"1.4.20 tunnels wiring missing: {required}")
+for banned in ("Brush.verticalGradient", "Brush.radialGradient", "Glass",
+               "203.0.113", "198.51.100", "192.0.2",
+               "در حال اجرا است", "متوقف است", "ناموفق است"):
+    if banned in tunnels_ui_src:
+        errors.append(f"1.4.20 tunnels must stay flat/honest, found: {banned}")
 # 1.4.19 Design System phase 3: panels page rebuilt from phase-1
 # tokens/components in ui/panels, honest install states, search+filter,
 # wizard/precheck/manage behaviour unchanged, other pages untouched.
@@ -1098,7 +1128,7 @@ for name, required in (("AddServerScreen", "if (!testing) requestBack()"),
         errors.append(f"{name} must preserve its system-back behavior")
 for name in ("ServersScreen", "EmptyServersScreen", "AddServerScreen", "ServerSectionPage",
              "MoreScreen", "FileManagerScreen", "TerminalScreen",
-             "TunnelsScreen", "SettingsScreen", "PasarGuardWizard",
+             "SettingsScreen", "PasarGuardWizard",
              "ThreeXUiWizard", "GenericPanelWizard", "TunnelWizard"):
     if "AppPageHeader(" not in ui_function(name):
         errors.append(f"{name} must use the shared page header")
@@ -1389,15 +1419,18 @@ if not re.search(r'if \(actionsBusy \|\| stopBlocked\) Muted else Danger', servi
 # Catalog accordions: expose their expanded state and action to screen readers.
 for name in ("PanelsScreen", "TunnelsScreen"):
     catalog = ui_function(name)
-    # 1.4.19: the panels accordion header lives in ui/panels PanelCard.
+    # 1.4.19/1.4.20: catalog accordion headers live in ui/panels and
+    # ui/tunnels.
     if name == "PanelsScreen":
         catalog += panels_ui_src
+    if name == "TunnelsScreen":
+        catalog += tunnels_ui_src
     for required in ('role = Role.Button',
                      'stateDescription = if (open) "باز است" else "بسته است"'):
         if required not in catalog:
             errors.append(f"{name} accordion accessibility missing: {required}")
     if name == "TunnelsScreen" and \
-            'onClickLabel = if (open) "بستن" else "باز کردن"' not in catalog:
+            'onClickLabel = if (open) "بستن $name" else "باز کردن $name"' not in catalog:
         errors.append(f"{name} accordion accessibility missing: onClickLabel")
     if name == "PanelsScreen" and \
             'onClickLabel = if (open) "بستن $name" else "باز کردن $name"' not in catalog:
@@ -1417,7 +1450,7 @@ for required in ("mutableStateOf(server != null)", "LaunchedEffect(server?.id, p
                  "parsed.systemdAvailable == false", "systemd روی سرور پیدا نشد",
                  "بررسی تانل‌ها ناموفق بود", "در حال بررسی تانل‌های نصب‌شده…", "وضعیت نصب قبلی نمایش داده می‌شود.",
                  "وضعیت نصب هنوز تأیید نشده است.", "if (precheckError != null && !precheckChecking)",
-                 "TextButton(onClick = { precheckRequest++ })", "تلاش دوباره"):
+                 "onRetry = { precheckRequest++ }"):
     if required not in tunnels_ui:
         errors.append(f"tunnel catalog feedback missing: {required}")
 if tunnels_ui.count("precheckRequest++") < 2:
@@ -1434,9 +1467,11 @@ for marker in ("echo 'systemd=1'", "echo 'systemd=0'", r"printf 'units=%s\n'"):
 # Tunnel management: keep all action names during loading and give the stop button its own row.
 tunnel_actions = ui_function("TunnelManageActions")
 for required in ("TunnelInstall.ManageAction.entries.chunked(2)", "row.forEach { action ->",
-                 "Modifier.weight(1f).heightIn(min = 48.dp)", "contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)",
-                 "if (running == action)", "Spacer(Modifier.width(6.dp))", "Text(\n                            action.label",
-                 "maxLines = 2", "textAlign = TextAlign.Center", "if (action.needsConfirmation) confirm = action else run(action)"):
+                 "SecondaryButton(", "Modifier.weight(1f)",
+                 "if (running == action)", "PersianFormat.loading(action.label)",
+                 "action.label", "ConfirmationDialog(",
+                 "destructive = action == TunnelInstall.ManageAction.STOP",
+                 "if (action.needsConfirmation) confirm = action else run(action)"):
     if required not in tunnel_actions:
         errors.append(f"tunnel action control missing: {required}")
 if re.search(r'if \(running == action\)\s*\{[^{}]*\{[^{}]*\}\s*[^{}]*\}\s*else\s*\{\s*Text\(', tunnel_actions):
@@ -1613,11 +1648,9 @@ for name, item, plural, label in (("PanelsScreen", "panel", "Panels", "جستج�
                      "onQueryChange = { query = it }"):
         if required not in catalog:
             errors.append(f"{name} search missing: {required}")
-    # 1.4.19: panels search emptiness is about the searched set; the
-    # installed/installable filter has its own empty state.
-    expected_results = ("hasResults = searchedPanels.isNotEmpty()"
-                        if name == "PanelsScreen"
-                        else f"hasResults = visible{plural}.isNotEmpty()")
+    # 1.4.19/1.4.20: catalog search emptiness is about the searched
+    # set; the installed/installable filter has its own empty state.
+    expected_results = f"hasResults = searched{plural}.isNotEmpty()"
     if expected_results not in catalog:
         errors.append(f"{name} search missing: {expected_results}")
     if f"{item.capitalize()}Catalog.all.forEach" in catalog:

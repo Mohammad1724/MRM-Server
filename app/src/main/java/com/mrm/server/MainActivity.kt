@@ -117,6 +117,13 @@ import com.mrm.server.ui.panels.PanelMetaLine
 import com.mrm.server.ui.panels.PanelServerCard
 import com.mrm.server.ui.panels.PanelsEmptyState
 import com.mrm.server.ui.panels.PanelsHeader
+import com.mrm.server.ui.tunnels.TunnelCard
+import com.mrm.server.ui.tunnels.TunnelFilter
+import com.mrm.server.ui.tunnels.TunnelFilterRow
+import com.mrm.server.ui.tunnels.TunnelMetaLine
+import com.mrm.server.ui.tunnels.TunnelServerCard
+import com.mrm.server.ui.tunnels.TunnelsEmptyState
+import com.mrm.server.ui.tunnels.TunnelsHeader
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.security.SecureRandom
@@ -9747,6 +9754,7 @@ private fun TunnelsScreen(
     var openTunnelId by remember(server?.id) { mutableStateOf<String?>(null) }
     var wizardTunnelId by remember(server?.id) { mutableStateOf<String?>(null) }
     var query by remember { mutableStateOf("") }
+    var filter by remember(server?.id) { mutableStateOf(TunnelFilter.ALL) }
     var precheck by remember(server?.id) { mutableStateOf<TunnelPrecheck?>(null) }
     var precheckChecking by remember(server?.id) { mutableStateOf(server != null) }
     var precheckError by remember(server?.id) { mutableStateOf<String?>(null) }
@@ -9784,23 +9792,21 @@ private fun TunnelsScreen(
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
             .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(MrmSpacing.Sm)
     ) {
-        AppPageHeader(title = "تانل‌ها")
-        if (server == null) {
-            SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 16) {
-                Text("اول یک سرور اضافه کن", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                Text(
-                    "تانل روی سرور نصب می‌شود؛ بدون سرور چیزی برای نصب نیست.",
-                    color = Muted, fontSize = 13.sp
-                )
-                Spacer(Modifier.height(8.dp))
-                Button(
-                    onClick = onAddServer,
-                    modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = AccentInk)
-                ) { Text("افزودن سرور", color = AccentInk, fontWeight = FontWeight.Bold) }
+        TunnelsHeader(
+            tunnelCount = TunnelCatalog.all.size,
+            installedCount = precheck?.let { probe ->
+                TunnelCatalog.all.count { TunnelInstall.unitName(it) in probe.installedUnits }
             }
+        )
+        if (server == null) {
+            TunnelsEmptyState(
+                title = "اول یک سرور اضافه کن",
+                message = "تانل روی سرور نصب می‌شود؛ بدون سرور چیزی برای نصب نیست.",
+                actionText = "افزودن سرور",
+                onAction = onAddServer
+            )
             return@Column
         }
         if (servers.size > 1) {
@@ -9818,30 +9824,30 @@ private fun TunnelsScreen(
                             wizardTunnelId = null
                         },
                         label = { Text(PersianFormat.isolate(candidate.name), fontSize = 12.sp) },
+                        modifier = Modifier.heightIn(min = MrmSpacing.MinTouchTarget),
                         colors = chipColors()
                     )
                 }
             }
         }
-        SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 12) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                StatusDot(server.status)
-                Spacer(Modifier.width(8.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        server.name, color = TextPrimary,
-                        fontWeight = FontWeight.Bold, fontSize = 16.sp,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        "\u200F${PersianFormat.isolate(server.host)} · ${server.panelLabel}",
-                        color = Muted, fontSize = 12.sp,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Text(server.lastCheckedLabel, color = Faint, fontSize = 11.sp)
-            }
-        }
+        TunnelServerCard(
+            serverName = server.name,
+            hostLabel = "${server.host}:${server.port}",
+            statusLabel = when (server.status) {
+                ServerStatus.ONLINE -> "آنلاین"
+                ServerStatus.WARNING -> "هشدار"
+                ServerStatus.OFFLINE -> "آفلاین"
+                ServerStatus.UNKNOWN -> "بررسی نشده"
+            },
+            status = when (server.status) {
+                ServerStatus.ONLINE -> MrmStatus.Success
+                ServerStatus.WARNING -> MrmStatus.Warning
+                ServerStatus.OFFLINE -> MrmStatus.Error
+                ServerStatus.UNKNOWN -> MrmStatus.Neutral
+            },
+            panelLabel = server.panelLabel,
+            lastCheckedLabel = server.lastCheckedLabel
+        )
 
         val wizardTunnel = wizardTunnelId?.let { TunnelCatalog.byId(it) }
         if (wizardTunnel != null) {
@@ -9857,117 +9863,124 @@ private fun TunnelsScreen(
             return@Column
         }
 
-        if (precheckChecking || precheckError != null) {
-            SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 12) {
-                Row(
-                    Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (precheckChecking) {
-                        CircularProgressIndicator(Modifier.size(18.dp), color = Accent, strokeWidth = 2.dp)
-                    } else {
-                        Icon(Icons.Default.Info, null, tint = Warn, modifier = Modifier.size(20.dp))
-                    }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            if (precheckChecking) PersianFormat.loading("در حال بررسی تانل‌های نصب‌شده…")
-                            else precheckError.orEmpty(),
-                            color = if (precheckChecking) TextPrimary else Warn,
-                            fontSize = 13.sp, fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            if (precheck != null) "وضعیت نصب قبلی نمایش داده می‌شود."
-                            else "وضعیت نصب هنوز تأیید نشده است.",
-                            color = Muted, fontSize = 12.sp
-                        )
-                    }
-                }
-                if (precheckError != null && !precheckChecking) {
-                    TextButton(onClick = { precheckRequest++ }) {
-                        Text("تلاش دوباره", color = Accent)
-                    }
-                }
+        if (precheckChecking && precheck == null) {
+            PremiumCard(Modifier.fillMaxWidth()) {
+                LoadingState(
+                    PersianFormat.loading("در حال بررسی تانل‌های نصب‌شده…") +
+                        " وضعیت نصب هنوز تأیید نشده است."
+                )
             }
+        } else if (precheckError != null && !precheckChecking) {
+            ErrorState(
+                title = "بررسی تانل‌ها ناموفق بود",
+                message = precheckError.orEmpty() + if (precheck != null) {
+                    " وضعیت نصب قبلی نمایش داده می‌شود."
+                } else {
+                    " وضعیت نصب هنوز تأیید نشده است."
+                },
+                onRetry = { precheckRequest++ }
+            )
+        } else if (precheckChecking) {
+            Text(
+                PersianFormat.loading("در حال بررسی تانل‌های نصب‌شده…") +
+                    " وضعیت نصب قبلی نمایش داده می‌شود.",
+                color = MrmColors.SecondaryText, fontSize = 12.sp
+            )
         }
 
+        fun isInstalled(tunnel: TunnelInfo): Boolean =
+            TunnelInstall.unitName(tunnel) in (precheck?.installedUnits ?: emptySet())
         val searchTerm = query.trim()
-        val visibleTunnels = TunnelCatalog.all.filter { tunnel ->
+        val searchedTunnels = TunnelCatalog.all.filter { tunnel ->
             searchTerm.isEmpty() || tunnel.name.contains(searchTerm, ignoreCase = true) ||
                 tunnel.description.contains(searchTerm, ignoreCase = true)
         }
+        val visibleTunnels = searchedTunnels.filter { tunnel ->
+            when (filter) {
+                TunnelFilter.ALL -> true
+                TunnelFilter.INSTALLED -> isInstalled(tunnel)
+                TunnelFilter.INSTALLABLE -> precheck != null && !isInstalled(tunnel)
+            }
+        }
         CatalogSearch(
             query = query, label = "جستجوی تانل", emptyMessage = "تانلی با این جستجو پیدا نشد.",
-            hasResults = visibleTunnels.isNotEmpty(), onQueryChange = { query = it }
+            hasResults = searchedTunnels.isNotEmpty(), onQueryChange = { query = it }
         )
+        TunnelFilterRow(
+            selected = filter,
+            installedCount = TunnelCatalog.all.count { isInstalled(it) },
+            onSelect = { filter = it }
+        )
+        if (visibleTunnels.isEmpty() && searchedTunnels.isNotEmpty()) {
+            TunnelsEmptyState(
+                title = when (filter) {
+                    TunnelFilter.INSTALLED -> "تانل نصب‌شده‌ای پیدا نشد"
+                    TunnelFilter.INSTALLABLE -> "تانل قابل نصبی پیدا نشد"
+                    TunnelFilter.ALL -> "تانلی پیدا نشد"
+                },
+                message = if (precheck == null) {
+                    "وضعیت نصب تانل‌های این سرور هنوز بررسی نشده است."
+                } else {
+                    "فیلتر دیگری را انتخاب کن تا بقیهٔ تانل‌ها دیده شوند."
+                },
+                actionText = "نمایش همهٔ تانل‌ها",
+                onAction = { filter = TunnelFilter.ALL }
+            )
+        }
         visibleTunnels.forEach { tunnel ->
-            val installed = TunnelInstall.unitName(tunnel) in
-                (precheck?.installedUnits ?: emptySet())
+            val installed = isInstalled(tunnel)
             val open = openTunnelId == tunnel.id
-            SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 12) {
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                        .clickable(onClickLabel = if (open) "بستن" else "باز کردن", role = Role.Button) {
-                            openTunnelId = if (open) null else tunnel.id
-                        }
-                        .semantics { stateDescription = if (open) "باز است" else "بسته است" },
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    CatalogTile(tunnelIcon(tunnel.category), installed)
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            PersianFormat.isolate(tunnel.name),
-                            color = TextPrimary, fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp, maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            if (installed) "روی این سرور نصب است"
-                            else tunnel.category.label,
-                            color = if (installed) Accent else Faint,
-                            fontSize = 11.sp, maxLines = 1
-                        )
-                    }
-                    if (installed) {
-                        PanelBadge("نصب است", Accent)
-                        Spacer(Modifier.width(8.dp))
-                    }
-                    Icon(
-                        if (open) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                        null, tint = Muted, modifier = Modifier.size(22.dp)
-                    )
+            // Honest install state: the probe only reports which MRM
+            // units exist, never whether the service is running, so
+            // no Running/Stopped/Failed is claimed here.
+            val badgeText: String
+            val badgeStatus: MrmStatus
+            when {
+                installed -> {
+                    badgeText = "نصب است"
+                    badgeStatus = MrmStatus.Success
                 }
-                if (open) {
-                    Text(
-                        PersianFormat.mixed(tunnel.description),
-                        color = Muted, fontSize = 12.sp
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        PersianFormat.mixed("${tunnel.category.label} · نسخهٔ ${tunnel.version}"),
-                        color = Faint, fontSize = 11.sp
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    if (installed) {
-                        TunnelManageActions(tunnel = tunnel, server = server, vault = vault)
-                        Spacer(Modifier.height(8.dp))
-                    }
-                    Button(
-                        onClick = { wizardTunnelId = tunnel.id },
-                        modifier = Modifier.fillMaxWidth().height(48.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Accent, contentColor = AccentInk
-                        )
-                    ) {
-                        Text(
-                            PersianFormat.mixed(
-                                if (installed) "پیکربندی دوبارهٔ ${tunnel.name}"
-                                else "شروع نصب ${tunnel.name}"
-                            ),
-                            color = AccentInk, fontWeight = FontWeight.Bold, fontSize = 15.sp
-                        )
-                    }
+                precheck == null -> {
+                    badgeText = "بررسی نشده"
+                    badgeStatus = MrmStatus.Warning
                 }
+                else -> {
+                    badgeText = "نصب نیست"
+                    badgeStatus = MrmStatus.Neutral
+                }
+            }
+            TunnelCard(
+                icon = tunnelIcon(tunnel.category),
+                name = tunnel.name,
+                typeLabel = if (installed) "روی این سرور نصب است"
+                else tunnel.category.label,
+                badgeText = badgeText,
+                badgeStatus = badgeStatus,
+                installed = installed,
+                open = open,
+                onToggle = { openTunnelId = if (open) null else tunnel.id }
+            ) {
+                Text(
+                    PersianFormat.mixed(tunnel.description),
+                    color = MrmColors.SecondaryText, fontSize = 13.sp, lineHeight = 21.sp
+                )
+                TunnelMetaLine(
+                    categoryLabel = tunnel.category.label,
+                    version = tunnel.version,
+                    defaultPort = tunnel.defaultPort,
+                    portProtocol = tunnel.portProtocol
+                )
+                if (installed) {
+                    TunnelManageActions(tunnel = tunnel, server = server, vault = vault)
+                }
+                PrimaryButton(
+                    text = PersianFormat.mixed(
+                        if (installed) "پیکربندی دوبارهٔ ${tunnel.name}"
+                        else "شروع نصب ${tunnel.name}"
+                    ),
+                    onClick = { wizardTunnelId = tunnel.id },
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
     }
@@ -10020,27 +10033,18 @@ private fun TunnelManageActions(
     }
 
     confirm?.let { action ->
-        AlertDialog(
-            containerColor = Surface, titleContentColor = TextPrimary, textContentColor = Muted,
-            onDismissRequest = { confirm = null },
-            title = { Text(PersianFormat.mixed("${action.label} ${tunnel.name}")) },
-            text = {
-                Text(
-                    if (action == TunnelInstall.ManageAction.STOP) {
-                        "سرویس تانل متوقف و غیرفعال می‌شود؛ کانفیگ روی سرور می‌ماند و با پیکربندی دوباره برمی‌گردد."
-                    } else {
-                        "سرویس تانل ری‌استارت می‌شود و اتصال‌های فعلی چند لحظه قطع می‌شوند."
-                    }
-                )
+        ConfirmationDialog(
+            title = PersianFormat.mixed("${action.label} ${tunnel.name}"),
+            message = if (action == TunnelInstall.ManageAction.STOP) {
+                "سرویس تانل متوقف و غیرفعال می‌شود؛ کانفیگ روی سرور می‌ماند و با پیکربندی دوباره برمی‌گردد."
+            } else {
+                "سرویس تانل ری‌استارت می‌شود و اتصال‌های فعلی چند لحظه قطع می‌شوند."
             },
-            confirmButton = {
-                TextButton(onClick = { confirm = null; run(action) }) {
-                    Text(action.label, color = if (action == TunnelInstall.ManageAction.STOP) Danger else Accent)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirm = null }) { Text("انصراف") }
-            }
+            confirmText = action.label,
+            onConfirm = { confirm = null; run(action) },
+            onDismiss = { confirm = null },
+            dismissText = "انصراف",
+            destructive = action == TunnelInstall.ManageAction.STOP
         )
     }
 
@@ -10048,27 +10052,19 @@ private fun TunnelManageActions(
         TunnelInstall.ManageAction.entries.chunked(2).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 row.forEach { action ->
-                    OutlinedButton(
+                    SecondaryButton(
+                        text = if (running == action) {
+                            PersianFormat.loading(action.label)
+                        } else {
+                            action.label
+                        },
                         onClick = {
                             if (action.needsConfirmation) confirm = action else run(action)
                         },
                         enabled = running == null,
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
-                    ) {
-                        if (running == action) {
-                            CircularProgressIndicator(
-                                Modifier.size(16.dp), color = Accent, strokeWidth = 2.dp
-                            )
-                            Spacer(Modifier.width(6.dp))
-                        }
-                        Text(
-                            action.label,
-                            color = if (action == TunnelInstall.ManageAction.STOP) Danger else TextPrimary,
-                            fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                            maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center
-                        )
-                    }
+                        destructive = action == TunnelInstall.ManageAction.STOP,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
         }
