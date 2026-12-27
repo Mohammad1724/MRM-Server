@@ -137,7 +137,7 @@ if '"ابزارها"' not in dash_src or "fun DashboardToolsCard" not in dash_sr
     errors.append("1.4.3 unified tools card missing")
 if 'DetailRow("کرنل", snap.stats.kernel ?: "بررسی نشده", ltr = true)' not in main:
     errors.append("kernel DetailRow must force LTR")
-if "PersianFormat.latency" not in main or "تأخیر" not in main:
+if "PersianFormat.latency" not in main or "زمان پاسخ SSH (تقریبی)" not in main:
     errors.append("latency must go through isolated PersianFormat helpers")
 # Terminal bidi (2026-12-22 screenshots): Persian intro/exit inside the
 # LTR output reversed; "df -h /" chip slash jumped left.
@@ -509,8 +509,24 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=47" not in gradle or 'versionName="1.4.16"' not in gradle:
-    errors.append("1.4.16 version (versionCode 47, versionName 1.4.16) missing")
+if "versionCode=48" not in gradle or 'versionName="1.4.17"' not in gradle:
+    errors.append("1.4.17 version (versionCode 48, versionName 1.4.17) missing")
+# 1.4.17 pre-phase-3 dashboard fixes: slim header (name + status only,
+# address/OS only in the status card), honest SSH response-time label
+# (not ping), CPU percent vs 1-minute load distinguished, health row
+# with real severity counts/check time/coverage, update vs upgrade
+# wording explicit, Fail2Ban spelling locked everywhere.
+for required in ("زمان پاسخ SSH (تقریبی)", "بار ۱دقیقه‌ای",
+                 "میانگین مصرف همهٔ هسته‌ها", "مشکل جدی", "پوشش بررسی",
+                 "آپدیت یعنی تازه‌کردن فهرست بسته‌ها",
+                 "این آپگرید است، نه آپدیت"):
+    if required not in main and required not in dash_src:
+        errors.append(f"1.4.17 dashboard fix missing: {required}")
+if "hostLabel: String,\n    osName" in dash_src:
+    errors.append("1.4.17 header must not take host/OS again")
+for banned in ("Ban2Fail", "تأخیر اتصال"):
+    if banned in main or banned in dash_src:
+        errors.append(f"1.4.17 banned wording back: {banned}")
 # 1.4.16 Design System phase 2: dashboard rebuilt from phase-1 tokens/
 # components in ui/dashboard, real data only, same sheet behaviour,
 # other pages untouched.
@@ -1179,13 +1195,13 @@ if re.search(r'fun openTask\(task: MaintenanceTask, start: Boolean = true\)', ma
     errors.append("viewing an update task must not implicitly execute it")
 update_actions = ui_function("UpdateActions")
 for required in ("UpdateOverviewCard", "UpdatePackagePreview", 'title = "آپدیت"',
-                 "فقط بررسی مخازن؛ بدون نصب یا آپگرید", "آپگرید بسته‌ها", "آپدیت و آپگرید با هم",
+                 "فقط فهرست بسته‌ها از مخزن تازه می‌شود؛ هیچ بسته‌ای نصب نمی‌شود", "آپگرید بسته‌ها", "آپدیت و آپگرید با هم",
                  "آپگرید کامل سرور", "ری‌استارت لازم است"):
     if required not in update_actions:
         errors.append(f"update drawer action/evidence missing: {required}")
 if "apt update" in update_actions or "apt upgrade" in update_actions:
     errors.append("raw apt commands must not dominate the update action list")
-if "تازه‌کردن فهرست بسته‌ها" in main:
+if 'title = "تازه‌کردن فهرست بسته‌ها"' in main:
     errors.append("the standalone package-list action must be labelled آپدیت")
 if 'MaintenanceTask.PACKAGE_REFRESH -> "آپدیت"' not in home:
     errors.append("the update task header must use the same short label")
@@ -1476,7 +1492,7 @@ for required in ("originalPassword", "val dirty = if (initial == null)", "curren
 if "confirmDiscard = false; onBack()" not in add_ui:
     errors.append("discard confirmation must explicitly leave only when confirmed")
 home_ui = ui_function("ServerDetailScreen")
-if not re.search(r'refreshError\?\.let\s*\{.*?TextButton\(onClick = \{ refresh\(\) \}, enabled = !refreshing\).*?تلاش دوباره', home_ui, re.DOTALL):
+if not re.search(r'refreshError\?\.let\s*\{.*?TextButton\(onClick = \{ refresh\(\) \}, enabled = !refreshing, modifier = Modifier\.heightIn\(min = 48\.dp\)\).*?تلاش دوباره', home_ui, re.DOTALL):
     errors.append("home refresh failure must offer retry beside the error")
 
 # UX file manager: clear search only after a real folder change and retry the failed target.

@@ -1939,10 +1939,35 @@ private fun ServerDetailScreen(
         0 -> "واحد خرابی نیست" to Accent
         else -> "${PersianFormat.digits(failed)} واحد خراب" to Danger
     }
-    val problemStatus = when (problemCount) {
-        null -> "بررسی نشده" to Muted
-        0 -> "در بررسی قبلی مشکلی نبود" to Accent
-        else -> "${PersianFormat.digits(problemCount)} مورد در بررسی قبلی" to Warn
+    // Health row mirrors the stored report exactly: real counts by
+    // severity (the updates issue stays on its own update row), the
+    // check time, and incomplete coverage never reads as fully healthy.
+    val problemStatus = when {
+        healthReport == null || problemCount == null -> "بررسی نشده" to Muted
+        problemCount == 0 -> {
+            val whenLabel = PersianFormat.checkedAtEpoch(healthReport.checkedAtEpochSeconds)
+            val base = "در بررسی قبلی مشکلی نبود" +
+                (whenLabel?.let { " · $it" } ?: "")
+            if (healthReport.coveragePercent < 100) {
+                "$base · پوشش بررسی ${PersianFormat.percent(healthReport.coveragePercent)}" to Warn
+            } else base to Accent
+        }
+        else -> {
+            val critical = healthReport.issues.count {
+                it.severity == HealthSeverity.CRITICAL && it.id != "updates"
+            }
+            val warning = healthReport.issues.count {
+                it.severity == HealthSeverity.WARNING && it.id != "updates"
+            }
+            val parts = buildList {
+                if (critical > 0) add("${PersianFormat.digits(critical)} مشکل جدی")
+                if (warning > 0) add("${PersianFormat.digits(warning)} هشدار")
+            }
+            val whenLabel = PersianFormat.checkedAtEpoch(healthReport.checkedAtEpochSeconds)
+            (parts.joinToString(" و ") +
+                (whenLabel?.let { " · $it" } ?: "")) to
+                if (critical > 0) Danger else Warn
+        }
     }
     val cachedUpdates = sharedUpdates
     val updateStatus = when {
@@ -1963,7 +1988,7 @@ private fun ServerDetailScreen(
             "${PersianFormat.digits(cachedUpdates.count)} آپدیت در فهرست" to Warn
         else -> "${PersianFormat.digits(cachedUpdates.count)} آپدیت آماده" to Warn
     }
-    val updateSheetStatus = "فهرست و نصب بسته‌های سرور"
+    val updateSheetStatus = "آپدیت یعنی تازه‌کردن فهرست بسته‌ها؛ آپگرید یعنی نصب نسخه‌های تازه"
     val updateOverview = UpdateOverview.from(
         maintenanceState, cachedUpdates, maintenanceChecking, maintenanceProbeFailed, updateCountStale
     )
@@ -2009,8 +2034,6 @@ private fun ServerDetailScreen(
                 serverName = server.name,
                 statusLabel = dashboardStatusLabel,
                 status = dashboardStatus,
-                hostLabel = "${server.host}:${server.port}",
-                osName = server.osName,
                 refreshing = refreshing,
                 onRefresh = { refresh() },
                 menu = {
@@ -2095,7 +2118,7 @@ private fun ServerDetailScreen(
                                 color = MrmColors.Warning, softWrap = true
                             )
                         }
-                        TextButton(onClick = { refresh() }, enabled = !refreshing) {
+                        TextButton(onClick = { refresh() }, enabled = !refreshing, modifier = Modifier.heightIn(min = 48.dp)) {
                             Text("تلاش دوباره", color = MrmColors.Primary)
                         }
                     }
@@ -2819,7 +2842,7 @@ private fun UpdateActions(
             title = "آپگرید بسته‌ها",
             subtitle = if (overview.count == 0 && state?.updatesAvailable != null) {
                 "الان بسته‌ای برای نصب نیست؛ برای بررسی تازه، «آپدیت» را بزن"
-            } else "نصب بسته‌های آماده؛ قبل از شروع تأیید می‌گیری",
+            } else "نصب نسخه‌های تازهٔ بسته‌های آماده؛ فهرست مخزن تازه نمی‌شود و قبل از شروع تأیید می‌گیری",
             icon = Icons.Default.SystemUpdate,
             primary = true,
             enabled = enabled,
@@ -2827,7 +2850,7 @@ private fun UpdateActions(
         )
         UpdateActionButton(
             title = "آپدیت",
-            subtitle = "فقط بررسی مخازن؛ بدون نصب یا آپگرید",
+            subtitle = "فقط فهرست بسته‌ها از مخزن تازه می‌شود؛ هیچ بسته‌ای نصب نمی‌شود",
             icon = Icons.Default.Refresh,
             primary = false,
             enabled = enabled,
@@ -2835,7 +2858,7 @@ private fun UpdateActions(
         )
         UpdateActionButton(
             title = "آپدیت و آپگرید با هم",
-            subtitle = "اول فهرست تازه می‌شود، بعد نصب؛ با تأیید جدا",
+            subtitle = "اول آپدیت (تازه‌کردن فهرست)، بعد آپگرید (نصب)؛ با تأیید جدا",
             icon = Icons.Default.Upgrade,
             tertiary = true,
             enabled = enabled,
@@ -3187,9 +3210,9 @@ private fun UpdateConfirmation(
         }
         Text(
             when (task) {
-                MaintenanceTask.UPDATE_AND_UPGRADE -> "اول فهرست تازه می‌شود، بعد بسته‌های آماده نصب می‌شوند."
+                MaintenanceTask.UPDATE_AND_UPGRADE -> "اول آپدیت: فهرست بسته‌ها تازه می‌شود و چیزی نصب نمی‌شود. بعد آپگرید: نسخه‌های تازهٔ بسته‌های آماده نصب می‌شوند."
                 MaintenanceTask.FULL_UPGRADE -> "این گزینه برای بسته‌هایی است که به وابستگی تازه نیاز دارند؛ آپگرید معمولی نیست."
-                else -> "بسته‌های آماده نصب می‌شوند."
+                else -> "این آپگرید است، نه آپدیت: نسخه‌های تازهٔ بسته‌های آماده نصب می‌شوند و فهرست مخزن تازه نمی‌شود."
             }, color = TextPrimary, fontSize = 13.sp, lineHeight = 20.sp
         )
         if (!probing && !failed) state?.let {
@@ -3547,7 +3570,7 @@ private fun ResourcesSummary(server: ServerProfile) {
         } ?: "پردازنده",
         cpuPercent = server.cpuPercent,
         cpuDetail = server.loadAverage?.let {
-            "بار ${PersianFormat.isolate(PersianFormat.digits(String.format(java.util.Locale.US, "%.2f", it)))}"
+            "بار ۱دقیقه‌ای ${PersianFormat.isolate(PersianFormat.digits(String.format(java.util.Locale.US, "%.2f", it)))}"
         } ?: "بررسی نشده",
         ramPercent = server.ramPercent,
         ramDetail = PersianFormat.usedOfTotalCompact(server.ramUsedKb, server.ramTotalKb),
@@ -10902,7 +10925,7 @@ private fun HealthSection(
                     snap.stats.panel ?: if (snap.stats.panelChecked) "پیدا نشد" else "بررسی نشده",
                     ltr = snap.stats.panel != null
                 )
-                DetailRow("تأخیر اتصال", PersianFormat.latency(snap.stats.latencyMs))
+                DetailRow("زمان پاسخ SSH (تقریبی)", PersianFormat.latency(snap.stats.latencyMs))
                 val services = snap.panelServices + snap.tunnelServices
                 if (services.isNotEmpty()) {
                     Text("وضعیت سرویس‌ها", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)

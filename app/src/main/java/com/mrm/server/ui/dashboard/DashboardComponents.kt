@@ -89,8 +89,6 @@ fun DashboardHeader(
     serverName: String,
     statusLabel: String,
     status: MrmStatus,
-    hostLabel: String,
-    osName: String?,
     refreshing: Boolean,
     onRefresh: () -> Unit,
     menu: @Composable () -> Unit
@@ -101,25 +99,20 @@ fun DashboardHeader(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(MrmSpacing.Xs)
         ) {
-            Column(Modifier.weight(1f)) {
+            // Slim header (1.4.17): server name + connection status
+            // only. Address and OS live in the status card below, so
+            // they are not repeated here.
+            Column(
+                Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(MrmSpacing.Xs)
+            ) {
                 Text(
                     PersianFormat.mixed(serverName),
                     style = MaterialTheme.typography.headlineLarge,
                     color = MrmColors.PrimaryText,
                     softWrap = true
                 )
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                    Text(
-                        hostLabel,
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontFamily = FontFamily.Monospace
-                        ),
-                        color = MrmColors.SecondaryText,
-                        softWrap = true,
-                        textAlign = TextAlign.Start,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
+                StatusBadge(statusLabel, status)
             }
             if (refreshing) {
                 Box(
@@ -141,21 +134,6 @@ fun DashboardHeader(
                 )
             }
             menu()
-        }
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(MrmSpacing.Xs),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            StatusBadge(statusLabel, status)
-            osName?.let {
-                Text(
-                    PersianFormat.latinPhrase(it),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MrmColors.SecondaryText,
-                    softWrap = true,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-            }
         }
     }
 }
@@ -203,7 +181,9 @@ private fun DashboardDetailRow(label: String, value: String, ltr: Boolean = fals
 
 /**
  * Overall server state from real fields only: connection status, uptime,
- * address, last check, latency, OS/kernel and detected panel. Anything
+ * address, last check, approximate SSH response time (the measured
+ * SSH exec round trip minus the CPU sampling sleep — not a ping),
+ * OS/kernel and detected panel. Anything
  * the probe did not report is shown as «بررسی نشده», never guessed.
  */
 @Composable
@@ -237,7 +217,7 @@ fun DashboardStatusCard(
             DashboardDetailRow("زمان روشن بودن", uptimeLabel)
             DashboardDetailRow("نشانی سرور", hostLabel, ltr = true)
             DashboardDetailRow("آخرین بررسی", lastCheckedLabel)
-            latencyLabel?.let { DashboardDetailRow("تأخیر اتصال", it) }
+            latencyLabel?.let { DashboardDetailRow("زمان پاسخ SSH (تقریبی)", it) }
             DashboardDetailRow(
                 "سیستم‌عامل",
                 osName?.let { PersianFormat.latinPhrase(it) } ?: "بررسی نشده"
@@ -353,6 +333,12 @@ fun DashboardResourcesCard(
                 DashboardResourceRing("رم", ramPercent, ramDetail, Modifier.weight(1f))
                 DashboardResourceRing("دیسک", diskPercent, diskDetail, Modifier.weight(1f))
             }
+            Text(
+                "درصد پردازنده میانگین مصرف همهٔ هسته‌ها در نمونهٔ کوتاه است؛ «بار» میانگین ۱ دقیقه‌ای صف اجراست و با درصد مصرف یکی نیست.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MrmColors.SecondaryText,
+                softWrap = true
+            )
         }
     }
 }
@@ -451,8 +437,6 @@ private fun DashboardPreview() {
                 serverName = "سرور نمونه",
                 statusLabel = "آنلاین",
                 status = MrmStatus.Success,
-                hostLabel = "server.example.com:22",
-                osName = "Ubuntu 24.04.5 LTS",
                 refreshing = false,
                 onRefresh = {},
                 menu = {
@@ -477,7 +461,7 @@ private fun DashboardPreview() {
             DashboardResourcesCard(
                 cpuLabel = "پردازنده · ۴ هسته",
                 cpuPercent = 10,
-                cpuDetail = "بار ۰·۴۲",
+                cpuDetail = "بار ۱دقیقه‌ای ۰·۴۲",
                 ramPercent = 16,
                 ramDetail = "۱·۲ از ۷·۷ گیگ",
                 diskPercent = 30,
