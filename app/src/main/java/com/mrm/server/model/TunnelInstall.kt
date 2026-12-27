@@ -48,7 +48,7 @@ object TunnelInstall {
      */
     private fun detectionPatterns(tunnel: TunnelInfo): List<Regex> {
         fun prefixed(vararg names: String) = names.map {
-            Regex("^" + Regex.escape(it) + "($|[-@].*)\\.service$")
+            Regex("^" + Regex.escape(it) + "([-@].*)?\\.service$")
         }
         val own = prefixed("mrm-tunnel-${tunnel.id}")
         val external = when (tunnel.id) {
