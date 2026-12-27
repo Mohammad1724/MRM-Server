@@ -1889,6 +1889,14 @@ private fun ServerDetailScreen(
         else -> "بررسی نشده" to Muted
     }
     val maintenance = maintenanceState
+    val optimizationStatusColor = when {
+        maintenance == null -> maintenanceUnavailable.second
+        maintenance.bbrConfigUnsafe == true -> Danger
+        maintenance.bbrAvailable == false || maintenance.timeSyncAvailable == false ||
+            (maintenance.timeSyncActive == true && maintenance.ntpEnabled == false) -> Warn
+        maintenance.bbrActive == true && maintenance.timeSyncActive == true -> Accent
+        else -> Muted
+    }
     val backupStatus = when {
         maintenance == null -> maintenanceUnavailable
         maintenance.newestBackupEpochSeconds != null &&
@@ -2089,7 +2097,7 @@ private fun ServerDetailScreen(
                         MaintenanceTask.TIME_SYNC.stateLabel(it)
                 } ?: maintenanceUnavailable.first,
                 { openToolSheet(ToolSheet.OPTIMIZE) }, grouped = true,
-                statusColor = if (maintenance == null) maintenanceUnavailable.second else Muted
+                statusColor = optimizationStatusColor
             )
             ToolDivider()
             ToolGroupRow(
@@ -2203,6 +2211,7 @@ private fun ServerDetailScreen(
                         ),
                         color = when (sheet) {
                             ToolSheet.UPDATE -> Muted
+                            ToolSheet.OPTIMIZE -> optimizationStatusColor
                             ToolSheet.SERVICES -> serviceStatus.second
                             ToolSheet.HEALTH -> problemStatus.second
                             ToolSheet.BACKUP -> backupStatus.second
@@ -2215,9 +2224,7 @@ private fun ServerDetailScreen(
                     sheetOpTask?.let { op ->
                         val belongs = when (sheet) {
                             ToolSheet.UPDATE -> op.isUpdateTask
-                            ToolSheet.OPTIMIZE -> op in listOf(
-                                MaintenanceTask.BBR, MaintenanceTask.TIME_SYNC
-                            )
+                            ToolSheet.OPTIMIZE -> op.isOptimizeTask
                             ToolSheet.FIREWALL -> op in listOf(
                                 MaintenanceTask.FAIL2BAN, MaintenanceTask.UFW
                             )
@@ -2228,19 +2235,22 @@ private fun ServerDetailScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            val operationLabel = if (op == MaintenanceTask.BBR) "BBR" else op.label
                             Text(
                                 PersianFormat.mixed(
                                     when {
-                                        sheetOpRunning -> "در حال انجام: ${op.label}…"
-                                        sheetOpSucceeded == true -> "تمام شد: ${op.label}"
-                                        sheetOpSucceeded == false -> "ناموفق: ${op.label}"
-                                        else -> "نتیجه نامعلوم: ${op.label}"
+                                        sheetOpRunning -> "در حال انجام: $operationLabel…"
+                                        sheetOpSucceeded == true -> "تمام شد: $operationLabel"
+                                        sheetOpSucceeded == false -> "ناموفق: $operationLabel"
+                                        op.isOptimizeTask -> "نتیجه هنوز تأیید نشده: $operationLabel"
+                                        else -> "نتیجه نامعلوم: $operationLabel"
                                     }
                                 ),
                                 color = when {
                                     sheetOpRunning -> Warn
                                     sheetOpSucceeded == true -> Accent
                                     sheetOpSucceeded == false -> Danger
+                                    op.isOptimizeTask -> Warn
                                     else -> Muted
                                 },
                                 fontSize = 12.sp, fontWeight = FontWeight.Bold
@@ -2274,21 +2284,13 @@ private fun ServerDetailScreen(
                             )
                         }
                         ToolSheet.OPTIMIZE -> {
-                            SheetTaskButton(
-                                maintenanceState?.let {
-                                    MaintenanceTask.BBR.actionLabel(it)
-                                } ?: "فعال‌سازی BBR",
-                                maintenanceState?.let {
-                                    MaintenanceTask.BBR.stateLabel(it)
-                                } ?: "وضعیت بررسی نشده",
-                                primary = true
-                            ) { openTask(MaintenanceTask.BBR, start = true) }
-                            SheetTaskButton(
-                                "فقط همگام‌سازی ساعت",
-                                maintenanceState?.let {
-                                    "ساعت: ${MaintenanceTask.TIME_SYNC.stateLabel(it)}"
-                                } ?: "وضعیت بررسی نشده"
-                            ) { openTask(MaintenanceTask.TIME_SYNC, start = true) }
+                            OptimizationActions(
+                                state = maintenanceState, checking = maintenanceChecking,
+                                failed = maintenanceProbeFailed, enabled = !sheetOpRunning,
+                                onBbr = { openTask(MaintenanceTask.BBR, start = true) },
+                                onTime = { openTask(MaintenanceTask.TIME_SYNC, start = true) },
+                                onRetry = { maintenanceRefreshRequest++ }
+                            )
                         }
                         ToolSheet.FIREWALL -> {
                             SheetTaskButton(
@@ -2350,6 +2352,7 @@ private fun ServerDetailScreen(
                                     MaintenanceTask.UPDATE_AND_UPGRADE ->
                                         "آپدیت و آپگرید با هم"
                                     MaintenanceTask.FULL_UPGRADE -> "آپگرید کامل سرور"
+                                    MaintenanceTask.BBR -> maintenanceState?.let { task.actionLabel(it) } ?: task.label
                                     else -> task.label
                                 },
                                 color = TextPrimary, fontSize = 20.sp,
@@ -2405,7 +2408,8 @@ private fun ServerDetailScreen(
                 ) }
                     }
                   }
-                if (taskPageVisible && !(sheetTask?.needsUpdateConfirmation == true && sheetOpTask == null)) {
+                if (taskPageVisible && !(sheetTask?.needsUpdateConfirmation == true && sheetOpTask == null) &&
+                    !(sheetTask?.needsOptimizeConfirmation == true && sheetOpTask == null)) {
                     OutlinedButton(
                         onClick = { backFromTaskPage() },
                         modifier = Modifier.fillMaxWidth().height(48.dp)
@@ -2464,6 +2468,284 @@ private fun SheetTaskButton(
                 PersianFormat.isolate(command), color = Faint, fontSize = 11.sp,
                 fontFamily = Mono
             )
+        }
+    }
+}
+
+@Composable
+private fun OptimizationActions(
+    state: MaintenanceState?, checking: Boolean, failed: Boolean, enabled: Boolean,
+    onBbr: () -> Unit, onTime: () -> Unit, onRetry: () -> Unit
+) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        OptimizationStatusCard(MaintenanceTask.BBR, state, checking, failed)
+        OptimizationStatusCard(MaintenanceTask.TIME_SYNC, state, checking, failed)
+        if (failed && !checking) TextButton(onClick = onRetry, enabled = enabled) {
+            Text("بررسی دوباره وضعیت", color = Accent)
+        }
+        Text("عملیات", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        UpdateActionButton(
+            title = state?.let { MaintenanceTask.BBR.actionLabel(it) } ?: "فعال‌سازی BBR",
+            subtitle = when (state?.let { MaintenanceTask.BBR.optimizationHint(it) }) {
+                OptimizationHint.BBR_EXTERNAL -> "تنظیم دستی دست نمی‌خورد؛ وضعیت را ببین"
+                OptimizationHint.BBR_UNSUPPORTED -> "کرنل از BBR پشتیبانی نمی‌کند"
+                OptimizationHint.BBR_UNSAFE -> "فایل تنظیم امن نیست؛ جزئیات را ببین"
+                else -> if (state?.mrmBbrApplied == true) "فقط تنظیم اپ حذف می‌شود؛ قبل از شروع تأیید می‌گیری"
+                    else "الگوریتم BBR و صف fq؛ قبل از تغییر تأیید می‌گیری"
+            }, icon = Icons.Default.Speed,
+            primary = state?.mrmBbrApplied != true && (state == null || MaintenanceTask.BBR.optimizationHint(state) == OptimizationHint.NONE),
+            enabled = enabled, onClick = onBbr
+        )
+        UpdateActionButton(
+            title = if (state?.timeSyncActive == true && state.ntpEnabled != false) "وضعیت ساعت" else "فقط همگام‌سازی ساعت",
+            subtitle = when (state?.let { MaintenanceTask.TIME_SYNC.optimizationHint(it) }) {
+                OptimizationHint.TIME_SYNCED -> "ساعت همین حالا همگام است؛ تغییری لازم نیست"
+                OptimizationHint.TIME_UNSUPPORTED -> "ابزار همگام‌سازی پیدا نشد؛ جزئیات را ببین"
+                else -> "فقط NTP روشن می‌شود؛ منطقهٔ زمانی عوض نمی‌شود"
+            }, icon = Icons.Default.Schedule, enabled = enabled, onClick = onTime
+        )
+    }
+}
+
+@Composable
+private fun OptimizationStatusCard(task: MaintenanceTask, state: MaintenanceState?, checking: Boolean, failed: Boolean) {
+    val (title, icon) = when (task) {
+        MaintenanceTask.BBR -> "BBR و شبکه" to Icons.Default.Speed
+        else -> "ساعت و NTP" to Icons.Default.Schedule
+    }
+    val (status, tone) = when {
+        checking -> "در حال بررسی وضعیت…" to Muted
+        failed -> "بررسی انجام نشد" to Danger
+        state == null -> "وضعیت بررسی نشده" to Muted
+        else -> task.stateLabel(state) to when {
+            task == MaintenanceTask.BBR && state.bbrConfigUnsafe == true -> Danger
+            task == MaintenanceTask.BBR && state.bbrAvailable == false -> Warn
+            task == MaintenanceTask.BBR && state.bbrActive == true -> Accent
+            task == MaintenanceTask.TIME_SYNC && state.timeSyncActive == true && state.ntpEnabled != false -> Accent
+            task == MaintenanceTask.TIME_SYNC && (state.timeSyncAvailable == false || (state.timeSyncActive == true && state.ntpEnabled == false)) -> Warn
+            else -> Muted
+        }
+    }
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(LivingRaised)
+            .border(1.dp, LivingLine, RoundedCornerShape(16.dp)).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp)
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(38.dp).clip(RoundedCornerShape(11.dp)).background(AccentSoft),
+                contentAlignment = Alignment.Center) {
+                if (checking) CircularProgressIndicator(Modifier.size(18.dp), color = Accent, strokeWidth = 2.dp)
+                else Icon(icon, null, tint = Accent, modifier = Modifier.size(21.dp))
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(PersianFormat.mixed(title), color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Text(PersianFormat.mixed(status), color = tone, fontSize = 12.sp, lineHeight = 18.sp)
+            }
+        }
+        if (!checking && !failed && state != null) when (task) {
+            MaintenanceTask.BBR -> {
+                if (state.congestionControl != null || state.defaultQdisc != null) Text(
+                    PersianFormat.mixed(listOfNotNull(
+                        state.congestionControl?.let { "الگوریتم: $it" },
+                        state.defaultQdisc?.let { "صف: $it" }
+                    ).joinToString(" · ")),
+                    color = Muted, fontSize = 11.sp, lineHeight = 17.sp
+                )
+                if (state.bbrActive == true && state.mrmBbrApplied == false) Text(
+                    "تنظیم دستی یا خارج از اپ است؛ از اینجا خاموش نمی‌شود.", color = Warn, fontSize = 11.sp, lineHeight = 17.sp
+                )
+                if (state.mrmBbrApplied == true && state.bbrBackupPresent == false) Text(
+                    "پشتیبان مقدارهای قبلی پیدا نشد؛ حذف تنظیم ممکن است به ری‌استارت نیاز داشته باشد.",
+                    color = Warn, fontSize = 11.sp, lineHeight = 17.sp
+                )
+            }
+            MaintenanceTask.TIME_SYNC -> state.timezone?.let {
+                Text(PersianFormat.mixed("منطقهٔ زمانی: $it"), color = Muted, fontSize = 11.sp, lineHeight = 17.sp)
+            }
+            else -> Unit
+        }
+    }
+}
+
+@Composable
+private fun OptimizationConfirmation(
+    task: MaintenanceTask, state: MaintenanceState?, probing: Boolean, failed: Boolean, status: String?,
+    onRetry: () -> Unit, onConfirm: () -> Unit, onCancel: () -> Unit
+) {
+    val hint = task.optimizationHint(state)
+    val blocker = state?.let { task.blocker(it) }
+    if (!probing && !failed && hint != OptimizationHint.NONE) {
+        val (title, detail, tone) = when (hint) {
+            OptimizationHint.BBR_EXTERNAL -> Triple("BBR از قبل فعال است", blocker ?: "تنظیم خارج از اپ دست نمی‌خورد.", Accent)
+            OptimizationHint.BBR_UNSUPPORTED -> Triple("کرنل از BBR پشتیبانی نمی‌کند", blocker ?: "تنظیم شبکه عوض نمی‌شود.", Warn)
+            OptimizationHint.BBR_UNSAFE -> Triple("فایل تنظیم امن نیست", blocker ?: "برای جلوگیری از تغییر فایل دیگری، عملیات انجام نمی‌شود.", Danger)
+            OptimizationHint.TIME_SYNCED -> Triple("ساعت همین حالا همگام است", if (state?.ntpEnabled == true)
+                "روشن بودن NTP و همگام بودن ساعت تأیید شد؛ تغییری لازم نیست." else "همگام بودن ساعت تأیید شد؛ تغییری لازم نیست.", Accent)
+            OptimizationHint.TIME_UNSUPPORTED -> Triple("ابزار همگام‌سازی پیدا نشد", blocker ?: "تنظیم ساعت عوض نمی‌شود.", Warn)
+            OptimizationHint.NONE -> Triple("", "", Muted)
+        }
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            OptimizationStatusCard(task, state, false, false)
+            if (tone == Accent || tone == Danger) {
+                Text(PersianFormat.mixed(title), color = tone, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Text(PersianFormat.mixed(detail), color = Muted, fontSize = 12.sp, lineHeight = 19.sp)
+                if (tone == Accent) Text("هیچ تغییری انجام نشد.", color = Muted, fontSize = 12.sp)
+            } else UpdateNotice(title, detail)
+            OutlinedButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) {
+                Text("برگشت", color = TextPrimary, fontWeight = FontWeight.Bold)
+            }
+        }
+        return
+    }
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(LivingRaised)
+            .border(1.dp, LivingLine, RoundedCornerShape(18.dp)).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(taskIcon(task), null, tint = Accent, modifier = Modifier.size(24.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(PersianFormat.mixed(if (task == MaintenanceTask.BBR && state?.mrmBbrApplied == true) "تأیید حذف تنظیم BBR" else "تأیید تغییر تنظیم"),
+                    color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text("هنوز هیچ تغییری انجام نشده است.", color = Muted, fontSize = 12.sp)
+            }
+        }
+        Text(task.description, color = TextPrimary, fontSize = 13.sp, lineHeight = 20.sp)
+        if (probing) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            CircularProgressIndicator(Modifier.size(18.dp), color = Accent, strokeWidth = 2.dp)
+            Text("در حال بررسی تازهٔ وضعیت سرور…", color = Muted, fontSize = 12.sp)
+        } else if (failed || state == null) {
+            UpdateNotice("وضعیت تازه گرفته نشد", status ?: "برای تأیید، اول وضعیت سرور باید بررسی شود.")
+            OutlinedButton(onClick = onRetry, modifier = Modifier.fillMaxWidth()) {
+                Text("بررسی دوباره", color = TextPrimary)
+            }
+        } else {
+            OptimizationStatusCard(task, state, false, false)
+            task.confirmationDetails(state)?.let { Text(PersianFormat.mixed(it), color = Muted, fontSize = 12.sp, lineHeight = 19.sp) }
+            blocker?.let { UpdateNotice("الان قابل اجرا نیست", it) }
+        }
+        UpdateNotice("خطر", task.risk)
+        Text(task.reversible, color = Muted, fontSize = 11.sp, lineHeight = 17.sp)
+        Button(
+            onClick = onConfirm, enabled = state != null && blocker == null && !probing && !failed,
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = AccentInk,
+                disabledContainerColor = Raised, disabledContentColor = Muted)
+        ) {
+            Text(if (task == MaintenanceTask.BBR && state?.mrmBbrApplied == true) "تأیید و حذف تنظیم BBR"
+                else if (task == MaintenanceTask.BBR) "تأیید و فعال‌سازی BBR" else "تأیید و روشن کردن NTP",
+                fontWeight = FontWeight.Bold)
+        }
+        OutlinedButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) {
+            Text("لغو و برگشت", color = TextPrimary)
+        }
+    }
+}
+
+@Composable
+private fun OptimizationOperationCard(
+    task: MaintenanceTask, result: MaintenanceOperationResult?, before: MaintenanceState?, state: MaintenanceState?,
+    running: Boolean, checking: Boolean, elapsed: Long, log: String, status: String?, failed: Boolean,
+    startedAt: Long, onRecheck: () -> Unit
+) {
+    var logExpanded by remember(task, startedAt) { mutableStateOf(false) }
+    val outcome = result?.optimizationOutcome
+    val tone = when {
+        running || checking -> Accent
+        outcome == OptimizationOutcome.VERIFIED -> Accent
+        outcome == OptimizationOutcome.FAILED || outcome == OptimizationOutcome.UNCHANGED -> Danger
+        outcome != null -> Warn
+        else -> Muted
+    }
+    val title = when {
+        checking -> "در حال بررسی نتیجه"
+        running -> if (task == MaintenanceTask.BBR) "در حال تغییر تنظیم BBR" else "در حال همگام‌سازی ساعت"
+        result != null -> MaintenanceFeedback.optimizationTitle(task, result, before)
+        else -> task.label
+    }
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(LivingRaised)
+            .border(1.dp, if (tone == Accent) LivingLine else tone, RoundedCornerShape(18.dp)).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(42.dp).clip(RoundedCornerShape(13.dp)).background(if (tone == Accent) AccentSoft else Raised),
+                contentAlignment = Alignment.Center) {
+                if (running || checking) CircularProgressIndicator(Modifier.size(21.dp), color = Accent, strokeWidth = 2.dp)
+                else Icon(if (outcome == OptimizationOutcome.VERIFIED) Icons.Default.CheckCircle else Icons.Default.Info,
+                    null, tint = tone, modifier = Modifier.size(23.dp))
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(PersianFormat.mixed(title), color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                if (running || checking) Text(if (checking) "وضعیت تازه از سرور گرفته می‌شود." else "اگر برگردی، کار روی سرور ادامه دارد.",
+                    color = Muted, fontSize = 11.sp, lineHeight = 17.sp)
+            }
+            PanelBadge(PersianFormat.mixed("زمان: ${PersianFormat.digits(MaintenanceFeedback.elapsedLabel(elapsed))}"), Muted)
+        }
+        if (running || checking) {
+            Text(PersianFormat.mixed(if (checking) "در حال بررسی وضعیت تازهٔ سرور" else if (log.isBlank() && status?.contains("قبل از شروع") == true)
+                "در حال گرفتن وضعیت تازهٔ قبل از شروع" else MaintenanceFeedback.phase(task, log)),
+                color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            val progress = if (checking) 0.97f else MaintenanceFeedback.progress(task, log)
+            Box(Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(99.dp)).background(Raised)) {
+                if (progress != null) Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).fillMaxHeight().align(Alignment.CenterStart)
+                    .clip(RoundedCornerShape(99.dp)).background(Accent)) else {
+                    val transition = rememberInfiniteTransition(label = "optimizationProgress")
+                    val slide by transition.animateFloat(initialValue = 0f, targetValue = 1f,
+                        animationSpec = infiniteRepeatable(tween(1_100, easing = LinearEasing), RepeatMode.Restart), label = "optimizationProgressSlide")
+                    Box(Modifier.fillMaxWidth(0.3f).fillMaxHeight().align(
+                        androidx.compose.ui.BiasAlignment(horizontalBias = 1f - 2f * slide, verticalBias = 0f)
+                    ).clip(RoundedCornerShape(99.dp)).background(Accent))
+                }
+            }
+        }
+        if (result != null && !checking) {
+            when (outcome) {
+                OptimizationOutcome.PENDING -> if (task == MaintenanceTask.BBR) UpdateNotice(
+                    "مقدار قبلی معلوم نیست", "فایل تنظیم اپ حذف شد، اما BBR هنوز فعال است. برای جلوگیری از تغییر تنظیمات دیگر، مقدار فعلی عوض نشد؛ ممکن است بعد از ری‌استارت خاموش شود."
+                ) else UpdateNotice(
+                    "روشن بودن با همگام بودن فرق دارد", "NTP روشن است ولی سرور هنوز همگام بودن ساعت را تأیید نکرده؛ ممکن است چند دقیقه طول بکشد. وضعیت را دوباره بررسی کن."
+                )
+                OptimizationOutcome.UNVERIFIED -> UpdateNotice("نتیجه قطعی نیست", if (result.unknown)
+                    "نتیجهٔ عملیات هنوز معلوم نیست؛ کار ممکن است روی سرور ادامه داشته باشد." else
+                    "عملیات پایان یافت، اما وضعیت تازهٔ سرور گرفته نشد یا تغییر قابل تأیید نبود.")
+                OptimizationOutcome.UNCHANGED -> UpdateNotice("تغییر دیده نشد", if (task == MaintenanceTask.BBR)
+                    "تنظیم یا مقدار مؤثر BBR تغییر نکرده است؛ جزئیات فنی را ببین." else "NTP هنوز روشن نیست؛ سرویس یا دسترسی سرور را بررسی کن.")
+                OptimizationOutcome.FAILED -> UpdateNotice("عملیات ناموفق بود", "تنظیم تأیید نشد؛ جزئیات فنی را ببین. اگر تغییر ناقص بود، وضعیت تازه در همین صفحه دیده می‌شود.")
+                OptimizationOutcome.VERIFIED -> if (task == MaintenanceTask.BBR) Text(
+                    if (before?.mrmBbrApplied == true) "فایل تنظیم اپ حذف شد و مقدارهای قبلی برگشتند." else "BBR و صف fq فعال و روی سرور تأیید شدند.",
+                    color = Muted, fontSize = 12.sp, lineHeight = 19.sp
+                ) else Text("همگام بودن واقعی ساعت روی سرور تأیید شد؛ منطقهٔ زمانی تغییر نکرد.",
+                    color = Muted, fontSize = 12.sp, lineHeight = 19.sp)
+                null -> Unit
+            }
+            if (state != null && !result.unknown) OptimizationStatusCard(task, state, false, false)
+            if (outcome != OptimizationOutcome.VERIFIED) OutlinedButton(onClick = onRecheck, modifier = Modifier.fillMaxWidth()) {
+                Text("بررسی دوباره وضعیت", color = TextPrimary)
+            }
+            result.exitCode?.let { Text(PersianFormat.exitCode(it), color = Danger, fontSize = 12.sp) }
+        }
+        if (failed && status != null && !running && !checking) Text(PersianFormat.mixed(status),
+            color = if (outcome == OptimizationOutcome.UNVERIFIED) Warn else Danger, fontSize = 12.sp, lineHeight = 19.sp)
+        if (log.isNotBlank()) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("جزئیات فنی", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                TextButton(onClick = { logExpanded = !logExpanded }, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)) {
+                    Text(if (logExpanded) "جمع‌کردن لاگ" else "نمایش لاگ کامل", color = Muted, fontSize = 11.sp)
+                    Icon(if (logExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null, tint = Muted, modifier = Modifier.size(17.dp))
+                }
+            }
+            if (logExpanded) {
+                val logScroll = rememberScrollState()
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    Text(log.lineSequence().toList().takeLast(80).joinToString("\n"), color = TermText,
+                        fontSize = 11.sp, lineHeight = 16.sp, fontFamily = Mono,
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 190.dp).verticalScroll(logScroll)
+                            .clip(RoundedCornerShape(12.dp)).background(TermBg).border(1.dp, LineSoft, RoundedCornerShape(12.dp)).padding(10.dp))
+                }
+            }
         }
     }
 }
@@ -2684,8 +2966,8 @@ private fun UpdateActionButton(
     ) {
         Icon(icon, null, tint = foreground, modifier = Modifier.size(23.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(title, color = foreground, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-            Text(subtitle, color = secondary, fontSize = 11.sp, lineHeight = 17.sp)
+            Text(PersianFormat.mixed(title), color = foreground, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            Text(PersianFormat.mixed(subtitle), color = secondary, fontSize = 11.sp, lineHeight = 17.sp)
         }
         Icon(Icons.Default.ChevronLeft, null, tint = secondary, modifier = Modifier.size(18.dp))
     }
@@ -2701,7 +2983,7 @@ private fun UpdateNotice(title: String, detail: String) {
     ) {
         Icon(Icons.Default.Info, null, tint = Warn, modifier = Modifier.size(19.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(title, color = Warn, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text(PersianFormat.mixed(title), color = Warn, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Text(PersianFormat.mixed(detail), color = Color(0xFFD8C7A8), fontSize = 11.sp, lineHeight = 17.sp)
         }
     }
@@ -3296,7 +3578,7 @@ private fun MaintenanceSection(
         if (initialState != null && state == null) state = initialState
     }
     var probing by remember(server.id) {
-        mutableStateOf(autoLoad && focusTask?.needsUpdateConfirmation == true)
+        mutableStateOf(autoLoad && (focusTask?.needsUpdateConfirmation == true || focusTask?.needsOptimizeConfirmation == true))
     }
     var confirm by remember(server.id) { mutableStateOf<MaintenanceTask?>(null) }
     var running by remember(server.id) { mutableStateOf<MaintenanceTask?>(null) }
@@ -3325,7 +3607,16 @@ private fun MaintenanceSection(
         onOperationChange(
             operationTask,
             running != null || checkingResult,
-            if (operationResult?.unknown == true) null else operationResult?.succeeded
+            when {
+                operationResult?.unknown == true -> null
+                operationTask?.isOptimizeTask == true -> when (operationResult?.optimizationOutcome) {
+                    OptimizationOutcome.VERIFIED -> true
+                    OptimizationOutcome.FAILED, OptimizationOutcome.UNCHANGED -> false
+                    OptimizationOutcome.PENDING, OptimizationOutcome.UNVERIFIED -> null
+                    null -> null
+                }
+                else -> operationResult?.succeeded
+            }
         )
     }
     DisposableEffect(Unit) { onDispose { onBusyChange(false) } }
@@ -3364,7 +3655,11 @@ private fun MaintenanceSection(
                 // after a failed fresh check.
                 state = null
                 onStateChange(null)
-                status = "بررسی تازه انجام نشد؛ شمار قبلی قطعی نیست: ${PersianFormat.isolate(e.message ?: e.javaClass.simpleName)}"
+                status = if (focusTask?.isOptimizeTask == true) {
+                    "بررسی تازهٔ وضعیت انجام نشد؛ نتیجه قطعی نیست: ${PersianFormat.isolate(e.message ?: e.javaClass.simpleName)}"
+                } else {
+                    "بررسی تازه انجام نشد؛ شمار قبلی قطعی نیست: ${PersianFormat.isolate(e.message ?: e.javaClass.simpleName)}"
+                }
                 null
             }
         )
@@ -3421,6 +3716,15 @@ private fun MaintenanceSection(
             val freshBlocker = task.blocker(freshBefore)
             if (freshBlocker != null) {
                 running = null
+                if (task.optimizationHint(freshBefore) != OptimizationHint.NONE) {
+                    operationTask = null
+                    operationBefore = null
+                    operationResult = null
+                    failed = false
+                    status = null
+                    confirm = task
+                    return@launch
+                }
                 failed = true
                 operationElapsed =
                     ((System.currentTimeMillis() - operationStartedAt) / 1000).coerceAtLeast(0)
@@ -3473,7 +3777,7 @@ private fun MaintenanceSection(
                         operationResult = MaintenanceFeedback.result(
                             task, true, freshBefore, after, operationElapsed
                         )
-                        if (task != MaintenanceTask.REBOOT && after != null) {
+                        if (task != MaintenanceTask.REBOOT && after != null && !task.isOptimizeTask) {
                             status = "${task.actionLabel(current)} با موفقیت انجام شد."
                         }
                         return@launch
@@ -3509,6 +3813,26 @@ private fun MaintenanceSection(
         }
     }
 
+    fun recheckOptimization(task: MaintenanceTask) {
+        val previous = operationResult ?: return
+        val password = sshPassword() ?: return
+        checkingResult = true
+        scope.launch {
+            val after = probeNow(password, afterTask = true)
+            checkingResult = false
+            if (after != null) {
+                val evidence = MaintenanceFeedback.optimizationOutcome(task, true, operationBefore, after)
+                val observed = evidence == OptimizationOutcome.VERIFIED || evidence == OptimizationOutcome.PENDING
+                val succeeded = previous.succeeded || (previous.unknown && observed)
+                operationResult = MaintenanceFeedback.result(
+                    task, succeeded, operationBefore, after, operationElapsed, previous.exitCode,
+                    unknown = previous.unknown && !observed
+                )
+                failed = !succeeded && !previous.unknown
+            }
+        }
+    }
+
     // Navigation and execution are separate. Only an explicit pending
     // action starts work; viewing a running/finished result is read-only.
     var focusStarted by remember(server.id, focusTask, focusRequest) {
@@ -3517,12 +3841,12 @@ private fun MaintenanceSection(
     LaunchedEffect(focusTask, focusRequest, focusStartPending, focusVisible, state, probing, running) {
         val task = focusTask ?: return@LaunchedEffect
         if (!focusVisible) {
-            if (confirm?.isUpdateTask == true) confirm = null
+            if (confirm?.isUpdateTask == true || confirm?.isOptimizeTask == true) confirm = null
             return@LaunchedEffect
         }
         if (confirm != null && confirm != task) confirm = null
         if (!focusStartPending || focusStarted || running != null) return@LaunchedEffect
-        if (task.needsUpdateConfirmation) {
+        if (task.needsUpdateConfirmation || task.needsOptimizeConfirmation) {
             if (operationResult != null) {
                 operationTask = null
                 operationResult = null
@@ -3553,19 +3877,19 @@ private fun MaintenanceSection(
 
     SurfaceCard(
         Modifier.fillMaxWidth(),
-        contentPadding = if (focusTask?.isUpdateTask == true) 0 else if (focusTask != null) 10 else 12,
-        plain = focusTask?.isUpdateTask == true
+        contentPadding = if (focusTask?.isUpdateTask == true || focusTask?.isOptimizeTask == true) 0 else if (focusTask != null) 10 else 12,
+        plain = focusTask?.isUpdateTask == true || focusTask?.isOptimizeTask == true
     ) {
         Column(
             verticalArrangement = Arrangement.spacedBy(
-                if (focusTask?.isUpdateTask == true) 12.dp else if (focusTask != null) 6.dp else 8.dp
+                if (focusTask?.isUpdateTask == true || focusTask?.isOptimizeTask == true) 12.dp else if (focusTask != null) 6.dp else 8.dp
             )
         ) {
             if (focusTask == null) Text(
                 "آپدیت، آپگرید، ری‌استارت و بهینه‌سازی با دکمه انجام می‌شوند؛ بدون نوشتن دستور. اول وضعیت واقعی بررسی می‌شود و هیچ تغییری بدون تأیید تو انجام نمی‌شود.",
                 color = Muted, fontSize = 12.sp
             )
-            if (focusTask?.isUpdateTask != true && state?.updatesAvailable == null && sharedUpdates != null) {
+            if (focusTask?.isUpdateTask != true && focusTask?.isOptimizeTask != true && state?.updatesAvailable == null && sharedUpdates != null) {
                 Text(
                     PersianFormat.mixed(
                         "شمار ذخیره‌شده: ${PersianFormat.digits(sharedUpdates)} آپدیت؛ تا بررسی تازه تمام نشود قطعی نیست" +
@@ -3594,6 +3918,27 @@ private fun MaintenanceSection(
                     )
                 } else if (operationTask == null && (probing || failed)) {
                     UpdateOverviewCard(UpdateOverview.from(state, null, probing, failed, false))
+                    if (failed && !probing) TextButton(onClick = { probe() }) {
+                        Text("بررسی دوباره", color = Accent)
+                    }
+                }
+            } else if (focusTask != null && focusTask.isOptimizeTask) {
+                if (confirm == focusTask && operationTask == null) {
+                    OptimizationConfirmation(
+                        task = focusTask, state = state, probing = probing, failed = failed,
+                        status = status, onRetry = { probe() },
+                        onConfirm = {
+                            val current = state
+                            if (current != null && focusTask.blocker(current) == null &&
+                                focusTask.optimizationHint(current) == OptimizationHint.NONE && !probing && !failed && running == null) {
+                                confirm = null
+                                run(focusTask)
+                            }
+                        },
+                        onCancel = { confirm = null; onCancelFocus() }
+                    )
+                } else if (operationTask == null && (probing || failed)) {
+                    OptimizationStatusCard(focusTask, state, probing, failed)
                     if (failed && !probing) TextButton(onClick = { probe() }) {
                         Text("بررسی دوباره", color = Accent)
                     }
@@ -3635,6 +3980,13 @@ private fun MaintenanceSection(
                         task = task, result = result, running = running == task,
                         checking = checkingResult, elapsed = operationElapsed, log = log,
                         status = status, failed = failed, startedAt = operationStartedAt
+                    )
+                } else if (task.isOptimizeTask) {
+                    OptimizationOperationCard(
+                        task = task, result = result, before = operationBefore, state = state,
+                        running = running == task, checking = checkingResult, elapsed = operationElapsed,
+                        log = log, status = status, failed = failed, startedAt = operationStartedAt,
+                        onRecheck = { recheckOptimization(task) }
                     )
                 } else Column(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
@@ -3907,7 +4259,7 @@ private fun MaintenanceSection(
                 }
             }
 
-            if (focusTask?.isUpdateTask != true && probing && state != null && running == null && !checkingResult) {
+            if (focusTask?.isUpdateTask != true && focusTask?.isOptimizeTask != true && probing && state != null && running == null && !checkingResult) {
                 Text(
                     "در حال بررسی تازه؛ عددهای زیر تا پایان بررسی ممکن است قدیمی باشند.",
                     color = Warn, fontSize = 12.sp, fontWeight = FontWeight.Bold
@@ -4185,7 +4537,8 @@ private fun MaintenanceSection(
                 }
             }
 
-            if (operationTask == null && !(focusTask?.isUpdateTask == true && confirm?.isUpdateTask == true)) {
+            if (operationTask == null && !(focusTask?.isUpdateTask == true && confirm?.isUpdateTask == true) &&
+                !(focusTask?.isOptimizeTask == true && confirm?.isOptimizeTask == true)) {
                 status?.let {
                     Text(it, color = if (failed) Danger else TermText, fontSize = 12.sp)
                 }
@@ -4193,7 +4546,8 @@ private fun MaintenanceSection(
         }
     }
 
-    confirm?.takeIf { focusTask?.isUpdateTask != true || !it.isUpdateTask }?.let { task ->
+    confirm?.takeIf { (focusTask?.isUpdateTask != true || !it.isUpdateTask) &&
+        (focusTask?.isOptimizeTask != true || !it.isOptimizeTask) }?.let { task ->
         val current = state
         AlertDialog(
             containerColor = Surface, titleContentColor = TextPrimary, textContentColor = Muted,

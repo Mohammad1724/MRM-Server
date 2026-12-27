@@ -65,7 +65,7 @@ enum class MaintenanceTask(
         "bbr", "فعال‌سازی BBR",
         "الگوریتم کنترل ازدحام BBR و صف fq برای سرعت و پایداری بهتر تانل‌ها فعال می‌شود.",
         "روی بعضی شبکه‌ها BBR بدتر از پیش‌فرض جواب می‌دهد؛ اگر بد شد از همین‌جا خاموشش کن.",
-        "کاملاً برگشت‌پذیر: فایل تنظیم ما حذف و پیش‌فرض کرنل برگردانده می‌شود."
+        "فایل تنظیم اپ حذف می‌شود؛ مقدارهای قبلی در اولین فعال‌سازی ذخیره می‌شوند و برمی‌گردند. اگر تنظیم قدیمی بدون پشتیبان باشد، مقدار فعلی عوض نمی‌شود و ممکن است ری‌استارت لازم باشد."
     ),
     SWAP(
         "swap", "ساخت Swap",
@@ -99,9 +99,9 @@ enum class MaintenanceTask(
     ),
     TIME_SYNC(
         "time-sync", "همگام‌سازی ساعت",
-        "ساعت سرور با NTP همگام می‌شود؛ ساعت غلط، گواهی SSL و توکن‌ها را خراب می‌کند.",
-        "اگر ساعت خیلی عقب بوده، لاگ‌ها و زمان انقضاها جابه‌جا دیده می‌شوند.",
-        "همگام‌سازی را می‌شود خاموش کرد، ولی دلیلی ندارد."
+        "همگام‌سازی NTP روشن می‌شود؛ ساعت غلط، گواهی SSL و توکن‌ها را خراب می‌کند. روشن شدن سرویس با همگام شدن واقعی فرق دارد.",
+        "اگر ساعت خیلی عقب بوده، لاگ‌ها و زمان انقضاها جابه‌جا دیده می‌شوند. همگام شدن ممکن است چند دقیقه طول بکشد؛ منطقهٔ زمانی عوض نمی‌شود.",
+        "منطقهٔ زمانی و تنظیمات دستی ساعت تغییر نمی‌کنند؛ اگر لازم باشد، سرویس NTP را از تنظیمات سرور می‌توان خاموش کرد."
     ),
     JOURNAL(
         "journal", "محدود کردن لاگ سیستم",
@@ -118,7 +118,12 @@ enum class MaintenanceTask(
 
     /** Dynamic button label: toggles read as their undo where we own the file. */
     fun actionLabel(state: MaintenanceState): String = when (this) {
-        BBR -> if (state.mrmBbrApplied == true) "خاموش کردن BBR" else "فعال‌سازی BBR"
+        BBR -> when {
+            state.mrmBbrApplied == true && state.bbrActive == true -> "خاموش کردن BBR"
+            state.mrmBbrApplied == true -> "حذف تنظیم BBR"
+            state.bbrActive == true -> "وضعیت BBR"
+            else -> "فعال‌سازی BBR"
+        }
         UFW -> if (state.ufwActive == true) "خاموش کردن فایروال" else "روشن کردن فایروال"
         SSH_HARDEN -> if (state.mrmSshHardening == true) "برداشتن سخت‌سازی" else "اعمال سخت‌سازی"
         JOURNAL -> if (state.mrmJournalLimit == true) "برداشتن سقف لاگ" else "اعمال سقف لاگ"
@@ -190,8 +195,22 @@ enum class MaintenanceTask(
             }
             DOCKER_CLEANUP ->
                 if (state.dockerVersion == null) "داکر روی این سرور نصب نیست." else null
-            TIME_SYNC ->
-                if (state.timeSyncActive == true) "ساعت همین حالا همگام است." else null
+            BBR -> when {
+                state.bbrConfigUnsafe == true ->
+                    "فایل تنظیم BBR یا پشتیبانش لینک است؛ برای جلوگیری از تغییر فایل دیگری، عملیات متوقف می‌شود."
+                state.mrmBbrApplied == true -> null
+                state.bbrActive == true ->
+                    "BBR از قبل فعال است و تنظیمش مال این اپ نیست؛ برای جلوگیری از تغییر تنظیمات دستی، از اینجا خاموش نمی‌شود."
+                state.bbrAvailable == false ->
+                    "کرنل این سرور BBR را پشتیبانی نمی‌کند؛ تنظیم شبکه عوض نمی‌شود."
+                else -> null
+            }
+            TIME_SYNC -> when {
+                state.timeSyncActive == true && state.ntpEnabled != false -> "ساعت همین حالا همگام است."
+                state.timeSyncAvailable == false ->
+                    "ابزار همگام‌سازی ساعت روی سرور پیدا نشد؛ تنظیم ساعت عوض نمی‌شود."
+                else -> null
+            }
             else -> null
         }
     }
@@ -228,7 +247,11 @@ enum class MaintenanceTask(
         }
         CLEANUP -> "آمادهٔ پاک‌سازی"
         BBR -> when {
-            state.congestionControl == "bbr" -> "BBR فعال است"
+            state.bbrConfigUnsafe == true -> "فایل تنظیم امن نیست"
+            state.bbrActive == true -> "BBR فعال است"
+            state.mrmBbrApplied == true && state.bbrActive == false -> "تنظیم اپ هست؛ BBR فعال نیست"
+            state.mrmBbrApplied == true -> "تنظیم اپ هست؛ وضعیت فعال بودن نامعلوم"
+            state.bbrAvailable == false -> "BBR پشتیبانی نمی‌شود"
             state.congestionControl != null -> "فعلی: ${state.congestionControl}"
             else -> "نامعلوم"
         }
@@ -258,7 +281,12 @@ enum class MaintenanceTask(
             null -> "نامعلوم"
         }
         TIME_SYNC -> when {
+            state.timeSyncActive == true && state.ntpEnabled == false -> "همگام است؛ NTP خاموش است"
             state.timeSyncActive == true -> "همگام است"
+            state.ntpEnabled == true && state.timeSyncActive == false -> "NTP روشن است؛ هنوز همگام نیست"
+            state.ntpEnabled == true -> "NTP روشن است؛ همگام بودن نامعلوم"
+            state.timeSyncAvailable == false -> "ابزار همگام‌سازی پیدا نشد"
+            state.ntpEnabled == false -> "NTP خاموش است"
             state.timeSyncActive == false -> "همگام نیست"
             else -> "نامعلوم"
         }
@@ -298,6 +326,21 @@ enum class MaintenanceTask(
         UPDATE, UPDATE_AND_UPGRADE -> if (state.deferredUpdates > 0) {
             "${PersianFormat.digits(state.deferredUpdates)} بسته نگه داشته شده‌اند و آپگرید معمولی نصبشان نمی‌کند؛ دلیل هرکدام در فهرست آپدیت‌ها جدا شده است."
         } else null
+        BBR -> buildString {
+            if (state.mrmBbrApplied == true) {
+                append("تنظیم BBR متعلق به این اپ پیدا شد؛ حذف آن فقط تنظیم همین اپ را تغییر می‌دهد.")
+                if (state.bbrBackupPresent == false) append("\nپشتیبان مقدار قبلی پیدا نشد؛ اگر مقدار قبلی معلوم نباشد، تنظیم فعلی عوض نمی‌شود و ممکن است ری‌استارت لازم باشد.")
+            } else {
+                append("الگوریتم فعلی: ${state.congestionControl ?: "نامعلوم"}؛ صف فعلی: ${state.defaultQdisc ?: "نامعلوم"}.")
+                if (state.bbrAvailable == true) append("\nکرنل BBR را پشتیبانی می‌کند.")
+                if (state.bbrAvailable == null) append("\nپشتیبانی کرنل از BBR هنوز مشخص نشد؛ پیش از تغییر روی سرور بررسی می‌شود.")
+            }
+        }
+        TIME_SYNC -> buildString {
+            append("وضعیت NTP: ${when (state.ntpEnabled) { true -> "روشن"; false -> "خاموش"; null -> "نامعلوم" }}؛ همگام بودن: ${when (state.timeSyncActive) { true -> "همگام"; false -> "هنوز همگام نیست"; null -> "نامعلوم" }}.")
+            state.timezone?.let { append("\nمنطقهٔ زمانی فعلی: $it؛ این عملیات آن را تغییر نمی‌دهد.") }
+            if (state.ntpEnabled == true && state.timeSyncActive != true) append("\nNTP روشن است؛ دوباره فعال می‌شود و نتیجه بررسی می‌شود.")
+        }
         else -> null
     }
 }
@@ -323,6 +366,36 @@ val MaintenanceTask.isUpdateTask: Boolean
 val MaintenanceTask.needsUpdateConfirmation: Boolean
     get() = this == MaintenanceTask.UPDATE || this == MaintenanceTask.UPDATE_AND_UPGRADE ||
         this == MaintenanceTask.FULL_UPGRADE
+
+val MaintenanceTask.isOptimizeTask: Boolean
+    get() = this == MaintenanceTask.BBR || this == MaintenanceTask.TIME_SYNC
+
+val MaintenanceTask.needsOptimizeConfirmation: Boolean
+    get() = isOptimizeTask
+
+enum class OptimizationHint { NONE, BBR_EXTERNAL, BBR_UNSUPPORTED, BBR_UNSAFE, TIME_SYNCED, TIME_UNSUPPORTED }
+
+enum class OptimizationOutcome { VERIFIED, PENDING, UNCHANGED, UNVERIFIED, FAILED }
+
+/** Known no-ops are explained without presenting a misleading confirmation. */
+fun MaintenanceTask.optimizationHint(state: MaintenanceState?): OptimizationHint {
+    if (state == null || !state.canElevate) return OptimizationHint.NONE
+    return when (this) {
+        MaintenanceTask.BBR -> when {
+            state.bbrConfigUnsafe == true -> OptimizationHint.BBR_UNSAFE
+            state.mrmBbrApplied == true -> OptimizationHint.NONE
+            state.bbrActive == true -> OptimizationHint.BBR_EXTERNAL
+            state.bbrAvailable == false -> OptimizationHint.BBR_UNSUPPORTED
+            else -> OptimizationHint.NONE
+        }
+        MaintenanceTask.TIME_SYNC -> when {
+            state.timeSyncActive == true && state.ntpEnabled != false -> OptimizationHint.TIME_SYNCED
+            state.timeSyncAvailable == false -> OptimizationHint.TIME_UNSUPPORTED
+            else -> OptimizationHint.NONE
+        }
+        else -> OptimizationHint.NONE
+    }
+}
 
 enum class UpdateTaskHint { NONE, NO_PACKAGES, DEFERRED_ONLY, FULL_NOT_NEEDED, FULL_PHASED }
 
@@ -400,7 +473,11 @@ data class MaintenanceState(
     val backupChecked: Boolean = false,
     val rebootRequired: Boolean? = null,
     val congestionControl: String? = null,
+    val defaultQdisc: String? = null,
+    val bbrAvailable: Boolean? = null,
     val mrmBbrApplied: Boolean? = null,
+    val bbrBackupPresent: Boolean? = null,
+    val bbrConfigUnsafe: Boolean? = null,
     val swapTotalKb: Long? = null,
     val diskFreeKb: Long? = null,
     val fail2banInstalled: Boolean? = null,
@@ -410,6 +487,8 @@ data class MaintenanceState(
     val mrmSshHardening: Boolean? = null,
     val unattendedActive: Boolean? = null,
     val timeSyncActive: Boolean? = null,
+    val ntpEnabled: Boolean? = null,
+    val timeSyncAvailable: Boolean? = null,
     val timezone: String? = null,
     val journalUsage: String? = null,
     val mrmJournalLimit: Boolean? = null,
@@ -417,6 +496,7 @@ data class MaintenanceState(
     val listeningTcpPorts: Set<Int> = emptySet()
 ) {
     val canElevate: Boolean get() = isRoot == true || passwordlessSudo == true
+    val bbrActive: Boolean? get() = congestionControl?.equals("bbr", ignoreCase = true)
     val deferredUpdates: Int
         get() = (phasedUpdates ?: 0) + (keptBackUpdates ?: 0)
 }
@@ -684,7 +764,17 @@ object MaintenanceProbe {
         elif [ -d /run/systemd/system ] && command -v apt >/dev/null 2>&1; then echo 'reboot=0';
         else echo 'reboot='; fi
         printf 'cc=%s\n' "${'$'}(sysctl -n net.ipv4.tcp_congestion_control 2>/dev/null)"
-        if [ -f /etc/sysctl.d/99-mrm-bbr.conf ]; then echo 'mrm_bbr=1'; else echo 'mrm_bbr=0'; fi
+        printf 'qdisc=%s\n' "${'$'}(sysctl -n net.core.default_qdisc 2>/dev/null)"
+        cc_available=${'$'}(sysctl -n net.ipv4.tcp_available_congestion_control 2>/dev/null)
+        bbr_available=""
+        if printf '%s\n' "${'$'}cc_available" | grep -qw bbr; then bbr_available=1
+        elif command -v modprobe >/dev/null 2>&1; then
+          if modprobe -n -v tcp_bbr >/dev/null 2>&1; then bbr_available=1; else bbr_available=0; fi
+        elif [ -n "${'$'}cc_available" ]; then bbr_available=0; fi
+        printf 'bbr_available=%s\n' "${'$'}bbr_available"
+        if [ -f /etc/sysctl.d/99-mrm-bbr.conf ] && [ ! -L /etc/sysctl.d/99-mrm-bbr.conf ]; then echo 'mrm_bbr=1'; else echo 'mrm_bbr=0'; fi
+        if [ -f /etc/sysctl.d/99-mrm-bbr.conf.mrm-backup ] && [ ! -L /etc/sysctl.d/99-mrm-bbr.conf.mrm-backup ]; then echo 'mrm_bbr_backup=1'; else echo 'mrm_bbr_backup=0'; fi
+        if [ -L /etc/sysctl.d/99-mrm-bbr.conf ] || [ -L /etc/sysctl.d/99-mrm-bbr.conf.mrm-backup ] || [ -L /etc/sysctl.d ]; then echo 'mrm_bbr_unsafe=1'; else echo 'mrm_bbr_unsafe=0'; fi
         printf 'swap_kb=%s\n' "${'$'}(awk '/^SwapTotal:/{print ${'$'}2}' /proc/meminfo 2>/dev/null)"
         df -Pk / 2>/dev/null | awk 'NR==2{printf "disk_free_kb=%s\n", ${'$'}4}'
         if command -v fail2ban-client >/dev/null 2>&1; then echo 'f2b_installed=1'; else echo 'f2b_installed=0'; fi
@@ -694,7 +784,50 @@ object MaintenanceProbe {
         case "${'$'}ufw_status" in "Status: active"*) echo 'ufw_active=1';; *) echo 'ufw_active=0';; esac
         if [ -f /etc/ssh/sshd_config.d/00-mrm-hardening.conf ] || [ -f /etc/ssh/sshd_config.d/99-mrm-hardening.conf ]; then echo 'mrm_ssh=1'; else echo 'mrm_ssh=0'; fi
         if systemctl is-enabled --quiet apt-daily-upgrade.timer 2>/dev/null || systemctl is-enabled --quiet dnf-automatic.timer 2>/dev/null; then echo 'unattended=1'; else echo 'unattended=0'; fi
-        printf 'ntp=%s\n' "${'$'}(timedatectl show -p NTPSynchronized --value 2>/dev/null)"
+        time_available=""
+        ntp_enabled=""
+        ntp_sync=""
+        if command -v timedatectl >/dev/null 2>&1; then
+          ntp_enabled=${'$'}(timedatectl show -p NTP --value 2>/dev/null)
+          ntp_sync=${'$'}(timedatectl show -p NTPSynchronized --value 2>/dev/null)
+          if [ -z "${'$'}ntp_enabled" ] || [ -z "${'$'}ntp_sync" ]; then
+            time_status=${'$'}(timedatectl status 2>/dev/null)
+            if [ -z "${'$'}ntp_enabled" ]; then
+              if printf '%s\n' "${'$'}time_status" | grep -Eq '^[[:space:]]*(NTP service:[[:space:]]*active|NTP enabled:[[:space:]]*yes)'; then ntp_enabled=yes
+              elif printf '%s\n' "${'$'}time_status" | grep -Eq '^[[:space:]]*(NTP service:[[:space:]]*inactive|NTP enabled:[[:space:]]*no)'; then ntp_enabled=no; fi
+            fi
+            if [ -z "${'$'}ntp_sync" ]; then
+              if printf '%s\n' "${'$'}time_status" | grep -Eq '^[[:space:]]*System clock synchronized:[[:space:]]*yes'; then ntp_sync=yes
+              elif printf '%s\n' "${'$'}time_status" | grep -Eq '^[[:space:]]*System clock synchronized:[[:space:]]*no'; then ntp_sync=no; fi
+            fi
+          fi
+          if [ -n "${'$'}ntp_enabled" ] || [ -n "${'$'}ntp_sync" ]; then time_available=1; fi
+        fi
+        if [ -z "${'$'}time_available" ]; then
+          for time_unit in chronyd.service chrony.service systemd-timesyncd.service ntp.service ntpd.service openntpd.service; do
+            if systemctl cat "${'$'}time_unit" >/dev/null 2>&1; then
+              time_available=1
+              if systemctl is-enabled --quiet "${'$'}time_unit" 2>/dev/null; then ntp_enabled=yes; else ntp_enabled=no; fi
+              break
+            fi
+          done
+          if [ -z "${'$'}time_available" ]; then
+            if ! command -v timedatectl >/dev/null 2>&1 && ! command -v systemctl >/dev/null 2>&1; then time_available=0
+            elif systemctl list-unit-files >/dev/null 2>&1; then time_available=0; fi
+          fi
+        fi
+        if [ -z "${'$'}ntp_sync" ] && command -v chronyc >/dev/null 2>&1; then
+          tracking=${'$'}(chronyc tracking 2>/dev/null)
+          if [ -n "${'$'}tracking" ]; then
+            ref=${'$'}(printf '%s\n' "${'$'}tracking" | sed -n 's/^Reference ID[[:space:]]*:[[:space:]]*\([^ ]*\).*/\1/p' | head -n 1)
+            stratum=${'$'}(printf '%s\n' "${'$'}tracking" | sed -n 's/^Stratum[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p' | head -n 1)
+            if printf '%s\n' "${'$'}tracking" | grep -Eq '^Leap status[[:space:]]*:[[:space:]]*(Normal|Insert second|Delete second)' && [ -n "${'$'}ref" ] && [ "${'$'}ref" != '00000000' ] && [ -n "${'$'}stratum" ] && [ "${'$'}stratum" -gt 0 ] && [ "${'$'}stratum" -lt 16 ]; then ntp_sync=yes; else ntp_sync=no; fi
+          fi
+        fi
+        case "${'$'}ntp_enabled" in yes|true|1) ntp_enabled=1;; no|false|0) ntp_enabled=0;; *) ntp_enabled="";; esac
+        printf 'ntp=%s\n' "${'$'}ntp_sync"
+        printf 'ntp_enabled=%s\n' "${'$'}ntp_enabled"
+        printf 'time_available=%s\n' "${'$'}time_available"
         printf 'tz=%s\n' "${'$'}(timedatectl show -p Timezone --value 2>/dev/null)"
         printf 'journal=%s\n' "${'$'}(journalctl --disk-usage 2>/dev/null | sed -n 's/.*take up \(.*\) in.*/\1/p')"
         if [ -f /etc/systemd/journald.conf.d/99-mrm.conf ]; then echo 'mrm_journal=1'; else echo 'mrm_journal=0'; fi
@@ -841,8 +974,12 @@ object MaintenanceProbe {
                 ?.takeIf { it > 0 },
             backupChecked = values["backup_checked"] == "1",
             rebootRequired = bool("reboot"),
-            congestionControl = values["cc"]?.takeIf { it.isNotBlank() },
+            congestionControl = values["cc"]?.takeIf { it.matches(Regex("[A-Za-z0-9_.-]{1,64}")) },
+            defaultQdisc = values["qdisc"]?.takeIf { it.matches(Regex("[A-Za-z0-9_.-]{1,64}")) },
+            bbrAvailable = bool("bbr_available"),
             mrmBbrApplied = bool("mrm_bbr"),
+            bbrBackupPresent = bool("mrm_bbr_backup"),
+            bbrConfigUnsafe = bool("mrm_bbr_unsafe"),
             swapTotalKb = values["swap_kb"]?.toLongOrNull()?.takeIf { it >= 0 },
             diskFreeKb = values["disk_free_kb"]?.toLongOrNull()?.takeIf { it >= 0 },
             fail2banInstalled = bool("f2b_installed"),
@@ -851,9 +988,11 @@ object MaintenanceProbe {
             ufwActive = bool("ufw_active"),
             mrmSshHardening = bool("mrm_ssh"),
             unattendedActive = bool("unattended"),
-            timeSyncActive = when (values["ntp"]?.lowercase()) {
-                "yes" -> true; "no" -> false; else -> null
+            timeSyncActive = when (values["ntp"]?.trim()?.lowercase()) {
+                "yes", "true", "1" -> true; "no", "false", "0" -> false; else -> null
             },
+            ntpEnabled = bool("ntp_enabled"),
+            timeSyncAvailable = bool("time_available"),
             timezone = values["tz"]?.takeIf { it.isNotBlank() },
             journalUsage = values["journal"]?.takeIf { it.isNotBlank() },
             mrmJournalLimit = bool("mrm_journal"),
@@ -946,16 +1085,58 @@ object MaintenanceRun {
                 df -h / | tail -n 1
             """.trimIndent()
             MaintenanceTask.BBR -> if (state.mrmBbrApplied == true) """
-                rm -f /etc/sysctl.d/99-mrm-bbr.conf
-                sysctl -w net.core.default_qdisc=fq_codel >/dev/null 2>&1 || true
-                sysctl -w net.ipv4.tcp_congestion_control=cubic || exit 11
+                config=/etc/sysctl.d/99-mrm-bbr.conf
+                backup=/etc/sysctl.d/99-mrm-bbr.conf.mrm-backup
+                if [ -L /etc/sysctl.d ] || [ -L "${'$'}config" ] || [ -L "${'$'}backup" ]; then echo "[mrm] unsafe BBR config or backup symlink"; exit 14; fi
+                if [ ! -f "${'$'}config" ]; then echo "[mrm] owned BBR config no longer present; nothing changed"; exit 15; fi
+                if [ -e "${'$'}backup" ] && [ ! -f "${'$'}backup" ]; then echo "[mrm] unsafe BBR backup"; exit 14; fi
+                old_cc=""; old_qdisc=""
+                if [ -f "${'$'}backup" ]; then
+                  old_cc=${'$'}(sed -n 's/^net\.ipv4\.tcp_congestion_control=\([A-Za-z0-9_.-]*\)$/\1/p' "${'$'}backup")
+                  old_qdisc=${'$'}(sed -n 's/^net\.core\.default_qdisc=\([A-Za-z0-9_.-]*\)$/\1/p' "${'$'}backup")
+                  if [ -z "${'$'}old_cc" ] || [ "${'$'}old_cc" = bbr ] || [ -z "${'$'}old_qdisc" ]; then echo "[mrm] BBR backup invalid; no values changed"; exit 15; fi
+                fi
+                rm -f /etc/sysctl.d/99-mrm-bbr.conf || exit 11
+                echo "[mrm] BBR config removed"
+                if [ -z "${'$'}old_cc" ]; then
+                  echo "[mrm] previous network values unknown; no live value changed; reboot may be needed"
+                  sysctl -n net.ipv4.tcp_congestion_control
+                  exit 0
+                fi
+                available=${'$'}(sysctl -n net.ipv4.tcp_available_congestion_control 2>/dev/null)
+                case " ${'$'}available " in *" ${'$'}old_cc "*) ;; *) echo "[mrm] previous congestion algorithm unavailable; live value unchanged"; exit 13;; esac
+                sysctl -w "net.ipv4.tcp_congestion_control=${'$'}old_cc" || exit 12
+                if ! sysctl -w "net.core.default_qdisc=${'$'}old_qdisc"; then echo "[mrm] previous qdisc unavailable; congestion restored"; exit 13; fi
+                [ "${'$'}(sysctl -n net.ipv4.tcp_congestion_control 2>/dev/null)" = "${'$'}old_cc" ] || exit 13
+                [ "${'$'}(sysctl -n net.core.default_qdisc 2>/dev/null)" = "${'$'}old_qdisc" ] || exit 13
+                rm -f "${'$'}backup" || exit 13
+                echo "[mrm] BBR disabled and previous values restored"
                 sysctl -n net.ipv4.tcp_congestion_control
             """.trimIndent() else """
+                config=/etc/sysctl.d/99-mrm-bbr.conf
+                backup=/etc/sysctl.d/99-mrm-bbr.conf.mrm-backup
+                if [ -L /etc/sysctl.d ] || [ -L "${'$'}config" ] || [ -L "${'$'}backup" ]; then echo "[mrm] unsafe BBR config or backup symlink"; exit 14; fi
+                if [ -e "${'$'}config" ] || { [ -e "${'$'}backup" ] && [ ! -f "${'$'}backup" ]; }; then echo "[mrm] unexpected BBR config or unsafe backup"; exit 14; fi
+                current=${'$'}(sysctl -n net.ipv4.tcp_congestion_control 2>/dev/null)
+                if [ "${'$'}current" = bbr ]; then echo "[mrm] BBR already active outside our config; nothing changed"; exit 15; fi
+                qdisc=${'$'}(sysctl -n net.core.default_qdisc 2>/dev/null)
+                if ! printf '%s\n' "${'$'}current" | grep -Eq '^[A-Za-z0-9_.-]+$' || ! printf '%s\n' "${'$'}qdisc" | grep -Eq '^[A-Za-z0-9_.-]+$'; then echo "[mrm] current network values unavailable; nothing changed"; exit 16; fi
                 modprobe tcp_bbr 2>/dev/null || true
                 avail=${'$'}(sysctl -n net.ipv4.tcp_available_congestion_control 2>/dev/null)
                 case " ${'$'}avail " in *" bbr "*) ;; *) echo "[mrm] kernel has no BBR: ${'$'}avail"; exit 11;; esac
-                printf 'net.core.default_qdisc=fq\nnet.ipv4.tcp_congestion_control=bbr\n' > /etc/sysctl.d/99-mrm-bbr.conf
-                sysctl -p /etc/sysctl.d/99-mrm-bbr.conf || exit 12
+                mkdir -p /etc/sysctl.d || exit 12
+                printf 'net.core.default_qdisc=%s\nnet.ipv4.tcp_congestion_control=%s\n' "${'$'}qdisc" "${'$'}current" > "${'$'}backup" || exit 12
+                rollback() {
+                  rm -f /etc/sysctl.d/99-mrm-bbr.conf
+                  sysctl -w "net.core.default_qdisc=${'$'}qdisc" >/dev/null 2>&1 || true
+                  sysctl -w "net.ipv4.tcp_congestion_control=${'$'}current" >/dev/null 2>&1 || true
+                  rm -f "${'$'}backup"
+                }
+                if ! sysctl -w net.core.default_qdisc=fq; then rollback; echo "[mrm] fq unavailable; rolled back"; exit 12; fi
+                if ! sysctl -w net.ipv4.tcp_congestion_control=bbr; then rollback; echo "[mrm] BBR activation failed; rolled back"; exit 12; fi
+                if ! printf 'net.core.default_qdisc=fq\nnet.ipv4.tcp_congestion_control=bbr\n' > "${'$'}config"; then rollback; exit 12; fi
+                if ! sysctl -p "${'$'}config" || [ "${'$'}(sysctl -n net.ipv4.tcp_congestion_control 2>/dev/null)" != bbr ] || [ "${'$'}(sysctl -n net.core.default_qdisc 2>/dev/null)" != fq ]; then rollback; echo "[mrm] BBR verification failed; rolled back"; exit 13; fi
+                echo "[mrm] BBR enabled and verified"
                 sysctl -n net.ipv4.tcp_congestion_control
             """.trimIndent()
             MaintenanceTask.SWAP -> """
@@ -1074,13 +1255,46 @@ object MaintenanceRun {
                 else echo "[mrm] no apt/dnf"; exit 13; fi
             """.trimIndent()
             MaintenanceTask.TIME_SYNC -> """
+                LC_ALL=C; export LC_ALL
+                time_unit=""
+                enabled=0
                 if command -v timedatectl >/dev/null 2>&1; then
-                  timedatectl set-ntp true || exit 11
-                elif systemctl list-unit-files chronyd.service >/dev/null 2>&1; then
-                  systemctl enable --now chronyd || exit 11
-                else echo "[mrm] no timedatectl/chrony"; exit 12; fi
-                sleep 2
-                timedatectl status 2>/dev/null | head -n 6 || true
+                  if timedatectl set-ntp true; then
+                    enabled=1
+                    enabled_value=${'$'}(timedatectl show -p NTP --value 2>/dev/null)
+                    case "${'$'}enabled_value" in no|false|0) enabled=0;; esac
+                  fi
+                fi
+                if [ "${'$'}enabled" -eq 0 ]; then
+                  for candidate in chronyd.service chrony.service systemd-timesyncd.service ntp.service ntpd.service openntpd.service; do
+                    if systemctl cat "${'$'}candidate" >/dev/null 2>&1; then time_unit=${'$'}candidate; break; fi
+                  done
+                  if [ -n "${'$'}time_unit" ]; then
+                    if ! systemctl enable --now "${'$'}time_unit"; then echo "[mrm] NTP service could not be enabled"; exit 11; fi
+                    enabled=1
+                  else echo "[mrm] no timedatectl or available NTP service"; exit 12; fi
+                fi
+                echo "[mrm] NTP enabled; waiting for synchronization"
+                synced() {
+                  if command -v timedatectl >/dev/null 2>&1; then
+                    sync=${'$'}(timedatectl show -p NTPSynchronized --value 2>/dev/null)
+                    case "${'$'}sync" in yes|true|1) return 0;; esac
+                    if [ -z "${'$'}sync" ] && timedatectl status 2>/dev/null | grep -Eq '^[[:space:]]*System clock synchronized:[[:space:]]*yes'; then return 0; fi
+                  fi
+                  if command -v chronyc >/dev/null 2>&1; then
+                    tracking=${'$'}(chronyc tracking 2>/dev/null)
+                    ref=${'$'}(printf '%s\n' "${'$'}tracking" | sed -n 's/^Reference ID[[:space:]]*:[[:space:]]*\([^ ]*\).*/\1/p' | head -n 1)
+                    stratum=${'$'}(printf '%s\n' "${'$'}tracking" | sed -n 's/^Stratum[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p' | head -n 1)
+                    if printf '%s\n' "${'$'}tracking" | grep -Eq '^Leap status[[:space:]]*:[[:space:]]*(Normal|Insert second|Delete second)' && [ -n "${'$'}ref" ] && [ "${'$'}ref" != '00000000' ] && [ -n "${'$'}stratum" ] && [ "${'$'}stratum" -gt 0 ] && [ "${'$'}stratum" -lt 16 ]; then return 0; fi
+                  fi
+                  return 1
+                }
+                for attempt in 1 2 3 4 5 6 7 8 9 10; do
+                  if synced; then echo "[mrm] clock synchronized"; exit 0; fi
+                  if [ "${'$'}attempt" -lt 10 ]; then sleep 2; fi
+                done
+                echo "[mrm] NTP enabled but clock not synchronized yet; recheck later"
+                exit 0
             """.trimIndent()
             MaintenanceTask.JOURNAL -> if (state.mrmJournalLimit == true) """
                 rm -f /etc/systemd/journald.conf.d/99-mrm.conf
@@ -1169,7 +1383,8 @@ data class MaintenanceOperationResult(
     val remainingKeptBackPackages: List<String> = emptyList(),
     val elapsedSeconds: Long,
     val exitCode: Int? = null,
-    val unknown: Boolean = false
+    val unknown: Boolean = false,
+    val optimizationOutcome: OptimizationOutcome? = null
 )
 
 object MaintenanceFeedback {
@@ -1177,11 +1392,29 @@ object MaintenanceFeedback {
     fun phase(task: MaintenanceTask, log: String): String {
         val lines = log.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
         val last = lines.lastOrNull().orEmpty()
+        val marker = lines.lastOrNull { it.startsWith("[mrm]") && !it.startsWith("[mrm] exit code:") }.orEmpty()
         val error = lines.lastOrNull {
             it.startsWith("Err:") || it.startsWith("E: ") ||
                 it.contains("Failed to fetch") || it.contains("Could not resolve")
         }
         return when {
+            task == MaintenanceTask.BBR && marker.contains("previous network values unknown") ->
+                "تنظیم اپ حذف شد؛ مقدار قبلی معلوم نیست"
+            task == MaintenanceTask.BBR && marker.contains("previous values restored") ->
+                "BBR خاموش شد و مقدارهای قبلی برگشتند"
+            task == MaintenanceTask.BBR && marker.contains("BBR disabled") -> "در حال بررسی خاموش شدن BBR"
+            task == MaintenanceTask.BBR && marker.contains("BBR enabled and verified") -> "BBR فعال و تأیید شد"
+            task == MaintenanceTask.BBR && marker.contains("rolled back") -> "تغییر BBR برگشت داده شد"
+            task == MaintenanceTask.BBR && marker.contains("kernel has no BBR") -> "کرنل از BBR پشتیبانی نمی‌کند"
+            task == MaintenanceTask.BBR && marker.contains("already active outside") -> "BBR از قبل فعال است؛ تنظیم دستی عوض نشد"
+            task == MaintenanceTask.BBR && marker.contains("BBR config removed") -> "فایل تنظیم BBR حذف شد"
+            task == MaintenanceTask.BBR -> "در حال بررسی و تغییر تنظیم BBR"
+            task == MaintenanceTask.TIME_SYNC && marker.contains("clock synchronized") -> "ساعت با NTP همگام شد"
+            task == MaintenanceTask.TIME_SYNC && marker.contains("not synchronized yet") -> "NTP روشن شد؛ هنوز همگام نیست"
+            task == MaintenanceTask.TIME_SYNC && marker.contains("waiting for synchronization") -> "NTP روشن شد؛ در انتظار همگام شدن ساعت"
+            task == MaintenanceTask.TIME_SYNC && marker.contains("could not be enabled") -> "سرویس همگام‌سازی روشن نشد"
+            task == MaintenanceTask.TIME_SYNC && marker.contains("no timedatectl") -> "ابزار همگام‌سازی پیدا نشد"
+            task == MaintenanceTask.TIME_SYNC -> "در حال روشن کردن همگام‌سازی ساعت"
             error != null -> "خطا در گرفتن بسته‌ها: $error"
             last.startsWith("Setting up ") ->
                 "در حال نصب و تنظیم بسته: ${last.removePrefix("Setting up ").substringBefore(" ")}"
@@ -1218,6 +1451,18 @@ object MaintenanceFeedback {
     fun progress(task: MaintenanceTask, log: String): Float? {
         val lines = log.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
         if (lines.isEmpty()) return null
+        if (task == MaintenanceTask.BBR) return when {
+            lines.any { it.contains("BBR enabled and verified") || it.contains("previous values restored") } -> 0.95f
+            lines.any { it.contains("BBR config removed") } -> 0.75f
+            lines.any { it.contains("started") } -> 0.15f
+            else -> null
+        }
+        if (task == MaintenanceTask.TIME_SYNC) return when {
+            lines.any { it.contains("clock synchronized") || it.contains("not synchronized yet") } -> 0.95f
+            lines.any { it.contains("waiting for synchronization") } -> 0.65f
+            lines.any { it.contains("started") } -> 0.15f
+            else -> null
+        }
         // dnf/yum print real percentages while downloading/installing.
         val percent = lines.asReversed().firstNotNullOfOrNull { line ->
             if (line.contains("Downloading") || line.contains("Installing") ||
@@ -1244,6 +1489,57 @@ object MaintenanceFeedback {
             any { it.contains("started") } -> 0.08f
             else -> null
         }
+    }
+
+    fun optimizationOutcome(
+        task: MaintenanceTask,
+        succeeded: Boolean,
+        before: MaintenanceState?,
+        after: MaintenanceState?,
+        unknown: Boolean = false
+    ): OptimizationOutcome? {
+        if (!task.isOptimizeTask) return null
+        if (unknown) return OptimizationOutcome.UNVERIFIED
+        if (!succeeded) return OptimizationOutcome.FAILED
+        if (after == null) return OptimizationOutcome.UNVERIFIED
+        return when (task) {
+            MaintenanceTask.BBR -> if (before?.mrmBbrApplied == true) when {
+                after.mrmBbrApplied == false && after.bbrActive == false -> OptimizationOutcome.VERIFIED
+                after.mrmBbrApplied == false && after.bbrActive == true -> OptimizationOutcome.PENDING
+                after.mrmBbrApplied == true -> OptimizationOutcome.UNCHANGED
+                else -> OptimizationOutcome.UNVERIFIED
+            } else when {
+                after.mrmBbrApplied == true && after.bbrActive == true -> OptimizationOutcome.VERIFIED
+                after.mrmBbrApplied == false && after.bbrActive == false -> OptimizationOutcome.UNCHANGED
+                after.mrmBbrApplied == false && after.bbrActive == true -> OptimizationOutcome.UNVERIFIED
+                else -> OptimizationOutcome.UNVERIFIED
+            }
+            MaintenanceTask.TIME_SYNC -> when {
+                after.timeSyncActive == true && after.ntpEnabled != false -> OptimizationOutcome.VERIFIED
+                after.ntpEnabled == false -> OptimizationOutcome.UNCHANGED
+                after.ntpEnabled == true -> OptimizationOutcome.PENDING
+                after.timeSyncActive == false && after.timeSyncAvailable == true -> OptimizationOutcome.PENDING
+                else -> OptimizationOutcome.UNVERIFIED
+            }
+            else -> null
+        }
+    }
+
+    fun optimizationTitle(task: MaintenanceTask, result: MaintenanceOperationResult, before: MaintenanceState?): String = when (result.optimizationOutcome) {
+        OptimizationOutcome.VERIFIED -> when (task) {
+            MaintenanceTask.BBR -> if (before?.mrmBbrApplied == true) "BBR خاموش شد" else "BBR فعال شد"
+            MaintenanceTask.TIME_SYNC -> "ساعت همگام شد"
+            else -> "تغییر تأیید شد"
+        }
+        OptimizationOutcome.PENDING -> when (task) {
+            MaintenanceTask.BBR -> "تنظیم حذف شد؛ BBR هنوز فعال است"
+            MaintenanceTask.TIME_SYNC -> "NTP روشن شد؛ هنوز همگام نیست"
+            else -> "در انتظار تأیید"
+        }
+        OptimizationOutcome.UNCHANGED -> if (task == MaintenanceTask.BBR) "تغییر BBR تأیید نشد" else "همگام‌سازی روشن نشد"
+        OptimizationOutcome.UNVERIFIED -> if (result.unknown) "نتیجه هنوز معلوم نیست" else "نتیجه روی سرور تأیید نشد"
+        OptimizationOutcome.FAILED -> "عملیات ناموفق بود"
+        null -> if (result.succeeded) "عملیات تمام شد" else "عملیات ناموفق بود"
     }
 
     fun updateResultTitle(
@@ -1306,7 +1602,8 @@ object MaintenanceFeedback {
                     ?.map { it.name }?.distinct()?.sorted().orEmpty(),
             elapsedSeconds = elapsedSeconds.coerceAtLeast(0),
             exitCode = exitCode,
-            unknown = unknown
+            unknown = unknown,
+            optimizationOutcome = optimizationOutcome(task, succeeded, before, after, unknown)
         )
     }
 

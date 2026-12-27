@@ -1088,7 +1088,7 @@ for required in ("fun openTask(task: MaintenanceTask, start: Boolean = false)",
                  "openTask(MaintenanceTask.FULL_UPGRADE, start = true)",
                  "focusStartPending = sheetFocus.startPending", "onFocusConsumed",
                  "if (!focusStartPending || focusStarted || running != null)",
-                 "if (task.needsUpdateConfirmation)", "confirm = task", "UpdateConfirmation(",
+                 "if (task.needsUpdateConfirmation || task.needsOptimizeConfirmation)", "confirm = task", "UpdateConfirmation(",
                  "UpdateOperationCard(", "UpdateOverviewCard(overview)"):
     if required not in main:
         errors.append(f"update drawer safe navigation/confirmation missing: {required}")
@@ -1122,7 +1122,7 @@ if "onRefresh" not in update_confirmation or "if (onRefresh != null) Button" not
     errors.append("empty update confirmation must offer a direct list refresh")
 if "taskPageVisible && !(sheetTask?.needsUpdateConfirmation == true && sheetOpTask == null)" not in home:
     errors.append("confirmation must not repeat the bottom back button")
-for required in ("mutableStateOf(autoLoad && focusTask?.needsUpdateConfirmation == true)",
+for required in ("mutableStateOf(autoLoad && (focusTask?.needsUpdateConfirmation == true || focusTask?.needsOptimizeConfirmation == true))",
                  "if (!probing) probe()", "confirmation.updateHint(current) == UpdateTaskHint.NONE && !probing && !failed",
                  "onRefresh = onRefreshTask", "onRefreshTask = { openTask(MaintenanceTask.PACKAGE_REFRESH, start = true) }"):
     if required not in main:
@@ -1143,6 +1143,38 @@ for required in ("data class MaintenanceFocus", "val MaintenanceTask.isUpdateTas
                  "state.keptBackUpdates == null && state.updatesAvailable != 0"):
     if required not in maint132:
         errors.append(f"update navigation/evidence model missing: {required}")
+
+# Optimization drawer: BBR and time are explicit, own-config-safe and
+# distinguish enabled NTP from actual synchronization.
+opt_actions = ui_function("OptimizationActions")
+for required in ("OptimizationStatusCard(MaintenanceTask.BBR", "OptimizationStatusCard(MaintenanceTask.TIME_SYNC",
+                 "MaintenanceTask.BBR.actionLabel", "فقط همگام‌سازی ساعت", "منطقهٔ زمانی عوض نمی‌شود",
+                 "onBbr", "onTime", "بررسی دوباره وضعیت"):
+    if required not in opt_actions:
+        errors.append(f"optimization drawer actions/status missing: {required}")
+opt_confirm = ui_function("OptimizationConfirmation")
+for required in ("task.optimizationHint(state)", "OptimizationHint.BBR_EXTERNAL", "OptimizationHint.BBR_UNSUPPORTED",
+                 "OptimizationHint.TIME_SYNCED", "OptimizationHint.TIME_UNSUPPORTED", "state != null && blocker == null && !probing && !failed",
+                 "تأیید و فعال‌سازی BBR", "تأیید و روشن کردن NTP", "لغو و برگشت"):
+    if required not in opt_confirm:
+        errors.append(f"optimization confirmation safety missing: {required}")
+opt_operation = ui_function("OptimizationOperationCard")
+for required in ("OptimizationOutcome.PENDING", "OptimizationOutcome.UNVERIFIED", "MaintenanceFeedback.optimizationTitle",
+                 "روشن بودن با همگام بودن فرق دارد", "مقدار قبلی معلوم نیست", "بررسی دوباره وضعیت",
+                 "var logExpanded by remember(task, startedAt) { mutableStateOf(false) }", "if (logExpanded)"):
+    if required not in opt_operation:
+        errors.append(f"optimization result evidence missing: {required}")
+for required in ("fun recheckOptimization", "focusTask.optimizationHint(current) == OptimizationHint.NONE", "OptimizationConfirmation(",
+                 "OptimizationOperationCard(", "sheetTask?.needsOptimizeConfirmation == true && sheetOpTask == null"):
+    if required not in main:
+        errors.append(f"optimization focused wiring missing: {required}")
+for required in ("val MaintenanceTask.isOptimizeTask", "val MaintenanceTask.needsOptimizeConfirmation", "enum class OptimizationHint",
+                 "enum class OptimizationOutcome", "fun optimizationOutcome", "fun optimizationTitle", "bbrBackupPresent",
+                 "ntpEnabled", "timeSyncAvailable", "99-mrm-bbr.conf.mrm-backup", "previous network values unknown; no live value changed",
+                 "BBR already active outside our config; nothing changed", "NTP enabled but clock not synchronized yet",
+                 "NTPSynchronized", "chronyd.service chrony.service systemd-timesyncd.service"):
+    if required not in maint132:
+        errors.append(f"optimization model/probe safety missing: {required}")
 
 # Grouped home tools: title and status share a column so long statuses cannot squeeze titles.
 tool_row = ui_function("ToolGroupRow")
