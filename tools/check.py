@@ -222,7 +222,7 @@ for banned in ("0xFF7C3AED", "0xFFA78BFA", "0xFF38BDF8", "GlassCard",
     if banned in main:
         errors.append(f"pre-redesign purple/glass element returned: {banned}")
 for required in ("Color(0xFF0E0F12)", "Color(0xFF141519)", "Color(0xFF24262E)",
-                 "Color(0xFF3ECF8E)", "AccentInk", "SurfaceCard", "chipColors()"):
+                 "Color(0xFF2EBC7A)", "AccentInk", "SurfaceCard", "chipColors()"):
     if required not in main:
         errors.append(f"redesign token/component missing: {required}")
 
@@ -471,7 +471,7 @@ for required in ('inputData.getBoolean("manual", false)', "notify(serverId, NOTI
 for required in ("navigationBarsPadding()", "CorruptSecurityLockScreen",
                  "launchConfirmed", "pollBounded", "secureRandomPort",
                  "rememberSaveable", "vault.purgeServerSecrets(current.id)",
-                 "Color(0xFF828A99)", "private val TermBg",
+                 "Color(0xFF9DA6B5)", "private val TermBg",
                  'DetailRow("نسخه", versionName, ltr = true)',
                  "TunnelSetup.needsRemotePort(tunnel, role)"):
     if required not in main:
@@ -507,8 +507,23 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=43" not in gradle or 'versionName="1.4.12"' not in gradle:
-    errors.append("1.4.12 version (versionCode 43, versionName 1.4.12) missing")
+if "versionCode=44" not in gradle or 'versionName="1.4.13"' not in gradle:
+    errors.append("1.4.13 version (versionCode 44, versionName 1.4.13) missing")
+# 1.4.13 UX/accessibility pass on the server-tools screenshot:
+# sheet content keeps safe bottom padding so the primary action is
+# never clipped by the gesture bar; resource details wrap fully
+# (no ellipsis); the OS name keeps LTS on its own line group via
+# non-breaking spaces; an up-to-date server shows no zero metrics;
+# percent reads «۳۰٪»; muted/accent contrast raised; rings expose
+# a Persian contentDescription.
+for required in (".navigationBarsPadding()",
+                 "bottom = 40.dp",
+                 "overview.kind != UpdateOverviewKind.UP_TO_DATE",
+                 "replace(' ', '\\u00A0')",
+                 "contentDescription = buildString",
+                 "Color(0xFFB9C0CC)", "Color(0xFFB7D2C0)"):
+    if required not in main:
+        errors.append(f"1.4.13 UX element missing: {required}")
 # 1.4.12: back to the standard Material3 ModalBottomSheet. The
 # custom drawer (1.4.7-1.4.11) kept breaking on the phone -
 # invisible layer, full-height, flicker, no scroll-expand - so
@@ -991,7 +1006,7 @@ allowed_sizes = {11, 12, 13, 14, 15, 16, 18, 20, 24, 28, 32}
 if not manual_sizes <= allowed_sizes:
     errors.append(f"text sizes outside the shared scale: {sorted(manual_sizes - allowed_sizes)}")
 resource_ring = ui_function("ResourceRing")
-for required in ("fontSize = 11.sp", "lineHeight = 16.sp", "Modifier.height(32.dp)"):
+for required in ("fontSize = 11.sp", "lineHeight = 16.sp", "Modifier.heightIn(min = 32.dp)", "softWrap = true"):
     if required not in resource_ring:
         errors.append(f"resource detail typography missing: {required}")
 

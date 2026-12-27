@@ -21,8 +21,8 @@ class PersianFormatTest {
     }
 
     @Test fun percentTokenIsIsolated() {
-        assertEquals("$rlm${lri}٪۴۱$pdi", PersianFormat.percent(41))
-        assertEquals("$rlm${lri}٪۱۸$pdi", PersianFormat.percent(18))
+        assertEquals("$rlm${lri}۴۱٪$pdi", PersianFormat.percent(41))
+        assertEquals("$rlm${lri}۱۸٪$pdi", PersianFormat.percent(18))
         assertEquals("—", PersianFormat.percent(null))
     }
 
@@ -117,8 +117,8 @@ class PersianFormatTest {
     }
 
     @Test fun boundsClampAndLoadingEllipsisOnce() {
-        assertEquals("$rlm${lri}٪۱۰۰$pdi", PersianFormat.percent(250))
-        assertEquals("$rlm${lri}٪۰$pdi", PersianFormat.percent(-5))
+        assertEquals("$rlm${lri}۱۰۰٪$pdi", PersianFormat.percent(250))
+        assertEquals("$rlm${lri}۰٪$pdi", PersianFormat.percent(-5))
         assertEquals("$rlm${lri}۰$pdi میلی‌ثانیه", PersianFormat.latency(-10))
         assertEquals(null, PersianFormat.cores(0))
         assertEquals(null, PersianFormat.cores(-2))

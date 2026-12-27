@@ -57,11 +57,10 @@ object PersianFormat {
     /** Terminal exit line, rendered in its own RTL paragraph (never inside the LTR output). No brackets: neutral brackets flip sides in RTL. */
     fun exitCode(value: Int): String = "کد خروج: ${isolate(digits(value))}"
 
-    // Persian percent sign belongs before the number visually
-    // («٪۴۱»); the old number-first token rendered as «۴۱٪» flipped
-    // beside the digits on the phone. RLM + isolate keep it stable.
+    // User-approved reading order «۳۰٪»: digits first, percent sign
+    // after them. RLM + isolate keep the token stable in RTL text.
     fun percent(value: Int?): String =
-        value?.let { "$RLM${isolate("٪${digits(it.coerceIn(0, 100))}")}" } ?: "—"
+        value?.let { "$RLM${isolate("${digits(it.coerceIn(0, 100))}٪")}" } ?: "—"
 
     fun latency(valueMs: Int?): String =
         valueMs?.let { "$RLM${isolate(digits(it.coerceAtLeast(0)))} میلی‌ثانیه" } ?: "بررسی نشده"

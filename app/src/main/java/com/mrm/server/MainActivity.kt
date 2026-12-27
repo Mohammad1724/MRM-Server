@@ -74,6 +74,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -107,9 +108,9 @@ private val Raised = Color(0xFF1A1B20)
 private val Line = Color(0xFF24262E)
 private val LineSoft = Color(0xFF1C1E24)
 private val TextPrimary = Color(0xFFF4F5F7)
-private val Muted = Color(0xFFA1A7B3)
-private val Faint = Color(0xFF828A99)
-private val Accent = Color(0xFF3ECF8E)
+private val Muted = Color(0xFFB9C0CC)
+private val Faint = Color(0xFF9DA6B5)
+private val Accent = Color(0xFF2EBC7A)
 private val AccentInk = Color(0xFF06281A)
 private val AccentSoft = Color(0xFF123527)
 private val Warn = Color(0xFFF5B544)
@@ -121,7 +122,7 @@ private val LivingBg = Color(0xFF060A08)
 private val LivingSurface = Color(0xFF0E1A13)
 private val LivingRaised = Color(0xFF122019)
 private val LivingLine = Color(0xFF263B2F)
-private val LivingMuted = Color(0xFF9DB8A9)
+private val LivingMuted = Color(0xFFB7D2C0)
 private val LivingBright = Color(0xFF65E6A8)
 private val AppBackgroundTop = Color(0xFF0B120E)
 private val AppBackgroundBottom = LivingBg
@@ -1972,7 +1973,7 @@ private fun ServerDetailScreen(
                                 else -> server.lastCheckedLabel
                             }
                         )
-                        server.osName?.let { append(" · $it") }
+                        server.osName?.let { append(" · ${it.replace(' ', '\u00A0')}") }
                     }
                 ),
                 actions = {
@@ -2176,7 +2177,8 @@ private fun ServerDetailScreen(
                     Modifier.fillMaxWidth()
                         .fillMaxHeight(0.98f)
                         .verticalScroll(sheetScroll)
-                        .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                        .navigationBarsPadding()
+                        .padding(start = 16.dp, end = 16.dp, bottom = 40.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                   if (!taskPageVisible) {
@@ -2896,8 +2898,10 @@ private fun UpdateOverviewCard(overview: UpdateOverview) {
                 Text(PersianFormat.mixed(detail), color = color, fontSize = 12.sp, lineHeight = 18.sp)
             }
         }
-        UpdateMetrics(overview)
-        if (overview.rebootRequired == false) Text("ری‌استارت لازم نیست", color = Muted, fontSize = 11.sp)
+        if (overview.kind != UpdateOverviewKind.UP_TO_DATE) {
+            UpdateMetrics(overview)
+            if (overview.rebootRequired == false) Text("ری‌استارت لازم نیست", color = Muted, fontSize = 11.sp)
+        }
         PersianFormat.checkedAtEpoch(overview.checkedAt)?.let {
             Text(it, color = Faint, fontSize = 11.sp)
         }
@@ -3510,7 +3514,17 @@ private fun ResourceRing(
         percent >= 70 -> Warn
         else -> Accent
     }
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(
+        modifier.semantics {
+            contentDescription = buildString {
+                append(label)
+                append(": ")
+                append(if (percent == null) "بررسی نشده" else PersianFormat.percent(percent))
+                detail?.let { append("، "); append(it.replace("\n", " ")) }
+            }
+        },
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
         Box(Modifier.size(76.dp), contentAlignment = Alignment.Center) {
             Canvas(Modifier.fillMaxSize()) {
                 val stroke = 9.dp.toPx()
@@ -3538,10 +3552,10 @@ private fun ResourceRing(
         Text(label, color = Muted, fontSize = 12.sp)
         if (detail != null) {
             Text(
-                PersianFormat.mixed(detail), color = Faint, fontSize = 11.sp,
-                modifier = Modifier.height(32.dp),
+                PersianFormat.mixed(detail), color = Muted, fontSize = 11.sp,
+                modifier = Modifier.heightIn(min = 32.dp).padding(horizontal = 2.dp),
                 lineHeight = 16.sp, textAlign = TextAlign.Center,
-                maxLines = 2, overflow = TextOverflow.Ellipsis
+                softWrap = true
             )
         }
     }
