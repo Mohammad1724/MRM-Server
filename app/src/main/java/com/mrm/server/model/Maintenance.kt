@@ -26,8 +26,8 @@ enum class MaintenanceTask(
     val reversible: String
 ) {
     PACKAGE_REFRESH(
-        "package-refresh", "آپدیت فهرست بسته‌ها",
-        "فقط فهرست بسته‌های تازه از مخزن رسمی گرفته می‌شود؛ هیچ بسته‌ای نصب یا عوض نمی‌شود. بعدش می‌بینی چند آپدیت آماده است.",
+        "package-refresh", "آپدیت",
+        "فقط فهرست بسته‌های تازه از مخزن رسمی گرفته می‌شود؛ هیچ بسته‌ای نصب یا آپگرید نمی‌شود. بعدش می‌بینی چند آپدیت آماده است.",
         "خطر خاصی ندارد؛ فقط چند ثانیه شبکه و دیسک درگیر می‌شوند.",
         "چیزی نصب نمی‌شود که نیاز به برگشت داشته باشد."
     ),
@@ -122,7 +122,7 @@ enum class MaintenanceTask(
         UFW -> if (state.ufwActive == true) "خاموش کردن فایروال" else "روشن کردن فایروال"
         SSH_HARDEN -> if (state.mrmSshHardening == true) "برداشتن سخت‌سازی" else "اعمال سخت‌سازی"
         JOURNAL -> if (state.mrmJournalLimit == true) "برداشتن سقف لاگ" else "اعمال سقف لاگ"
-        PACKAGE_REFRESH -> "آپدیت فهرست"
+        PACKAGE_REFRESH -> "آپدیت"
         UPDATE -> "شروع آپگرید"
         UPDATE_AND_UPGRADE -> "شروع آپدیت و آپگرید"
         FULL_UPGRADE -> "شروع آپگرید کامل"
@@ -144,7 +144,7 @@ enum class MaintenanceTask(
                 state.packageManager == null ->
                     "مدیر بستهٔ شناخته‌شده‌ای (apt یا dnf) پیدا نشد."
                 this == UPDATE && state.updatesAvailable == null ->
-                    "تعداد بسته‌های آماده معلوم نیست؛ اول فهرست را تازه کن یا بررسی را تکرار کن."
+                    "تعداد بسته‌های آماده معلوم نیست؛ اول «آپدیت» را بزن یا بررسی را تکرار کن."
                 this == UPDATE && state.updatesAvailable == 0 ->
                     "فهرست فعلی خالی است؛ بسته‌ای برای آپگرید معمولی نیست."
                 // The combined task refreshes first and may find new packages.
@@ -1198,13 +1198,13 @@ object MaintenanceFeedback {
             last.contains("Processing triggers") -> "در حال اجرای مرحله‌های پایانی نصب"
             last.contains("Downloading") || last.contains("Downloaded") -> "در حال دانلود بسته‌ها"
             last.contains("Installing") || last.contains("Upgrading") -> "در حال نصب بسته‌ها"
-            last.contains("package lists refreshed") -> "فهرست بسته‌ها تازه شد"
+            last.contains("package lists refreshed") -> "آپدیت انجام شد؛ چیزی نصب نشد"
             last.contains("reboot required") -> "آپگرید تمام شد؛ ری‌استارت لازم است"
             lines.any { it.contains("deferred due to phasing") } ->
                 "بعضی بسته‌ها مرحله‌ای‌اند و اوبونتو فعلاً نصبشان نمی‌کند"
             lines.any { it.contains("packages have been kept back") } ->
                 "بعضی بسته‌ها به‌خاطر وابستگی تازه نگه داشته شده‌اند"
-            task == MaintenanceTask.PACKAGE_REFRESH -> "در حال تازه‌کردن فهرست بسته‌ها؛ چیزی نصب نمی‌شود"
+            task == MaintenanceTask.PACKAGE_REFRESH -> "در حال آپدیت؛ بدون نصب یا آپگرید"
             task == MaintenanceTask.UPDATE || task == MaintenanceTask.UPDATE_AND_UPGRADE -> "در حال آپگرید بسته‌های آماده"
             else -> "در حال انجام روی سرور"
         }
@@ -1253,7 +1253,7 @@ object MaintenanceFeedback {
     ): String = when {
         result.unknown -> "نتیجه هنوز معلوم نیست"
         !result.succeeded -> "عملیات ناموفق بود"
-        task == MaintenanceTask.PACKAGE_REFRESH -> "فهرست بسته‌ها تازه شد"
+        task == MaintenanceTask.PACKAGE_REFRESH -> "آپدیت انجام شد"
         result.afterUpdates == 0 -> "سرور به‌روز است"
         log.lineSequence().any {
             it.contains("0 upgraded") || it.contains("Nothing to do", ignoreCase = true) ||

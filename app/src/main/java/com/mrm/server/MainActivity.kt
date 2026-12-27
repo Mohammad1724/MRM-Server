@@ -2345,7 +2345,7 @@ private fun ServerDetailScreen(
                         Column(Modifier.weight(1f)) {
                             Text(
                                 when (task) {
-                                    MaintenanceTask.PACKAGE_REFRESH -> "تازه‌کردن فهرست بسته‌ها"
+                                    MaintenanceTask.PACKAGE_REFRESH -> "آپدیت"
                                     MaintenanceTask.UPDATE -> "آپگرید بسته‌ها"
                                     MaintenanceTask.UPDATE_AND_UPGRADE ->
                                         "آپدیت و آپگرید با هم"
@@ -2491,8 +2491,8 @@ private fun UpdateActions(
         }
         Text("عملیات", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         UpdateActionButton(
-            title = "تازه‌کردن فهرست بسته‌ها",
-            subtitle = "فقط مخازن بررسی می‌شوند؛ چیزی نصب نمی‌شود",
+            title = "آپدیت",
+            subtitle = "فقط بررسی مخازن؛ بدون نصب یا آپگرید",
             icon = Icons.Default.Refresh,
             primary = !overview.canUpgrade,
             enabled = enabled,
@@ -2501,7 +2501,7 @@ private fun UpdateActions(
         UpdateActionButton(
             title = "آپگرید بسته‌ها",
             subtitle = if (overview.count == 0 && state?.updatesAvailable != null) {
-                "الان بسته‌ای برای نصب نیست؛ برای بررسی تازه، فهرست را تازه کن"
+                "الان بسته‌ای برای نصب نیست؛ برای بررسی تازه، «آپدیت» را بزن"
             } else "نصب بسته‌های آماده؛ قبل از شروع تأیید می‌گیری",
             icon = Icons.Default.SystemUpdate,
             primary = overview.canUpgrade,
@@ -2553,7 +2553,7 @@ private fun UpdateOverviewCard(overview: UpdateOverview) {
             "بررسی انجام نشد", "وضعیت تازهٔ بسته‌ها معلوم نیست؛ دوباره بررسی کن.", Danger
         )
         UpdateOverviewKind.UNKNOWN -> Triple(
-            "وضعیت هنوز بررسی نشده", "برای دیدن تعداد و وضعیت بسته‌ها، فهرست را تازه کن.", Muted
+            "وضعیت هنوز بررسی نشده", "برای دیدن تعداد و وضعیت بسته‌ها، «آپدیت» را بزن.", Muted
         )
         UpdateOverviewKind.STALE -> Triple(
             "آخرین وضعیت ذخیره‌شده",
@@ -2794,7 +2794,7 @@ private fun UpdateUnavailableCard(
             onClick = onRefresh, modifier = Modifier.fillMaxWidth(),
             colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = AccentInk)
         ) {
-            Text("تازه‌کردن فهرست بسته‌ها", fontWeight = FontWeight.Bold)
+            Text("آپدیت", fontWeight = FontWeight.Bold)
         }
         OutlinedButton(onClick = onBack, modifier = Modifier.fillMaxWidth()) {
             Text("برگشت", color = TextPrimary, fontWeight = FontWeight.Bold)
@@ -2820,7 +2820,7 @@ private fun UpdateConfirmation(
         when (hint) {
             UpdateTaskHint.NO_PACKAGES -> UpdateUnavailableCard(
                 "بسته‌ای برای آپگرید نیست",
-                "فهرست فعلی خالی است. برای بررسی نسخه‌های تازه، فهرست را از مخازن تازه کن؛ چیزی نصب نمی‌شود.",
+                "فهرست فعلی خالی است. برای بررسی نسخه‌های تازه، «آپدیت» را بزن؛ چیزی نصب نمی‌شود.",
                 Accent, onCancel, onRefresh
             )
             UpdateTaskHint.DEFERRED_ONLY -> UpdateUnavailableCard(
@@ -2925,7 +2925,7 @@ private fun UpdateOperationCard(
     }
     val title = when {
         checking -> "در حال بررسی نتیجه"
-        running -> if (task == MaintenanceTask.PACKAGE_REFRESH) "فهرست بسته‌ها در حال تازه شدن" else "آپگرید در حال انجام"
+        running -> if (task == MaintenanceTask.PACKAGE_REFRESH) "آپدیت در حال انجام" else "آپگرید در حال انجام"
         result != null -> MaintenanceFeedback.updateResultTitle(task, result, log)
         else -> task.label
     }
@@ -2946,6 +2946,9 @@ private fun UpdateOperationCard(
                 Text(title, color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 if (running || checking) Text(
                     if (checking) "نتیجه روی سرور بررسی می‌شود." else "اگر برگردی، کار روی سرور ادامه دارد.",
+                    color = Muted, fontSize = 11.sp, lineHeight = 17.sp
+                ) else if (task == MaintenanceTask.PACKAGE_REFRESH && result?.succeeded == true) Text(
+                    "فقط اطلاعات مخازن تازه شد؛ هیچ بسته‌ای نصب یا آپگرید نشد.",
                     color = Muted, fontSize = 11.sp, lineHeight = 17.sp
                 )
             }
@@ -4168,7 +4171,8 @@ private fun MaintenanceSection(
                                                 MaintenanceTask.UPDATE,
                                                 MaintenanceTask.FULL_UPGRADE
                                             ) -> "شمار قبلی در حال تازه‌سازی است"
-                                            else -> blocker ?: task.actionLabel(current)
+                                            else -> blocker ?: if (task == MaintenanceTask.PACKAGE_REFRESH) "بدون نصب یا آپگرید"
+                                                else task.actionLabel(current)
                                         }
                                     ),
                                     color = if (blocker != null) Danger else Muted,

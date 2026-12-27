@@ -647,7 +647,7 @@ for required in ("fun ResourceRing", "fun ToolGroupRow", "fun ServicesLogsSectio
     if required not in main:
         errors.append(f"graphical UI missing: {required}")
 maint = (root/"app/src/main/java/com/mrm/server/model/Maintenance.kt").read_text()
-for required in ("PACKAGE_REFRESH", "آپدیت فهرست بسته‌ها", "آپگرید سرور",
+for required in ("PACKAGE_REFRESH", '"package-refresh", "آپدیت"', "آپگرید سرور",
                  "package lists refreshed; nothing installed"):
     if required not in maint:
         errors.append(f"update/upgrade split missing: {required}")
@@ -1095,12 +1095,19 @@ for required in ("fun openTask(task: MaintenanceTask, start: Boolean = false)",
 if re.search(r'fun openTask\(task: MaintenanceTask, start: Boolean = true\)', main):
     errors.append("viewing an update task must not implicitly execute it")
 update_actions = ui_function("UpdateActions")
-for required in ("UpdateOverviewCard", "UpdatePackagePreview", "تازه‌کردن فهرست بسته‌ها",
-                 "آپگرید بسته‌ها", "آپدیت و آپگرید با هم", "آپگرید کامل سرور", "ری‌استارت لازم است"):
+for required in ("UpdateOverviewCard", "UpdatePackagePreview", 'title = "آپدیت"',
+                 "فقط بررسی مخازن؛ بدون نصب یا آپگرید", "آپگرید بسته‌ها", "آپدیت و آپگرید با هم",
+                 "آپگرید کامل سرور", "ری‌استارت لازم است"):
     if required not in update_actions:
         errors.append(f"update drawer action/evidence missing: {required}")
 if "apt update" in update_actions or "apt upgrade" in update_actions:
     errors.append("raw apt commands must not dominate the update action list")
+if "تازه‌کردن فهرست بسته‌ها" in main:
+    errors.append("the standalone package-list action must be labelled آپدیت")
+if 'MaintenanceTask.PACKAGE_REFRESH -> "آپدیت"' not in home:
+    errors.append("the update task header must use the same short label")
+if 'Text("آپدیت", fontWeight = FontWeight.Bold)' not in ui_function("UpdateUnavailableCard"):
+    errors.append("the empty-state refresh button must be labelled آپدیت")
 for required in ("الان بسته‌ای برای نصب نیست", "پیشرفته؛ الان لازم نیست", "وضعیت بسته‌های نگه‌داشته‌شده هنوز مشخص نیست"):
     if required not in update_actions:
         errors.append(f"update action guidance missing: {required}")
@@ -1123,7 +1130,7 @@ for required in ("mutableStateOf(autoLoad && focusTask?.needsUpdateConfirmation 
 update_operation = ui_function("UpdateOperationCard")
 for required in ("var logExpanded by remember(task, startedAt) { mutableStateOf(false) }",
                  "if (logExpanded)", "نمایش لاگ کامل", "MaintenanceFeedback.updateResultTitle",
-                 "زمان:", "if (failed && status != null)"):
+                 "آپدیت در حال انجام", "هیچ بسته‌ای نصب یا آپگرید نشد", "زمان:", "if (failed && status != null)"):
     if required not in update_operation:
         errors.append(f"update result/log presentation missing: {required}")
 if update_operation.count("زمان:") != 1:
