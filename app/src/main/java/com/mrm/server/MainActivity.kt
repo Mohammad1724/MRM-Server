@@ -9843,8 +9843,6 @@ private fun TunnelsScreen(
                 ServerStatus.OFFLINE -> MrmStatus.Error
                 ServerStatus.UNKNOWN -> MrmStatus.Neutral
             },
-            panelLabel = server.panelLabel,
-            lastCheckedLabel = server.lastCheckedLabel
         )
 
         val wizardTunnel = wizardTunnelId?.let { TunnelCatalog.byId(it) }

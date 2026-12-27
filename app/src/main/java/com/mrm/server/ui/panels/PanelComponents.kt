@@ -98,8 +98,8 @@ fun PanelServerCard(
     hostLabel: String,
     statusLabel: String,
     status: MrmStatus,
-    panelLabel: String,
-    lastCheckedLabel: String
+    panelLabel: String = "",
+    lastCheckedLabel: String = ""
 ) {
     PremiumCard(Modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(MrmSpacing.Xxs)) {
