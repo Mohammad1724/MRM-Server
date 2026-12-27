@@ -13,6 +13,7 @@ class PersianFormatTest {
     private val lri = "\u2066"
     private val pdi = "\u2069"
     private val rlm = "\u200F"
+    private val lrm = "\u200E"
 
     @Test fun digitsArePersian() {
         assertEquals("۸۲", PersianFormat.digits(82))
@@ -21,8 +22,8 @@ class PersianFormatTest {
     }
 
     @Test fun percentTokenIsIsolated() {
-        assertEquals("$rlm${lri}۴۱٪$pdi", PersianFormat.percent(41))
-        assertEquals("$rlm${lri}۱۸٪$pdi", PersianFormat.percent(18))
+        assertEquals("$rlm${lri}۴۱$lrm٪$pdi", PersianFormat.percent(41))
+        assertEquals("$rlm${lri}۱۸$lrm٪$pdi", PersianFormat.percent(18))
         assertEquals("—", PersianFormat.percent(null))
     }
 
@@ -47,6 +48,15 @@ class PersianFormatTest {
             PersianFormat.usedOfTotal(7 * gib, 80111206)
         )
         assertEquals("بررسی نشده", PersianFormat.usedOfTotal(null, 7 * gib))
+        assertEquals(
+            "$rlm${lri}۱·۴$pdi از $rlm${lri}۷·۷$pdi گیگ",
+            PersianFormat.usedOfTotalCompact(1468006, 8074035)
+        )
+        assertEquals("بررسی نشده", PersianFormat.usedOfTotalCompact(null, 7 * gib))
+        assertEquals(
+            "${lri}Ubuntu\u00A024.04.5\u00A0LTS$pdi",
+            PersianFormat.latinPhrase("Ubuntu 24.04.5 LTS")
+        )
         assertFalse(PersianFormat.gib(8_189_768).contains('٫'))
         assertFalse(PersianFormat.gib(8_189_768).contains(','))
     }
@@ -117,8 +127,8 @@ class PersianFormatTest {
     }
 
     @Test fun boundsClampAndLoadingEllipsisOnce() {
-        assertEquals("$rlm${lri}۱۰۰٪$pdi", PersianFormat.percent(250))
-        assertEquals("$rlm${lri}۰٪$pdi", PersianFormat.percent(-5))
+        assertEquals("$rlm${lri}۱۰۰$lrm٪$pdi", PersianFormat.percent(250))
+        assertEquals("$rlm${lri}۰$lrm٪$pdi", PersianFormat.percent(-5))
         assertEquals("$rlm${lri}۰$pdi میلی‌ثانیه", PersianFormat.latency(-10))
         assertEquals(null, PersianFormat.cores(0))
         assertEquals(null, PersianFormat.cores(-2))

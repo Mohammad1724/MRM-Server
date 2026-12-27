@@ -507,8 +507,27 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=44" not in gradle or 'versionName="1.4.13"' not in gradle:
-    errors.append("1.4.13 version (versionCode 44, versionName 1.4.13) missing")
+if "versionCode=45" not in gradle or 'versionName="1.4.14"' not in gradle:
+    errors.append("1.4.14 version (versionCode 45, versionName 1.4.14) missing")
+# 1.4.14 UX/accessibility pass on the ten screenshots: percent sign
+# locked after digits, OS name one LTR phrase, one-line ring detail,
+# confirm disabled+labelled while probing, risk stated once, equal
+# bottom buttons, retry+cause on update failure, zero updates never
+# a warning, upgrade is the primary action, warning triangle icons,
+# elapsed/progress labelled, one labelled back path, panel chip is
+# status text, proportional ring arc, cores folded into the label.
+for required in ("usedOfTotalCompact", "latinPhrase", "پنل نصب است",
+                 "در حال بررسی وضعیت…", "قبل از شروع بدان",
+                 "تلاش دوباره", "علت: $status", "پیشرفت تقریبی",
+                 "زمان سپری‌شده", "مدت اجرا", "Icons.Default.Warning",
+                 "برگشت به فهرست دکمه‌ها", "StrokeCap.Butt",
+                 "سرور به‌روز است · آخرین بررسی ذخیره شده",
+                 "primary = true", "heightIn(min = 52.dp)"):
+    if required not in main:
+        errors.append(f"1.4.14 UX element missing: {required}")
+for banned in ("هنوز هیچ بسته‌ای نصب نشده است", "تأیید آپگرید کامل\"" ):
+    if banned in main:
+        errors.append(f"1.4.14 UX duplicate back in UI: {banned}")
 # 1.4.13 UX/accessibility pass on the server-tools screenshot:
 # sheet content keeps safe bottom padding so the primary action is
 # never clipped by the gesture bar; resource details wrap fully
@@ -519,7 +538,7 @@ if "versionCode=44" not in gradle or 'versionName="1.4.13"' not in gradle:
 for required in (".navigationBarsPadding()",
                  "bottom = 40.dp",
                  "overview.kind != UpdateOverviewKind.UP_TO_DATE",
-                 "replace(' ', '\\u00A0')",
+                 "latinPhrase",
                  "contentDescription = buildString",
                  "Color(0xFFB9C0CC)", "Color(0xFFB7D2C0)"):
     if required not in main:
@@ -768,7 +787,7 @@ if "current.host != server.host" not in worker_src3:
 
 # 1.2.2 screenshot round (2026-12-24): online not clipped, metric
 # order, sort chips fit, file rows date-only, graphical catalogs.
-for required in ("● آنلاین", "fun CatalogTile", "panelIcon(panel.id)",
+for required in ("آنلاین", "fun CatalogTile", "panelIcon(panel.id)",
                  "tunnelIcon(tunnel.category)", "روی این سرور فعال است",
                  "روی این سرور نصب است", "fileListMeta("):
     if required not in main:
@@ -1006,7 +1025,7 @@ allowed_sizes = {11, 12, 13, 14, 15, 16, 18, 20, 24, 28, 32}
 if not manual_sizes <= allowed_sizes:
     errors.append(f"text sizes outside the shared scale: {sorted(manual_sizes - allowed_sizes)}")
 resource_ring = ui_function("ResourceRing")
-for required in ("fontSize = 11.sp", "lineHeight = 16.sp", "Modifier.heightIn(min = 32.dp)", "softWrap = true"):
+for required in ("fontSize = 11.sp", "lineHeight = 16.sp", "Modifier.heightIn(min = 18.dp)", "maxLines = 1"):
     if required not in resource_ring:
         errors.append(f"resource detail typography missing: {required}")
 
@@ -1135,7 +1154,7 @@ for required in ("task.updateHint(state)", "if (!probing && !failed && hint != U
         errors.append(f"update confirmation guidance/freshness missing: {required}")
 if "onRefresh" not in update_confirmation or "if (onRefresh != null) Button" not in ui_function("UpdateUnavailableCard"):
     errors.append("empty update confirmation must offer a direct list refresh")
-if "taskPageVisible && !(sheetTask?.needsUpdateConfirmation == true && sheetOpTask == null)" not in home:
+if "برگشت به فهرست دکمه‌ها" not in home:
     errors.append("confirmation must not repeat the bottom back button")
 for required in ("mutableStateOf(autoLoad && (focusTask?.needsUpdateConfirmation == true || focusTask?.needsOptimizeConfirmation == true))",
                  "if (!probing) probe()", "confirmation.updateHint(current) == UpdateTaskHint.NONE && !probing && !failed",
@@ -1145,10 +1164,10 @@ for required in ("mutableStateOf(autoLoad && (focusTask?.needsUpdateConfirmation
 update_operation = ui_function("UpdateOperationCard")
 for required in ("var logExpanded by remember(task, startedAt) { mutableStateOf(false) }",
                  "if (logExpanded)", "نمایش لاگ کامل", "MaintenanceFeedback.updateResultTitle",
-                 "آپدیت در حال انجام", "هیچ بسته‌ای نصب یا آپگرید نشد", "زمان:", "if (failed && status != null)"):
+                 "آپدیت در حال انجام", "هیچ بسته‌ای نصب یا آپگرید نشد", "زمان سپری‌شده", "if (failed && status != null)"):
     if required not in update_operation:
         errors.append(f"update result/log presentation missing: {required}")
-if update_operation.count("زمان:") != 1:
+if update_operation.count("زمان سپری‌شده") != 1:
     errors.append("update operation must show elapsed time once")
 for required in ("data class MaintenanceFocus", "val MaintenanceTask.isUpdateTask",
                  "val MaintenanceTask.needsUpdateConfirmation", "enum class UpdateOverviewKind",
@@ -1180,7 +1199,7 @@ for required in ("OptimizationOutcome.PENDING", "OptimizationOutcome.UNVERIFIED"
     if required not in opt_operation:
         errors.append(f"optimization result evidence missing: {required}")
 for required in ("fun recheckOptimization", "focusTask.optimizationHint(current) == OptimizationHint.NONE", "OptimizationConfirmation(",
-                 "OptimizationOperationCard(", "sheetTask?.needsOptimizeConfirmation == true && sheetOpTask == null"):
+                 "OptimizationOperationCard("):
     if required not in main:
         errors.append(f"optimization focused wiring missing: {required}")
 for required in ("val MaintenanceTask.isOptimizeTask", "val MaintenanceTask.needsOptimizeConfirmation", "enum class OptimizationHint",

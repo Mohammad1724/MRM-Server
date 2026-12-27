@@ -15,6 +15,7 @@ object PersianFormat {
     private const val LRI = "\u2066"
     private const val PDI = "\u2069"
     private const val RLM = "\u200F"
+    private const val LRM = "\u200E"
 
     /** Wrap a numeric token in an LTR isolate so bidi cannot reorder it. */
     fun isolate(token: String): String = "$LRI$token$PDI"
@@ -60,7 +61,13 @@ object PersianFormat {
     // User-approved reading order «۳۰٪»: digits first, percent sign
     // after them. RLM + isolate keep the token stable in RTL text.
     fun percent(value: Int?): String =
-        value?.let { "$RLM${isolate("${digits(it.coerceIn(0, 100))}٪")}" } ?: "—"
+        value?.let { "$RLM${isolate("${digits(it.coerceIn(0, 100))}$LRM٪")}" } ?: "—"
+
+    /** Whole Latin phrase (OS name) as one LTR isolate, so its word
+     *  order cannot flip inside the RTL header («Ubuntu 24.04.5 LTS»,
+     *  never «LTS 24.04.5 Ubuntu»). */
+    fun latinPhrase(text: String): String =
+        isolate(text.trim().replace(' ', '\u00A0'))
 
     fun latency(valueMs: Int?): String =
         valueMs?.let { "$RLM${isolate(digits(it.coerceAtLeast(0)))} میلی‌ثانیه" } ?: "بررسی نشده"
@@ -129,6 +136,17 @@ object PersianFormat {
     fun usedOfTotalLines(usedKb: Long?, totalKb: Long?): String =
         if (usedKb == null || totalKb == null) "بررسی نشده"
         else "${gib(usedKb)}\nاز ${gib(totalKb)}"
+
+    private fun gibNumber(kb: Long): String {
+        val tenths = (kb / 1_048_576) * 10 +
+            ((kb % 1_048_576) * 10 + 524_288) / 1_048_576
+        return "$RLM${isolate("${digits(tenths / 10)}·${digits((tenths % 10).toInt())}")}"
+    }
+
+    /** One compact line under a ring: «۱·۲ از ۷·۷ گیگ». */
+    fun usedOfTotalCompact(usedKb: Long?, totalKb: Long?): String =
+        if (usedKb == null || totalKb == null || usedKb < 0 || totalKb < 0) "بررسی نشده"
+        else "${gibNumber(usedKb)} از ${gib(totalKb)}"
 
     /** Living-core orb text: big primary duration + smaller remainder. */
     fun uptimeParts(totalSeconds: Long?): Pair<String, String> {
