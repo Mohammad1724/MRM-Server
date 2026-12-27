@@ -123,8 +123,8 @@ for required in (r"\u2066", r"\u2069", r"\u200F", "fun isolate", "fun usedOfTota
     if required not in fmt:
         errors.append(f"PersianFormat bidi isolate missing: {required}")
 # 1.4.5 task view inside the same drawer: buttons open the task view
-# in-sheet with back to the button list, start directly (no
-# «آپدیت فهرست» confirm), sheet cannot hide while busy; firewall asks.
+# in-sheet with back to the button list; only explicit start requests
+# execute, package refresh is direct, installs confirm, and firewall asks.
 for required in ("fun openTask", "fun backFromTaskPage", "دیدن روند",
                  "MaintenanceFeedback.progress",
                  "BackHandler(enabled = sheetVisible)"):
@@ -794,7 +794,7 @@ for banned in ("apt-get update", "apt-get install", "apt-get upgrade"):
 # so a cached count cannot sit beside the fresh home count.
 for required in ("در حال انجام:", "نمایش لاگ کامل", "آپدیت‌های آماده: قبل",
                  "از فهرست آپدیت خارج شدند", "تازه به فهرست آپدیت اضافه شدند",
-                 "if (autoLoad) probe()", "probeNow(password, afterTask = true)",
+                 "if (autoLoad && !(focusTask == MaintenanceTask.PACKAGE_REFRESH && focusStartPending)) probe()", "probeNow(password, afterTask = true)",
                  "MaintenanceFeedback.phase(task, log)"):
     if required not in main:
         errors.append(f"1.3.1 maintenance feedback UI missing: {required}")
@@ -1076,6 +1076,44 @@ for required in ("maintenanceProbeFailed = parsed == null", "maintenanceChecking
                  "updateCountStale = winner.count != updates", "در بررسی قبلی مشکلی نبود"):
     if required not in home:
         errors.append(f"home data freshness missing: {required}")
+
+# Update/upgrade drawer (phone screenshots): navigation is read-only;
+# package-changing actions have a separate confirmation and technical
+# output is opt-in. The overview exposes evidence and full-upgrade.
+for required in ("fun openTask(task: MaintenanceTask, start: Boolean = false)",
+                 "openTask(op, start = false)", "sheetFocus.start(task)",
+                 "openTask(MaintenanceTask.PACKAGE_REFRESH, start = true)",
+                 "openTask(MaintenanceTask.UPDATE, start = true)",
+                 "openTask(MaintenanceTask.UPDATE_AND_UPGRADE, start = true)",
+                 "openTask(MaintenanceTask.FULL_UPGRADE, start = true)",
+                 "focusStartPending = sheetFocus.startPending", "onFocusConsumed",
+                 "if (!focusStartPending || focusStarted || running != null)",
+                 "if (task.needsUpdateConfirmation)", "confirm = task", "UpdateConfirmation(",
+                 "UpdateOperationCard(", "UpdateOverviewCard(overview)"):
+    if required not in main:
+        errors.append(f"update drawer safe navigation/confirmation missing: {required}")
+if re.search(r'fun openTask\(task: MaintenanceTask, start: Boolean = true\)', main):
+    errors.append("viewing an update task must not implicitly execute it")
+update_actions = ui_function("UpdateActions")
+for required in ("UpdateOverviewCard", "UpdatePackagePreview", "تازه‌کردن فهرست بسته‌ها",
+                 "آپگرید بسته‌ها", "آپدیت و آپگرید با هم", "آپگرید کامل سرور", "ری‌استارت لازم است"):
+    if required not in update_actions:
+        errors.append(f"update drawer action/evidence missing: {required}")
+if "apt update" in update_actions or "apt upgrade" in update_actions:
+    errors.append("raw apt commands must not dominate the update action list")
+update_operation = ui_function("UpdateOperationCard")
+for required in ("var logExpanded by remember(task, startedAt) { mutableStateOf(false) }",
+                 "if (logExpanded)", "نمایش لاگ کامل", "MaintenanceFeedback.updateResultTitle",
+                 "زمان:", "if (failed && status != null)"):
+    if required not in update_operation:
+        errors.append(f"update result/log presentation missing: {required}")
+if update_operation.count("زمان:") != 1:
+    errors.append("update operation must show elapsed time once")
+for required in ("data class MaintenanceFocus", "val MaintenanceTask.isUpdateTask",
+                 "val MaintenanceTask.needsUpdateConfirmation", "enum class UpdateOverviewKind",
+                 "fun updateResultTitle", "val unknown: Boolean = false"):
+    if required not in maint132:
+        errors.append(f"update navigation/evidence model missing: {required}")
 
 # Grouped home tools: title and status share a column so long statuses cannot squeeze titles.
 tool_row = ui_function("ToolGroupRow")

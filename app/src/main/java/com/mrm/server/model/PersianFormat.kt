@@ -80,6 +80,24 @@ object PersianFormat {
         return "آخرین بررسی ${isolate("$hh:$mm")}"
     }
 
+    /** Timestamp in the phone's timezone; older checks include a date. */
+    fun checkedAtEpoch(epochSeconds: Long?): String? {
+        if (epochSeconds == null || epochSeconds <= 0) return null
+        val zone = java.time.ZoneId.systemDefault()
+        val date = runCatching { java.time.Instant.ofEpochSecond(epochSeconds).atZone(zone) }
+            .getOrNull() ?: return null
+        val today = java.time.LocalDate.now(zone)
+        val day = when (date.toLocalDate()) {
+            today -> "امروز"
+            today.minusDays(1) -> "دیروز"
+            else -> isolate(digits(java.time.format.DateTimeFormatter
+                .ofPattern("yyyy/MM/dd", java.util.Locale.US).format(date)))
+        }
+        val hh = digits(date.hour.toString().padStart(2, '0'))
+        val mm = digits(date.minute.toString().padStart(2, '0'))
+        return "آخرین بررسی: $day، ${isolate("$hh:$mm")}"
+    }
+
     /** «۱۶ روز و ۱۵ ساعت» / «۵ ساعت و ۱۲ دقیقه» / «۴۰ دقیقه» */
     fun uptime(totalSeconds: Long?): String {
         if (totalSeconds == null || totalSeconds < 0) return "بررسی نشده"

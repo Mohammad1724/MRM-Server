@@ -776,12 +776,14 @@ private fun TextButton(
 private fun SurfaceCard(
     modifier: Modifier = Modifier,
     contentPadding: Int = 12,
+    plain: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     Column(
-        modifier.clip(AppCardShape).background(Surface)
-            .border(1.dp, Line, AppCardShape)
-            .padding(contentPadding.dp),
+        modifier.then(
+            if (plain) Modifier else Modifier.clip(AppCardShape).background(Surface)
+                .border(1.dp, Line, AppCardShape)
+        ).padding(contentPadding.dp),
         content = content
     )
 }
@@ -1646,6 +1648,7 @@ private fun ServerDetailScreen(
     var maintenanceState by remember(server.id) { mutableStateOf<MaintenanceState?>(null) }
     var maintenanceChecking by remember(server.id) { mutableStateOf(false) }
     var maintenanceProbeFailed by remember(server.id) { mutableStateOf(false) }
+    var maintenanceEvidenceAt by remember(server.id) { mutableStateOf(0L) }
     var maintenanceRefreshRequest by remember(server.id) { mutableStateOf(0) }
     // One shared pending-update count: loaded from the vault, refreshed
     // by this probe, and written back for health/maintenance/worker.
@@ -1657,9 +1660,10 @@ private fun ServerDetailScreen(
     var showServerMenu by remember(server.id) { mutableStateOf(false) }
     var toolSheet by remember(server.id) { mutableStateOf<ToolSheet?>(null) }
     var sheetVisible by remember(server.id) { mutableStateOf(false) }
-    var sheetTask by remember(server.id) { mutableStateOf<MaintenanceTask?>(null) }
+    var sheetFocus by remember(server.id) { mutableStateOf(MaintenanceFocus()) }
+    val sheetTask = sheetFocus.task
+    val focusRequest = sheetFocus.request
     var taskPageVisible by remember(server.id) { mutableStateOf(false) }
-    var focusRequest by remember(server.id) { mutableStateOf(0) }
     var sheetBusy by remember(server.id) { mutableStateOf(false) }
     var sheetSectionBusy by remember(server.id) { mutableStateOf(false) }
     var sheetOpTask by remember(server.id) { mutableStateOf<MaintenanceTask?>(null) }
@@ -1704,6 +1708,9 @@ private fun ServerDetailScreen(
                 ) {
                     sheetVisible = false
                     taskPageVisible = false
+                    sheetFocus = sheetFocus.clear()
+                    sheetOpTask = null
+                    sheetOpSucceeded = null
                     afterClose()
                 }
                 sheetClosing = false
@@ -1712,6 +1719,11 @@ private fun ServerDetailScreen(
     }
     fun openToolSheet(sheet: ToolSheet) {
         sheetGeneration++
+        if (toolSheet != sheet && !sheetOpRunning) {
+            sheetFocus = sheetFocus.clear()
+            sheetOpTask = null
+            sheetOpSucceeded = null
+        }
         toolSheet = sheet
         taskPageVisible = false
         sheetSectionBusy = false
@@ -1729,6 +1741,9 @@ private fun ServerDetailScreen(
         } else if (sheetHasShown && !sheetClosing) {
             sheetVisible = false
             taskPageVisible = false
+            sheetFocus = sheetFocus.clear()
+            sheetOpTask = null
+            sheetOpSucceeded = null
         }
     }
     // These tools used to navigate away and re-probe on returning home.
@@ -1740,16 +1755,23 @@ private fun ServerDetailScreen(
         ) maintenanceRefreshRequest++
     }
 
-    // A drawer button opens that task's own view inside the same
-    // drawer and starts it there (dangerous firewall tasks still ask
-    // first, inside the view). While a task runs, any button just
-    // reopens its view.
-    fun openTask(task: MaintenanceTask) {
-        if (sheetOpRunning && sheetOpTask != null) {
-            sheetTask = sheetOpTask
+    // A drawer action opens a task view; only an explicit start request
+    // may execute it. Viewing an operation (including a finished one)
+    // never starts it again. Package-changing updates confirm separately.
+    fun openTask(task: MaintenanceTask, start: Boolean = false) {
+        val activeTask = sheetOpTask
+        if (sheetOpRunning && activeTask != null) {
+            sheetFocus = sheetFocus.view(activeTask)
+        } else if (start) {
+            sheetOpTask = null
+            sheetOpSucceeded = null
+            sheetFocus = sheetFocus.start(task)
         } else {
-            sheetTask = task
-            focusRequest++
+            if (sheetOpTask != task) {
+                sheetOpTask = null
+                sheetOpSucceeded = null
+            }
+            sheetFocus = sheetFocus.view(task)
         }
         taskPageVisible = true
         if (!sheetVisible) {
@@ -1759,7 +1781,9 @@ private fun ServerDetailScreen(
         sheetVisible = true
     }
     fun backFromTaskPage() {
-        // Back returns to the button list of the same drawer.
+        // Back returns to the button list of the same drawer. Keep a
+        // running/finished task composed, but cancel any pending start.
+        sheetFocus = sheetFocus.task?.let { sheetFocus.view(it) } ?: sheetFocus
         taskPageVisible = false
         sheetVisible = toolSheet != null
     }
@@ -1811,16 +1835,20 @@ private fun ServerDetailScreen(
         val result = JschSshClient().exec(server, password, MaintenanceProbe.command)
         maintenanceChecking = false
         val parsed = result.getOrNull()?.let { MaintenanceProbe.parse(it.stdout) }
-        maintenanceProbeFailed = parsed == null
-        maintenanceState = parsed
-        onMaintenanceState(parsed)
+        val accepted = probeStartedAt >= maintenanceEvidenceAt
+        if (accepted) {
+            maintenanceEvidenceAt = probeStartedAt
+            maintenanceProbeFailed = parsed == null
+            maintenanceState = parsed
+            onMaintenanceState(parsed)
+        }
         val freshCount = parsed?.updatesAvailable
         if (freshCount != null) {
             val winner = UpdateCountCodec.newer(
                 sharedUpdates, UpdateCountSnapshot(freshCount, probeStartedAt)
             )
             sharedUpdates = winner
-            updateCountStale = winner.count != freshCount
+            if (accepted) updateCountStale = winner.count != freshCount
             vault.put(
                 UpdateCountKeys.vaultId(server.id),
                 UpdateCountCodec.encode(winner)
@@ -1828,7 +1856,7 @@ private fun ServerDetailScreen(
         } else {
             // Probe failed or reported no count: the shared number is
             // the last recorded one and is labelled as such below.
-            updateCountStale = sharedUpdates != null
+            if (accepted) updateCountStale = sharedUpdates != null
         }
     }
 
@@ -1901,11 +1929,19 @@ private fun ServerDetailScreen(
         cachedUpdates == null -> maintenanceUnavailable
         updateCountStale -> "ذخیره‌شده: ${PersianFormat.digits(cachedUpdates.count)} آپدیت" to Warn
         cachedUpdates.count == 0 -> "سرور به‌روز است" to Accent
+        maintenanceState?.updateSimulationKnown == true && maintenanceState?.installableUpdates == 0 &&
+            (maintenanceState?.deferredUpdates ?: 0) > 0 ->
+            "${PersianFormat.digits(cachedUpdates.count)} آپدیت · فعلاً نگه داشته شده" to Warn
+        maintenanceState?.installableUpdates?.let { it in 1 until cachedUpdates.count } == true ->
+            "${PersianFormat.digits(maintenanceState?.installableUpdates ?: 0)} بسته آماده نصب" to Warn
+        maintenanceState?.updateSimulationKnown == false ->
+            "${PersianFormat.digits(cachedUpdates.count)} آپدیت در فهرست" to Warn
         else -> "${PersianFormat.digits(cachedUpdates.count)} آپدیت آماده" to Warn
     }
-    val updateSheetStatus = cachedUpdates?.takeIf {
-        !maintenanceChecking && !updateCountStale && it.count > 0
-    }?.let { "${PersianFormat.digits(it.count)} بسته آماده است" } ?: updateStatus.first
+    val updateSheetStatus = "فهرست و نصب بسته‌های سرور"
+    val updateOverview = UpdateOverview.from(
+        maintenanceState, cachedUpdates, maintenanceChecking, maintenanceProbeFailed, updateCountStale
+    )
 
     Box(Modifier.fillMaxSize()) {
         Column(
@@ -2166,7 +2202,7 @@ private fun ServerDetailScreen(
                             }
                         ),
                         color = when (sheet) {
-                            ToolSheet.UPDATE -> updateStatus.second
+                            ToolSheet.UPDATE -> Muted
                             ToolSheet.SERVICES -> serviceStatus.second
                             ToolSheet.HEALTH -> problemStatus.second
                             ToolSheet.BACKUP -> backupStatus.second
@@ -2178,11 +2214,7 @@ private fun ServerDetailScreen(
                     // it runs reopens the task view instead of starting over.
                     sheetOpTask?.let { op ->
                         val belongs = when (sheet) {
-                            ToolSheet.UPDATE -> op in listOf(
-                                MaintenanceTask.PACKAGE_REFRESH,
-                                MaintenanceTask.UPDATE,
-                                MaintenanceTask.UPDATE_AND_UPGRADE
-                            )
+                            ToolSheet.UPDATE -> op.isUpdateTask
                             ToolSheet.OPTIMIZE -> op in listOf(
                                 MaintenanceTask.BBR, MaintenanceTask.TIME_SYNC
                             )
@@ -2202,7 +2234,7 @@ private fun ServerDetailScreen(
                                         sheetOpRunning -> "در حال انجام: ${op.label}…"
                                         sheetOpSucceeded == true -> "تمام شد: ${op.label}"
                                         sheetOpSucceeded == false -> "ناموفق: ${op.label}"
-                                        else -> op.label
+                                        else -> "نتیجه نامعلوم: ${op.label}"
                                     }
                                 ),
                                 color = when {
@@ -2213,8 +2245,11 @@ private fun ServerDetailScreen(
                                 },
                                 fontSize = 12.sp, fontWeight = FontWeight.Bold
                             )
-                            TextButton(onClick = { openTask(op) }) {
-                                Text("دیدن روند", color = Accent, fontSize = 12.sp)
+                            TextButton(onClick = { openTask(op, start = false) }) {
+                                Text(
+                                    if (sheetOpRunning) "دیدن روند" else "دیدن نتیجه",
+                                    color = Accent, fontSize = 12.sp
+                                )
                             }
                         }
                     }
@@ -2228,20 +2263,15 @@ private fun ServerDetailScreen(
                     }
                     when (sheet) {
                         ToolSheet.UPDATE -> {
-                            SheetTaskButton(
-                                "آپدیت",
-                                "فقط فهرست بسته‌ها تازه می‌شود؛ چیزی نصب نمی‌شود",
-                                command = "apt update"
-                            ) { openTask(MaintenanceTask.PACKAGE_REFRESH) }
-                            SheetTaskButton(
-                                "آپگرید", "بسته‌های آماده نصب می‌شوند",
-                                command = "apt upgrade"
-                            ) { openTask(MaintenanceTask.UPDATE) }
-                            SheetTaskButton(
-                                "آپدیت و آپگرید با هم",
-                                "اول فهرست تازه، بعد نصب بسته‌ها",
-                                primary = true
-                            ) { openTask(MaintenanceTask.UPDATE_AND_UPGRADE) }
+                            UpdateActions(
+                                overview = updateOverview,
+                                state = maintenanceState,
+                                enabled = !sheetOpRunning,
+                                onRefresh = { openTask(MaintenanceTask.PACKAGE_REFRESH, start = true) },
+                                onUpgrade = { openTask(MaintenanceTask.UPDATE, start = true) },
+                                onCombined = { openTask(MaintenanceTask.UPDATE_AND_UPGRADE, start = true) },
+                                onFull = { openTask(MaintenanceTask.FULL_UPGRADE, start = true) }
+                            )
                         }
                         ToolSheet.OPTIMIZE -> {
                             SheetTaskButton(
@@ -2252,13 +2282,13 @@ private fun ServerDetailScreen(
                                     MaintenanceTask.BBR.stateLabel(it)
                                 } ?: "وضعیت بررسی نشده",
                                 primary = true
-                            ) { openTask(MaintenanceTask.BBR) }
+                            ) { openTask(MaintenanceTask.BBR, start = true) }
                             SheetTaskButton(
                                 "فقط همگام‌سازی ساعت",
                                 maintenanceState?.let {
                                     "ساعت: ${MaintenanceTask.TIME_SYNC.stateLabel(it)}"
                                 } ?: "وضعیت بررسی نشده"
-                            ) { openTask(MaintenanceTask.TIME_SYNC) }
+                            ) { openTask(MaintenanceTask.TIME_SYNC, start = true) }
                         }
                         ToolSheet.FIREWALL -> {
                             SheetTaskButton(
@@ -2267,7 +2297,7 @@ private fun ServerDetailScreen(
                                     MaintenanceTask.FAIL2BAN.stateLabel(it)
                                 } ?: "وضعیت بررسی نشده",
                                 primary = true
-                            ) { openTask(MaintenanceTask.FAIL2BAN) }
+                            ) { openTask(MaintenanceTask.FAIL2BAN, start = true) }
                             SheetTaskButton(
                                 maintenanceState?.let {
                                     MaintenanceTask.UFW.actionLabel(it)
@@ -2275,7 +2305,7 @@ private fun ServerDetailScreen(
                                 maintenanceState?.let {
                                     MaintenanceTask.UFW.stateLabel(it)
                                 } ?: "وضعیت بررسی نشده"
-                            ) { openTask(MaintenanceTask.UFW) }
+                            ) { openTask(MaintenanceTask.UFW, start = true) }
                         }
                         ToolSheet.SERVICES, ToolSheet.HEALTH, ToolSheet.BACKUP -> {
                             key(sheet) {
@@ -2310,32 +2340,25 @@ private fun ServerDetailScreen(
                                 .background(Raised)
                                 .border(1.dp, LineSoft, AppCardShape)
                         ) {
-                            Text("›", color = TextPrimary, fontSize = 20.sp)
+                            Icon(Icons.Default.ArrowForward, "برگشت", tint = TextPrimary, modifier = Modifier.size(20.dp))
                         }
                         Column(Modifier.weight(1f)) {
                             Text(
                                 when (task) {
-                                    MaintenanceTask.PACKAGE_REFRESH -> "آپدیت"
-                                    MaintenanceTask.UPDATE -> "آپگرید"
+                                    MaintenanceTask.PACKAGE_REFRESH -> "تازه‌کردن فهرست بسته‌ها"
+                                    MaintenanceTask.UPDATE -> "آپگرید بسته‌ها"
                                     MaintenanceTask.UPDATE_AND_UPGRADE ->
                                         "آپدیت و آپگرید با هم"
+                                    MaintenanceTask.FULL_UPGRADE -> "آپگرید کامل سرور"
                                     else -> task.label
                                 },
                                 color = TextPrimary, fontSize = 20.sp,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                PersianFormat.isolate(
-                                    when (task) {
-                                        MaintenanceTask.PACKAGE_REFRESH -> "apt update"
-                                        MaintenanceTask.UPDATE -> "apt upgrade"
-                                        MaintenanceTask.UPDATE_AND_UPGRADE ->
-                                            "apt update && apt upgrade"
-                                        else -> server.name
-                                    }
-                                ),
-                                color = Muted, fontSize = 11.sp,
-                                fontFamily = Mono
+                                if (task.isUpdateTask) PersianFormat.mixed(server.name)
+                                else PersianFormat.isolate(server.name),
+                                color = Muted, fontSize = 12.sp
                             )
                         }
                     }
@@ -2351,7 +2374,7 @@ private fun ServerDetailScreen(
                             else Modifier.size(1.dp).alpha(0f)
                         )
                     ) {
-                MaintenanceSection(
+                key(task) { MaintenanceSection(
                     server = server,
                     vault = vault,
                     initialState = maintenanceState,
@@ -2359,6 +2382,10 @@ private fun ServerDetailScreen(
                     sharedUpdates = sharedUpdates?.count,
                     focusTask = task,
                     focusRequest = focusRequest,
+                    focusStartPending = sheetFocus.startPending,
+                    focusVisible = taskPageVisible,
+                    onFocusConsumed = { request -> sheetFocus = sheetFocus.consume(request) },
+                    onCancelFocus = { backFromTaskPage() },
                     allowBackWhileBusy = true,
                     onBusyChange = { sheetBusy = it },
                     onOperationChange = { op, running, succeeded ->
@@ -2367,12 +2394,14 @@ private fun ServerDetailScreen(
                         sheetOpSucceeded = succeeded
                     },
                     onStateChange = { state ->
+                        maintenanceEvidenceAt = System.currentTimeMillis() / 1000
                         maintenanceState = state
-                        if (state != null) maintenanceProbeFailed = false
+                        maintenanceProbeFailed = state == null
+                        if (state == null && sharedUpdates != null) updateCountStale = true
                         onMaintenanceState(state)
                     },
                     onUpdatesChange = ::recordUpdates
-                )
+                ) }
                     }
                   }
                 if (taskPageVisible) {
@@ -2434,6 +2463,527 @@ private fun SheetTaskButton(
                 PersianFormat.isolate(command), color = Faint, fontSize = 11.sp,
                 fontFamily = Mono
             )
+        }
+    }
+}
+
+@Composable
+private fun UpdateActions(
+    overview: UpdateOverview,
+    state: MaintenanceState?,
+    enabled: Boolean,
+    onRefresh: () -> Unit,
+    onUpgrade: () -> Unit,
+    onCombined: () -> Unit,
+    onFull: () -> Unit
+) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        UpdateOverviewCard(overview)
+        if (state?.rebootRequired == true) {
+            UpdateNotice(
+                "ری‌استارت لازم است",
+                "برای فعال شدن بعضی آپدیت‌ها، سرور باید ری‌استارت شود."
+            )
+        }
+        if ((overview.count ?: 0) > 0) {
+            state?.takeIf { it.updatesAvailable != null }?.let { UpdatePackagePreview(it) }
+        }
+        Text("عملیات", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        UpdateActionButton(
+            title = "تازه‌کردن فهرست بسته‌ها",
+            subtitle = "فقط مخازن بررسی می‌شوند؛ چیزی نصب نمی‌شود",
+            icon = Icons.Default.Refresh,
+            primary = !overview.canUpgrade,
+            enabled = enabled,
+            onClick = onRefresh
+        )
+        UpdateActionButton(
+            title = "آپگرید بسته‌ها",
+            subtitle = if (overview.count == 0 && state?.updatesAvailable != null) {
+                "الان بسته‌ای برای نصب نیست؛ در صورت انتخاب تأیید می‌گیری"
+            } else "نصب بسته‌های آماده؛ قبل از شروع تأیید می‌گیری",
+            icon = Icons.Default.SystemUpdate,
+            primary = overview.canUpgrade,
+            enabled = enabled,
+            onClick = onUpgrade
+        )
+        UpdateActionButton(
+            title = "آپدیت و آپگرید با هم",
+            subtitle = "اول فهرست تازه می‌شود، بعد نصب؛ با تأیید جدا",
+            icon = Icons.Default.Upgrade,
+            tertiary = true,
+            enabled = enabled,
+            onClick = onCombined
+        )
+        if (state?.packageManager != "dnf") {
+            UpdateActionButton(
+                title = "آپگرید کامل سرور",
+                subtitle = when {
+                    (state?.keptBackUpdates ?: 0) > 0 -> "پیشرفته؛ برای بسته‌هایی که وابستگی تازه می‌خواهند"
+                    (state?.phasedUpdates ?: 0) > 0 -> "پیشرفته؛ برای بسته‌های مرحله‌ای اوبونتو راه‌حل نیست"
+                    state?.packageManager == "apt" -> "پیشرفته؛ فقط اگر بسته‌ای به وابستگی تازه نیاز داشته باشد"
+                    else -> "پیشرفته؛ فقط برای apt و با تأیید جدا"
+                },
+                icon = Icons.Default.Settings,
+                tertiary = true,
+                warning = (state?.keptBackUpdates ?: 0) > 0,
+                enabled = enabled,
+                onClick = onFull
+            )
+        }
+    }
+}
+
+@Composable
+private fun UpdateOverviewCard(overview: UpdateOverview) {
+    val installable = overview.installable
+    val (title, detail, color) = when (overview.kind) {
+        UpdateOverviewKind.CHECKING -> Triple(
+            "در حال بررسی وضعیت…",
+            overview.count?.let { "آخرین شمار: ${PersianFormat.digits(it)} آپدیت" }
+                ?: "فهرست و وضعیت نصب بسته‌ها از سرور گرفته می‌شود.",
+            Muted
+        )
+        UpdateOverviewKind.FAILED -> Triple(
+            "بررسی انجام نشد", "وضعیت تازهٔ بسته‌ها معلوم نیست؛ دوباره بررسی کن.", Danger
+        )
+        UpdateOverviewKind.UNKNOWN -> Triple(
+            "وضعیت هنوز بررسی نشده", "برای دیدن تعداد و وضعیت بسته‌ها، فهرست را تازه کن.", Muted
+        )
+        UpdateOverviewKind.STALE -> Triple(
+            "آخرین وضعیت ذخیره‌شده",
+            overview.count?.let { "${PersianFormat.digits(it)} آپدیت در آخرین بررسی؛ قطعی نیست." }
+                ?: "وضعیت تازهٔ بسته‌ها معلوم نیست.",
+            Warn
+        )
+        UpdateOverviewKind.UP_TO_DATE -> Triple(
+            "سرور به‌روز است", "هیچ بسته‌ای در فهرست آپدیت نیست.", Accent
+        )
+        UpdateOverviewKind.AVAILABLE -> when {
+            installable == 0 && (overview.deferred ?: 0) > 0 -> Triple(
+                "${PersianFormat.digits(overview.count ?: 0)} آپدیت در فهرست است",
+                "فعلاً هیچ‌کدام با آپگرید معمولی نصب نمی‌شود.", Warn
+            )
+            installable == 0 -> Triple(
+                "${PersianFormat.digits(overview.count ?: 0)} آپدیت در فهرست است",
+                "هیچ بسته‌ای الان قابل نصب نیست؛ دلیلش مشخص نشد.", Warn
+            )
+            installable != null && installable < (overview.count ?: 0) -> Triple(
+                "${PersianFormat.digits(overview.count ?: 0)} آپدیت در فهرست است",
+                if (overview.deferred != null) "${PersianFormat.digits(installable)} بسته آماده است · ${PersianFormat.digits((overview.count ?: 0) - installable)} فعلاً نگه داشته شده"
+                else "${PersianFormat.digits(installable)} بسته آماده است؛ وضعیت بقیه مشخص نشد.", Warn
+            )
+            else -> Triple(
+                "${PersianFormat.digits(overview.count ?: 0)} آپدیت در فهرست است",
+                if (installable != null) "${PersianFormat.digits(installable)} بسته آماده است" else "وضعیت نصب هر بسته هنوز مشخص نشد.", Warn
+            )
+        }
+    }
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+            .background(LivingRaised).border(1.dp, LivingLine, RoundedCornerShape(18.dp))
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                Modifier.size(44.dp).clip(RoundedCornerShape(14.dp))
+                    .background(if (color == Accent) AccentSoft else Raised),
+                contentAlignment = Alignment.Center
+            ) {
+                if (overview.kind == UpdateOverviewKind.CHECKING) {
+                    CircularProgressIndicator(Modifier.size(22.dp), color = Accent, strokeWidth = 2.dp)
+                } else {
+                    Icon(
+                        if (color == Accent) Icons.Default.CheckCircle else Icons.Default.SystemUpdate,
+                        null, tint = color, modifier = Modifier.size(24.dp)
+                    )
+                }
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text("وضعیت بسته‌ها", color = Muted, fontSize = 11.sp)
+                Text(PersianFormat.mixed(title), color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text(PersianFormat.mixed(detail), color = color, fontSize = 12.sp, lineHeight = 18.sp)
+            }
+        }
+        UpdateMetrics(overview)
+        if (overview.rebootRequired == false) Text("ری‌استارت لازم نیست", color = Muted, fontSize = 11.sp)
+        PersianFormat.checkedAtEpoch(overview.checkedAt)?.let {
+            Text(it, color = Faint, fontSize = 11.sp)
+        }
+    }
+}
+
+@Composable
+private fun UpdateMetrics(overview: UpdateOverview) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Surface)
+            .padding(vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        UpdateMetric("قابل نصب", overview.installable?.let { PersianFormat.isolate(PersianFormat.digits(it)) } ?: "—")
+        UpdateMetric("امنیتی", overview.security?.let { PersianFormat.isolate(PersianFormat.digits(it)) } ?: "—")
+        UpdateMetric("حجم دانلود", overview.downloadBytes?.let { PersianFormat.bytes(it) } ?: "—")
+    }
+}
+
+@Composable
+private fun androidx.compose.foundation.layout.RowScope.UpdateMetric(label: String, value: String) {
+    Column(
+        Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        Text(value, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        Text(label, color = Muted, fontSize = 11.sp, maxLines = 1)
+    }
+}
+
+@Composable
+private fun UpdateActionButton(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    primary: Boolean = false,
+    tertiary: Boolean = false,
+    warning: Boolean = false,
+    enabled: Boolean = true,
+    onClick: () -> Unit
+) {
+    val foreground = when {
+        !enabled -> Faint
+        primary -> AccentInk
+        warning -> Warn
+        else -> TextPrimary
+    }
+    val secondary = when {
+        !enabled -> Faint
+        primary -> AccentInk
+        else -> Muted
+    }
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 60.dp).clip(AppCardShape)
+            .then(
+                when {
+                    primary && enabled -> Modifier.background(Accent)
+                    tertiary -> Modifier
+                    else -> Modifier.background(Raised).border(1.dp, LineSoft, AppCardShape)
+                }
+            )
+            .clickable(enabled = enabled, onClickLabel = title, role = Role.Button) { onClick() }
+            .padding(horizontal = 13.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Icon(icon, null, tint = foreground, modifier = Modifier.size(23.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(title, color = foreground, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            Text(subtitle, color = secondary, fontSize = 11.sp, lineHeight = 17.sp)
+        }
+        Icon(Icons.Default.ChevronLeft, null, tint = secondary, modifier = Modifier.size(18.dp))
+    }
+}
+
+@Composable
+private fun UpdateNotice(title: String, detail: String) {
+    Row(
+        Modifier.fillMaxWidth().clip(AppCardShape).background(Color(0xFF241C0F))
+            .border(1.dp, Color(0xFF6B4A16), AppCardShape).padding(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(Icons.Default.Info, null, tint = Warn, modifier = Modifier.size(19.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(title, color = Warn, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text(PersianFormat.mixed(detail), color = Color(0xFFD8C7A8), fontSize = 11.sp, lineHeight = 17.sp)
+        }
+    }
+}
+
+@Composable
+private fun UpdatePackagePreview(state: MaintenanceState) {
+    var expanded by remember(state.updatesAvailable) { mutableStateOf(false) }
+    val packages = state.updatePackages.sortedWith(
+        compareBy<PendingUpdate> {
+            when (it.disposition) {
+                UpdateDisposition.INSTALLABLE -> 0
+                UpdateDisposition.KEPT_BACK -> 1
+                UpdateDisposition.PHASED -> 2
+                UpdateDisposition.UNKNOWN -> 3
+            }
+        }.thenByDescending { it.security == true }.thenBy { it.name }
+    )
+    Column(
+        Modifier.fillMaxWidth().clip(AppCardShape).background(Raised)
+            .border(1.dp, LineSoft, AppCardShape).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically) {
+            Text("فهرست آپدیت‌ها", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            if (packages.isNotEmpty()) TextButton(
+                onClick = { expanded = !expanded }, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+            ) {
+                Text(if (expanded) "جمع‌کردن" else "نمایش بسته‌ها", color = Accent, fontSize = 11.sp)
+                Icon(if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    null, tint = Accent, modifier = Modifier.size(17.dp))
+            }
+        }
+        if (packages.isEmpty()) {
+            Text("نام بسته‌ها از سرور گرفته نشد؛ فقط تعدادشان معلوم است.", color = Warn, fontSize = 12.sp)
+        } else {
+            if (packages.size < (state.updatesAvailable ?: 0)) {
+                Text(PersianFormat.mixed("فهرست کامل نیست؛ ${PersianFormat.digits(packages.size)} از ${PersianFormat.digits(state.updatesAvailable ?: 0)} بسته نشان داده شده."), color = Warn, fontSize = 11.sp)
+            }
+            packages.take(if (expanded) packages.size else 3).forEach { update ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(PersianFormat.isolate(update.name), color = TextPrimary, fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        val version = listOfNotNull(update.candidateVersion, update.suite, update.architecture)
+                            .joinToString(" · ")
+                        if (version.isNotBlank()) Text(PersianFormat.mixed(version), color = Muted,
+                            fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (update.disposition != UpdateDisposition.INSTALLABLE) Text(
+                            update.disposition.label, color = if (update.disposition == UpdateDisposition.UNKNOWN) Muted else Warn,
+                            fontSize = 11.sp, lineHeight = 15.sp
+                        )
+                    }
+                    if (update.security == true) PanelBadge("امنیتی", Warn)
+                }
+            }
+            if (!expanded && packages.size > 3) Text(
+                PersianFormat.mixed("و ${PersianFormat.digits(packages.size - 3)} بستهٔ دیگر"), color = Faint, fontSize = 11.sp
+            )
+        }
+        if ((state.phasedUpdates ?: 0) > 0) Text(
+            "بسته‌های مرحله‌ای اوبونتو فعلاً نصب نمی‌شوند؛ تکرار آپگرید نوبتشان را جلو نمی‌اندازد.",
+            color = Warn, fontSize = 11.sp, lineHeight = 17.sp
+        )
+        if ((state.keptBackUpdates ?: 0) > 0) Text(
+            "بسته‌های نگه‌داشته‌شده به وابستگی تازه نیاز دارند؛ برای آن‌ها آپگرید کامل جدا بررسی می‌شود.",
+            color = Warn, fontSize = 11.sp, lineHeight = 17.sp
+        )
+    }
+}
+
+@Composable
+private fun UpdateConfirmation(
+    task: MaintenanceTask,
+    state: MaintenanceState?,
+    probing: Boolean,
+    failed: Boolean,
+    status: String?,
+    onRetry: () -> Unit,
+    onConfirm: () -> Unit,
+    onCancel: () -> Unit
+) {
+    val blocker = state?.let { task.blocker(it) }
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(LivingRaised)
+            .border(1.dp, LivingLine, RoundedCornerShape(18.dp)).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(if (task == MaintenanceTask.FULL_UPGRADE) Icons.Default.Info else Icons.Default.SystemUpdate,
+                null, tint = if (task == MaintenanceTask.FULL_UPGRADE) Warn else Accent, modifier = Modifier.size(24.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(if (task == MaintenanceTask.FULL_UPGRADE) "تأیید آپگرید کامل" else "تأیید آپگرید",
+                    color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text("هنوز هیچ بسته‌ای نصب نشده است.", color = Muted, fontSize = 12.sp)
+            }
+        }
+        Text(
+            when (task) {
+                MaintenanceTask.UPDATE_AND_UPGRADE -> "اول فهرست تازه می‌شود، بعد بسته‌های آماده نصب می‌شوند."
+                MaintenanceTask.FULL_UPGRADE -> "این گزینه برای بسته‌هایی است که به وابستگی تازه نیاز دارند؛ آپگرید معمولی نیست."
+                else -> "بسته‌های آماده نصب می‌شوند؛ نسخه‌های قبلی برنمی‌گردند."
+            }, color = TextPrimary, fontSize = 13.sp, lineHeight = 20.sp
+        )
+        state?.let {
+            UpdateMetrics(UpdateOverview.from(it, null, probing, failed, false))
+            if (it.rebootRequired == true) UpdateNotice("ری‌استارت لازم است", "برای فعال شدن بعضی آپدیت‌ها، سرور باید ری‌استارت شود.")
+            else if (it.rebootRequired == false) Text("ری‌استارت لازم نیست", color = Muted, fontSize = 11.sp)
+            if (task == MaintenanceTask.FULL_UPGRADE) task.confirmationDetails(it)?.let { detail ->
+                Text(PersianFormat.mixed(detail), color = Warn, fontSize = 12.sp, lineHeight = 19.sp)
+            }
+        }
+        if (probing && state == null) Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically
+        ) {
+            CircularProgressIndicator(Modifier.size(17.dp), color = Accent, strokeWidth = 2.dp)
+            Text("در حال بررسی وضعیت تازهٔ سرور…", color = Muted, fontSize = 12.sp)
+        } else if (state == null) {
+            UpdateNotice("وضعیت تازه معلوم نیست", status ?: "برای تأیید، اول وضعیت سرور باید بررسی شود.")
+            TextButton(onClick = onRetry, enabled = !probing) { Text("بررسی دوباره", color = Accent) }
+        }
+        if (blocker != null) UpdateNotice("الان قابل اجرا نیست", blocker)
+        if (task != MaintenanceTask.FULL_UPGRADE) {
+            UpdateNotice("خطر و برگشت", task.risk)
+            Text(task.reversible, color = Muted, fontSize = 11.sp, lineHeight = 17.sp)
+        } else {
+            Text(task.risk, color = Warn, fontSize = 12.sp, lineHeight = 19.sp)
+            Text(task.reversible, color = Muted, fontSize = 11.sp, lineHeight = 17.sp)
+        }
+        Button(
+            onClick = onConfirm, enabled = state != null && blocker == null && !probing,
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.buttonColors(containerColor = if (task == MaintenanceTask.FULL_UPGRADE) Warn else Accent,
+                contentColor = AccentInk, disabledContainerColor = Raised, disabledContentColor = Muted)
+        ) {
+            Text(if (task == MaintenanceTask.FULL_UPGRADE) "تأیید و شروع آپگرید کامل" else "تأیید و شروع آپگرید",
+                fontWeight = FontWeight.Bold)
+        }
+        OutlinedButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) {
+            Text("لغو و برگشت", color = TextPrimary)
+        }
+    }
+}
+
+@Composable
+private fun UpdateOperationCard(
+    task: MaintenanceTask,
+    result: MaintenanceOperationResult?,
+    running: Boolean,
+    checking: Boolean,
+    elapsed: Long,
+    log: String,
+    status: String?,
+    failed: Boolean,
+    startedAt: Long
+) {
+    var logExpanded by remember(task, startedAt) { mutableStateOf(false) }
+    val unknown = result?.unknown == true
+    val tone = when {
+        unknown -> Warn
+        failed || result?.succeeded == false -> Danger
+        result?.succeeded == true -> Accent
+        else -> Accent
+    }
+    val title = when {
+        checking -> "در حال بررسی نتیجه"
+        running -> if (task == MaintenanceTask.PACKAGE_REFRESH) "فهرست بسته‌ها در حال تازه شدن" else "آپگرید در حال انجام"
+        result != null -> MaintenanceFeedback.updateResultTitle(task, result, log)
+        else -> task.label
+    }
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(LivingRaised)
+            .border(1.dp, if (tone == Danger || tone == Warn) tone else LivingLine, RoundedCornerShape(18.dp))
+            .padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(42.dp).clip(RoundedCornerShape(13.dp)).background(if (tone == Accent) AccentSoft else Raised),
+                contentAlignment = Alignment.Center) {
+                if (running || checking) CircularProgressIndicator(Modifier.size(21.dp), color = Accent, strokeWidth = 2.dp)
+                else Icon(if (tone == Accent) Icons.Default.CheckCircle else Icons.Default.Info,
+                    null, tint = tone, modifier = Modifier.size(23.dp))
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(title, color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                if (running || checking) Text(
+                    if (checking) "نتیجه روی سرور بررسی می‌شود." else "اگر برگردی، کار روی سرور ادامه دارد.",
+                    color = Muted, fontSize = 11.sp, lineHeight = 17.sp
+                )
+            }
+            PanelBadge(PersianFormat.mixed("زمان: ${PersianFormat.digits(MaintenanceFeedback.elapsedLabel(elapsed))}"), Muted)
+        }
+        if (running || checking) {
+            val phase = when {
+                checking -> "در حال بررسی وضعیت تازهٔ بسته‌ها"
+                log.isBlank() && status?.contains("قبل از شروع") == true -> "در حال گرفتن وضعیت تازهٔ قبل از شروع"
+                else -> MaintenanceFeedback.phase(task, log).let {
+                    if (it.startsWith("خطا در گرفتن بسته‌ها:")) "برخی مخازن پاسخ ندادند؛ جزئیات در لاگ است." else it
+                }
+            }
+            Text(PersianFormat.mixed(phase), color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            val progress = if (checking) 0.97f else MaintenanceFeedback.progress(task, log)
+            Box(Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(99.dp)).background(Raised)) {
+                if (progress != null) Box(
+                    Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).fillMaxHeight().align(Alignment.CenterStart)
+                        .clip(RoundedCornerShape(99.dp)).background(Accent)
+                ) else {
+                    val transition = rememberInfiniteTransition(label = "updateTaskProgress")
+                    val slide by transition.animateFloat(initialValue = 0f, targetValue = 1f,
+                        animationSpec = infiniteRepeatable(tween(1_100, easing = LinearEasing), RepeatMode.Restart),
+                        label = "updateTaskProgressSlide")
+                    Box(Modifier.fillMaxWidth(0.3f).fillMaxHeight().align(
+                        androidx.compose.ui.BiasAlignment(horizontalBias = 1f - 2f * slide, verticalBias = 0f)
+                    ).clip(RoundedCornerShape(99.dp)).background(Accent))
+                }
+            }
+        }
+        result?.let { done ->
+            val after = done.afterUpdates
+            if (after != null) {
+                val before = done.beforeUpdates
+                val summary = when {
+                    task == MaintenanceTask.PACKAGE_REFRESH && after == 0 -> "هیچ آپدیتی در فهرست نیست."
+                    task == MaintenanceTask.PACKAGE_REFRESH && before != null && after > before ->
+                        "${PersianFormat.digits(after - before)} آپدیت تازه پیدا شد."
+                    task == MaintenanceTask.PACKAGE_REFRESH -> "${PersianFormat.digits(after)} آپدیت در فهرست است."
+                    after == 0 && title != "سرور به‌روز است" -> "فهرست آپدیت‌ها خالی است."
+                    after == 0 -> null
+                    before != null && before != after -> "آپدیت‌های آماده: قبل ${PersianFormat.digits(before)} ← بعد ${PersianFormat.digits(after)}"
+                    else -> "${PersianFormat.digits(after)} آپدیت هنوز در فهرست است."
+                }
+                summary?.let { Text(PersianFormat.mixed(it), color = Muted, fontSize = 12.sp) }
+            } else if (done.succeeded) {
+                UpdateNotice("بررسی نتیجه انجام نشد", "عملیات روی سرور تمام شد، اما وضعیت تازهٔ بسته‌ها گرفته نشد.")
+            }
+            if (done.changedPackages.isNotEmpty()) Text(
+                PersianFormat.mixed("از فهرست آپدیت خارج شدند: " + done.changedPackages.joinToString("، ")),
+                color = Accent, fontSize = 12.sp, lineHeight = 19.sp
+            )
+            if (done.newlyPendingPackages.isNotEmpty()) Text(
+                PersianFormat.mixed("تازه به فهرست آپدیت اضافه شدند: " + done.newlyPendingPackages.joinToString("، ")),
+                color = Warn, fontSize = 12.sp, lineHeight = 19.sp
+            )
+            if (done.remainingPhasedPackages.isNotEmpty()) UpdateNotice(
+                "بسته‌های مرحله‌ای هنوز مانده‌اند",
+                "هنوز مرحله‌ای مانده‌اند و اوبونتو فعلاً نصبشان نمی‌کند: " + done.remainingPhasedPackages.joinToString("، ") +
+                    ". تکرار آپدیت یا آپگرید زودترشان نمی‌کند."
+            )
+            if (done.remainingKeptBackPackages.isNotEmpty()) UpdateNotice(
+                "بسته‌های نگه‌داشته‌شده هنوز مانده‌اند",
+                "هنوز به‌خاطر وابستگی تازه نگه داشته شده‌اند: " + done.remainingKeptBackPackages.joinToString("، ") +
+                    ". آپگرید معمولی نصبشان نمی‌کند؛ گزینهٔ آپگرید کامل جدا بررسی می‌شود."
+            )
+            done.exitCode?.let { Text(PersianFormat.exitCode(it), color = Danger, fontSize = 12.sp) }
+        }
+        if (failed && status != null) Text(PersianFormat.mixed(status), color = if (unknown) Warn else Danger,
+            fontSize = 12.sp, lineHeight = 19.sp)
+        if (log.isNotBlank()) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically) {
+                Text("جزئیات فنی", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                TextButton(onClick = { logExpanded = !logExpanded }, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)) {
+                    Text(if (logExpanded) "جمع‌کردن لاگ" else "نمایش لاگ کامل", color = Muted, fontSize = 11.sp)
+                    Icon(if (logExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        null, tint = Muted, modifier = Modifier.size(17.dp))
+                }
+            }
+            if (logExpanded) {
+                val command = when (task) {
+                    MaintenanceTask.PACKAGE_REFRESH -> "apt update"
+                    MaintenanceTask.UPDATE -> "apt upgrade"
+                    MaintenanceTask.UPDATE_AND_UPGRADE -> "apt update && apt upgrade"
+                    MaintenanceTask.FULL_UPGRADE -> "apt full-upgrade"
+                    else -> null
+                }
+                command?.let { Text(PersianFormat.isolate(it), color = Faint, fontSize = 11.sp, fontFamily = Mono) }
+                val logScroll = rememberScrollState()
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    Text(log.lineSequence().toList().takeLast(80).joinToString("\n"),
+                        color = TermText, fontSize = 11.sp, lineHeight = 16.sp, fontFamily = Mono,
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 190.dp).verticalScroll(logScroll)
+                            .clip(RoundedCornerShape(12.dp)).background(TermBg)
+                            .border(1.dp, LineSoft, RoundedCornerShape(12.dp)).padding(10.dp))
+                }
+            }
         }
     }
 }
@@ -2667,13 +3217,20 @@ private fun MaintenanceSection(
     sharedUpdates: Int? = null,
     focusTask: MaintenanceTask? = null,
     focusRequest: Int = 0,
+    focusStartPending: Boolean = false,
+    focusVisible: Boolean = true,
+    onFocusConsumed: (Int) -> Unit = {},
+    onCancelFocus: () -> Unit = {},
     allowBackWhileBusy: Boolean = false,
     onBusyChange: (Boolean) -> Unit = {},
     onOperationChange: (MaintenanceTask?, Boolean, Boolean?) -> Unit = { _, _, _ -> },
     onUpdatesChange: (Int, Long) -> Unit = { _, _ -> },
     onStateChange: (MaintenanceState?) -> Unit = {}
 ) {
-    var state by remember(server.id, initialState) { mutableStateOf(initialState) }
+    var state by remember(server.id) { mutableStateOf(initialState) }
+    LaunchedEffect(initialState) {
+        if (initialState != null && state == null) state = initialState
+    }
     var probing by remember(server.id) { mutableStateOf(false) }
     var confirm by remember(server.id) { mutableStateOf<MaintenanceTask?>(null) }
     var running by remember(server.id) { mutableStateOf<MaintenanceTask?>(null) }
@@ -2702,7 +3259,7 @@ private fun MaintenanceSection(
         onOperationChange(
             operationTask,
             running != null || checkingResult,
-            operationResult?.succeeded
+            if (operationResult?.unknown == true) null else operationResult?.succeeded
         )
     }
     DisposableEffect(Unit) { onDispose { onBusyChange(false) } }
@@ -2757,14 +3314,14 @@ private fun MaintenanceSection(
         scope.launch { probeNow(password, afterTask) }
     }
 
-    // Always refresh on entry, even with a cached home snapshot: a
-    // cached 29 must never sit beside a fresh home count of 23.
+    // Entry refreshes cached evidence. An explicit package-list refresh
+    // already performs a fresh precheck in run(), so do not probe twice.
     LaunchedEffect(server.id) {
-        if (autoLoad) probe()
+        if (autoLoad && !(focusTask == MaintenanceTask.PACKAGE_REFRESH && focusStartPending)) probe()
     }
 
     fun run(task: MaintenanceTask) {
-        val current = state ?: return
+        val current = state ?: if (task == MaintenanceTask.PACKAGE_REFRESH) MaintenanceState() else return
         val password = sshPassword() ?: return
         running = task
         operationTask = task
@@ -2874,47 +3431,68 @@ private fun MaintenanceSection(
             running = null
             failed = true
             operationResult = MaintenanceFeedback.result(
-                task, false, freshBefore, null, operationElapsed
+                task, false, freshBefore, null, operationElapsed, unknown = true
             )
             status = "نتیجه هنوز معلوم نیست؛ کار روی سرور ادامه دارد و لاگش در ${PersianFormat.isolate(MaintenanceRun.logPath(task))} است."
         }
     }
 
-    // Drawer tasks start directly on their own page — no confirmation
-    // dialog (the old «آپدیت فهرست» confirm is gone). Only genuinely
-    // dangerous firewall tasks still ask first.
+    // Navigation and execution are separate. Only an explicit pending
+    // action starts work; viewing a running/finished result is read-only.
     var focusStarted by remember(server.id, focusTask, focusRequest) {
         mutableStateOf(false)
     }
-    LaunchedEffect(focusTask, focusRequest, state, probing) {
+    LaunchedEffect(focusTask, focusRequest, focusStartPending, focusVisible, state, probing, running) {
         val task = focusTask ?: return@LaunchedEffect
-        if (!focusStarted && state != null && !probing &&
-            (operationTask == null || operationResult != null) &&
-            confirm == null && running == null
-        ) {
-            focusStarted = true
-            if (task == MaintenanceTask.UFW || task == MaintenanceTask.FAIL2BAN) {
-                confirm = task
-            } else {
-                run(task)
+        if (!focusVisible) {
+            if (confirm?.isUpdateTask == true) confirm = null
+            return@LaunchedEffect
+        }
+        if (confirm != null && confirm != task) confirm = null
+        if (!focusStartPending || focusStarted || running != null) return@LaunchedEffect
+        if (task.needsUpdateConfirmation) {
+            if (operationResult != null) {
+                operationTask = null
+                operationResult = null
+                operationBefore = null
+                log = ""
+                status = null
+                failed = false
             }
+            focusStarted = true
+            onFocusConsumed(focusRequest)
+            confirm = task
+        } else if (!probing && (state != null || task == MaintenanceTask.PACKAGE_REFRESH)) {
+            if (operationResult != null) {
+                operationTask = null
+                operationResult = null
+                operationBefore = null
+                log = ""
+                status = null
+                failed = false
+            }
+            focusStarted = true
+            onFocusConsumed(focusRequest)
+            if (task == MaintenanceTask.UFW || task == MaintenanceTask.FAIL2BAN) confirm = task
+            else run(task)
         }
     }
 
     SurfaceCard(
         Modifier.fillMaxWidth(),
-        contentPadding = if (focusTask != null) 10 else 12
+        contentPadding = if (focusTask?.isUpdateTask == true) 0 else if (focusTask != null) 10 else 12,
+        plain = focusTask?.isUpdateTask == true
     ) {
         Column(
             verticalArrangement = Arrangement.spacedBy(
-                if (focusTask != null) 6.dp else 8.dp
+                if (focusTask?.isUpdateTask == true) 12.dp else if (focusTask != null) 6.dp else 8.dp
             )
         ) {
             if (focusTask == null) Text(
                 "آپدیت، آپگرید، ری‌استارت و بهینه‌سازی با دکمه انجام می‌شوند؛ بدون نوشتن دستور. اول وضعیت واقعی بررسی می‌شود و هیچ تغییری بدون تأیید تو انجام نمی‌شود.",
                 color = Muted, fontSize = 12.sp
             )
-            if (state?.updatesAvailable == null && sharedUpdates != null) {
+            if (focusTask?.isUpdateTask != true && state?.updatesAvailable == null && sharedUpdates != null) {
                 Text(
                     PersianFormat.mixed(
                         "شمار ذخیره‌شده: ${PersianFormat.digits(sharedUpdates)} آپدیت؛ تا بررسی تازه تمام نشود قطعی نیست" +
@@ -2923,7 +3501,29 @@ private fun MaintenanceSection(
                     color = Warn, fontSize = 12.sp, fontWeight = FontWeight.Bold
                 )
             }
-            if (focusTask != null) {
+            if (focusTask?.isUpdateTask == true) {
+                val confirmation = confirm
+                if (confirmation != null && confirmation.isUpdateTask && operationTask == null) {
+                    UpdateConfirmation(
+                        task = confirmation,
+                        state = state, probing = probing, failed = failed, status = status,
+                        onRetry = { probe() },
+                        onConfirm = {
+                            val current = state
+                            if (current != null && confirmation.blocker(current) == null && !probing && running == null) {
+                                confirm = null
+                                run(confirmation)
+                            }
+                        },
+                        onCancel = { confirm = null; onCancelFocus() }
+                    )
+                } else if (operationTask == null && (probing || failed)) {
+                    UpdateOverviewCard(UpdateOverview.from(state, null, probing, failed, false))
+                    if (failed && !probing) TextButton(onClick = { probe() }) {
+                        Text("بررسی دوباره", color = Accent)
+                    }
+                }
+            } else if (focusTask != null) {
                 TextButton(
                     onClick = { probe() },
                     enabled = !probing && running == null,
@@ -2955,7 +3555,13 @@ private fun MaintenanceSection(
                 val result = operationResult
                 val isRunning = running == task || checkingResult
                 val cardFailed = result != null && !result.succeeded
-                Column(
+                if (focusTask?.isUpdateTask == true) {
+                    UpdateOperationCard(
+                        task = task, result = result, running = running == task,
+                        checking = checkingResult, elapsed = operationElapsed, log = log,
+                        status = status, failed = failed, startedAt = operationStartedAt
+                    )
+                } else Column(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                         .background(if (cardFailed) Color(0xFF2A1414) else Color(0xFF10251B))
                         .border(
@@ -3226,7 +3832,7 @@ private fun MaintenanceSection(
                 }
             }
 
-            if (probing && state != null && running == null && !checkingResult) {
+            if (focusTask?.isUpdateTask != true && probing && state != null && running == null && !checkingResult) {
                 Text(
                     "در حال بررسی تازه؛ عددهای زیر تا پایان بررسی ممکن است قدیمی باشند.",
                     color = Warn, fontSize = 12.sp, fontWeight = FontWeight.Bold
@@ -3511,7 +4117,7 @@ private fun MaintenanceSection(
         }
     }
 
-    confirm?.let { task ->
+    confirm?.takeIf { focusTask?.isUpdateTask != true || !it.isUpdateTask }?.let { task ->
         val current = state
         AlertDialog(
             containerColor = Surface, titleContentColor = TextPrimary, textContentColor = Muted,

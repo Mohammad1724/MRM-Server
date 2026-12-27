@@ -1,12 +1,18 @@
 package com.mrm.server
 
 import com.mrm.server.model.MaintenanceFeedback
+import com.mrm.server.model.MaintenanceFocus
 import com.mrm.server.model.MaintenanceProbe
 import com.mrm.server.model.MaintenanceRun
 import com.mrm.server.model.MaintenanceState
 import com.mrm.server.model.PendingUpdate
 import com.mrm.server.model.UpdateDisposition
+import com.mrm.server.model.UpdateOverview
+import com.mrm.server.model.UpdateOverviewKind
+import com.mrm.server.model.UpdateCountSnapshot
 import com.mrm.server.model.MaintenanceTask
+import com.mrm.server.model.isUpdateTask
+import com.mrm.server.model.needsUpdateConfirmation
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -48,6 +54,98 @@ class MaintenanceTest {
             assertTrue(task.risk.isNotBlank())
             assertTrue(task.reversible.isNotBlank())
         }
+    }
+
+    @Test
+    fun focusDistinguishesExplicitStartFromViewingAndReopening() {
+        val initial = MaintenanceFocus()
+        assertNull(initial.task)
+        assertFalse(initial.startPending)
+        val start = initial.start(MaintenanceTask.UPDATE)
+        assertEquals(MaintenanceTask.UPDATE, start.task)
+        assertEquals(1, start.request)
+        assertTrue(start.startPending)
+        val consumed = start.consume(start.request)
+        assertFalse(consumed.startPending)
+        assertEquals(start.request, consumed.request)
+        assertEquals(consumed, consumed.consume(start.request - 1))
+        val view = consumed.view(MaintenanceTask.UPDATE)
+        assertFalse(view.startPending)
+        assertEquals(start.request, view.request)
+        val reopened = view.clear()
+        assertNull(reopened.task)
+        assertFalse(reopened.startPending)
+        val retry = reopened.start(MaintenanceTask.UPDATE)
+        assertEquals(start.request + 1, retry.request)
+        assertTrue(retry.startPending)
+    }
+
+    @Test
+    fun packageRefreshIsDirectButEveryInstallRequiresConfirmation() {
+        assertTrue(MaintenanceTask.PACKAGE_REFRESH.isUpdateTask)
+        assertFalse(MaintenanceTask.PACKAGE_REFRESH.needsUpdateConfirmation)
+        for (task in listOf(MaintenanceTask.UPDATE, MaintenanceTask.UPDATE_AND_UPGRADE, MaintenanceTask.FULL_UPGRADE)) {
+            assertTrue(task.isUpdateTask)
+            assertTrue(task.needsUpdateConfirmation)
+        }
+        assertFalse(MaintenanceTask.BBR.isUpdateTask)
+        assertFalse(MaintenanceTask.BBR.needsUpdateConfirmation)
+    }
+
+    @Test
+    fun updateOverviewSeparatesFreshCachedUnknownAndDeferredCounts() {
+        val cached = UpdateCountSnapshot(23, 1_700_000_000L)
+        val state = rootState().copy(updatesAvailable = 6, updateSimulationKnown = true,
+            installableUpdates = 0, phasedUpdates = 4, keptBackUpdates = 2,
+            securityUpdates = 1, updateDownloadBytes = 1234)
+        val fresh = UpdateOverview.from(state, UpdateCountSnapshot(6, 1_700_000_001L), false, false, false)
+        assertEquals(UpdateOverviewKind.AVAILABLE, fresh.kind)
+        assertEquals(6, fresh.count)
+        assertEquals(0, fresh.installable)
+        assertEquals(6, fresh.deferred)
+        assertEquals(1, fresh.security)
+        assertEquals(1234L, fresh.downloadBytes)
+        assertEquals(true, fresh.rebootRequired)
+        assertEquals(1_700_000_001L, fresh.checkedAt)
+        assertFalse(fresh.canUpgrade)
+        val unknownInstallable = UpdateOverview.from(state.copy(updateSimulationKnown = false, installableUpdates = null), null, false, false, false)
+        assertFalse(unknownInstallable.canUpgrade)
+        val stale = UpdateOverview.from(state, cached, false, true, true)
+        assertEquals(UpdateOverviewKind.STALE, stale.kind)
+        assertEquals(23, stale.count)
+        assertNull(stale.installable)
+        assertNull(stale.security)
+        assertNull(stale.downloadBytes)
+        assertEquals(UpdateOverviewKind.FAILED, UpdateOverview.from(null, null, false, true, false).kind)
+        assertEquals(UpdateOverviewKind.UNKNOWN, UpdateOverview.from(null, null, false, false, false).kind)
+        val checking = UpdateOverview.from(null, cached, true, false, true)
+        assertEquals(UpdateOverviewKind.CHECKING, checking.kind)
+        assertEquals(23, checking.count)
+        val upToDate = UpdateOverview.from(state.copy(updatesAvailable = 0, installableUpdates = null), null, false, false, false)
+        assertEquals(UpdateOverviewKind.UP_TO_DATE, upToDate.kind)
+        assertEquals(0, upToDate.installable)
+        assertFalse(upToDate.canUpgrade)
+    }
+
+    @Test
+    fun updateResultsDistinguishRefreshNoOpSuccessAndUnknown() {
+        val before = rootState().copy(updatesAvailable = 3)
+        val after = rootState().copy(updatesAvailable = 0)
+        val refresh = MaintenanceFeedback.result(MaintenanceTask.PACKAGE_REFRESH, true, before, after, 11)
+        assertEquals("فهرست بسته‌ها تازه شد", MaintenanceFeedback.updateResultTitle(MaintenanceTask.PACKAGE_REFRESH, refresh, ""))
+        val upgraded = MaintenanceFeedback.result(MaintenanceTask.UPDATE, true, before, after, 11)
+        assertEquals("سرور به‌روز است", MaintenanceFeedback.updateResultTitle(MaintenanceTask.UPDATE, upgraded, "0 upgraded"))
+        val noOp = MaintenanceFeedback.result(MaintenanceTask.UPDATE, true, before, before, 11)
+        assertEquals("بسته‌ای برای نصب نبود", MaintenanceFeedback.updateResultTitle(MaintenanceTask.UPDATE, noOp, "0 upgraded, 0 newly installed"))
+        val changedButNoInstall = MaintenanceFeedback.result(MaintenanceTask.UPDATE, true,
+            before.copy(updatePackages = listOf(PendingUpdate("old")), updatesAvailable = 1),
+            before.copy(updatePackages = listOf(PendingUpdate("new")), updatesAvailable = 1), 11)
+        assertEquals("بسته‌ای برای نصب نبود", MaintenanceFeedback.updateResultTitle(MaintenanceTask.UPDATE, changedButNoInstall, "0 upgraded, 0 newly installed"))
+        val unknown = MaintenanceFeedback.result(MaintenanceTask.UPDATE, false, before, null, 11, unknown = true)
+        assertTrue(unknown.unknown)
+        assertEquals("نتیجه هنوز معلوم نیست", MaintenanceFeedback.updateResultTitle(MaintenanceTask.UPDATE, unknown, ""))
+        val failed = MaintenanceFeedback.result(MaintenanceTask.UPDATE, false, before, null, 11, 100)
+        assertEquals("عملیات ناموفق بود", MaintenanceFeedback.updateResultTitle(MaintenanceTask.UPDATE, failed, ""))
     }
 
     @Test

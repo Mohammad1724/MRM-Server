@@ -3,6 +3,7 @@ package com.mrm.server
 import com.mrm.server.model.PersianFormat
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PersianFormatTest {
@@ -89,6 +90,18 @@ class PersianFormatTest {
         assertEquals("$rlm${lri}۴$pdi هسته", PersianFormat.cores(4))
         assertEquals(null, PersianFormat.cores(null))
         assertEquals("آخرین بررسی ${lri}۰۸:۰۰$pdi", PersianFormat.checkedAt(8, 0))
+    }
+
+    @Test fun epochChecksUsePersianDigitsAndRejectInvalidValues() {
+        val epoch = java.time.Instant.parse("2020-01-02T08:05:00Z").epochSecond
+        val label = PersianFormat.checkedAtEpoch(epoch)
+        assertFalse(label.isNullOrBlank())
+        assertFalse(label!!.contains("2020"))
+        assertFalse(Regex("[0-9]").containsMatchIn(label))
+        assertTrue(label.contains("آخرین بررسی"))
+        assertEquals(null, PersianFormat.checkedAtEpoch(null))
+        assertEquals(null, PersianFormat.checkedAtEpoch(0))
+        assertEquals(null, PersianFormat.checkedAtEpoch(Long.MAX_VALUE))
     }
 
     @Test fun loadingLineIsRtlAnchoredWithIsolatedEllipsis() {

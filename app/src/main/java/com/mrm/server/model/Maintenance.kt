@@ -291,6 +291,28 @@ enum class MaintenanceTask(
     }
 }
 
+/** A view request is distinct from an explicit request to execute a task. */
+data class MaintenanceFocus(
+    val task: MaintenanceTask? = null,
+    val request: Int = 0,
+    val startPending: Boolean = false
+) {
+    fun view(task: MaintenanceTask) = copy(task = task, startPending = false)
+    fun start(task: MaintenanceTask) = MaintenanceFocus(task, request + 1, true)
+    fun consume(request: Int) = if (this.request == request && startPending) {
+        copy(startPending = false)
+    } else this
+    fun clear() = copy(task = null, startPending = false)
+}
+
+val MaintenanceTask.isUpdateTask: Boolean
+    get() = this == MaintenanceTask.PACKAGE_REFRESH || this == MaintenanceTask.UPDATE ||
+        this == MaintenanceTask.UPDATE_AND_UPGRADE || this == MaintenanceTask.FULL_UPGRADE
+
+val MaintenanceTask.needsUpdateConfirmation: Boolean
+    get() = this == MaintenanceTask.UPDATE || this == MaintenanceTask.UPDATE_AND_UPGRADE ||
+        this == MaintenanceTask.FULL_UPGRADE
+
 /**
  * Why a pending apt package is or is not installed by ordinary upgrade.
  * PHASED is Ubuntu's gradual rollout: apt deliberately waits for this
@@ -362,6 +384,55 @@ data class MaintenanceState(
     val canElevate: Boolean get() = isRoot == true || passwordlessSudo == true
     val deferredUpdates: Int
         get() = (phasedUpdates ?: 0) + (keptBackUpdates ?: 0)
+}
+
+enum class UpdateOverviewKind { CHECKING, FAILED, UNKNOWN, STALE, UP_TO_DATE, AVAILABLE }
+
+/** The drawer distinguishes a live result from cached or unavailable evidence. */
+data class UpdateOverview(
+    val count: Int?,
+    val installable: Int?,
+    val deferred: Int?,
+    val security: Int?,
+    val downloadBytes: Long?,
+    val checkedAt: Long?,
+    val rebootRequired: Boolean?,
+    val kind: UpdateOverviewKind
+) {
+    val canUpgrade: Boolean
+        get() = count != null && count > 0 && (installable ?: 0) > 0
+
+    companion object {
+        fun from(
+            state: MaintenanceState?,
+            cached: UpdateCountSnapshot?,
+            checking: Boolean,
+            failed: Boolean,
+            stale: Boolean
+        ): UpdateOverview {
+            val count = if ((stale || failed) && cached != null) cached.count
+                else state?.updatesAvailable ?: cached?.count
+            val trustedState = if (count != null && state?.updatesAvailable != null && state.updatesAvailable != count) null else state
+            val kind = when {
+                checking -> UpdateOverviewKind.CHECKING
+                failed && count == null -> UpdateOverviewKind.FAILED
+                count == null -> UpdateOverviewKind.UNKNOWN
+                failed || stale || state?.updatesAvailable == null -> UpdateOverviewKind.STALE
+                count == 0 -> UpdateOverviewKind.UP_TO_DATE
+                else -> UpdateOverviewKind.AVAILABLE
+            }
+            return UpdateOverview(
+                count = count,
+                installable = trustedState?.installableUpdates ?: if (trustedState?.updatesAvailable == 0) 0 else null,
+                deferred = trustedState?.takeIf { it.updateSimulationKnown }?.deferredUpdates,
+                security = trustedState?.securityUpdates,
+                downloadBytes = trustedState?.updateDownloadBytes,
+                checkedAt = cached?.checkedAtEpochSeconds,
+                rebootRequired = trustedState?.rebootRequired,
+                kind = kind
+            )
+        }
+    }
 }
 
 object MaintenanceProbe {
@@ -1062,7 +1133,8 @@ data class MaintenanceOperationResult(
     val remainingPhasedPackages: List<String> = emptyList(),
     val remainingKeptBackPackages: List<String> = emptyList(),
     val elapsedSeconds: Long,
-    val exitCode: Int? = null
+    val exitCode: Int? = null,
+    val unknown: Boolean = false
 )
 
 object MaintenanceFeedback {
@@ -1139,13 +1211,31 @@ object MaintenanceFeedback {
         }
     }
 
+    fun updateResultTitle(
+        task: MaintenanceTask,
+        result: MaintenanceOperationResult,
+        log: String
+    ): String = when {
+        result.unknown -> "نتیجه هنوز معلوم نیست"
+        !result.succeeded -> "عملیات ناموفق بود"
+        task == MaintenanceTask.PACKAGE_REFRESH -> "فهرست بسته‌ها تازه شد"
+        result.afterUpdates == 0 -> "سرور به‌روز است"
+        log.lineSequence().any {
+            it.contains("0 upgraded") || it.contains("Nothing to do", ignoreCase = true) ||
+                it.contains("No packages marked for upgrade", ignoreCase = true)
+        } -> "بسته‌ای برای نصب نبود"
+        result.changedPackages.isNotEmpty() -> "آپگرید انجام شد"
+        else -> "عملیات آپگرید تمام شد"
+    }
+
     fun result(
         task: MaintenanceTask,
         succeeded: Boolean,
         before: MaintenanceState?,
         after: MaintenanceState?,
         elapsedSeconds: Long,
-        exitCode: Int? = null
+        exitCode: Int? = null,
+        unknown: Boolean = false
     ): MaintenanceOperationResult {
         fun complete(state: MaintenanceState?): Boolean {
             val count = state?.updatesAvailable ?: return false
@@ -1180,7 +1270,8 @@ object MaintenanceFeedback {
                     ?.filter { it.disposition == UpdateDisposition.KEPT_BACK }
                     ?.map { it.name }?.distinct()?.sorted().orEmpty(),
             elapsedSeconds = elapsedSeconds.coerceAtLeast(0),
-            exitCode = exitCode
+            exitCode = exitCode,
+            unknown = unknown
         )
     }
 
