@@ -2,6 +2,16 @@
 
 ## منتشرنشده — ۲۰۲۶-۱۲-۲۷
 
+- **Design System فاز ۱ (1.4.15)**: زیرساخت طراحی Luxury Premium در
+  `ui/designsystem` ساخته شد — توکن‌های رنگ (Graphite/Charcoal/Emerald/
+  Soft White)، تایپوگرافی وزیرمتن، فاصله، شعاع، ارتفاع، اندازهٔ آیکون و
+  سبک دکمه/کارت/ورودی و نشانگر وضعیت؛ کامپوننت‌های پایه PremiumCard،
+  PrimaryButton، SecondaryButton، IconButton، StatusBadge،
+  SectionHeader، MetricCard، ProgressIndicator، LoadingState،
+  EmptyState، ErrorState و ConfirmationDialog با لمس حداقل 48dp و
+  برچسب فارسی؛ پیش‌نمایش کامپوز سیستم طراحی. هنوز هیچ صفحه‌ای
+  بازطراحی نشده و عملکرد فعلی دست نخورده است.
+
 - **UX و دسترسی‌پذیری (1.4.14)**: درصد حلقه‌ها «۱۰٪» قفل شد؛ نام
   سیستم‌عامل به ترتیب درست «Ubuntu 24.04.5 LTS» و در گروه نام/وضعیت
   سرور آمد؛ مقدار زیر حلقه یک خط فشرده شد و تعداد هسته کنار عنوان

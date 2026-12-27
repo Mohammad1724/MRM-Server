@@ -507,8 +507,31 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=45" not in gradle or 'versionName="1.4.14"' not in gradle:
-    errors.append("1.4.14 version (versionCode 45, versionName 1.4.14) missing")
+if "versionCode=46" not in gradle or 'versionName="1.4.15"' not in gradle:
+    errors.append("1.4.15 version (versionCode 46, versionName 1.4.15) missing")
+# 1.4.15 Design System phase 1: tokens + base components + preview in
+# ui/designsystem, exact approved palette, no page restyle yet.
+ds_dir = root/"app/src/main/java/com/mrm/server/ui/designsystem"
+ds_src = ""
+for ds_file in sorted(ds_dir.glob("*.kt")):
+    ds_src += ds_file.read_text()
+for required in ("0xFF0B0D0F", "0xFF14171A", "0xFF1B2024", "0xFF20B982",
+                 "0xFF28C98B", "0xFFF2B84B", "0xFFE45D66", "0xFFF4F5F6",
+                 "0xFFA5ABB2", "object MrmColors", "object MrmSpacing",
+                 "object MrmShapes", "object MrmElevation",
+                 "object MrmIconSizes", "object MrmButtonStyles",
+                 "object MrmCardStyles", "object MrmInputStyles",
+                 "MrmStatusIndicators", "fun mrmTypography",
+                 "fun PremiumCard", "fun PrimaryButton", "fun SecondaryButton",
+                 "fun IconButton", "fun StatusBadge", "fun SectionHeader",
+                 "fun MetricCard", "fun ProgressIndicator", "fun LoadingState",
+                 "fun EmptyState", "fun ErrorState", "fun ConfirmationDialog",
+                 "fun MrmTheme", "@Preview", "MinTouchTarget = 48.dp"):
+    if required not in ds_src:
+        errors.append(f"1.4.15 design system element missing: {required}")
+for banned in ("Brush.verticalGradient", "Brush.radialGradient", "Glass"):
+    if banned in ds_src:
+        errors.append(f"1.4.15 design system must stay flat, found: {banned}")
 # 1.4.14 UX/accessibility pass on the ten screenshots: percent sign
 # locked after digits, OS name one LTR phrase, one-line ring detail,
 # confirm disabled+labelled while probing, risk stated once, equal
