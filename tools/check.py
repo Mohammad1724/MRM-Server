@@ -3,6 +3,8 @@ import pathlib, re, shutil, subprocess, sys, tempfile, textwrap
 root = pathlib.Path(__file__).resolve().parent.parent
 errors = []
 main = (root/"app/src/main/java/com/mrm/server/MainActivity.kt").read_text()
+dash_dir = root/"app/src/main/java/com/mrm/server/ui/dashboard"
+dash_src = "".join(f.read_text() for f in sorted(dash_dir.glob("*.kt"))) if dash_dir.exists() else ""
 if "VerticalDock" in main:
     errors.append("vertical dock found; user direction is horizontal bottom dock only")
 if "HorizontalDock" not in main:
@@ -75,8 +77,8 @@ if "screen != Screen.ADD && screen != Screen.EDIT && !imeVisible" not in main:
 if "به‌زودی" in main:
     errors.append("coming-soon clutter must stay removed until implemented")
 detail = main.split("private fun ServerDetailScreen", 1)[1].split("private fun TerminalScreen", 1)[0]
-for required in ("fetchStats", "تازه‌سازی آمار", "ResourceRing", "panelLabel"):
-    if required not in detail and required not in main:
+for required in ("fetchStats", "تازه‌سازی آمار", "DashboardResourceRing", "panelLabel"):
+    if required not in detail and required not in main and required not in dash_src:
         errors.append(f"server detail missing real-stats element: {required}")
 for banned in ("QuickAction", "نصب پنل تازه"):
     if banned in detail:
@@ -131,7 +133,7 @@ for required in ("fun openTask", "fun backFromTaskPage", "دیدن روند",
     if required not in main:
         errors.append(f"1.4.5 in-drawer task element missing: {required}")
 # 1.4.3 unified header: name + online/OS only, no uptime line.
-if '"ابزارها"' not in main or "fun ToolDivider" not in main:
+if '"ابزارها"' not in dash_src or "fun DashboardToolsCard" not in dash_src:
     errors.append("1.4.3 unified tools card missing")
 if 'DetailRow("کرنل", snap.stats.kernel ?: "بررسی نشده", ltr = true)' not in main:
     errors.append("kernel DetailRow must force LTR")
@@ -507,8 +509,30 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=46" not in gradle or 'versionName="1.4.15"' not in gradle:
-    errors.append("1.4.15 version (versionCode 46, versionName 1.4.15) missing")
+if "versionCode=47" not in gradle or 'versionName="1.4.16"' not in gradle:
+    errors.append("1.4.16 version (versionCode 47, versionName 1.4.16) missing")
+# 1.4.16 Design System phase 2: dashboard rebuilt from phase-1 tokens/
+# components in ui/dashboard, real data only, same sheet behaviour,
+# other pages untouched.
+for required in ("fun DashboardHeader", "fun DashboardStatusCard",
+                 "fun DashboardResourcesCard", "fun DashboardResourceRing",
+                 "fun DashboardToolsCard", "data class DashboardTool",
+                 "@Preview", "MrmColors.Background", "PremiumCard",
+                 "StatusBadge", "SectionHeader", "LoadingState", "ErrorState",
+                 "زمان روشن بودن", "نشانی سرور", "آخرین بررسی", "منابع سیستم"):
+    if required not in dash_src:
+        errors.append(f"1.4.16 dashboard element missing: {required}")
+for required in ("DashboardHeader(", "DashboardStatusCard(", "DashboardToolsCard(",
+                 "ResourcesSummary(server)", "MrmTheme(",
+                 "openToolSheet(ToolSheet.UPDATE)", "openToolSheet(ToolSheet.OPTIMIZE)",
+                 "openToolSheet(ToolSheet.FIREWALL)", "openToolSheet(ToolSheet.SERVICES)",
+                 "openToolSheet(ToolSheet.HEALTH)", "openToolSheet(ToolSheet.BACKUP)"):
+    if required not in main:
+        errors.append(f"1.4.16 dashboard wiring missing: {required}")
+for banned in ("Brush.verticalGradient", "Brush.radialGradient", "Glass",
+               "203.0.113", "198.51.100", "192.0.2"):
+    if banned in dash_src:
+        errors.append(f"1.4.16 dashboard must stay flat/honest, found: {banned}")
 # 1.4.15 Design System phase 1: tokens + base components + preview in
 # ui/designsystem, exact approved palette, no page restyle yet.
 ds_dir = root/"app/src/main/java/com/mrm/server/ui/designsystem"
@@ -539,14 +563,14 @@ for banned in ("Brush.verticalGradient", "Brush.radialGradient", "Glass"):
 # a warning, upgrade is the primary action, warning triangle icons,
 # elapsed/progress labelled, one labelled back path, panel chip is
 # status text, proportional ring arc, cores folded into the label.
-for required in ("usedOfTotalCompact", "latinPhrase", "پنل نصب است",
+for required in ("usedOfTotalCompact", "latinPhrase", "نصب است",
                  "در حال بررسی وضعیت…", "قبل از شروع بدان",
                  "تلاش دوباره", "علت: $status", "پیشرفت تقریبی",
                  "زمان سپری‌شده", "مدت اجرا", "Icons.Default.Warning",
                  "برگشت به فهرست دکمه‌ها", "StrokeCap.Butt",
                  "سرور به‌روز است · آخرین بررسی ذخیره شده",
                  "primary = true", "heightIn(min = 52.dp)"):
-    if required not in main:
+    if required not in main and required not in dash_src:
         errors.append(f"1.4.14 UX element missing: {required}")
 for banned in ("هنوز هیچ بسته‌ای نصب نشده است", "تأیید آپگرید کامل\"" ):
     if banned in main:
@@ -564,7 +588,7 @@ for required in (".navigationBarsPadding()",
                  "latinPhrase",
                  "contentDescription = buildString",
                  "Color(0xFFB9C0CC)", "Color(0xFFB7D2C0)"):
-    if required not in main:
+    if required not in main and required not in dash_src:
         errors.append(f"1.4.13 UX element missing: {required}")
 # 1.4.12: back to the standard Material3 ModalBottomSheet. The
 # custom drawer (1.4.7-1.4.11) kept breaking on the phone -
@@ -615,7 +639,7 @@ if re.search(r'\b(?:serviceStatus|problemStatus|backupStatus)\.first,\s*on(?:Ser
     errors.append("services, health and backup must not navigate away from home")
 for status in ("serviceStatus", "problemStatus", "backupStatus"):
     declaration = re.search(rf'^\s*val {status} =', detail, re.MULTILINE)
-    if not declaration or declaration.start() > detail.find("Box(Modifier.fillMaxSize())"):
+    if not declaration or declaration.start() > detail.find("Box(Modifier.fillMaxSize()"):
         errors.append(f"home tool status must be in scope for both row and sheet: {status}")
 for section in ("ServicesLogsSection(", "HealthSection(", "BackupSection("):
     if section in detail:
@@ -697,7 +721,7 @@ for required in ("fun parseServices", "fun actionCommand", "fun logCommand",
                  "isHardBlocked", "ssh.service", "list-units", "journalctl -u"):
     if required not in graphical:
         errors.append(f"graphical actions model missing: {required}")
-for required in ("fun ResourceRing", "fun ToolGroupRow", "fun ServicesLogsSection",
+for required in ("fun ToolGroupRow", "fun ServicesLogsSection",
                  "آپدیت و آپگرید با هم", "سرویس‌ها و لاگ‌ها",
                  "کارهای گرافیکی سرور", "ترمینال پیشرفته",
                  "زمان روشن بودن", "فضای دیسک", "وضعیت رم"):
@@ -714,7 +738,7 @@ if 'listOf("uptime", "df -h /", "free -h"' in main:
 # Graphical file manager: full file operations, SFTP streaming with
 # progress/cancel and sudo chunk fallback for system files. (The 1.2.0
 # living-core home was replaced by the action-first home in 1.3.0.)
-for required in ("fun ResourceRing", "fun ToolGroupRow", "fun MoreScreen", "fun ResourcesSummary",
+for required in ("fun ToolGroupRow", "fun MoreScreen", "fun ResourcesSummary",
                  "updatesAvailable", "بسته آماده است",
                  "fun FileManagerScreen", "فایل‌های سرور", "فضای ذخیره‌سازی",
                  "چسباندن", "پوشهٔ تازه", "مخفی‌ها",
@@ -763,7 +787,7 @@ for banned in ("HealthSection(", "ServicesLogsSection(",
                'DetailRow("سیستم‌عامل"', 'Text("حذف سرور", color = Danger'):
     if banned in home:
         errors.append(f"home must stay decluttered, found: {banned}")
-for required in ("openToolSheet(ToolSheet.UPDATE)", "ToolGroupRow(", "ResourcesSummary(server)",
+for required in ("openToolSheet(ToolSheet.UPDATE)", "DashboardToolsCard(", "ResourcesSummary(server)",
                  "sharedUpdates?.count", "onMaintenance", "DropdownMenu(",
                  "Icons.Default.MoreVert", 'Text("حذف سرور", color = Muted)'):
     if required not in home:
@@ -899,8 +923,7 @@ for banned in ("apt-get update", "apt-get install", "apt-get -y"):
 for banned in ("الان این کار رو بکن", "fun HomeActionCard"):
     if banned in main:
         errors.append(f"removed action card must stay removed: {banned}")
-for required in ("fun ResourceRing", "animateFloatAsState", "drawArc",
-                 "fun SheetTaskButton", "apt update", "apt upgrade",
+for required in ("fun SheetTaskButton", "apt update", "apt upgrade",
                  "آپدیت و آپگرید با هم", "focusTask",
                  "enum class ToolSheet", "ToolSheet.OPTIMIZE",
                  "ToolSheet.FIREWALL", "MaintenanceTask.BBR",
@@ -908,6 +931,9 @@ for required in ("fun ResourceRing", "animateFloatAsState", "drawArc",
                  "MaintenanceTask.UFW", "وضعیت بررسی نشده"):
     if required not in main:
         errors.append(f"stage-1 follow-up UI missing: {required}")
+for required in ("animateFloatAsState", "drawArc", "DashboardResourceRing"):
+    if required not in dash_src:
+        errors.append(f"stage-1 resource ring missing: {required}")
 maint_new = (root/"app/src/main/java/com/mrm/server/model/Maintenance.kt").read_text()
 if "UPDATE_AND_UPGRADE" not in maint_new:
     errors.append("combined update+upgrade task missing")
@@ -1012,7 +1038,7 @@ for name, required in (("AddServerScreen", "if (!testing) requestBack()"),
     if required not in ui_function(name):
         errors.append(f"{name} must preserve its system-back behavior")
 for name in ("ServersScreen", "EmptyServersScreen", "AddServerScreen", "ServerSectionPage",
-             "ServerDetailScreen", "MoreScreen", "FileManagerScreen", "TerminalScreen",
+             "MoreScreen", "FileManagerScreen", "TerminalScreen",
              "PanelsScreen", "TunnelsScreen", "SettingsScreen", "PasarGuardWizard",
              "ThreeXUiWizard", "GenericPanelWizard", "TunnelWizard"):
     if "AppPageHeader(" not in ui_function(name):
@@ -1047,9 +1073,9 @@ manual_sizes = {int(size) for size in re.findall(r'fontSize\s*=\s*(\d+)\.sp', ma
 allowed_sizes = {11, 12, 13, 14, 15, 16, 18, 20, 24, 28, 32}
 if not manual_sizes <= allowed_sizes:
     errors.append(f"text sizes outside the shared scale: {sorted(manual_sizes - allowed_sizes)}")
-resource_ring = ui_function("ResourceRing")
-for required in ("fontSize = 11.sp", "lineHeight = 16.sp", "Modifier.heightIn(min = 18.dp)", "maxLines = 1"):
-    if required not in resource_ring:
+for required in ("fun DashboardResourceRing", "Modifier.heightIn(min = 18.dp)",
+                 "softWrap = true", "contentDescription = buildString"):
+    if required not in dash_src:
         errors.append(f"resource detail typography missing: {required}")
 
 # Shared controls: 10dp fields/buttons, 12dp ordinary cards and 48dp touch targets.
@@ -1069,7 +1095,7 @@ if "ButtonDefaults.TextButtonContentPadding" not in ui_function("TextButton"):
 for name in ("Field", "PasswordField"):
     if "shape = AppControlShape" not in ui_function(name):
         errors.append(f"{name} must use the shared field shape")
-for name in ("SurfaceCard", "SheetTaskButton", "ToolGroupRow", "ResourcesSummary", "CatalogTile"):
+for name in ("SurfaceCard", "SheetTaskButton", "ToolGroupRow", "CatalogTile"):
     if "AppCardShape" not in ui_function(name):
         errors.append(f"{name} must use the shared ordinary-card shape")
 for name, required in (("ServerDetailScreen", "AppCardShape"),

@@ -94,6 +94,18 @@ import com.mrm.server.security.VaultRead
 import com.mrm.server.ssh.HostKeyPins
 import com.mrm.server.ssh.JschSshClient
 import com.mrm.server.ssh.SshResult
+import com.mrm.server.ui.dashboard.DashboardHeader
+import com.mrm.server.ui.dashboard.DashboardResourcesCard
+import com.mrm.server.ui.dashboard.DashboardStatusCard
+import com.mrm.server.ui.dashboard.DashboardTool
+import com.mrm.server.ui.dashboard.DashboardToolsCard
+import com.mrm.server.ui.designsystem.LoadingState
+import com.mrm.server.ui.designsystem.MrmColors
+import com.mrm.server.ui.designsystem.MrmShapes
+import com.mrm.server.ui.designsystem.MrmSpacing
+import com.mrm.server.ui.designsystem.MrmStatus
+import com.mrm.server.ui.designsystem.MrmTheme
+import com.mrm.server.ui.designsystem.PremiumCard
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.security.SecureRandom
@@ -1956,117 +1968,92 @@ private fun ServerDetailScreen(
         maintenanceState, cachedUpdates, maintenanceChecking, maintenanceProbeFailed, updateCountStale
     )
 
-    Box(Modifier.fillMaxSize()) {
+    // Dashboard (phase 2): presentation from the phase-1 Design System
+    // (ui/dashboard + ui/designsystem); every value below is the real
+    // measured/stored state above and every tap keeps its old wiring —
+    // tools still open the same standard sheet, refresh still probes.
+    val dashboardStatusLabel = when {
+        refreshing -> PersianFormat.loading("در حال تازه‌سازی…")
+        refreshError != null && server.status != ServerStatus.UNKNOWN ->
+            "آخرین وضعیت: ${serverStatusLabel(server.status)}"
+        server.status == ServerStatus.ONLINE -> "آنلاین"
+        server.status == ServerStatus.WARNING || server.status == ServerStatus.OFFLINE ->
+            serverStatusLabel(server.status)
+        else -> "بررسی نشده"
+    }
+    val dashboardStatus = when {
+        refreshing -> MrmStatus.Running
+        server.status == ServerStatus.ONLINE && refreshError == null -> MrmStatus.Success
+        server.status == ServerStatus.WARNING -> MrmStatus.Warning
+        server.status == ServerStatus.OFFLINE -> MrmStatus.Error
+        refreshError != null -> MrmStatus.Warning
+        else -> MrmStatus.Neutral
+    }
+    fun dashboardTone(color: Color): Color = when (color) {
+        Accent -> MrmColors.Success
+        Warn -> MrmColors.Warning
+        Danger -> MrmColors.Error
+        else -> MrmColors.SecondaryText
+    }
+    Box(Modifier.fillMaxSize().background(MrmColors.Background)) {
+        MrmTheme(fontFamily = vazirmatnFamily(LocalContext.current)) {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(
+                    start = MrmSpacing.ScreenPadding, end = MrmSpacing.ScreenPadding,
+                    top = MrmSpacing.Xs, bottom = MrmSpacing.Md
+                ),
+            verticalArrangement = Arrangement.spacedBy(MrmSpacing.Md)
         ) {
-            AppPageHeader(
-                title = PersianFormat.mixed(server.name),
-                subtitle = buildString {
-                    append(
-                        PersianFormat.mixed(
-                            when {
-                                refreshing -> PersianFormat.loading("در حال تازه‌سازی…")
-                                refreshError != null && server.status != ServerStatus.UNKNOWN ->
-                                    "آخرین وضعیت: ${serverStatusLabel(server.status)}"
-                                server.status == ServerStatus.ONLINE -> "آنلاین"
-                                server.status == ServerStatus.WARNING || server.status == ServerStatus.OFFLINE ->
-                                    serverStatusLabel(server.status)
-                                else -> server.lastCheckedLabel
-                            }
-                        )
-                    )
-                    // OS name on its own line as one LTR phrase, so
-                    // name/status/OS read as one group in the right order.
-                    server.osName?.let {
-                        append("\n")
-                        append(PersianFormat.latinPhrase(it))
-                    }
-                },
-                actions = {
-                    Column(
-                        Modifier.widthIn(max = 116.dp).clip(RoundedCornerShape(14.dp))
-                            .background(Color(0xFF17251C))
-                            .padding(horizontal = 11.dp, vertical = 5.dp)
-                            .semantics {
-                                contentDescription = if (server.panel != null)
-                                    "وضعیت پنل: ${server.panel} نصب است"
-                                else "وضعیت پنل: بررسی نشده یا پنلی پیدا نشد"
-                            }
-                    ) {
-                        Text(
-                            PersianFormat.mixed(
-                                when {
-                                    server.panel != null -> "✓ ${server.panel}"
-                                    server.panelChecked -> "پنلی پیدا نشد"
-                                    else -> "پنل بررسی نشده"
-                                }
-                            ),
-                            color = if (server.panel != null) Accent else Muted,
-                            fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis
-                        )
-                        if (server.panel != null) Text(
-                            "پنل نصب است", color = Muted,
-                            fontSize = 11.sp, lineHeight = 14.sp, maxLines = 1
-                        )
-                    }
-                    IconButton(
-                        onClick = { refresh() },
-                        enabled = !refreshing,
-                        modifier = Modifier.size(48.dp).clip(RoundedCornerShape(16.dp))
-                            .background(LivingRaised)
-                            .border(1.dp, LivingLine, RoundedCornerShape(16.dp))
-                    ) {
-                        if (refreshing) {
-                            CircularProgressIndicator(
-                                Modifier.size(20.dp), color = Accent, strokeWidth = 2.dp
-                            )
-                        } else {
-                            Icon(Icons.Default.Refresh, "تازه‌سازی آمار", tint = TextPrimary)
-                        }
-                    }
+            DashboardHeader(
+                serverName = server.name,
+                statusLabel = dashboardStatusLabel,
+                status = dashboardStatus,
+                hostLabel = "${server.host}:${server.port}",
+                osName = server.osName,
+                refreshing = refreshing,
+                onRefresh = { refresh() },
+                menu = {
                     Box {
                         IconButton(
                             onClick = { showServerMenu = true },
-                            modifier = Modifier.size(48.dp).clip(RoundedCornerShape(16.dp))
-                                .background(LivingRaised)
-                                .border(1.dp, LivingLine, RoundedCornerShape(16.dp))
+                            modifier = Modifier.size(48.dp)
                         ) {
-                            Icon(Icons.Default.MoreVert, "گزینه‌های سرور", tint = TextPrimary)
+                            Icon(
+                                Icons.Default.MoreVert, "گزینه‌های سرور",
+                                tint = MrmColors.PrimaryText
+                            )
                         }
                         DropdownMenu(
                             expanded = showServerMenu,
                             onDismissRequest = { showServerMenu = false },
-                            containerColor = Surface
+                            containerColor = MrmColors.ElevatedSurface
                         ) {
                             DropdownMenuItem(
-                                text = { Text("انتخاب سرور", color = TextPrimary) },
+                                text = { Text("انتخاب سرور", color = MrmColors.PrimaryText) },
                                 leadingIcon = {
-                                    Icon(Icons.Default.Storage, null, tint = Muted)
+                                    Icon(Icons.Default.Storage, null, tint = MrmColors.SecondaryText)
                                 },
                                 onClick = { showServerMenu = false; onBack() }
                             )
                             DropdownMenuItem(
-                                text = { Text("ویرایش سرور", color = TextPrimary) },
+                                text = { Text("ویرایش سرور", color = MrmColors.PrimaryText) },
                                 leadingIcon = {
-                                    Icon(Icons.Default.Edit, null, tint = Muted)
+                                    Icon(Icons.Default.Edit, null, tint = MrmColors.SecondaryText)
                                 },
                                 onClick = { showServerMenu = false; onEdit() }
                             )
                             DropdownMenuItem(
-                                text = { Text("ترمینال پیشرفته", color = TextPrimary) },
+                                text = { Text("ترمینال پیشرفته", color = MrmColors.PrimaryText) },
                                 leadingIcon = {
-                                    Icon(Icons.Default.Terminal, null, tint = Muted)
+                                    Icon(Icons.Default.Terminal, null, tint = MrmColors.SecondaryText)
                                 },
                                 onClick = { showServerMenu = false; onTerminal() }
                             )
                             DropdownMenuItem(
                                 text = { Text("حذف سرور", color = Muted) },
                                 leadingIcon = {
-                                    Icon(Icons.Default.Delete, null, tint = Muted)
+                                    Icon(Icons.Default.Delete, null, tint = MrmColors.SecondaryText)
                                 },
                                 onClick = {
                                     showServerMenu = false
@@ -2079,80 +2066,112 @@ private fun ServerDetailScreen(
             )
 
             refreshError?.let {
-                SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 12) {
-                    Text(it, color = Danger, fontSize = 12.sp)
-                    if (server.cpuPercent != null || server.ramPercent != null || server.diskPercent != null) {
-                        Text("اعداد زیر آخرین نتیجهٔ ذخیره‌شده‌اند.", color = Warn, fontSize = 12.sp)
-                    }
-                    TextButton(onClick = { refresh() }, enabled = !refreshing) {
-                        Text("تلاش دوباره", color = Accent)
+                PremiumCard(Modifier.fillMaxWidth()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(MrmSpacing.Xs)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(MrmSpacing.Xs)
+                        ) {
+                            Icon(
+                                Icons.Default.Warning, "هشدار",
+                                tint = MrmColors.Error,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Text(
+                                "آمار تازه گرفته نشد",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MrmColors.PrimaryText, softWrap = true
+                            )
+                        }
+                        Text(
+                            PersianFormat.mixed(it),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MrmColors.SecondaryText, softWrap = true
+                        )
+                        if (server.cpuPercent != null || server.ramPercent != null || server.diskPercent != null) {
+                            Text(
+                                "اعداد زیر آخرین نتیجهٔ ذخیره‌شده‌اند.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MrmColors.Warning, softWrap = true
+                            )
+                        }
+                        TextButton(onClick = { refresh() }, enabled = !refreshing) {
+                            Text("تلاش دوباره", color = MrmColors.Primary)
+                        }
                     }
                 }
             }
 
-            ResourcesSummary(server)
+            DashboardStatusCard(
+                statusLabel = dashboardStatusLabel,
+                status = dashboardStatus,
+                uptimeLabel = PersianFormat.uptime(server.uptimeSeconds),
+                hostLabel = "${server.host}:${server.port}",
+                lastCheckedLabel = server.lastCheckedLabel,
+                latencyLabel = server.latencyMs?.let { PersianFormat.latency(it) },
+                osName = server.osName,
+                kernel = server.kernel,
+                panelLabel = when {
+                    server.panel != null -> "${server.panel} نصب است"
+                    server.panelChecked -> "پنلی پیدا نشد"
+                    else -> "پنل بررسی نشده"
+                }
+            )
 
-            Text(
-                "ابزارها", color = TextPrimary, fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(horizontal = 2.dp)
-            )
-            Column(
-                Modifier.fillMaxWidth().clip(AppCardShape)
-                    .background(Surface)
-                    .border(1.dp, LineSoft, AppCardShape)
+            if (refreshing && server.cpuPercent == null &&
+                server.ramPercent == null && server.diskPercent == null
             ) {
-            ToolGroupRow(
-                Icons.Default.SystemUpdate, "آپدیت و آپگرید",
-                updateStatus.first,
-                { openToolSheet(ToolSheet.UPDATE) },
-                grouped = true,
-                statusColor = updateStatus.second
-            )
-            ToolDivider()
-            ToolGroupRow(
-                Icons.Default.Speed, "اپتیمایز، BBR و ساعت",
-                maintenance?.let {
-                    "${MaintenanceTask.BBR.stateLabel(it)} · ساعت: " +
-                        MaintenanceTask.TIME_SYNC.stateLabel(it)
-                } ?: maintenanceUnavailable.first,
-                { openToolSheet(ToolSheet.OPTIMIZE) }, grouped = true,
-                statusColor = optimizationStatusColor
-            )
-            ToolDivider()
-            ToolGroupRow(
-                Icons.Default.Shield, "فایروال و Fail2Ban",
-                maintenance?.let {
-                    "Fail2Ban: ${MaintenanceTask.FAIL2BAN.stateLabel(it)} · فایروال: " +
-                        MaintenanceTask.UFW.stateLabel(it)
-                } ?: maintenanceUnavailable.first,
-                { openToolSheet(ToolSheet.FIREWALL) }, grouped = true,
-                statusColor = if (maintenance == null) maintenanceUnavailable.second else Muted
-            )
-            ToolDivider()
-            ToolGroupRow(
-                Icons.Default.Apps, "سرویس‌ها و لاگ‌ها",
-                serviceStatus.first, { openToolSheet(ToolSheet.SERVICES) },
-                grouped = true, statusColor = serviceStatus.second
-            )
-            ToolDivider()
-            ToolGroupRow(
-                Icons.Default.Favorite, "مشکل‌ها و سلامت",
-                problemStatus.first, { openToolSheet(ToolSheet.HEALTH) },
-                grouped = true, statusColor = problemStatus.second
-            )
-            ToolDivider()
-            ToolGroupRow(
-                Icons.Default.Backup, "بکاپ و ریستور",
-                backupStatus.first, { openToolSheet(ToolSheet.BACKUP) },
-                grouped = true, statusColor = backupStatus.second
-            )
+                PremiumCard(Modifier.fillMaxWidth()) {
+                    LoadingState(message = "در حال بررسی وضعیت سرور…")
+                }
+            } else {
+                ResourcesSummary(server)
             }
+
+            DashboardToolsCard(
+                listOf(
+                    DashboardTool(
+                        Icons.Default.SystemUpdate, "آپدیت و آپگرید",
+                        updateStatus.first, dashboardTone(updateStatus.second)
+                    ) { openToolSheet(ToolSheet.UPDATE) },
+                    DashboardTool(
+                        Icons.Default.Speed, "اپتیمایز، BBR و ساعت",
+                        maintenance?.let {
+                            "${MaintenanceTask.BBR.stateLabel(it)} · ساعت: " +
+                                MaintenanceTask.TIME_SYNC.stateLabel(it)
+                        } ?: maintenanceUnavailable.first,
+                        dashboardTone(optimizationStatusColor)
+                    ) { openToolSheet(ToolSheet.OPTIMIZE) },
+                    DashboardTool(
+                        Icons.Default.Shield, "فایروال و Fail2Ban",
+                        maintenance?.let {
+                            "Fail2Ban: ${MaintenanceTask.FAIL2BAN.stateLabel(it)} · فایروال: " +
+                                MaintenanceTask.UFW.stateLabel(it)
+                        } ?: maintenanceUnavailable.first,
+                        dashboardTone(
+                            if (maintenance == null) maintenanceUnavailable.second else Muted
+                        )
+                    ) { openToolSheet(ToolSheet.FIREWALL) },
+                    DashboardTool(
+                        Icons.Default.Apps, "سرویس‌ها و لاگ‌ها",
+                        serviceStatus.first, dashboardTone(serviceStatus.second)
+                    ) { openToolSheet(ToolSheet.SERVICES) },
+                    DashboardTool(
+                        Icons.Default.Favorite, "مشکل‌ها و سلامت",
+                        problemStatus.first, dashboardTone(problemStatus.second)
+                    ) { openToolSheet(ToolSheet.HEALTH) },
+                    DashboardTool(
+                        Icons.Default.Backup, "بکاپ و ریستور",
+                        backupStatus.first, dashboardTone(backupStatus.second)
+                    ) { openToolSheet(ToolSheet.BACKUP) }
+                )
+            )
 
             if (confirmDelete) {
                 AlertDialog(
-                    containerColor = Surface, titleContentColor = TextPrimary,
-                    textContentColor = Muted,
+                    containerColor = MrmColors.ElevatedSurface,
+                    titleContentColor = MrmColors.PrimaryText,
+                    textContentColor = MrmColors.SecondaryText,
                     onDismissRequest = { confirmDelete = false },
                     title = { Text("سرور حذف شود؟") },
                     text = {
@@ -2161,13 +2180,14 @@ private fun ServerDetailScreen(
                         )
                     },
                     confirmButton = {
-                        TextButton(onClick = onDelete) { Text("حذف", color = Danger) }
+                        TextButton(onClick = onDelete) { Text("حذف", color = MrmColors.Error) }
                     },
                     dismissButton = {
                         TextButton(onClick = { confirmDelete = false }) { Text("انصراف") }
                     }
                 )
             }
+        }
         }
         if (sheetVisible) toolSheet?.let { sheet ->
             // Standard Material3 modal sheet: composed only while
@@ -2182,9 +2202,9 @@ private fun ServerDetailScreen(
                     closeToolSheet(generation = sheetGeneration)
                 },
                 sheetState = toolSheetState,
-                shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-                containerColor = Surface,
-                contentColor = TextPrimary
+                shape = MrmShapes.Sheet,
+                containerColor = MrmColors.Surface,
+                contentColor = MrmColors.PrimaryText
             ) {
                 val sheetScroll = rememberScrollState()
                 LaunchedEffect(taskPageVisible) { sheetScroll.scrollTo(0) }
@@ -3520,107 +3540,20 @@ private fun MoreScreen(
 
 @Composable
 private fun ResourcesSummary(server: ServerProfile) {
-    Column(
-        Modifier.fillMaxWidth().clip(AppCardShape)
-            .background(Surface)
-            .border(1.dp, LineSoft, AppCardShape)
-            .padding(14.dp)
-    ) {
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            ResourceRing(
-                server.cpuCores?.let { "پردازنده · ${PersianFormat.digits(it)} هسته" }
-                    ?: "پردازنده",
-                server.cpuPercent,
-                server.loadAverage?.let {
-                    "بار ${PersianFormat.isolate(PersianFormat.digits(String.format(java.util.Locale.US, "%.2f", it)))}"
-                } ?: "بررسی نشده",
-                Modifier.weight(1f)
-            )
-            ResourceRing(
-                "رم", server.ramPercent,
-                PersianFormat.usedOfTotalCompact(server.ramUsedKb, server.ramTotalKb),
-                Modifier.weight(1f)
-            )
-            ResourceRing(
-                "دیسک", server.diskPercent,
-                PersianFormat.usedOfTotalCompact(server.diskUsedKb, server.diskTotalKb),
-                Modifier.weight(1f)
-            )
-        }
-    }
-}
-
-/** Animated circular resource gauge; unknown values stay unknown. */
-@Composable
-private fun ResourceRing(
-    label: String, percent: Int?, detail: String?,
-    modifier: Modifier = Modifier
-) {
-    val fraction = (percent ?: 0).coerceIn(0, 100) / 100f
-    val animated by animateFloatAsState(
-        targetValue = fraction,
-        animationSpec = tween(durationMillis = 900),
-        label = "resourceRing"
+    // Real measured snapshot only; unknown fields stay «بررسی نشده».
+    DashboardResourcesCard(
+        cpuLabel = server.cpuCores?.let {
+            "پردازنده · ${PersianFormat.digits(it)} هسته"
+        } ?: "پردازنده",
+        cpuPercent = server.cpuPercent,
+        cpuDetail = server.loadAverage?.let {
+            "بار ${PersianFormat.isolate(PersianFormat.digits(String.format(java.util.Locale.US, "%.2f", it)))}"
+        } ?: "بررسی نشده",
+        ramPercent = server.ramPercent,
+        ramDetail = PersianFormat.usedOfTotalCompact(server.ramUsedKb, server.ramTotalKb),
+        diskPercent = server.diskPercent,
+        diskDetail = PersianFormat.usedOfTotalCompact(server.diskUsedKb, server.diskTotalKb)
     )
-    val ringColor = when {
-        percent == null -> Muted
-        percent >= 85 -> Danger
-        percent >= 70 -> Warn
-        else -> Accent
-    }
-    Column(
-        modifier.semantics {
-            contentDescription = buildString {
-                append(label)
-                append(": ")
-                append(if (percent == null) "بررسی نشده" else PersianFormat.percent(percent))
-                detail?.let { append("، "); append(it.replace("\n", " ")) }
-            }
-        },
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Box(Modifier.size(76.dp), contentAlignment = Alignment.Center) {
-            Canvas(Modifier.fillMaxSize()) {
-                val stroke = 9.dp.toPx()
-                drawArc(
-                    color = Color(0xFF24262E),
-                    startAngle = -90f, sweepAngle = 360f, useCenter = false,
-                    style = Stroke(width = stroke, cap = StrokeCap.Round)
-                )
-                if (animated > 0f) {
-                    drawArc(
-                        color = ringColor,
-                        startAngle = -90f, sweepAngle = 360f * animated,
-                        useCenter = false,
-                        // Round caps inflate tiny values (2% looked
-                        // like a blob); butt cap keeps arc proportional.
-                        style = Stroke(
-                            width = stroke,
-                            cap = if (animated < 0.06f) StrokeCap.Butt else StrokeCap.Round
-                        )
-                    )
-                }
-            }
-            Text(
-                if (percent == null) "—" else PersianFormat.percent(percent),
-                color = TextPrimary, fontSize = 16.sp,
-                fontWeight = FontWeight.Bold, fontFamily = Mono
-            )
-        }
-        Spacer(Modifier.height(6.dp))
-        Text(label, color = Muted, fontSize = 12.sp)
-        if (detail != null) {
-            Text(
-                PersianFormat.mixed(detail), color = Muted, fontSize = 11.sp,
-                modifier = Modifier.heightIn(min = 18.dp).padding(horizontal = 1.dp),
-                lineHeight = 16.sp, textAlign = TextAlign.Center,
-                maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
 }
 
 /**
