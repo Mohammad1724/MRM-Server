@@ -99,6 +99,8 @@ import com.mrm.server.ui.dashboard.DashboardResourcesCard
 import com.mrm.server.ui.dashboard.DashboardStatusCard
 import com.mrm.server.ui.dashboard.DashboardTool
 import com.mrm.server.ui.dashboard.DashboardToolsCard
+import com.mrm.server.ui.designsystem.ConfirmationDialog
+import com.mrm.server.ui.designsystem.ErrorState
 import com.mrm.server.ui.designsystem.LoadingState
 import com.mrm.server.ui.designsystem.MrmColors
 import com.mrm.server.ui.designsystem.MrmShapes
@@ -106,6 +108,15 @@ import com.mrm.server.ui.designsystem.MrmSpacing
 import com.mrm.server.ui.designsystem.MrmStatus
 import com.mrm.server.ui.designsystem.MrmTheme
 import com.mrm.server.ui.designsystem.PremiumCard
+import com.mrm.server.ui.designsystem.PrimaryButton
+import com.mrm.server.ui.designsystem.SecondaryButton
+import com.mrm.server.ui.panels.PanelCard
+import com.mrm.server.ui.panels.PanelFilter
+import com.mrm.server.ui.panels.PanelFilterRow
+import com.mrm.server.ui.panels.PanelMetaLine
+import com.mrm.server.ui.panels.PanelServerCard
+import com.mrm.server.ui.panels.PanelsEmptyState
+import com.mrm.server.ui.panels.PanelsHeader
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.security.SecureRandom
@@ -7813,27 +7824,24 @@ private fun PanelsScreen(
     }
     var wizardPanelId by remember(server?.id) { mutableStateOf<String?>(null) }
     var query by remember { mutableStateOf("") }
+    var filter by remember(server?.id) { mutableStateOf(PanelFilter.ALL) }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
             .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(MrmSpacing.Sm)
     ) {
-        AppPageHeader(title = "پنل‌ها")
+        PanelsHeader(
+            panelCount = PanelCatalog.all.size,
+            installedName = server?.panel
+        )
         if (server == null) {
-            SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 16) {
-                Text("اول یک سرور اضافه کن", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                Text(
-                    "پنل روی سرور نصب می‌شود؛ بدون سرور چیزی برای نصب نیست.",
-                    color = Muted, fontSize = 13.sp
-                )
-                Spacer(Modifier.height(8.dp))
-                Button(
-                    onClick = onAddServer,
-                    modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = AccentInk)
-                ) { Text("افزودن سرور", color = AccentInk, fontWeight = FontWeight.Bold) }
-            }
+            PanelsEmptyState(
+                title = "اول یک سرور اضافه کن",
+                message = "پنل روی سرور نصب می‌شود؛ بدون سرور چیزی برای نصب نیست.",
+                actionText = "افزودن سرور",
+                onAction = onAddServer
+            )
             return@Column
         }
         if (servers.size > 1) {
@@ -7850,30 +7858,31 @@ private fun PanelsScreen(
                             openPanelId = null
                             wizardPanelId = null
                         },
-                        label = { Text(PersianFormat.isolate(candidate.name), fontSize = 12.sp) }, colors = chipColors()
+                        label = { Text(PersianFormat.isolate(candidate.name), fontSize = 12.sp) },
+                        modifier = Modifier.heightIn(min = MrmSpacing.MinTouchTarget),
+                        colors = chipColors()
                     )
                 }
             }
         }
-        SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 12) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                StatusDot(server.status)
-                Spacer(Modifier.width(8.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        server.name, color = TextPrimary,
-                        fontWeight = FontWeight.Bold, fontSize = 16.sp,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        "\u200F${PersianFormat.isolate(server.host)} · ${server.panelLabel}",
-                        color = Muted, fontSize = 12.sp,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Text(server.lastCheckedLabel, color = Faint, fontSize = 11.sp)
-            }
-        }
+        PanelServerCard(
+            serverName = server.name,
+            hostLabel = "${server.host}:${server.port}",
+            statusLabel = when (server.status) {
+                ServerStatus.ONLINE -> "آنلاین"
+                ServerStatus.WARNING -> "هشدار"
+                ServerStatus.OFFLINE -> "آفلاین"
+                ServerStatus.UNKNOWN -> "بررسی نشده"
+            },
+            status = when (server.status) {
+                ServerStatus.ONLINE -> MrmStatus.Success
+                ServerStatus.WARNING -> MrmStatus.Warning
+                ServerStatus.OFFLINE -> MrmStatus.Error
+                ServerStatus.UNKNOWN -> MrmStatus.Neutral
+            },
+            panelLabel = server.panelLabel,
+            lastCheckedLabel = server.lastCheckedLabel
+        )
 
         when (wizardPanelId) {
             "pasarguard" -> {
@@ -7910,72 +7919,116 @@ private fun PanelsScreen(
         }
 
         val searchTerm = query.trim()
-        val visiblePanels = PanelCatalog.all.filter { panel ->
+        val searchedPanels = PanelCatalog.all.filter { panel ->
             searchTerm.isEmpty() || panel.name.contains(searchTerm, ignoreCase = true) ||
                 panel.description.contains(searchTerm, ignoreCase = true)
         }
+        fun isDetected(panel: PanelInfo): Boolean =
+            server.panel?.equals(panel.name, ignoreCase = true) == true
+        val visiblePanels = searchedPanels.filter { panel ->
+            when (filter) {
+                PanelFilter.ALL -> true
+                PanelFilter.INSTALLED -> isDetected(panel)
+                PanelFilter.INSTALLABLE ->
+                    panel.availability == PanelAvailability.FULL_INSTALL && !isDetected(panel)
+            }
+        }
         CatalogSearch(
             query = query, label = "جستجوی پنل", emptyMessage = "پنلی با این جستجو پیدا نشد.",
-            hasResults = visiblePanels.isNotEmpty(), onQueryChange = { query = it }
+            hasResults = searchedPanels.isNotEmpty(), onQueryChange = { query = it }
         )
+        PanelFilterRow(
+            selected = filter,
+            installedCount = PanelCatalog.all.count { isDetected(it) },
+            onSelect = { filter = it }
+        )
+        if (visiblePanels.isEmpty() && searchedPanels.isNotEmpty()) {
+            PanelsEmptyState(
+                title = when (filter) {
+                    PanelFilter.INSTALLED -> "پنل نصب‌شده‌ای پیدا نشد"
+                    PanelFilter.INSTALLABLE -> "پنل قابل نصبی پیدا نشد"
+                    PanelFilter.ALL -> "پنلی پیدا نشد"
+                },
+                message = if (filter == PanelFilter.INSTALLED && !server.panelChecked) {
+                    "پنل این سرور هنوز بررسی نشده است؛ از داشبورد سرور را تازه‌سازی کن."
+                } else {
+                    "فیلتر دیگری را انتخاب کن تا بقیهٔ پنل‌ها دیده شوند."
+                },
+                actionText = "نمایش همهٔ پنل‌ها",
+                onAction = { filter = PanelFilter.ALL }
+            )
+        }
         visiblePanels.forEach { panel ->
-            val detected = server.panel?.equals(panel.name, ignoreCase = true) == true
+            val detected = isDetected(panel)
             val open = openPanelId == panel.id
-            SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 12) {
-                // Only the header toggles the accordion; taps on the
-                // expanded body (buttons, log text) must not collapse it.
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                        .clickable(onClickLabel = if (open) "بستن" else "باز کردن", role = Role.Button) {
-                            openPanelId = if (open) null else panel.id
-                        }
-                        .semantics { stateDescription = if (open) "باز است" else "بسته است" },
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    CatalogTile(panelIcon(panel.id), detected)
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            PersianFormat.isolate(panel.name),
-                            color = TextPrimary, fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp, maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            if (detected) "روی این سرور فعال است"
-                            else panel.availabilityLabel,
-                            color = if (detected) Accent else Faint,
-                            fontSize = 11.sp, maxLines = 1
-                        )
-                    }
-                    if (detected) {
-                        PanelBadge("نصب است", Accent)
-                        Spacer(Modifier.width(8.dp))
-                    }
-                    Icon(
-                        if (open) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                        null, tint = Muted, modifier = Modifier.size(22.dp)
-                    )
+            // Honest install state: detected by the real probe, not
+            // installed only when the probe actually ran, otherwise
+            // unknown — never guessed.
+            val badgeText: String
+            val badgeStatus: MrmStatus
+            when {
+                detected -> {
+                    badgeText = "نصب است"
+                    badgeStatus = MrmStatus.Success
                 }
-                if (open) {
-                    // Description only when expanded, with Latin/digit
-                    // tokens isolated (۸۰۰۰ / ۲۰۹۵ / ۲۲٫۰۴ reversed raw).
-                    Text(
-                        PersianFormat.mixed(panel.description),
-                        color = Muted, fontSize = 12.sp
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    PanelDetail(
-                        panel = panel,
-                        server = server,
-                        vault = vault,
-                        detected = detected,
-                        onStartWizard = { wizardPanelId = panel.id }
-                    )
+                !server.panelChecked -> {
+                    badgeText = "بررسی نشده"
+                    badgeStatus = MrmStatus.Warning
                 }
+                panel.availability == PanelAvailability.MANAGE_ONLY -> {
+                    badgeText = "نصب تازه نمی‌شود"
+                    badgeStatus = MrmStatus.Warning
+                }
+                else -> {
+                    badgeText = "نصب نیست"
+                    badgeStatus = MrmStatus.Neutral
+                }
+            }
+            PanelCard(
+                icon = panelIcon(panel.id),
+                name = panel.name,
+                typeLabel = if (detected) "روی این سرور فعال است"
+                else panelTypeLabel(panel.id),
+                badgeText = badgeText,
+                badgeStatus = badgeStatus,
+                installed = detected,
+                open = open,
+                onToggle = { openPanelId = if (open) null else panel.id }
+            ) {
+                // Description only when expanded, with Latin/digit
+                // tokens isolated (۸۰۰۰ / ۲۰۹۵ / ۲۲٫۰۴ reversed raw).
+                Text(
+                    PersianFormat.mixed(panel.description),
+                    color = MrmColors.SecondaryText, fontSize = 13.sp, lineHeight = 21.sp
+                )
+                PanelMetaLine(panel.panelPort, panel.minRamGb, panel.minDiskGb)
+                PanelDetail(
+                    panel = panel,
+                    server = server,
+                    vault = vault,
+                    detected = detected,
+                    onStartWizard = { wizardPanelId = panel.id }
+                )
             }
         }
     }
+}
+
+/** Short catalog type per panel, from its real description. */
+private fun panelTypeLabel(id: String): String = when (id) {
+    "pasarguard" -> "پنل فروش با نود جدا و چند هسته"
+    "3x-ui" -> "پنل سبک Xray روی همان سرور"
+    "s-ui" -> "پنل sing-box"
+    "rebecca" -> "پنل هم‌خانوادهٔ PasarGuard"
+    "marzban" -> "پنل قدیمی، بدون نگهداری فعال"
+    "hiddify" -> "مدیر ضدسانسور همه‌کاره، فقط سرور خالی"
+    "remnawave" -> "پنل داکری با ریورس‌پروکسی Caddy"
+    "marzneshin" -> "پنل داکری با نود هم‌نشین"
+    "tx-ui" -> "فورک فعال 3x-ui"
+    "outline" -> "سرور Shadowsocks، بدون پنل وب"
+    "wg-easy" -> "پنل وب WireGuard و AmneziaWG"
+    "netbird" -> "VPN مش WireGuard با داشبورد"
+    else -> "پنل مدیریت سرور"
 }
 
 /** Small status pill shared by panels, services, backups and maintenance. */
@@ -8061,20 +8114,20 @@ private fun PanelDetail(
                 color = Warn, fontSize = 12.sp
             )
         }
-        OutlinedButton(
+        SecondaryButton(
+            text = if (checking) PersianFormat.loading("در حال پیش‌بررسی…")
+            else "پیش‌بررسی سرور",
             onClick = { runPrecheck() },
             enabled = !checking,
-            modifier = Modifier.fillMaxWidth().height(48.dp)
-        ) {
-            if (checking) {
-                CircularProgressIndicator(Modifier.size(18.dp), color = Accent, strokeWidth = 2.dp)
-                Spacer(Modifier.width(8.dp))
-                Text(PersianFormat.loading("در حال پیش‌بررسی…"), color = TextPrimary, fontWeight = FontWeight.Bold)
-            } else {
-                Text("پیش‌بررسی سرور", color = TextPrimary, fontWeight = FontWeight.Bold)
-            }
+            modifier = Modifier.fillMaxWidth()
+        )
+        error?.let { message ->
+            ErrorState(
+                title = "پیش‌بررسی انجام نشد",
+                message = message,
+                onRetry = { runPrecheck() }
+            )
         }
-        error?.let { Text(it, color = Danger, fontSize = 12.sp) }
         precheck?.let { PrecheckResult(panel, it) }
 
         panel.officialCommand?.let { command ->
@@ -8109,30 +8162,24 @@ private fun PanelDetail(
                             .padding(12.dp)
                     )
                 }
-                OutlinedButton(
+                SecondaryButton(
+                    text = if (copied) "کپی شد" else "کپی دستور",
                     onClick = {
                         clipboard.setText(AnnotatedString(command))
                         copied = true
                     },
-                    modifier = Modifier.fillMaxWidth().height(48.dp)
-                ) {
-                    Text(
-                        if (copied) "کپی شد" else "کپی دستور",
-                        color = TextPrimary, fontWeight = FontWeight.Bold
-                    )
-                }
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
 
         if (panel.availability == PanelAvailability.FULL_INSTALL) {
             if (!detected) {
-                Button(
+                PrimaryButton(
+                    text = PersianFormat.mixed("شروع نصب ${panel.name}"),
                     onClick = onStartWizard,
-                    modifier = Modifier.fillMaxWidth().height(48.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = AccentInk)
-                ) {
-                    Text(PersianFormat.mixed("شروع نصب ${panel.name}"), color = AccentInk, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                }
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         } else if (panel.availability == PanelAvailability.PREVIEW_ONLY) {
             Text(
@@ -8250,21 +8297,15 @@ private fun PasarGuardManageActions(server: ServerProfile, vault: CredentialVaul
         for (row in PasarGuardAction.entries.chunked(2)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (action in row) {
-                    OutlinedButton(
+                    SecondaryButton(
+                        text = if (running == action)
+                            PersianFormat.loading(action.label) else action.label,
                         onClick = {
                             if (action.needsConfirmation) confirm = action else runLogs()
                         },
                         enabled = running == null,
-                        modifier = Modifier.weight(1f).height(48.dp)
-                    ) {
-                        if (running == action) {
-                            CircularProgressIndicator(
-                                Modifier.size(16.dp), color = TextPrimary, strokeWidth = 2.dp
-                            )
-                            Spacer(Modifier.width(8.dp))
-                        }
-                        Text(action.label, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                    }
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
         }
@@ -8291,24 +8332,12 @@ private fun PasarGuardManageActions(server: ServerProfile, vault: CredentialVaul
     }
 
     confirm?.let { action ->
-        AlertDialog(
-            containerColor = Surface, titleContentColor = TextPrimary, textContentColor = Muted,
-            onDismissRequest = { confirm = null },
-            title = { Text(action.label, fontWeight = FontWeight.Bold) },
-            text = { Text(PersianFormat.mixed(action.confirmText)) },
-            confirmButton = {
-                Button(
-                    onClick = { confirm = null; runDetached(action) },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Accent, contentColor = AccentInk
-                    )
-                ) { Text("انجام بده", color = AccentInk, fontWeight = FontWeight.Bold) }
-            },
-            dismissButton = {
-                OutlinedButton(onClick = { confirm = null }) {
-                    Text("لغو", color = TextPrimary)
-                }
-            }
+        ConfirmationDialog(
+            title = action.label,
+            message = PersianFormat.mixed(action.confirmText),
+            confirmText = "انجام بده",
+            onConfirm = { confirm = null; runDetached(action) },
+            onDismiss = { confirm = null }
         )
     }
 }

@@ -169,6 +169,10 @@ for required in ("PanelsScreen", "PasarGuardWizard", "PanelPrecheckProbe.command
 if 'PlaceholderScreen("نصب پنل‌ها"' in main:
     errors.append("panels placeholder must be replaced by the real tab")
 
+panels_ui_dir = root/"app/src/main/java/com/mrm/server/ui/panels"
+panels_ui_src = ""
+for panels_file in sorted(panels_ui_dir.glob("*.kt")):
+    panels_ui_src += panels_file.read_text()
 # Panels defects from phone (2026-12-22): tall cards, reversed numbers
 # in descriptions, huge command block; installed PasarGuard needs real
 # management actions instead of install precheck/command.
@@ -179,7 +183,7 @@ if "fun mixed" not in fmt:
 panels_screen = main.split("private fun PanelsScreen", 1)[1].split("private fun PanelDetail", 1)[0]
 if panels_screen.count("PersianFormat.mixed(panel.description)") != 1:
     errors.append("description must render once, only in the expanded accordion body")
-if "ExpandMore" not in panels_screen or "openPanelId" not in panels_screen:
+if "ExpandMore" not in panels_screen + panels_ui_src or "openPanelId" not in panels_screen:
     errors.append("panels must be a compact one-expanded accordion with chevrons")
 if "showCommand" not in main or "heightIn(max = 110.dp)" not in main:
     errors.append("official command block must stay collapsed and height-capped")
@@ -509,8 +513,35 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=49" not in gradle or 'versionName="1.4.18"' not in gradle:
-    errors.append("1.4.18 version (versionCode 49, versionName 1.4.18) missing")
+if "versionCode=50" not in gradle or 'versionName="1.4.19"' not in gradle:
+    errors.append("1.4.19 version (versionCode 50, versionName 1.4.19) missing")
+# 1.4.19 Design System phase 3: panels page rebuilt from phase-1
+# tokens/components in ui/panels, honest install states, search+filter,
+# wizard/precheck/manage behaviour unchanged, other pages untouched.
+panels_ui_dir = root/"app/src/main/java/com/mrm/server/ui/panels"
+panels_ui_src = ""
+for panels_file in sorted(panels_ui_dir.glob("*.kt")):
+    panels_ui_src += panels_file.read_text()
+for required in ("enum class PanelFilter", "fun PanelsHeader",
+                 "fun PanelServerCard", "fun PanelFilterRow",
+                 "fun PanelCard", "fun PanelMetaLine",
+                 "fun PanelsEmptyState", "@Preview", "PremiumCard",
+                 "StatusBadge", "SectionHeader", "EmptyState",
+                 "MrmColors.Background", "MinTouchTarget",
+                 "نصب است", "نصب نیست", "بررسی نشده"):
+    if required not in panels_ui_src:
+        errors.append(f"1.4.19 panels element missing: {required}")
+for required in ("PanelsHeader(", "PanelServerCard(", "PanelFilterRow(",
+                 "PanelCard(", "PanelMetaLine(", "PanelsEmptyState(",
+                 "PanelFilter.INSTALLED", "PanelFilter.INSTALLABLE",
+                 "server.panelChecked", "panelTypeLabel(panel.id)",
+                 "ConfirmationDialog(", "ErrorState("):
+    if required not in main:
+        errors.append(f"1.4.19 panels wiring missing: {required}")
+for banned in ("Brush.verticalGradient", "Brush.radialGradient", "Glass",
+               "203.0.113", "198.51.100", "192.0.2"):
+    if banned in panels_ui_src:
+        errors.append(f"1.4.19 panels must stay flat/honest, found: {banned}")
 # 1.4.18 screenshot round: bidi Latin tokens stay whole, no health
 # score, no ring explanation, one online/backup/up-to-date message,
 # upgrade not primary when nothing to install, stale health labelled.
@@ -1067,7 +1098,7 @@ for name, required in (("AddServerScreen", "if (!testing) requestBack()"),
         errors.append(f"{name} must preserve its system-back behavior")
 for name in ("ServersScreen", "EmptyServersScreen", "AddServerScreen", "ServerSectionPage",
              "MoreScreen", "FileManagerScreen", "TerminalScreen",
-             "PanelsScreen", "TunnelsScreen", "SettingsScreen", "PasarGuardWizard",
+             "TunnelsScreen", "SettingsScreen", "PasarGuardWizard",
              "ThreeXUiWizard", "GenericPanelWizard", "TunnelWizard"):
     if "AppPageHeader(" not in ui_function(name):
         errors.append(f"{name} must use the shared page header")
@@ -1358,11 +1389,21 @@ if not re.search(r'if \(actionsBusy \|\| stopBlocked\) Muted else Danger', servi
 # Catalog accordions: expose their expanded state and action to screen readers.
 for name in ("PanelsScreen", "TunnelsScreen"):
     catalog = ui_function(name)
-    for required in ('onClickLabel = if (open) "بستن" else "باز کردن"', 'role = Role.Button',
+    # 1.4.19: the panels accordion header lives in ui/panels PanelCard.
+    if name == "PanelsScreen":
+        catalog += panels_ui_src
+    for required in ('role = Role.Button',
                      'stateDescription = if (open) "باز است" else "بسته است"'):
         if required not in catalog:
             errors.append(f"{name} accordion accessibility missing: {required}")
-    if not re.search(r'if \(open\) Icons\.Default\.ExpandLess else Icons\.Default\.ExpandMore,\s*null', catalog):
+    if name == "TunnelsScreen" and \
+            'onClickLabel = if (open) "بستن" else "باز کردن"' not in catalog:
+        errors.append(f"{name} accordion accessibility missing: onClickLabel")
+    if name == "PanelsScreen" and \
+            'onClickLabel = if (open) "بستن $name" else "باز کردن $name"' not in catalog:
+        errors.append(f"{name} accordion accessibility missing: onClickLabel")
+    if not re.search(r'if \(open\) Icons\.Default\.ExpandLess else Icons\.Default\.ExpandMore,\s*null', catalog) and \
+            not re.search(r'if \(open\) Icons\.Default\.ExpandLess else Icons\.Default\.ExpandMore,\s*contentDescription = null', catalog):
         errors.append(f"{name} accordion chevron must not repeat its accessible action")
 if "androidx.compose.ui.semantics.stateDescription" not in main:
     errors.append("catalog accordion state description import missing")
@@ -1569,9 +1610,16 @@ for name, item, plural, label in (("PanelsScreen", "panel", "Panels", "جستج�
                      f"{item.capitalize()}Catalog.all.filter", f"{item}.name.contains(searchTerm, ignoreCase = true)",
                      f"{item}.description.contains(searchTerm, ignoreCase = true)",
                      f"visible{plural}.forEach", "CatalogSearch(", f'label = "{label}"',
-                     f"hasResults = visible{plural}.isNotEmpty()", "onQueryChange = { query = it }"):
+                     "onQueryChange = { query = it }"):
         if required not in catalog:
             errors.append(f"{name} search missing: {required}")
+    # 1.4.19: panels search emptiness is about the searched set; the
+    # installed/installable filter has its own empty state.
+    expected_results = ("hasResults = searchedPanels.isNotEmpty()"
+                        if name == "PanelsScreen"
+                        else f"hasResults = visible{plural}.isNotEmpty()")
+    if expected_results not in catalog:
+        errors.append(f"{name} search missing: {expected_results}")
     if f"{item.capitalize()}Catalog.all.forEach" in catalog:
         errors.append(f"{name} must render its filtered catalog, not the unfiltered list")
 recovery_ui = ui_function("WizardFailureRecovery")
