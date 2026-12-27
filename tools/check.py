@@ -1101,6 +1101,25 @@ for required in ("UpdateOverviewCard", "UpdatePackagePreview", "تازه‌کر�
         errors.append(f"update drawer action/evidence missing: {required}")
 if "apt update" in update_actions or "apt upgrade" in update_actions:
     errors.append("raw apt commands must not dominate the update action list")
+for required in ("الان بسته‌ای برای نصب نیست", "پیشرفته؛ الان لازم نیست", "وضعیت بسته‌های نگه‌داشته‌شده هنوز مشخص نیست"):
+    if required not in update_actions:
+        errors.append(f"update action guidance missing: {required}")
+update_confirmation = ui_function("UpdateConfirmation")
+for required in ("task.updateHint(state)", "if (!probing && !failed && hint != UpdateTaskHint.NONE)",
+                 "UpdateTaskHint.NO_PACKAGES", "UpdateTaskHint.DEFERRED_ONLY", "UpdateTaskHint.FULL_NOT_NEEDED",
+                 "UpdateTaskHint.FULL_PHASED", "if (!probing && !failed) state?.let", "if (probing) Row",
+                 "else if (failed || state == null)", "blocker == null && !probing && !failed"):
+    if required not in update_confirmation:
+        errors.append(f"update confirmation guidance/freshness missing: {required}")
+if "onRefresh" not in update_confirmation or "if (onRefresh != null) Button" not in ui_function("UpdateUnavailableCard"):
+    errors.append("empty update confirmation must offer a direct list refresh")
+if "taskPageVisible && !(sheetTask?.needsUpdateConfirmation == true && sheetOpTask == null)" not in home:
+    errors.append("confirmation must not repeat the bottom back button")
+for required in ("mutableStateOf(autoLoad && focusTask?.needsUpdateConfirmation == true)",
+                 "if (!probing) probe()", "confirmation.updateHint(current) == UpdateTaskHint.NONE && !probing && !failed",
+                 "onRefresh = onRefreshTask", "onRefreshTask = { openTask(MaintenanceTask.PACKAGE_REFRESH, start = true) }"):
+    if required not in main:
+        errors.append(f"update confirmation focus safety missing: {required}")
 update_operation = ui_function("UpdateOperationCard")
 for required in ("var logExpanded by remember(task, startedAt) { mutableStateOf(false) }",
                  "if (logExpanded)", "نمایش لاگ کامل", "MaintenanceFeedback.updateResultTitle",
@@ -1111,7 +1130,10 @@ if update_operation.count("زمان:") != 1:
     errors.append("update operation must show elapsed time once")
 for required in ("data class MaintenanceFocus", "val MaintenanceTask.isUpdateTask",
                  "val MaintenanceTask.needsUpdateConfirmation", "enum class UpdateOverviewKind",
-                 "fun updateResultTitle", "val unknown: Boolean = false"):
+                 "fun updateResultTitle", "val unknown: Boolean = false", "enum class UpdateTaskHint",
+                 "fun MaintenanceTask.updateHint", "this == UPDATE && state.updatesAvailable == null",
+                 "this == UPDATE && state.updatesAvailable == 0", "this == UPDATE && state.updateSimulationKnown",
+                 "state.keptBackUpdates == null && state.updatesAvailable != 0"):
     if required not in maint132:
         errors.append(f"update navigation/evidence model missing: {required}")
 

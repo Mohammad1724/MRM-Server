@@ -9,6 +9,8 @@ import com.mrm.server.model.PendingUpdate
 import com.mrm.server.model.UpdateDisposition
 import com.mrm.server.model.UpdateOverview
 import com.mrm.server.model.UpdateOverviewKind
+import com.mrm.server.model.UpdateTaskHint
+import com.mrm.server.model.updateHint
 import com.mrm.server.model.UpdateCountSnapshot
 import com.mrm.server.model.MaintenanceTask
 import com.mrm.server.model.isUpdateTask
@@ -72,6 +74,9 @@ class MaintenanceTest {
         val view = consumed.view(MaintenanceTask.UPDATE)
         assertFalse(view.startPending)
         assertEquals(start.request, view.request)
+        val sameTaskRetry = view.start(MaintenanceTask.UPDATE)
+        assertEquals(start.request + 1, sameTaskRetry.request)
+        assertTrue(sameTaskRetry.startPending)
         val reopened = view.clear()
         assertNull(reopened.task)
         assertFalse(reopened.startPending)
@@ -236,6 +241,41 @@ class MaintenanceTest {
         )) {
             assertFalse("probe must stay read-only: $banned", cmd.contains(banned))
         }
+    }
+
+    @Test
+    fun updateHintsSeparateKnownNoOpsFromUnknownStateAndCombinedRefresh() {
+        val empty = rootState().copy(updatesAvailable = 0, installableUpdates = 0, keptBackUpdates = 0, phasedUpdates = 0)
+        assertEquals(UpdateTaskHint.NO_PACKAGES, MaintenanceTask.UPDATE.updateHint(empty))
+        assertNotNull(MaintenanceTask.UPDATE.blocker(empty))
+        assertEquals(UpdateTaskHint.NONE, MaintenanceTask.UPDATE.updateHint(rootState()))
+        assertEquals(UpdateTaskHint.NONE, MaintenanceTask.UPDATE.updateHint(null))
+        val unknown = rootState().copy(updatesAvailable = null)
+        assertEquals(UpdateTaskHint.NONE, MaintenanceTask.UPDATE.updateHint(unknown))
+        assertTrue(MaintenanceTask.UPDATE.blocker(unknown)?.contains("معلوم نیست") == true)
+        assertNull(MaintenanceTask.UPDATE_AND_UPGRADE.blocker(unknown))
+        assertEquals(UpdateTaskHint.NONE, MaintenanceTask.UPDATE.updateHint(empty.copy(packageManager = null)))
+        assertEquals(UpdateTaskHint.NONE, MaintenanceTask.UPDATE.updateHint(empty.copy(isRoot = false, passwordlessSudo = false)))
+        assertEquals(UpdateTaskHint.NONE, MaintenanceTask.UPDATE_AND_UPGRADE.updateHint(empty))
+        assertNull(MaintenanceTask.UPDATE_AND_UPGRADE.blocker(empty))
+        assertEquals(UpdateTaskHint.FULL_NOT_NEEDED, MaintenanceTask.FULL_UPGRADE.updateHint(empty))
+        assertEquals(UpdateTaskHint.FULL_NOT_NEEDED, MaintenanceTask.FULL_UPGRADE.updateHint(empty.copy(keptBackUpdates = null)))
+        assertEquals(UpdateTaskHint.NONE, MaintenanceTask.FULL_UPGRADE.updateHint(rootState()))
+        assertEquals("نامعلوم", MaintenanceTask.FULL_UPGRADE.stateLabel(rootState()))
+        assertTrue(MaintenanceTask.FULL_UPGRADE.blocker(rootState())?.contains("معلوم نیست") == true)
+        assertEquals(UpdateTaskHint.NONE, MaintenanceTask.FULL_UPGRADE.updateHint(empty.copy(updatesAvailable = 2, keptBackUpdates = null, phasedUpdates = 2)))
+        assertEquals(UpdateTaskHint.NONE, MaintenanceTask.FULL_UPGRADE.updateHint(empty.copy(keptBackUpdates = 2)))
+        assertEquals(UpdateTaskHint.NONE, MaintenanceTask.FULL_UPGRADE.updateHint(empty.copy(packageManager = "dnf")))
+        assertEquals(UpdateTaskHint.NONE, MaintenanceTask.FULL_UPGRADE.updateHint(empty.copy(packageManager = null)))
+        assertEquals("نامعلوم", MaintenanceTask.FULL_UPGRADE.stateLabel(empty.copy(packageManager = null)))
+        assertEquals(UpdateTaskHint.NONE, MaintenanceTask.FULL_UPGRADE.updateHint(empty.copy(isRoot = false, passwordlessSudo = false)))
+        val deferred = rootState().copy(updateSimulationKnown = true, installableUpdates = 0, phasedUpdates = 2, keptBackUpdates = 0)
+        assertEquals(UpdateTaskHint.DEFERRED_ONLY, MaintenanceTask.UPDATE.updateHint(deferred))
+        assertNotNull(MaintenanceTask.UPDATE.blocker(deferred))
+        assertEquals(UpdateTaskHint.NONE, MaintenanceTask.UPDATE_AND_UPGRADE.updateHint(deferred))
+        assertNull(MaintenanceTask.UPDATE_AND_UPGRADE.blocker(deferred))
+        assertEquals(UpdateTaskHint.FULL_PHASED, MaintenanceTask.FULL_UPGRADE.updateHint(deferred))
+        assertNotNull(MaintenanceTask.FULL_UPGRADE.blocker(deferred))
     }
 
     @Test

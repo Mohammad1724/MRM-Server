@@ -2386,6 +2386,7 @@ private fun ServerDetailScreen(
                     focusVisible = taskPageVisible,
                     onFocusConsumed = { request -> sheetFocus = sheetFocus.consume(request) },
                     onCancelFocus = { backFromTaskPage() },
+                    onRefreshTask = { openTask(MaintenanceTask.PACKAGE_REFRESH, start = true) },
                     allowBackWhileBusy = true,
                     onBusyChange = { sheetBusy = it },
                     onOperationChange = { op, running, succeeded ->
@@ -2404,7 +2405,7 @@ private fun ServerDetailScreen(
                 ) }
                     }
                   }
-                if (taskPageVisible) {
+                if (taskPageVisible && !(sheetTask?.needsUpdateConfirmation == true && sheetOpTask == null)) {
                     OutlinedButton(
                         onClick = { backFromTaskPage() },
                         modifier = Modifier.fillMaxWidth().height(48.dp)
@@ -2500,7 +2501,7 @@ private fun UpdateActions(
         UpdateActionButton(
             title = "آپگرید بسته‌ها",
             subtitle = if (overview.count == 0 && state?.updatesAvailable != null) {
-                "الان بسته‌ای برای نصب نیست؛ در صورت انتخاب تأیید می‌گیری"
+                "الان بسته‌ای برای نصب نیست؛ برای بررسی تازه، فهرست را تازه کن"
             } else "نصب بسته‌های آماده؛ قبل از شروع تأیید می‌گیری",
             icon = Icons.Default.SystemUpdate,
             primary = overview.canUpgrade,
@@ -2520,8 +2521,12 @@ private fun UpdateActions(
                 title = "آپگرید کامل سرور",
                 subtitle = when {
                     (state?.keptBackUpdates ?: 0) > 0 -> "پیشرفته؛ برای بسته‌هایی که وابستگی تازه می‌خواهند"
-                    (state?.phasedUpdates ?: 0) > 0 -> "پیشرفته؛ برای بسته‌های مرحله‌ای اوبونتو راه‌حل نیست"
-                    state?.packageManager == "apt" -> "پیشرفته؛ فقط اگر بسته‌ای به وابستگی تازه نیاز داشته باشد"
+                    state != null && (state.phasedUpdates ?: 0) > 0 && (state.updatesAvailable == 0 || state.keptBackUpdates == 0) ->
+                        "پیشرفته؛ برای بسته‌های مرحله‌ای اوبونتو راه‌حل نیست"
+                    (state?.phasedUpdates ?: 0) > 0 -> "پیشرفته؛ بسته‌های مرحله‌ای نصب نمی‌شوند؛ وضعیت بقیه نامعلوم است"
+                    state != null && state.packageManager == "apt" && (state.updatesAvailable == 0 || state.keptBackUpdates == 0) ->
+                        "پیشرفته؛ الان لازم نیست، فقط برای وابستگی‌های تازه"
+                    state?.packageManager == "apt" -> "پیشرفته؛ وضعیت بسته‌های نگه‌داشته‌شده هنوز مشخص نیست"
                     else -> "پیشرفته؛ فقط برای apt و با تأیید جدا"
                 },
                 icon = Icons.Default.Settings,
@@ -2771,6 +2776,33 @@ private fun UpdatePackagePreview(state: MaintenanceState) {
 }
 
 @Composable
+private fun UpdateUnavailableCard(
+    title: String, detail: String, tone: Color, onBack: () -> Unit, onRefresh: (() -> Unit)? = null
+) {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(LivingRaised)
+            .border(1.dp, LivingLine, RoundedCornerShape(18.dp)).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(if (tone == Accent) Icons.Default.CheckCircle else Icons.Default.Info,
+                null, tint = tone, modifier = Modifier.size(24.dp))
+            Text(title, color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        }
+        Text(PersianFormat.mixed(detail), color = Muted, fontSize = 13.sp, lineHeight = 20.sp)
+        if (onRefresh != null) Button(
+            onClick = onRefresh, modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = AccentInk)
+        ) {
+            Text("تازه‌کردن فهرست بسته‌ها", fontWeight = FontWeight.Bold)
+        }
+        OutlinedButton(onClick = onBack, modifier = Modifier.fillMaxWidth()) {
+            Text("برگشت", color = TextPrimary, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
 private fun UpdateConfirmation(
     task: MaintenanceTask,
     state: MaintenanceState?,
@@ -2779,9 +2811,37 @@ private fun UpdateConfirmation(
     status: String?,
     onRetry: () -> Unit,
     onConfirm: () -> Unit,
-    onCancel: () -> Unit
+    onCancel: () -> Unit,
+    onRefresh: (() -> Unit)?
 ) {
     val blocker = state?.let { task.blocker(it) }
+    val hint = task.updateHint(state)
+    if (!probing && !failed && hint != UpdateTaskHint.NONE) {
+        when (hint) {
+            UpdateTaskHint.NO_PACKAGES -> UpdateUnavailableCard(
+                "بسته‌ای برای آپگرید نیست",
+                "فهرست فعلی خالی است. برای بررسی نسخه‌های تازه، فهرست را از مخازن تازه کن؛ چیزی نصب نمی‌شود.",
+                Accent, onCancel, onRefresh
+            )
+            UpdateTaskHint.DEFERRED_ONLY -> UpdateUnavailableCard(
+                "بسته‌ای برای آپگرید معمولی آماده نیست",
+                blocker ?: "بسته‌های باقی‌مانده فعلاً با آپگرید معمولی نصب نمی‌شوند.",
+                Warn, onCancel
+            )
+            UpdateTaskHint.FULL_NOT_NEEDED -> UpdateUnavailableCard(
+                "آپگرید کامل لازم نیست",
+                "بسته‌ای که به وابستگی تازه نیاز داشته باشد پیدا نشد. این گزینه فقط برای همان حالت است.",
+                Muted, onCancel
+            )
+            UpdateTaskHint.FULL_PHASED -> UpdateUnavailableCard(
+                "بسته‌های مرحله‌ای فعلاً نصب نمی‌شوند",
+                blocker ?: "آپگرید کامل هم مرحله‌بندی اوبونتو را دور نمی‌زند؛ باید منتظر نوبت سرور بمانی.",
+                Warn, onCancel
+            )
+            UpdateTaskHint.NONE -> Unit
+        }
+        return
+    }
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(LivingRaised)
             .border(1.dp, LivingLine, RoundedCornerShape(18.dp)).padding(14.dp),
@@ -2803,7 +2863,7 @@ private fun UpdateConfirmation(
                 else -> "بسته‌های آماده نصب می‌شوند؛ نسخه‌های قبلی برنمی‌گردند."
             }, color = TextPrimary, fontSize = 13.sp, lineHeight = 20.sp
         )
-        state?.let {
+        if (!probing && !failed) state?.let {
             UpdateMetrics(UpdateOverview.from(it, null, probing, failed, false))
             if (it.rebootRequired == true) UpdateNotice("ری‌استارت لازم است", "برای فعال شدن بعضی آپدیت‌ها، سرور باید ری‌استارت شود.")
             else if (it.rebootRequired == false) Text("ری‌استارت لازم نیست", color = Muted, fontSize = 11.sp)
@@ -2811,16 +2871,16 @@ private fun UpdateConfirmation(
                 Text(PersianFormat.mixed(detail), color = Warn, fontSize = 12.sp, lineHeight = 19.sp)
             }
         }
-        if (probing && state == null) Row(
+        if (probing) Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically
         ) {
             CircularProgressIndicator(Modifier.size(17.dp), color = Accent, strokeWidth = 2.dp)
-            Text("در حال بررسی وضعیت تازهٔ سرور…", color = Muted, fontSize = 12.sp)
-        } else if (state == null) {
+            Text("در حال بررسی تازهٔ وضعیت سرور؛ نتیجه مشخص می‌کند آیا آپگرید لازم است.", color = Muted, fontSize = 12.sp, lineHeight = 18.sp)
+        } else if (failed || state == null) {
             UpdateNotice("وضعیت تازه معلوم نیست", status ?: "برای تأیید، اول وضعیت سرور باید بررسی شود.")
-            TextButton(onClick = onRetry, enabled = !probing) { Text("بررسی دوباره", color = Accent) }
+            TextButton(onClick = onRetry) { Text("بررسی دوباره", color = Accent) }
         }
-        if (blocker != null) UpdateNotice("الان قابل اجرا نیست", blocker)
+        if (!probing && !failed && blocker != null) UpdateNotice("الان قابل اجرا نیست", blocker)
         if (task != MaintenanceTask.FULL_UPGRADE) {
             UpdateNotice("خطر و برگشت", task.risk)
             Text(task.reversible, color = Muted, fontSize = 11.sp, lineHeight = 17.sp)
@@ -2829,7 +2889,7 @@ private fun UpdateConfirmation(
             Text(task.reversible, color = Muted, fontSize = 11.sp, lineHeight = 17.sp)
         }
         Button(
-            onClick = onConfirm, enabled = state != null && blocker == null && !probing,
+            onClick = onConfirm, enabled = state != null && blocker == null && !probing && !failed,
             modifier = Modifier.fillMaxWidth(),
             colors = ButtonDefaults.buttonColors(containerColor = if (task == MaintenanceTask.FULL_UPGRADE) Warn else Accent,
                 contentColor = AccentInk, disabledContainerColor = Raised, disabledContentColor = Muted)
@@ -3221,6 +3281,7 @@ private fun MaintenanceSection(
     focusVisible: Boolean = true,
     onFocusConsumed: (Int) -> Unit = {},
     onCancelFocus: () -> Unit = {},
+    onRefreshTask: (() -> Unit)? = null,
     allowBackWhileBusy: Boolean = false,
     onBusyChange: (Boolean) -> Unit = {},
     onOperationChange: (MaintenanceTask?, Boolean, Boolean?) -> Unit = { _, _, _ -> },
@@ -3231,7 +3292,9 @@ private fun MaintenanceSection(
     LaunchedEffect(initialState) {
         if (initialState != null && state == null) state = initialState
     }
-    var probing by remember(server.id) { mutableStateOf(false) }
+    var probing by remember(server.id) {
+        mutableStateOf(autoLoad && focusTask?.needsUpdateConfirmation == true)
+    }
     var confirm by remember(server.id) { mutableStateOf<MaintenanceTask?>(null) }
     var running by remember(server.id) { mutableStateOf<MaintenanceTask?>(null) }
     var status by remember(server.id) { mutableStateOf<String?>(null) }
@@ -3305,8 +3368,14 @@ private fun MaintenanceSection(
     }
 
     fun probe(afterTask: Boolean = false) {
-        val password = sshPassword() ?: return
+        val password = sshPassword()
+        if (password == null) {
+            probing = false
+            return
+        }
         if (!afterTask) {
+            probing = true
+            failed = false
             operationTask = null
             operationResult = null
             operationBefore = null
@@ -3462,6 +3531,7 @@ private fun MaintenanceSection(
             focusStarted = true
             onFocusConsumed(focusRequest)
             confirm = task
+            if (!probing) probe()
         } else if (!probing && (state != null || task == MaintenanceTask.PACKAGE_REFRESH)) {
             if (operationResult != null) {
                 operationTask = null
@@ -3510,12 +3580,14 @@ private fun MaintenanceSection(
                         onRetry = { probe() },
                         onConfirm = {
                             val current = state
-                            if (current != null && confirmation.blocker(current) == null && !probing && running == null) {
+                            if (current != null && confirmation.blocker(current) == null &&
+                                confirmation.updateHint(current) == UpdateTaskHint.NONE && !probing && !failed && running == null) {
                                 confirm = null
                                 run(confirmation)
                             }
                         },
-                        onCancel = { confirm = null; onCancelFocus() }
+                        onCancel = { confirm = null; onCancelFocus() },
+                        onRefresh = onRefreshTask
                     )
                 } else if (operationTask == null && (probing || failed)) {
                     UpdateOverviewCard(UpdateOverview.from(state, null, probing, failed, false))
@@ -4109,7 +4181,7 @@ private fun MaintenanceSection(
                 }
             }
 
-            if (operationTask == null) {
+            if (operationTask == null && !(focusTask?.isUpdateTask == true && confirm?.isUpdateTask == true)) {
                 status?.let {
                     Text(it, color = if (failed) Danger else TermText, fontSize = 12.sp)
                 }

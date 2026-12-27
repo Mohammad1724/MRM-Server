@@ -143,15 +143,23 @@ enum class MaintenanceTask(
             UPDATE, UPDATE_AND_UPGRADE -> when {
                 state.packageManager == null ->
                     "مدیر بستهٔ شناخته‌شده‌ای (apt یا dnf) پیدا نشد."
-                state.updateSimulationKnown &&
-                    state.installableUpdates == 0 &&
-                    state.deferredUpdates > 0 ->
-                    "آپگرید معمولی این ${PersianFormat.digits(state.deferredUpdates)} بسته را نصب نمی‌کند؛ یا مرحله‌ای‌اند یا به وابستگی تازه نیاز دارند. توضیحشان بالای همین صفحه است."
+                this == UPDATE && state.updatesAvailable == null ->
+                    "تعداد بسته‌های آماده معلوم نیست؛ اول فهرست را تازه کن یا بررسی را تکرار کن."
+                this == UPDATE && state.updatesAvailable == 0 ->
+                    "فهرست فعلی خالی است؛ بسته‌ای برای آپگرید معمولی نیست."
+                // The combined task refreshes first and may find new packages.
+                this == UPDATE && state.updateSimulationKnown &&
+                    state.installableUpdates == 0 && state.deferredUpdates > 0 ->
+                    "آپگرید معمولی این ${PersianFormat.digits(state.deferredUpdates)} بسته را نصب نمی‌کند؛ یا مرحله‌ای‌اند یا به وابستگی تازه نیاز دارند. دلیل هرکدام در فهرست آپدیت‌هاست."
                 else -> null
             }
             FULL_UPGRADE -> when {
+                state.packageManager == null ->
+                    "مدیر بستهٔ سرور معلوم نیست؛ اول وضعیت را دوباره بررسی کن."
                 state.packageManager != "apt" ->
                     "آپگرید کامل جدا فقط برای apt است؛ dnf وابستگی‌های تازه را در آپگرید معمولی مدیریت می‌کند."
+                state.keptBackUpdates == null && state.updatesAvailable != 0 ->
+                    "وضعیت بسته‌های نگه‌داشته‌شده معلوم نیست؛ اول شبیه‌سازی آپگرید معمولی باید از سرور گرفته شود."
                 (state.keptBackUpdates ?: 0) == 0 ->
                     if ((state.phasedUpdates ?: 0) > 0) {
                         "این بسته‌ها مرحله‌ای‌اند؛ آپگرید کامل هم مرحله‌بندی اوبونتو را دور نمی‌زند و باید صبر کنی تا نوبت سرورت برسد."
@@ -205,8 +213,11 @@ enum class MaintenanceTask(
             else -> "${PersianFormat.digits(state.updatesAvailable ?: 0)} آپدیت آماده"
         }
         FULL_UPGRADE -> when {
+            state.packageManager == null -> "نامعلوم"
+            state.packageManager != "apt" -> "فقط برای apt"
             (state.keptBackUpdates ?: 0) > 0 ->
                 "${PersianFormat.digits(state.keptBackUpdates ?: 0)} نگه‌داشته‌شده"
+            state.keptBackUpdates == null && state.updatesAvailable != 0 -> "نامعلوم"
             (state.phasedUpdates ?: 0) > 0 -> "مرحله‌ای؛ صبر لازم است"
             else -> "لازم نیست"
         }
@@ -312,6 +323,30 @@ val MaintenanceTask.isUpdateTask: Boolean
 val MaintenanceTask.needsUpdateConfirmation: Boolean
     get() = this == MaintenanceTask.UPDATE || this == MaintenanceTask.UPDATE_AND_UPGRADE ||
         this == MaintenanceTask.FULL_UPGRADE
+
+enum class UpdateTaskHint { NONE, NO_PACKAGES, DEFERRED_ONLY, FULL_NOT_NEEDED, FULL_PHASED }
+
+/** UI guidance only when the precheck proves there is nothing to do. */
+fun MaintenanceTask.updateHint(state: MaintenanceState?): UpdateTaskHint {
+    if (state == null || !state.canElevate) return UpdateTaskHint.NONE
+    return when (this) {
+        MaintenanceTask.UPDATE -> when {
+            state.packageManager == null -> UpdateTaskHint.NONE
+            state.updatesAvailable == 0 -> UpdateTaskHint.NO_PACKAGES
+            state.updateSimulationKnown && state.installableUpdates == 0 && state.deferredUpdates > 0 ->
+                UpdateTaskHint.DEFERRED_ONLY
+            else -> UpdateTaskHint.NONE
+        }
+        MaintenanceTask.FULL_UPGRADE -> when {
+            state.packageManager != "apt" -> UpdateTaskHint.NONE
+            state.keptBackUpdates == null && state.updatesAvailable != 0 -> UpdateTaskHint.NONE
+            (state.keptBackUpdates ?: 0) > 0 -> UpdateTaskHint.NONE
+            (state.phasedUpdates ?: 0) > 0 -> UpdateTaskHint.FULL_PHASED
+            else -> UpdateTaskHint.FULL_NOT_NEEDED
+        }
+        else -> UpdateTaskHint.NONE
+    }
+}
 
 /**
  * Why a pending apt package is or is not installed by ordinary upgrade.
