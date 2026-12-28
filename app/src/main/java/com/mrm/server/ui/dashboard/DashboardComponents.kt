@@ -404,4 +404,3 @@ fun DashboardToolsCard(tools: List<DashboardTool>) {
         }
     }
 }
-
