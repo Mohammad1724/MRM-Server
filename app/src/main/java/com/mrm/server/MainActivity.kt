@@ -123,6 +123,7 @@ import com.mrm.server.ui.files.FileTransferCard
 import com.mrm.server.ui.files.FilesEmptyState
 import com.mrm.server.ui.files.FilesHeader
 import com.mrm.server.ui.files.FilesSectionHeader
+import com.mrm.server.ui.update.UpdateRadarCard
 import com.mrm.server.ui.panels.PanelCard
 import com.mrm.server.ui.panels.PanelFilter
 import com.mrm.server.ui.panels.PanelFilterRow
@@ -3403,48 +3404,38 @@ private fun UpdateOperationCard(
                 )
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(title, color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text(title, color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 if (running || checking) Text(
                     if (checking) "نتیجه روی سرور بررسی می‌شود."
                     else "اگر برگردی، کار روی سرور ادامه دارد؛ نتیجه در همین کشو، بالای فهرست دکمه‌ها دیده می‌شود.",
-                    color = Muted, fontSize = 11.sp, lineHeight = 17.sp
+                    color = Muted, fontSize = 12.sp, lineHeight = 17.sp
                 ) else if (task == MaintenanceTask.PACKAGE_REFRESH && result?.succeeded == true) Text(
                     "فقط اطلاعات مخازن تازه شد؛ هیچ بسته‌ای نصب یا آپگرید نشد.",
-                    color = Muted, fontSize = 11.sp, lineHeight = 17.sp
+                    color = Muted, fontSize = 12.sp, lineHeight = 17.sp
                 )
             }
             PanelBadge(PersianFormat.mixed("${if (running || checking) "زمان سپری‌شده" else "مدت اجرا"}: ${PersianFormat.digits(MaintenanceFeedback.elapsedLabel(elapsed))}"), Muted)
         }
-        if (running || checking) {
+        if (running || checking || log.isNotBlank()) {
             val phase = when {
                 checking -> "در حال بررسی وضعیت تازهٔ بسته‌ها"
-                log.isBlank() && status?.contains("قبل از شروع") == true -> "در حال گرفتن وضعیت تازهٔ قبل از شروع"
+                running && log.isBlank() && status?.contains("قبل از شروع") == true ->
+                    "در حال گرفتن وضعیت تازهٔ قبل از شروع"
                 else -> MaintenanceFeedback.phase(task, log).let {
                     if (it.startsWith("خطا در گرفتن بسته‌ها:")) "برخی مخازن پاسخ ندادند؛ جزئیات در لاگ است." else it
                 }
             }
-            Text(PersianFormat.mixed(phase), color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            val progress = if (checking) 0.97f else MaintenanceFeedback.progress(task, log)
-            Text(
-                if (progress != null)
-                    "پیشرفت تقریبی: ${PersianFormat.percent((progress * 100).toInt())}"
-                else "درصد دقیق معلوم نیست؛ مرحلهٔ فعلی بالا نوشته شده است.",
-                color = Muted, fontSize = 11.sp
+            UpdateRadarCard(
+                radar = MaintenanceFeedback.radar(
+                    task = task, log = log,
+                    finished = !running && !checking && result != null,
+                    failed = failed || result?.succeeded == false
+                ),
+                running = running || checking,
+                phaseLabel = phase,
+                elapsedLabel = MaintenanceFeedback.elapsedLabel(elapsed),
+                failed = failed || result?.succeeded == false
             )
-            Box(Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(99.dp)).background(Raised)) {
-                if (progress != null) Box(
-                    Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).fillMaxHeight().align(Alignment.CenterStart)
-                        .clip(RoundedCornerShape(99.dp)).background(Accent)
-                ) else {
-                    val transition = rememberInfiniteTransition(label = "updateTaskProgress")
-                    val slide by transition.animateFloat(initialValue = 0f, targetValue = 1f,
-                        animationSpec = infiniteRepeatable(tween(1_100, easing = LinearEasing), RepeatMode.Restart),
-                        label = "updateTaskProgressSlide")
-                    Box(Modifier.fillMaxWidth(0.3f).fillMaxHeight().align(
-                        androidx.compose.ui.BiasAlignment(horizontalBias = 1f - 2f * slide, verticalBias = 0f)
-                    ).clip(RoundedCornerShape(99.dp)).background(Accent))
-                }
-            }
         }
         result?.let { done ->
             val after = done.afterUpdates
@@ -3500,9 +3491,9 @@ private fun UpdateOperationCard(
         if (log.isNotBlank()) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically) {
-                Text("جزئیات فنی", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text("لاگ خام", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 TextButton(onClick = { logExpanded = !logExpanded }, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)) {
-                    Text(if (logExpanded) "جمع‌کردن لاگ" else "نمایش لاگ کامل", color = Muted, fontSize = 11.sp)
+                    Text(if (logExpanded) "جمع‌کردن" else "نمایش", color = Muted, fontSize = 12.sp)
                     Icon(if (logExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                         null, tint = Muted, modifier = Modifier.size(17.dp))
                 }
@@ -3515,11 +3506,11 @@ private fun UpdateOperationCard(
                     MaintenanceTask.FULL_UPGRADE -> "apt full-upgrade"
                     else -> null
                 }
-                command?.let { Text(PersianFormat.isolate(it), color = Faint, fontSize = 11.sp, fontFamily = Mono) }
+                command?.let { Text(PersianFormat.isolate(it), color = Faint, fontSize = 12.sp, fontFamily = Mono) }
                 val logScroll = rememberScrollState()
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     Text(log.lineSequence().toList().takeLast(80).joinToString("\n"),
-                        color = TermText, fontSize = 11.sp, lineHeight = 16.sp, fontFamily = Mono,
+                        color = TermText, fontSize = 12.sp, lineHeight = 16.sp, fontFamily = Mono,
                         modifier = Modifier.fillMaxWidth().heightIn(max = 190.dp).verticalScroll(logScroll)
                             .clip(RoundedCornerShape(12.dp)).background(TermBg)
                             .border(1.dp, LineSoft, RoundedCornerShape(12.dp)).padding(10.dp))

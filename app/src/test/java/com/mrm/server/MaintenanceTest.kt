@@ -817,6 +817,38 @@ class MaintenanceTest {
         assertTrue(incomplete.newlyPendingPackages.isEmpty())
         assertTrue(MaintenanceRun.pollCommand(MaintenanceTask.UPDATE).contains("tail -n 160"))
     }
+
+    @Test
+    fun radarParsesOnlyRealLogEvidence() {
+        val log = """
+            [mrm] started
+            Get:1 http://archive.ubuntu.com/ubuntu noble InRelease [256 kB]
+            Get:2 http://archive.ubuntu.com/ubuntu noble-updates/main amd64 Packages [1,234 kB]
+            Hit:3 http://security.ubuntu.com/ubuntu noble-security InRelease
+            Fetched 7.1 MB in 4s (1,800 kB/s)
+            Reading package lists... Done
+        """.trimIndent()
+        val radar = MaintenanceFeedback.radar(MaintenanceTask.PACKAGE_REFRESH, log, finished = false, failed = false)
+        assertEquals(3, radar.sourceCount)
+        assertEquals(listOf("noble", "main", "security"), radar.suites)
+        assertEquals("7.1 MB", radar.fetchedLabel)
+        assertEquals(0.42f, radar.progress)
+        assertEquals(
+            MaintenanceFeedback.RadarStageState.CURRENT, radar.stages[3].state
+        )
+        assertEquals(
+            MaintenanceFeedback.RadarStageState.PENDING, radar.stages[4].state
+        )
+        val empty = MaintenanceFeedback.radar(MaintenanceTask.UPDATE, "", finished = false, failed = false)
+        assertEquals(null, empty.sourceCount)
+        assertEquals(null, empty.fetchedLabel)
+        assertEquals(null, empty.progress)
+        assertTrue(empty.suites.isEmpty())
+        val done = MaintenanceFeedback.radar(MaintenanceTask.UPDATE, log, finished = true, failed = false)
+        assertEquals(1f, done.progress)
+        assertTrue(done.stages.all { it.state == MaintenanceFeedback.RadarStageState.DONE })
+    }
+
     @Test
     fun phasedAndKeptBackUpdatesAreSeparated() {
         val state = MaintenanceProbe.parse(

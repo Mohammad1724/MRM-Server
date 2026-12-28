@@ -1608,6 +1608,74 @@ object MaintenanceFeedback {
         )
     }
 
+
+    enum class RadarStageState { DONE, CURRENT, PENDING, FAILED }
+    data class RadarStage(val label: String, val state: RadarStageState)
+    data class Radar(
+        val progress: Float?,
+        val stages: List<RadarStage>,
+        val sourceCount: Int?,
+        val suites: List<String>,
+        val fetchedLabel: String?
+    )
+
+    /**
+     * Radar/pipeline state parsed only from lines the server printed.
+     * Progress stays the coarse marker-based estimate from [progress]
+     * (labelled approximate in UI); sources/suites/fetched size are
+     * counted from real apt lines, never invented. Unknown stays null.
+     */
+    fun radar(task: MaintenanceTask, log: String, finished: Boolean, failed: Boolean): Radar {
+        val lines = log.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
+        fun any(marker: (String) -> Boolean) = lines.any(marker)
+        val sourceLine = Regex("""^(?:Get|Hit|Ign):(\d+)\s+\S+\s+(\S+)""")
+        val sources = lines.mapNotNull { sourceLine.find(it) }
+        val suites = sources.map { match ->
+            val suite = match.groupValues[2]
+            suite.substringAfter('/', suite.substringAfterLast('-', suite))
+        }.filter { it.isNotBlank() && !it.contains("://") }.distinct().take(6)
+        val fetched = lines.asReversed().firstNotNullOfOrNull { line ->
+            Regex("""Fetched\s+([0-9]+(?:\.[0-9]+)?)\s*([kKMGT]?B)""").find(line)
+                ?.let { "${it.groupValues[1]} ${it.groupValues[2]}" }
+        }
+        val reached = booleanArrayOf(
+            lines.isNotEmpty(),
+            sources.isNotEmpty() || any { it.contains("Reading package lists") },
+            fetched != null || any {
+                it.contains("Need to get") || it.contains("Downloading") ||
+                    it.startsWith("Preparing to unpack") || it.startsWith("Unpacking ") ||
+                    it.startsWith("Setting up ")
+            },
+            any {
+                it.contains("Reading package lists") || it.contains("Building dependency tree") ||
+                    it.contains("Calculating upgrade") || it.contains("packages will be upgraded") ||
+                    it.startsWith("Unpacking ") || it.startsWith("Setting up ")
+            },
+            any {
+                it.contains("Processing triggers") || it.contains("package lists refreshed") ||
+                    it.contains("reboot required")
+            } || (finished && !failed)
+        )
+        val labels = listOf("اتصال", "منبع‌ها", "دریافت", "بررسی", "پایان")
+        val highest = reached.indexOfLast { it }.coerceAtLeast(0)
+        val stages = labels.mapIndexed { index, label ->
+            RadarStage(label, when {
+                finished && !failed -> RadarStageState.DONE
+                failed && index == highest -> RadarStageState.FAILED
+                index < highest -> RadarStageState.DONE
+                index == highest && lines.isNotEmpty() -> RadarStageState.CURRENT
+                else -> RadarStageState.PENDING
+            })
+        }
+        return Radar(
+            progress = if (finished && !failed) 1f else progress(task, log),
+            stages = stages,
+            sourceCount = sources.map { it.groupValues[1] }.distinct().size.takeIf { it > 0 },
+            suites = suites,
+            fetchedLabel = fetched
+        )
+    }
+
     fun elapsedLabel(seconds: Long): String {
         val s = seconds.coerceAtLeast(0)
         return when {

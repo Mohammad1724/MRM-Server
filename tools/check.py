@@ -513,8 +513,29 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=67" not in gradle or 'versionName="1.4.36"' not in gradle:
-    errors.append("1.4.36 version (versionCode 67, versionName 1.4.36) missing")
+if "versionCode=68" not in gradle or 'versionName="1.4.37"' not in gradle:
+    errors.append("1.4.37 version (versionCode 68, versionName 1.4.37) missing")
+# 1.4.37: creative log view (mockup 3) — progress radar + CI
+# pipeline + live stats from the real log only; unknown stays
+# null/«—», raw log folded, >=12sp, operations/SSH untouched.
+radar_src = (root/"app/src/main/java/com/mrm/server/ui/update"
+             /"UpdateRadar.kt").read_text()
+for required in ("fun UpdateRadarCard(", "رادار پیشرفت",
+                 "خط لولهٔ آپدیت", "منبع پاسخ‌داده", "دریافت‌شده",
+                 "پیشرفت تقریبی", "درصد معلوم نیست"):
+    if required not in radar_src:
+        errors.append(f"1.4.37 radar element missing: {required}")
+radar_sizes = {float(x) for x in re.findall(
+    r"fontSize\s*=\s*([0-9]+(?:\.[0-9]+)?)\.sp", radar_src)}
+if not radar_sizes or min(radar_sizes) < 12:
+    errors.append(f"1.4.37 radar font under 12sp: {sorted(radar_sizes)}")
+for required in ("fun radar(task: MaintenanceTask", "sourceCount",
+                 "fetchedLabel", "RadarStageState"):
+    if required not in model_src:
+        errors.append(f"1.4.37 radar parser missing: {required}")
+for required in ("UpdateRadarCard(", 'Text("لاگ خام"'):
+    if required not in main:
+        errors.append(f"1.4.37 main wiring missing: {required}")
 # 1.4.36: update/upgrade drawer in the dashboard language —
 # 12/13/15sp type, compact 48dp rows, compact status card,
 # soft-orange primary action only, no text under 12sp in the
@@ -1629,7 +1650,7 @@ for required in ("mutableStateOf(autoLoad && (focusTask?.needsUpdateConfirmation
         errors.append(f"update confirmation focus safety missing: {required}")
 update_operation = ui_function("UpdateOperationCard")
 for required in ("var logExpanded by remember(task, startedAt) { mutableStateOf(false) }",
-                 "if (logExpanded)", "نمایش لاگ کامل", "MaintenanceFeedback.updateResultTitle",
+                 "if (logExpanded)", "لاگ خام", "MaintenanceFeedback.updateResultTitle",
                  "آپدیت در حال انجام", "هیچ بسته‌ای نصب یا آپگرید نشد", "زمان سپری‌شده", "if (failed && status != null)"):
     if required not in update_operation:
         errors.append(f"update result/log presentation missing: {required}")
