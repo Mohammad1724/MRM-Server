@@ -70,12 +70,11 @@ import com.mrm.server.ui.designsystem.IconButton as MrmIconButton
  * from ServerDetailScreen; they never fetch, invent or format
  * server data beyond the shared PersianFormat helpers, and they
  * hold no SSH or navigation logic.
- * Type scale (1.4.32), one hierarchy everywhere on the dashboard:
- * server name 16sp Bold, hero value 20sp Bold, section titles and
- * stat/meter labels 13sp SemiBold in PrimaryText, percent 14sp
- * Bold in its semantic colour, everything secondary 12sp Normal
- * in SecondaryText at full strength (no alpha dimming), tool-row
- * titles 13sp SemiBold. Nothing under 12sp. Unknown values arrive as null /
+ * Type scale (1.4.33), deliberately quiet: only three sizes.
+ * Titles are 14sp SemiBold in PrimaryText, all other text is
+ * 12sp Normal in SecondaryText, and the uptime alone is 18sp
+ * Bold in PrimaryText. Orange is reserved for status and the
+ * resource chart. Nothing under 12sp. Unknown values arrive as null /
  * «بررسی نشده» and stay unknown on screen. The resource chart is a
  * snapshot meters of the three measured percents — the app has
  * no CPU history, so no history line is drawn or implied.
@@ -120,9 +119,9 @@ fun DashboardHeader(
             ) {
                 Text(
                     PersianFormat.mixed(serverName),
-                    fontSize = 16.sp,
-                    lineHeight = 22.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp,
+                    lineHeight = 19.sp,
+                    fontWeight = FontWeight.SemiBold,
                     color = MrmColors.PrimaryText,
                     softWrap = true,
                     maxLines = 1,
@@ -135,6 +134,7 @@ fun DashboardHeader(
                 PersianFormat.isolate(hostLabel),
                     fontSize = 12.sp,
                 lineHeight = 16.sp,
+                fontWeight = FontWeight.Normal,
                 fontFamily = FontFamily.Monospace,
                 color = MrmColors.SecondaryText,
                 softWrap = true,
@@ -180,7 +180,7 @@ private fun DashboardHeroStat(label: String, value: String, modifier: Modifier =
         Text(
             label,
             fontSize = 12.sp,
-            lineHeight = 15.sp,
+            lineHeight = 16.sp,
             color = MrmColors.SecondaryText,
             fontWeight = FontWeight.Normal,
             softWrap = true,
@@ -188,8 +188,8 @@ private fun DashboardHeroStat(label: String, value: String, modifier: Modifier =
         )
         Text(
             PersianFormat.mixed(value),
-            fontSize = 13.sp,
-            lineHeight = 18.sp,
+            fontSize = 14.sp,
+            lineHeight = 19.sp,
             fontWeight = FontWeight.SemiBold,
             color = MrmColors.PrimaryText,
             softWrap = true,
@@ -226,14 +226,15 @@ fun DashboardHero(
             "زمان روشن بودن سرور",
             fontSize = 12.sp,
             lineHeight = 16.sp,
+            fontWeight = FontWeight.Normal,
             color = MrmColors.SecondaryText,
             softWrap = true,
             textAlign = TextAlign.Center
         )
         Text(
             uptimeLabel,
-            fontSize = 20.sp,
-            lineHeight = 28.sp,
+            fontSize = 18.sp,
+            lineHeight = 24.sp,
             fontWeight = FontWeight.Bold,
             color = MrmColors.PrimaryText,
             softWrap = true,
@@ -269,7 +270,8 @@ fun DashboardHero(
             Text(
                 PersianFormat.mixed(detail),
                 fontSize = 12.sp,
-                lineHeight = 15.sp,
+                lineHeight = 16.sp,
+                fontWeight = FontWeight.Normal,
                 color = MrmColors.SecondaryText,
                 softWrap = true,
                 maxLines = 1,
@@ -331,8 +333,8 @@ fun DashboardResourceBar(
         ) {
             Text(
                 label,
-                fontSize = 13.sp,
-                lineHeight = 18.sp,
+                fontSize = 14.sp,
+                lineHeight = 19.sp,
                 color = MrmColors.PrimaryText,
                 fontWeight = FontWeight.SemiBold,
                 softWrap = true,
@@ -354,8 +356,8 @@ fun DashboardResourceBar(
             Text(
                 if (percent == null) "—" else PersianFormat.percent(percent),
                 fontSize = 14.sp,
-                lineHeight = 18.sp,
-                fontWeight = FontWeight.Bold,
+                lineHeight = 19.sp,
+                fontWeight = FontWeight.SemiBold,
                 fontFamily = FontFamily.Monospace,
                 color = barColor,
                 softWrap = false
@@ -408,8 +410,8 @@ fun DashboardResourcesCard(
             ) {
                 Text(
                     "مصرف لحظه‌ای منابع",
-                    fontSize = 13.sp,
-                    lineHeight = 18.sp,
+                    fontSize = 14.sp,
+                    lineHeight = 19.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = MrmColors.PrimaryText,
                     softWrap = true,
@@ -420,7 +422,8 @@ fun DashboardResourcesCard(
                 Text(
                     PersianFormat.mixed(cpuDetail),
                     fontSize = 12.sp,
-                    lineHeight = 15.sp,
+                    lineHeight = 16.sp,
+                    fontWeight = FontWeight.Normal,
                     color = MrmColors.SecondaryText,
                     softWrap = true,
                     maxLines = 1,
@@ -444,8 +447,8 @@ fun DashboardToolsCard(tools: List<DashboardTool>) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
             "ابزارها",
-            fontSize = 13.sp,
-            lineHeight = 18.sp,
+            fontSize = 14.sp,
+            lineHeight = 19.sp,
             fontWeight = FontWeight.SemiBold,
             color = MrmColors.PrimaryText,
             softWrap = true
@@ -457,9 +460,9 @@ fun DashboardToolsCard(tools: List<DashboardTool>) {
                     title = tool.title,
                     subtitle = tool.status,
                     onClick = tool.onClick,
-                    // Subtitle stays secondary; only a real
+                    // Icons and subtitle stay grey; only a real
                     // warning/error status keeps its semantic colour.
-                    iconTint = MrmColors.Primary.copy(alpha = 0.72f),
+                    iconTint = MrmColors.SecondaryText,
                     subtitleColor = if (tool.statusColor == MrmColors.Error ||
                         tool.statusColor == MrmColors.Warning
                     ) tool.statusColor else MrmColors.SecondaryText,

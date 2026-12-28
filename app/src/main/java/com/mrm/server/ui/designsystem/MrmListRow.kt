@@ -204,8 +204,8 @@ fun MrmListRow(
             Text(
                 PersianFormat.mixed(title),
                 color = MrmColors.PrimaryText,
-                fontSize = if (compact) 13.sp else 15.sp,
-                lineHeight = if (compact) 17.sp else 22.sp,
+                fontSize = if (compact) 14.sp else 15.sp,
+                lineHeight = if (compact) 19.sp else 22.sp,
                 fontWeight = if (compact) FontWeight.SemiBold else FontWeight.Bold,
                 softWrap = true,
                 maxLines = if (compact) 1 else Int.MAX_VALUE,
@@ -215,7 +215,8 @@ fun MrmListRow(
                 PersianFormat.mixed(subtitle),
                 color = subtitleColor,
                 fontSize = if (compact) 12.sp else 13.sp,
-                lineHeight = if (compact) 15.sp else 20.sp,
+                lineHeight = if (compact) 16.sp else 20.sp,
+                fontWeight = FontWeight.Normal,
                 softWrap = true,
                 // Compact subtitle may wrap to two lines so a long
                 // real status (health) is never clipped; the row
@@ -230,7 +231,7 @@ fun MrmListRow(
             Icon(
                 Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                 contentDescription = null,
-                tint = MrmColors.PrimaryText.copy(alpha = 0.78f),
+                tint = MrmColors.SecondaryText,
                 modifier = Modifier.size(
                     if (compact) 20.dp else MrmRowStyles.IconSize
                 )
