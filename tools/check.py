@@ -513,8 +513,26 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=68" not in gradle or 'versionName="1.4.37"' not in gradle:
-    errors.append("1.4.37 version (versionCode 68, versionName 1.4.37) missing")
+if "versionCode=69" not in gradle or 'versionName="1.4.38"' not in gradle:
+    errors.append("1.4.38 version (versionCode 69, versionName 1.4.38) missing")
+# 1.4.38: update drawer per phone screenshots — the package
+# list is not shown in the drawer, operations run in workflow
+# order (آپدیت first, then آپگرید), and the difference between
+# ordinary and full upgrade is spelled out in the subtitles
+# and confirmation. Operations/logic untouched.
+drawer_1438 = main.split("private fun UpdateActions(", 1)[1].split(
+    "private fun UpdateOverviewCard(", 1)[0]
+if "UpdatePackagePreview" in main or "فهرست آپدیت‌ها" in drawer_1438:
+    errors.append("1.4.38 package list must not show in the update drawer")
+if drawer_1438.index('title = "آپدیت"') > drawer_1438.index('title = "آپگرید بسته‌ها"'):
+    errors.append("1.4.38 آپدیت must come before آپگرید in the drawer")
+for required in ("قدم اول؛ فقط فهرست بسته‌های تازه گرفته می‌شود",
+                 "قدم دوم؛ نسخه‌های تازهٔ بسته‌های آماده نصب می‌شود؛ وابستگی تازه نمی‌آورد",
+                 "مثل آپگرید معمولی، ولی وابستگی تازه هم نصب می‌کند",
+                 "فرقش با آپگرید معمولی",
+                 "آن کار آپگرید کامل است"):
+    if required not in main:
+        errors.append(f"1.4.38 upgrade-difference wording missing: {required}")
 # 1.4.37: creative log view (mockup 3) — progress radar + CI
 # pipeline + live stats from the real log only; unknown stays
 # null/«—», raw log folded, >=12sp, operations/SSH untouched.
@@ -1616,8 +1634,8 @@ for required in ("fun openTask(task: MaintenanceTask, start: Boolean = false)",
 if re.search(r'fun openTask\(task: MaintenanceTask, start: Boolean = true\)', main):
     errors.append("viewing an update task must not implicitly execute it")
 update_actions = ui_function("UpdateActions")
-for required in ("UpdateOverviewCard", "UpdatePackagePreview", 'title = "آپدیت"',
-                 "فقط فهرست تازه می‌شود؛ چیزی نصب نمی‌شود", "آپگرید بسته‌ها", "آپدیت و آپگرید با هم",
+for required in ("UpdateOverviewCard", 'title = "آپدیت"',
+                 "فقط فهرست بسته‌های تازه گرفته می‌شود؛ چیزی نصب نمی‌شود", "آپگرید بسته‌ها", "آپدیت و آپگرید با هم",
                  "آپگرید کامل سرور", "ری‌استارت لازم است"):
     if required not in update_actions:
         errors.append(f"update drawer action/evidence missing: {required}")
@@ -1629,7 +1647,7 @@ if 'MaintenanceTask.PACKAGE_REFRESH -> "آپدیت"' not in home:
     errors.append("the update task header must use the same short label")
 if 'Text("آپدیت", fontWeight = FontWeight.Bold)' not in ui_function("UpdateUnavailableCard"):
     errors.append("the empty-state refresh button must be labelled آپدیت")
-for required in ("الان بسته‌ای برای نصب نیست", "پیشرفته؛ الان لازم نیست", "وضعیت بسته‌های نگه‌داشته‌شده هنوز مشخص نیست"):
+for required in ("الان بسته‌ای برای نصب نیست", "پیشرفته؛ الان لازم نیست", "وضعیت نگه‌داشته‌شده‌ها نامعلوم است"):
     if required not in update_actions:
         errors.append(f"update action guidance missing: {required}")
 update_confirmation = ui_function("UpdateConfirmation")

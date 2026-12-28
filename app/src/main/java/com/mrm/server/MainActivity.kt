@@ -2918,32 +2918,32 @@ private fun UpdateActions(
                 "برای فعال شدن بعضی آپدیت‌ها، سرور باید ری‌استارت شود."
             )
         }
-        if ((overview.count ?: 0) > 0) {
-            state?.takeIf { it.updatesAvailable != null }?.let { UpdatePackagePreview(it) }
-        }
         Text("عملیات", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         val nothingToInstall = overview.count == 0 && state?.updatesAvailable != null
-        UpdateActionButton(
-            title = "آپگرید بسته‌ها",
-            subtitle = if (nothingToInstall) {
-                "الان بسته‌ای برای نصب نیست"
-            } else "نصب نسخه‌های تازه؛ با تأیید قبل از شروع",
-            icon = Icons.Default.SystemUpdate,
-            primary = !nothingToInstall,
-            enabled = enabled,
-            onClick = onUpgrade
-        )
+        // Order is the workflow (1.4.38): first آپدیت (refresh the
+        // list, installs nothing), then آپگرید (install ready
+        // packages). Full upgrade below explains its difference.
         UpdateActionButton(
             title = "آپدیت",
-            subtitle = "فقط فهرست تازه می‌شود؛ چیزی نصب نمی‌شود",
+            subtitle = "قدم اول؛ فقط فهرست بسته‌های تازه گرفته می‌شود؛ چیزی نصب نمی‌شود",
             icon = Icons.Default.Refresh,
             primary = nothingToInstall,
             enabled = enabled,
             onClick = onRefresh
         )
         UpdateActionButton(
+            title = "آپگرید بسته‌ها",
+            subtitle = if (nothingToInstall) {
+                "الان بسته‌ای برای نصب نیست"
+            } else "قدم دوم؛ نسخه‌های تازهٔ بسته‌های آماده نصب می‌شود؛ وابستگی تازه نمی‌آورد",
+            icon = Icons.Default.SystemUpdate,
+            primary = !nothingToInstall,
+            enabled = enabled,
+            onClick = onUpgrade
+        )
+        UpdateActionButton(
             title = "آپدیت و آپگرید با هم",
-            subtitle = "اول فهرست، بعد نصب؛ با تأیید جدا",
+            subtitle = "آپدیت و بعد آپگرید معمولی، پشت سر هم؛ با تأیید جدا",
             icon = Icons.Default.Upgrade,
             tertiary = true,
             enabled = enabled,
@@ -2953,14 +2953,14 @@ private fun UpdateActions(
             UpdateActionButton(
                 title = "آپگرید کامل سرور",
                 subtitle = when {
-                    (state?.keptBackUpdates ?: 0) > 0 -> "پیشرفته؛ برای بسته‌هایی که وابستگی تازه می‌خواهند"
+                    (state?.keptBackUpdates ?: 0) > 0 -> "پیشرفته؛ مثل آپگرید معمولی، ولی وابستگی تازه هم نصب می‌کند"
                     state != null && (state.phasedUpdates ?: 0) > 0 && (state.updatesAvailable == 0 || state.keptBackUpdates == 0) ->
-                        "پیشرفته؛ برای بسته‌های مرحله‌ای اوبونتو راه‌حل نیست"
-                    (state?.phasedUpdates ?: 0) > 0 -> "پیشرفته؛ بسته‌های مرحله‌ای نصب نمی‌شوند؛ وضعیت بقیه نامعلوم است"
+                        "پیشرفته؛ وابستگی تازه هم نصب می‌کند، ولی برای بسته‌های مرحله‌ای راه‌حل نیست"
+                    (state?.phasedUpdates ?: 0) > 0 -> "پیشرفته؛ وابستگی تازه هم نصب می‌کند؛ بسته‌های مرحله‌ای نصب نمی‌شوند"
                     state != null && state.packageManager == "apt" && (state.updatesAvailable == 0 || state.keptBackUpdates == 0) ->
-                        "پیشرفته؛ الان لازم نیست، فقط برای وابستگی‌های تازه"
-                    state?.packageManager == "apt" -> "پیشرفته؛ وضعیت بسته‌های نگه‌داشته‌شده هنوز مشخص نیست"
-                    else -> "پیشرفته؛ فقط برای apt و با تأیید جدا"
+                        "پیشرفته؛ الان لازم نیست؛ فقط وقتی وابستگی تازه لازم است"
+                    state?.packageManager == "apt" -> "پیشرفته؛ وابستگی تازه هم نصب می‌کند؛ وضعیت نگه‌داشته‌شده‌ها نامعلوم است"
+                    else -> "پیشرفته؛ وابستگی تازه هم نصب می‌کند؛ فقط apt و با تأیید جدا"
                 },
                 icon = Icons.Default.Settings,
                 tertiary = true,
@@ -3156,74 +3156,6 @@ private fun UpdateNotice(title: String, detail: String) {
 }
 
 @Composable
-private fun UpdatePackagePreview(state: MaintenanceState) {
-    var expanded by remember(state.updatesAvailable) { mutableStateOf(false) }
-    val packages = state.updatePackages.sortedWith(
-        compareBy<PendingUpdate> {
-            when (it.disposition) {
-                UpdateDisposition.INSTALLABLE -> 0
-                UpdateDisposition.KEPT_BACK -> 1
-                UpdateDisposition.PHASED -> 2
-                UpdateDisposition.UNKNOWN -> 3
-            }
-        }.thenByDescending { it.security == true }.thenBy { it.name }
-    )
-    Column(
-        Modifier.fillMaxWidth().clip(AppCardShape).background(Raised)
-            .border(1.dp, LineSoft, AppCardShape).padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically) {
-            Text("فهرست آپدیت‌ها", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            if (packages.isNotEmpty()) TextButton(
-                onClick = { expanded = !expanded }, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
-            ) {
-                Text(if (expanded) "جمع‌کردن" else "نمایش بسته‌ها", color = Accent, fontSize = 12.sp)
-                Icon(if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                    null, tint = Accent, modifier = Modifier.size(17.dp))
-            }
-        }
-        if (packages.isEmpty()) {
-            Text("نام بسته‌ها از سرور گرفته نشد؛ فقط تعدادشان معلوم است.", color = Warn, fontSize = 12.sp)
-        } else {
-            if (packages.size < (state.updatesAvailable ?: 0)) {
-                Text(PersianFormat.mixed("فهرست کامل نیست؛ ${PersianFormat.digits(packages.size)} از ${PersianFormat.digits(state.updatesAvailable ?: 0)} بسته نشان داده شده."), color = Warn, fontSize = 12.sp)
-            }
-            packages.take(if (expanded) packages.size else 3).forEach { update ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(PersianFormat.isolate(update.name), color = TextPrimary, fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        val version = listOfNotNull(update.candidateVersion, update.suite, update.architecture)
-                            .joinToString(" · ")
-                        if (version.isNotBlank()) Text(PersianFormat.mixed(version), color = Muted,
-                            fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (update.disposition != UpdateDisposition.INSTALLABLE) Text(
-                            update.disposition.label, color = if (update.disposition == UpdateDisposition.UNKNOWN) Muted else Warn,
-                            fontSize = 12.sp, lineHeight = 15.sp
-                        )
-                    }
-                    if (update.security == true) PanelBadge("امنیتی", Warn)
-                }
-            }
-            if (!expanded && packages.size > 3) Text(
-                PersianFormat.mixed("و ${PersianFormat.digits(packages.size - 3)} بستهٔ دیگر"), color = Faint, fontSize = 12.sp
-            )
-        }
-        if ((state.phasedUpdates ?: 0) > 0) Text(
-            "بسته‌های مرحله‌ای اوبونتو فعلاً نصب نمی‌شوند؛ تکرار آپگرید نوبتشان را جلو نمی‌اندازد.",
-            color = Warn, fontSize = 12.sp, lineHeight = 17.sp
-        )
-        if ((state.keptBackUpdates ?: 0) > 0) Text(
-            "بسته‌های نگه‌داشته‌شده به وابستگی تازه نیاز دارند؛ برای آن‌ها آپگرید کامل جدا بررسی می‌شود.",
-            color = Warn, fontSize = 12.sp, lineHeight = 17.sp
-        )
-    }
-}
-
-@Composable
 private fun UpdateUnavailableCard(
     title: String, detail: String, tone: Color, onBack: () -> Unit, onRefresh: (() -> Unit)? = null
 ) {
@@ -3307,8 +3239,8 @@ private fun UpdateConfirmation(
         Text(
             when (task) {
                 MaintenanceTask.UPDATE_AND_UPGRADE -> "اول آپدیت: فهرست بسته‌ها تازه می‌شود و چیزی نصب نمی‌شود. بعد آپگرید: نسخه‌های تازهٔ بسته‌های آماده نصب می‌شوند."
-                MaintenanceTask.FULL_UPGRADE -> "این گزینه برای بسته‌هایی است که به وابستگی تازه نیاز دارند؛ آپگرید معمولی نیست."
-                else -> "این آپگرید است، نه آپدیت: نسخه‌های تازهٔ بسته‌های آماده نصب می‌شوند و فهرست مخزن تازه نمی‌شود."
+                MaintenanceTask.FULL_UPGRADE -> "فرقش با آپگرید معمولی: آپگرید معمولی فقط نسخهٔ تازهٔ بسته‌های آماده را نصب می‌کند؛ آپگرید کامل بسته‌های نگه‌داشته‌شده را هم با نصب وابستگی‌های تازه جلو می‌برد. اگر حذف بسته‌ای لازم باشد، از اپ اجرا نمی‌شود."
+                else -> "این آپگرید است، نه آپدیت؛ آپگرید معمولی: نسخه‌های تازهٔ بسته‌های آماده نصب می‌شوند، فهرست مخزن تازه نمی‌شود و وابستگی تازه‌ای نصب نمی‌شود؛ آن کار آپگرید کامل است."
             }, color = TextPrimary, fontSize = 13.sp, lineHeight = 20.sp
         )
         if (!probing && !failed) state?.let {
