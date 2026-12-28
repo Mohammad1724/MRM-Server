@@ -14,32 +14,35 @@ import androidx.compose.ui.unit.sp
 /**
  * MRM Server Design System — phase 1 (1.4.15).
  *
- * Luxury Premium, modern, minimal, professional. One emerald accent on
- * graphite/charcoal, flat surfaces, no decorative gradients, no glass,
- * no glow. Tokens live here so later phases restyle pages by consuming
- * components, never by scattering hard-coded values again.
+ * Luxury Premium, modern, minimal, professional. Since 1.4.27 the
+ * palette is the user's dark navy with one neon-orange accent
+ * (replacing emerald on graphite), flat surfaces, no decorative
+ * gradients, no glass. Tokens live here so pages restyle by
+ * consuming components, never by scattering hard-coded values.
+ * Warning stays yellow and error red; status always pairs icon +
+ * Persian label, so orange success/warning are never colour-alone.
  */
 object MrmColors {
-    val Background = Color(0xFF0B0D0F)
-    val Surface = Color(0xFF14171A)
-    val ElevatedSurface = Color(0xFF1B2024)
-    val Primary = Color(0xFF20B982)
-    val Success = Color(0xFF28C98B)
-    val Warning = Color(0xFFF2B84B)
+    val Background = Color(0xFF060B18)
+    val Surface = Color(0xFF0D1730)
+    val ElevatedSurface = Color(0xFF14213F)
+    val Primary = Color(0xFFFF9A3C)
+    val Success = Color(0xFFFF9A3C)
+    val Warning = Color(0xFFFFC65C)
     val Error = Color(0xFFE45D66)
     val PrimaryText = Color(0xFFF4F5F6)
-    val SecondaryText = Color(0xFFA5ABB2)
+    val SecondaryText = Color(0xFFA8B6D1)
 
     // Derived, still tokenised: borders, ink on primary, soft containers.
-    val Border = Color(0xFF262C31)
-    val BorderSoft = Color(0xFF1E2429)
-    val OnPrimary = Color(0xFF04150D)
-    val PrimaryContainer = Color(0xFF0E2E21)
-    val SuccessContainer = Color(0xFF0E2E21)
+    val Border = Color(0xFF22335A)
+    val BorderSoft = Color(0xFF18264A)
+    val OnPrimary = Color(0xFF2A1503)
+    val PrimaryContainer = Color(0xFF33200E)
+    val SuccessContainer = Color(0xFF33200E)
     val WarningContainer = Color(0xFF33270E)
     val ErrorContainer = Color(0xFF33191C)
-    val DisabledContent = Color(0xFF6E767F)
-    val DisabledContainer = Color(0xFF1B2024)
+    val DisabledContent = Color(0xFF7C8AA8)
+    val DisabledContainer = Color(0xFF14213F)
 }
 
 object MrmSpacing {

@@ -77,7 +77,7 @@ if "screen != Screen.ADD && screen != Screen.EDIT && !imeVisible" not in main:
 if "به‌زودی" in main:
     errors.append("coming-soon clutter must stay removed until implemented")
 detail = main.split("private fun ServerDetailScreen", 1)[1].split("private fun TerminalScreen", 1)[0]
-for required in ("fetchStats", "تازه‌سازی آمار", "DashboardResourceRing", "panelLabel"):
+for required in ("fetchStats", "تازه‌سازی آمار", "DashboardResourceBar", "panelLabel"):
     if required not in detail and required not in main and required not in dash_src:
         errors.append(f"server detail missing real-stats element: {required}")
 for banned in ("QuickAction", "نصب پنل تازه"):
@@ -227,8 +227,8 @@ for banned in ("0xFF7C3AED", "0xFFA78BFA", "0xFF38BDF8", "GlassCard",
                "CosmicBackground", "DeepPurple", "Violet"):
     if banned in main:
         errors.append(f"pre-redesign purple/glass element returned: {banned}")
-for required in ("Color(0xFF0E0F12)", "Color(0xFF141519)", "Color(0xFF24262E)",
-                 "Color(0xFF20B982)", "AccentInk", "SurfaceCard", "chipColors()"):
+for required in ("Color(0xFF060B18)", "Color(0xFF0D1730)", "Color(0xFF22335A)",
+                 "Color(0xFFFF9A3C)", "AccentInk", "SurfaceCard", "chipColors()"):
     if required not in main:
         errors.append(f"redesign token/component missing: {required}")
 
@@ -477,7 +477,7 @@ for required in ('inputData.getBoolean("manual", false)', "notify(serverId, NOTI
 for required in ("navigationBarsPadding()", "CorruptSecurityLockScreen",
                  "launchConfirmed", "pollBounded", "secureRandomPort",
                  "rememberSaveable", "vault.purgeServerSecrets(current.id)",
-                 "Color(0xFF9DA6B5)", "private val TermBg",
+                 "Color(0xFF93A5C4)", "private val TermBg",
                  'DetailRow("نسخه", versionName, ltr = true)',
                  "TunnelSetup.needsRemotePort(tunnel, role)"):
     if required not in main:
@@ -488,7 +488,7 @@ if ".random()" in main:
 # (pollBounded) and the drawer writes no manual gesture loop.
 if "while (true)" in main or "awaitFirstDown" in main:
     errors.append("install polling must be bounded (pollBounded)")
-if main.count("Color(0xFF0A0B0D)") != 1:
+if main.count("Color(0xFF04070F)") != 1:
     errors.append("terminal background must go through the TermBg token")
 if "پیش‌بررسی رد شد" in main or "حداقل ۸ حرف" in main:
     errors.append("stale copy: precheck wording / 8-char passphrase")
@@ -513,8 +513,32 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=57" not in gradle or 'versionName="1.4.26"' not in gradle:
-    errors.append("1.4.26 version (versionCode 57, versionName 1.4.26) missing")
+if "versionCode=58" not in gradle or 'versionName="1.4.27"' not in gradle:
+    errors.append("1.4.27 version (versionCode 58, versionName 1.4.27) missing")
+# 1.4.27: user-approved dashboard mockup 3 (hero uptime, three stats,
+# snapshot resource bars from measured data only — no invented CPU
+# history) and the whole app recoloured dark navy + neon orange
+# instead of emerald on graphite, through the design tokens and the
+# legacy palette alike. Warning stays yellow, error red, and status
+# always pairs icon + label.
+tokens_src = (root/"app/src/main/java/com/mrm/server/ui/designsystem"
+              /"MrmTokens.kt").read_text()
+for required in ("0xFF060B18", "0xFF0D1730", "0xFF14213F", "0xFFFF9A3C",
+                 "0xFF22335A", "0xFFA8B6D1"):
+    if required not in tokens_src:
+        errors.append(f"1.4.27 navy/orange token missing: {required}")
+for banned in ("0xFF20B982", "0xFF28C98B", "0xFF0E2E21", "0xFF0B0D0F",
+               "0xFF14171A", "DashboardResourceRing", "DashboardStatusCard"):
+    if banned in main or banned in dash_src or banned in tokens_src:
+        errors.append(f"1.4.27 old green/ring element back: {banned}")
+for required in ("fun DashboardHero", "fun DashboardResourceBar",
+                 "زمان روشن بودن سرور", "مصرف لحظه‌ای",
+                 "hostLabel: String", "نشانی سرور"):
+    if required not in dash_src:
+        errors.append(f"1.4.27 dashboard element missing: {required}")
+for required in ("DashboardHero(", 'hostLabel = "${server.host}:${server.port}"'):
+    if required not in main:
+        errors.append(f"1.4.27 dashboard wiring missing: {required}")
 # 1.4.26: unified list rows for panels, tunnels and dashboard tools
 # via shared MrmListRow/MrmListCard/MrmRowDivider/InstallBadge:
 # 56dp row, 16dp padding, 22dp icon, 15sp bold title, 13sp subtitle,
@@ -715,23 +739,24 @@ for required in ("زمان پاسخ SSH (تقریبی)", "بار ۱دقیقه‌
                  "این آپگرید است، نه آپدیت"):
     if required not in main and required not in dash_src:
         errors.append(f"1.4.17 dashboard fix missing: {required}")
-if "hostLabel: String,\n    osName" in dash_src:
-    errors.append("1.4.17 header must not take host/OS again")
+# (1.4.27 mockup 3 superseded the slim-header rule: the address
+# lives in the header now, once, and not in the hero.)
 for banned in ("Ban2Fail", "تأخیر اتصال"):
     if banned in main or banned in dash_src:
         errors.append(f"1.4.17 banned wording back: {banned}")
 # 1.4.16 Design System phase 2: dashboard rebuilt from phase-1 tokens/
 # components in ui/dashboard, real data only, same sheet behaviour,
 # other pages untouched.
-for required in ("fun DashboardHeader", "fun DashboardStatusCard",
-                 "fun DashboardResourcesCard", "fun DashboardResourceRing",
+for required in ("fun DashboardHeader", "fun DashboardHero",
+                 "fun DashboardResourcesCard", "fun DashboardResourceBar",
                  "fun DashboardToolsCard", "data class DashboardTool",
                  "@Preview", "MrmColors.Background", "PremiumCard",
                  "StatusBadge", "SectionHeader", "LoadingState", "ErrorState",
-                 "زمان روشن بودن", "نشانی سرور", "آخرین بررسی", "منابع سیستم"):
+                 "زمان روشن بودن سرور", "نشانی سرور", "آخرین بررسی",
+                 "مصرف لحظه‌ای"):
     if required not in dash_src:
         errors.append(f"1.4.16 dashboard element missing: {required}")
-for required in ("DashboardHeader(", "DashboardStatusCard(", "DashboardToolsCard(",
+for required in ("DashboardHeader(", "DashboardHero(", "DashboardToolsCard(",
                  "ResourcesSummary(server)", "MrmTheme(",
                  "openToolSheet(ToolSheet.UPDATE)", "openToolSheet(ToolSheet.OPTIMIZE)",
                  "openToolSheet(ToolSheet.FIREWALL)", "openToolSheet(ToolSheet.SERVICES)",
@@ -748,9 +773,9 @@ ds_dir = root/"app/src/main/java/com/mrm/server/ui/designsystem"
 ds_src = ""
 for ds_file in sorted(ds_dir.glob("*.kt")):
     ds_src += ds_file.read_text()
-for required in ("0xFF0B0D0F", "0xFF14171A", "0xFF1B2024", "0xFF20B982",
-                 "0xFF28C98B", "0xFFF2B84B", "0xFFE45D66", "0xFFF4F5F6",
-                 "0xFFA5ABB2", "object MrmColors", "object MrmSpacing",
+for required in ("0xFF060B18", "0xFF0D1730", "0xFF14213F", "0xFFFF9A3C",
+                 "0xFFFFC65C", "0xFFE45D66", "0xFFF4F5F6",
+                 "0xFFA8B6D1", "object MrmColors", "object MrmSpacing",
                  "object MrmShapes", "object MrmElevation",
                  "object MrmIconSizes", "object MrmButtonStyles",
                  "object MrmCardStyles", "object MrmInputStyles",
@@ -776,7 +801,7 @@ for required in ("usedOfTotalCompact", "latinPhrase", "نصب است",
                  "در حال بررسی وضعیت…", "قبل از شروع بدان",
                  "تلاش دوباره", "علت: $status", "پیشرفت تقریبی",
                  "زمان سپری‌شده", "مدت اجرا", "Icons.Default.Warning",
-                 "برگشت به فهرست دکمه‌ها", "StrokeCap.Butt",
+                 "برگشت به فهرست دکمه‌ها", "animated.coerceAtLeast(0.04f)",
                  "سرور به‌روز است · آخرین بررسی ذخیره شده",
                  "primary = true", "heightIn(min = 52.dp)"):
     if required not in main and required not in dash_src:
@@ -796,7 +821,7 @@ for required in (".navigationBarsPadding()",
                  "overview.kind != UpdateOverviewKind.UP_TO_DATE",
                  "latinPhrase",
                  "contentDescription = buildString",
-                 "Color(0xFFB9C0CC)", "Color(0xFFA5ABB2)"):
+                 "Color(0xFFB4C2DC)", "Color(0xFFA8B6D1)"):
     if required not in main and required not in dash_src:
         errors.append(f"1.4.13 UX element missing: {required}")
 # 1.4.12: back to the standard Material3 ModalBottomSheet. The
@@ -1140,9 +1165,10 @@ for required in ("fun SheetTaskButton", "apt update", "apt upgrade",
                  "MaintenanceTask.UFW", "وضعیت بررسی نشده"):
     if required not in main:
         errors.append(f"stage-1 follow-up UI missing: {required}")
-for required in ("animateFloatAsState", "drawArc", "DashboardResourceRing"):
+for required in ("animateFloatAsState", "DashboardResourceBar",
+                 "fillMaxHeight(animated"):
     if required not in dash_src:
-        errors.append(f"stage-1 resource ring missing: {required}")
+        errors.append(f"resource snapshot bar missing: {required}")
 maint_new = (root/"app/src/main/java/com/mrm/server/model/Maintenance.kt").read_text()
 if "UPDATE_AND_UPGRADE" not in maint_new:
     errors.append("combined update+upgrade task missing")
@@ -1184,8 +1210,8 @@ for foreground, background in (("Muted", "Raised"), ("AccentInk", "Accent")):
     if ratio is None or ratio < 4.5:
         errors.append(f"file upload contrast too low: {foreground} on {background}")
 
-# Shared UI foundation: one dark-green page background and one header shell.
-for required in ("private val AppBackgroundTop = Color(0xFF0B120E)",
+# Shared UI foundation: one dark-navy page background and one header shell.
+for required in ("private val AppBackgroundTop = Color(0xFF0A1428)",
                  "private val AppBackgroundBottom = LivingBg",
                  "private val AppBackground = Brush.verticalGradient(",
                  "listOf(AppBackgroundTop, AppBackgroundBottom)",
@@ -1254,8 +1280,8 @@ for name in ("CorruptSecurityLockScreen", "LockScreen"):
         errors.append(f"{name} must use the shared title style")
 
 android_theme = (root/"app/src/main/res/values/themes.xml").read_text()
-for name, value in (("windowBackground", "#0B120E"), ("statusBarColor", "#0B120E"),
-                    ("navigationBarColor", "#060A08")):
+for name, value in (("windowBackground", "#0A1428"), ("statusBarColor", "#0A1428"),
+                    ("navigationBarColor", "#060B18")):
     if f'<item name="android:{name}">{value}</item>' not in android_theme:
         errors.append(f"Android theme must match the shared background: {name}")
 for foreground in ("TextPrimary", "LivingMuted"):
@@ -1273,7 +1299,7 @@ manual_sizes = {int(size) for size in re.findall(r'fontSize\s*=\s*(\d+)\.sp', ma
 allowed_sizes = {11, 12, 13, 14, 15, 16, 18, 20, 24, 28, 32}
 if not manual_sizes <= allowed_sizes:
     errors.append(f"text sizes outside the shared scale: {sorted(manual_sizes - allowed_sizes)}")
-for required in ("fun DashboardResourceRing", "Modifier.heightIn(min = 36.dp)",
+for required in ("fun DashboardResourceBar", "Modifier.heightIn(min = 36.dp)",
                  "softWrap = true", "contentDescription = buildString"):
     if required not in dash_src:
         errors.append(f"resource detail typography missing: {required}")

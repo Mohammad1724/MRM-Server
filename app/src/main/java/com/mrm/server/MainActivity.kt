@@ -96,7 +96,7 @@ import com.mrm.server.ssh.JschSshClient
 import com.mrm.server.ssh.SshResult
 import com.mrm.server.ui.dashboard.DashboardHeader
 import com.mrm.server.ui.dashboard.DashboardResourcesCard
-import com.mrm.server.ui.dashboard.DashboardStatusCard
+import com.mrm.server.ui.dashboard.DashboardHero
 import com.mrm.server.ui.dashboard.DashboardTool
 import com.mrm.server.ui.dashboard.DashboardToolsCard
 import com.mrm.server.ui.designsystem.ConfirmationDialog
@@ -143,33 +143,33 @@ import java.security.SecureRandom
 import java.util.UUID
 
 // Action-first home (approved 2026-12-24) plus the graphical file
-// manager. The rest of the app keeps the neutral-dark/green system;
+// manager. The rest of the app keeps the navy/neon-orange system;
 // no purple glass returns.
-private val Bg = Color(0xFF0E0F12)
-private val Surface = Color(0xFF141519)
-private val Raised = Color(0xFF1A1B20)
-private val Line = Color(0xFF24262E)
-private val LineSoft = Color(0xFF1C1E24)
+private val Bg = Color(0xFF060B18)
+private val Surface = Color(0xFF0D1730)
+private val Raised = Color(0xFF14213F)
+private val Line = Color(0xFF22335A)
+private val LineSoft = Color(0xFF18264A)
 private val TextPrimary = Color(0xFFF4F5F7)
-private val Muted = Color(0xFFB9C0CC)
-private val Faint = Color(0xFF9DA6B5)
-private val Accent = Color(0xFF20B982)
-private val AccentInk = Color(0xFF06281A)
-private val AccentSoft = Color(0xFF0E2E21)
+private val Muted = Color(0xFFB4C2DC)
+private val Faint = Color(0xFF93A5C4)
+private val Accent = Color(0xFFFF9A3C)
+private val AccentInk = Color(0xFF2A1503)
+private val AccentSoft = Color(0xFF33200E)
 private val Warn = Color(0xFFFFC65C)
 private val Danger = Color(0xFFF28B82)
 private val DangerLine = Color(0xFF7A3A3A)
-private val AccentButton = Color(0xFF20B982)
+private val AccentButton = Color(0xFFFF9A3C)
 private val TermText = Color(0xFFC9D1D9)
-private val TermBg = Color(0xFF0A0B0D)
+private val TermBg = Color(0xFF04070F)
 private val Mono = FontFamily.Monospace
-private val LivingBg = Color(0xFF060A08)
-private val LivingSurface = Color(0xFF14171A)
-private val LivingRaised = Color(0xFF14171A)
-private val LivingLine = Color(0xFF262C31)
-private val LivingMuted = Color(0xFFA5ABB2)
-private val LivingBright = Color(0xFF28C98B)
-private val AppBackgroundTop = Color(0xFF0B120E)
+private val LivingBg = Color(0xFF060B18)
+private val LivingSurface = Color(0xFF0D1730)
+private val LivingRaised = Color(0xFF101D3A)
+private val LivingLine = Color(0xFF22335A)
+private val LivingMuted = Color(0xFFA8B6D1)
+private val LivingBright = Color(0xFFFF9A3C)
+private val AppBackgroundTop = Color(0xFF0A1428)
 private val AppBackgroundBottom = LivingBg
 private val AppBackground = Brush.verticalGradient(
     listOf(AppBackgroundTop, AppBackgroundBottom)
@@ -703,8 +703,8 @@ private fun HorizontalDock(
     ) {
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
-                .background(Color(0xFF14171A))
-                .border(1.dp, Color(0xFF262C31), RoundedCornerShape(28.dp))
+                .background(Color(0xFF0D1730))
+                .border(1.dp, Color(0xFF22335A), RoundedCornerShape(28.dp))
                 .padding(horizontal = 8.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
@@ -889,7 +889,7 @@ private fun AppPageHeader(
             Box(
                 Modifier.size(48.dp).clip(RoundedCornerShape(16.dp))
                     .background(AccentSoft)
-                    .border(1.dp, Color(0xFF2B6B4B), RoundedCornerShape(16.dp)),
+                    .border(1.dp, Color(0xFF8A5A24), RoundedCornerShape(16.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(icon, null, tint = LivingBright, modifier = Modifier.size(25.dp))
@@ -2068,6 +2068,7 @@ private fun ServerDetailScreen(
         ) {
             DashboardHeader(
                 serverName = server.name,
+                hostLabel = "${server.host}:${server.port}",
                 statusLabel = dashboardStatusLabel,
                 status = dashboardStatus,
                 refreshing = refreshing,
@@ -2161,18 +2162,21 @@ private fun ServerDetailScreen(
                 }
             }
 
-            DashboardStatusCard(
+            DashboardHero(
                 uptimeLabel = PersianFormat.uptime(server.uptimeSeconds),
-                hostLabel = "${server.host}:${server.port}",
-                lastCheckedLabel = server.lastCheckedLabel,
-                latencyLabel = server.latencyMs?.let { PersianFormat.latency(it) },
-                osName = server.osName,
-                kernel = server.kernel,
                 panelLabel = when {
-                    server.panel != null -> "${server.panel} نصب است"
+                    server.panel != null -> server.panel
                     server.panelChecked -> "پنلی پیدا نشد"
-                    else -> "پنل بررسی نشده"
-                }
+                    else -> "بررسی نشده"
+                },
+                osName = server.osName,
+                // Stored label is «آخرین بررسی ۱۱:۳۵»; the hero stat
+                // already carries the «آخرین بررسی» label.
+                lastCheckedLabel = server.lastCheckedLabel
+                    .removePrefix("آخرین بررسی").trim()
+                    .ifBlank { "بررسی نشده" },
+                latencyLabel = server.latencyMs?.let { PersianFormat.latency(it) },
+                kernel = server.kernel
             )
 
             if (refreshing && server.cpuPercent == null &&
@@ -3597,7 +3601,6 @@ private fun MoreScreen(
 private fun ResourcesSummary(server: ServerProfile) {
     // Real measured snapshot only; unknown fields stay «بررسی نشده».
     DashboardResourcesCard(
-        cpuLabel = "پردازنده",
         cpuPercent = server.cpuPercent,
         cpuDetail = listOfNotNull(
             server.cpuCores?.let { "${PersianFormat.digits(it)} هسته" },
@@ -4068,7 +4071,7 @@ private fun MaintenanceSection(
                     )
                 } else Column(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-                        .background(if (cardFailed) Color(0xFF2A1414) else Color(0xFF10251B))
+                        .background(if (cardFailed) Color(0xFF2A1414) else Color(0xFF2A1C0C))
                         .border(
                             1.dp,
                             if (cardFailed) Danger else Accent,

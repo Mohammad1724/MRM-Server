@@ -2,21 +2,22 @@ package com.mrm.server.ui.dashboard
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Apps
@@ -35,18 +36,20 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.mrm.server.model.PersianFormat
 import com.mrm.server.ui.designsystem.ErrorState
 import com.mrm.server.ui.designsystem.LoadingState
@@ -64,12 +67,15 @@ import com.mrm.server.ui.designsystem.StatusBadge
 import com.mrm.server.ui.designsystem.IconButton as MrmIconButton
 
 /**
- * Dashboard presentation (phase 2, 1.4.16) built only from the phase-1
- * Design System. These composables receive already-measured values and
- * callbacks from ServerDetailScreen; they never fetch, invent or format
- * server data beyond the shared PersianFormat helpers, and they hold no
- * SSH or navigation logic. Unknown values arrive as null / «بررسی نشده»
- * and stay unknown on screen.
+ * Dashboard presentation (1.4.27, user's approved mockup 3) built
+ * only from the Design System tokens (dark navy + neon orange).
+ * These composables receive already-measured values and callbacks
+ * from ServerDetailScreen; they never fetch, invent or format
+ * server data beyond the shared PersianFormat helpers, and they
+ * hold no SSH or navigation logic. Unknown values arrive as null /
+ * «بررسی نشده» and stay unknown on screen. The resource chart is a
+ * snapshot bar chart of the three measured percents — the app has
+ * no CPU history, so no history line is drawn or implied.
  */
 
 /** One tool row on the dashboard; [status] is real, measured text. */
@@ -81,146 +87,192 @@ data class DashboardTool(
     val onClick: () -> Unit
 )
 
+/**
+ * Slim header from the mockup: server name + connection badge at
+ * the RTL start, refresh/menu at the end with the server address
+ * under them. Address is shown once, here.
+ */
 @Composable
 fun DashboardHeader(
     serverName: String,
+    hostLabel: String,
     statusLabel: String,
     status: MrmStatus,
     refreshing: Boolean,
     onRefresh: () -> Unit,
     menu: @Composable () -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(MrmSpacing.Xs)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(MrmSpacing.Xs)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(MrmSpacing.Sm)
+    ) {
+        Column(
+            Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(MrmSpacing.Xs)
         ) {
-            // Slim header (1.4.17): server name + connection status
-            // only. Address and OS live in the status card below, so
-            // they are not repeated here.
+            Text(
+                PersianFormat.mixed(serverName),
+                style = MaterialTheme.typography.displaySmall,
+                color = MrmColors.PrimaryText,
+                softWrap = true
+            )
+            StatusBadge(statusLabel, status)
+        }
+        Column(
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(MrmSpacing.Xxs)
+        ) {
             Row(
-                Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(MrmSpacing.Sm)
+                horizontalArrangement = Arrangement.spacedBy(MrmSpacing.Xs)
             ) {
-                Text(
-                    PersianFormat.mixed(serverName),
-                    style = MaterialTheme.typography.headlineLarge,
-                    color = MrmColors.PrimaryText,
-                    softWrap = true,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-                StatusBadge(statusLabel, status)
-            }
-            if (refreshing) {
-                Box(
-                    Modifier.size(MrmIconSizes.TouchTarget)
-                        .semantics { contentDescription = "در حال تازه‌سازی آمار" },
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator(
-                        Modifier.size(MrmIconSizes.Medium),
-                        color = MrmColors.Primary,
-                        strokeWidth = 2.dp
+                if (refreshing) {
+                    Box(
+                        Modifier.size(MrmIconSizes.TouchTarget)
+                            .semantics { contentDescription = "در حال تازه‌سازی آمار" },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(
+                            Modifier.size(MrmIconSizes.Medium),
+                            color = MrmColors.Primary,
+                            strokeWidth = 2.dp
+                        )
+                    }
+                } else {
+                    MrmIconButton(
+                        icon = Icons.Default.Refresh,
+                        contentDescription = "تازه‌سازی آمار",
+                        onClick = onRefresh
                     )
                 }
-            } else {
-                MrmIconButton(
-                    icon = Icons.Default.Refresh,
-                    contentDescription = "تازه‌سازی آمار",
-                    onClick = onRefresh
+                menu()
+            }
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Text(
+                    hostLabel,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontFamily = FontFamily.Monospace
+                    ),
+                    color = MrmColors.SecondaryText,
+                    softWrap = true,
+                    modifier = Modifier.semantics {
+                        contentDescription = "نشانی سرور: $hostLabel"
+                    }
                 )
             }
-            menu()
         }
     }
 }
 
-/** Label/value line inside the status card; wraps instead of clipping. */
+/** One hero stat: small label over a bold value, centred, wrapping. */
 @Composable
-private fun DashboardDetailRow(label: String, value: String, ltr: Boolean = false) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(MrmSpacing.Sm)
+private fun DashboardHeroStat(label: String, value: String, modifier: Modifier = Modifier) {
+    Column(
+        modifier.padding(horizontal = MrmSpacing.Xs),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         Text(
             label,
-            style = MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.labelMedium,
             color = MrmColors.SecondaryText,
             softWrap = true,
-            modifier = Modifier.widthIn(min = 104.dp, max = 150.dp)
+            textAlign = TextAlign.Center
         )
-        if (ltr) {
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                Text(
-                    value,
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontFamily = FontFamily.Monospace
-                    ),
-                    color = MrmColors.PrimaryText,
-                    softWrap = true,
-                    textAlign = TextAlign.Start,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        } else {
+        Text(
+            PersianFormat.mixed(value),
+            fontSize = 15.sp,
+            lineHeight = 22.sp,
+            fontWeight = FontWeight.Bold,
+            color = MrmColors.PrimaryText,
+            softWrap = true,
+            textAlign = TextAlign.Center
+        )
+    }
+}
+
+/**
+ * Hero from the mockup: small «زمان روشن بودن سرور» label, the
+ * uptime as one big number, then panel / OS / last check as three
+ * stats. Kernel and the approximate SSH response time (measured
+ * SSH exec round trip minus the CPU sampling sleep — not a ping)
+ * stay visible as one quiet line; nothing measured is dropped and
+ * nothing unknown is guessed.
+ */
+@Composable
+fun DashboardHero(
+    uptimeLabel: String,
+    panelLabel: String,
+    osName: String?,
+    lastCheckedLabel: String,
+    latencyLabel: String?,
+    kernel: String?
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(MrmSpacing.Xs)
+    ) {
+        Text(
+            "زمان روشن بودن سرور",
+            style = MaterialTheme.typography.labelMedium,
+            color = MrmColors.SecondaryText,
+            softWrap = true,
+            textAlign = TextAlign.Center
+        )
+        Text(
+            uptimeLabel,
+            fontSize = 40.sp,
+            lineHeight = 54.sp,
+            fontWeight = FontWeight.Bold,
+            color = MrmColors.PrimaryText,
+            softWrap = true,
+            textAlign = TextAlign.Center
+        )
+        Spacer(Modifier.height(MrmSpacing.Xs))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            DashboardHeroStat("پنل", panelLabel, Modifier.weight(1f))
+            Box(
+                Modifier.width(1.dp).height(36.dp)
+                    .background(MrmColors.Border)
+            )
+            DashboardHeroStat(
+                "سیستم‌عامل",
+                osName?.let { PersianFormat.latinPhrase(it) } ?: "بررسی نشده",
+                Modifier.weight(1f)
+            )
+            Box(
+                Modifier.width(1.dp).height(36.dp)
+                    .background(MrmColors.Border)
+            )
+            DashboardHeroStat("آخرین بررسی", lastCheckedLabel, Modifier.weight(1f))
+        }
+        val detail = listOfNotNull(
+            kernel?.let { "کرنل ${PersianFormat.isolate(it)}" },
+            latencyLabel?.let { "زمان پاسخ SSH (تقریبی): $it" }
+        ).joinToString(" · ")
+        if (detail.isNotBlank()) {
             Text(
-                PersianFormat.mixed(value),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MrmColors.PrimaryText,
+                PersianFormat.mixed(detail),
+                style = MaterialTheme.typography.bodySmall,
+                color = MrmColors.SecondaryText,
                 softWrap = true,
-                textAlign = TextAlign.End,
-                modifier = Modifier.weight(1f)
+                textAlign = TextAlign.Center
             )
         }
     }
 }
 
 /**
- * Overall server state from real fields only: connection status, uptime,
- * address, last check, approximate SSH response time (the measured
- * SSH exec round trip minus the CPU sampling sleep — not a ping),
- * OS/kernel and detected panel. Anything
- * the probe did not report is shown as «بررسی نشده», never guessed.
+ * One snapshot bar: measured percent over an animated bar, label
+ * and real detail under it. Unknown percent stays an empty track
+ * with «—» / «بررسی نشده», never a guessed height.
  */
 @Composable
-fun DashboardStatusCard(
-    uptimeLabel: String,
-    hostLabel: String,
-    lastCheckedLabel: String,
-    latencyLabel: String?,
-    osName: String?,
-    kernel: String?,
-    panelLabel: String
-) {
-    PremiumCard(modifier = Modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(MrmSpacing.Xxs)) {
-            // Connection status lives once, in the header badge.
-            Text(
-                "وضعیت سرور",
-                style = MaterialTheme.typography.titleMedium,
-                color = MrmColors.PrimaryText,
-                softWrap = true
-            )
-            DashboardDetailRow("زمان روشن بودن", uptimeLabel)
-            DashboardDetailRow("نشانی سرور", hostLabel, ltr = true)
-            DashboardDetailRow("آخرین بررسی", lastCheckedLabel)
-            latencyLabel?.let { DashboardDetailRow("زمان پاسخ SSH (تقریبی)", it) }
-            DashboardDetailRow(
-                "سیستم‌عامل",
-                osName?.let { PersianFormat.latinPhrase(it) } ?: "بررسی نشده"
-            )
-            kernel?.let { DashboardDetailRow("کرنل", it, ltr = true) }
-            DashboardDetailRow("پنل", panelLabel)
-        }
-    }
-}
-
-/** Animated resource ring; unknown percent stays «—» / «بررسی نشده». */
-@Composable
-fun DashboardResourceRing(
+fun DashboardResourceBar(
     label: String,
     percent: Int?,
     detail: String,
@@ -230,61 +282,55 @@ fun DashboardResourceRing(
     val animated by animateFloatAsState(
         targetValue = fraction,
         animationSpec = tween(durationMillis = 900),
-        label = "dashboardResourceRing"
+        label = "dashboardResourceBar"
     )
-    val ringColor = when {
+    val barColor = when {
         percent == null -> MrmColors.SecondaryText
         percent >= 85 -> MrmColors.Error
         percent >= 70 -> MrmColors.Warning
         else -> MrmColors.Primary
     }
     Column(
-        modifier.semantics {
+        modifier.fillMaxHeight().clearAndSetSemantics {
             contentDescription = buildString {
                 append(label)
                 append(": ")
                 append(if (percent == null) "بررسی نشده" else PersianFormat.percent(percent))
-                append("، ")
-                append(detail.replace("\n", " "))
-            }
-        },
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Box(Modifier.size(76.dp), contentAlignment = Alignment.Center) {
-            Canvas(Modifier.fillMaxSize()) {
-                val stroke = 9.dp.toPx()
-                drawArc(
-                    color = MrmColors.ElevatedSurface,
-                    startAngle = -90f, sweepAngle = 360f, useCenter = false,
-                    style = Stroke(width = stroke, cap = StrokeCap.Round)
-                )
-                if (animated > 0f) {
-                    drawArc(
-                        color = ringColor,
-                        startAngle = -90f, sweepAngle = 360f * animated,
-                        useCenter = false,
-                        // Round caps inflate tiny values (2% looked like
-                        // a blob); butt cap keeps the arc proportional.
-                        style = Stroke(
-                            width = stroke,
-                            cap = if (animated < 0.06f) StrokeCap.Butt else StrokeCap.Round
-                        )
-                    )
+                if (detail.isNotBlank()) {
+                    append("، ")
+                    append(detail.replace("\n", " "))
                 }
             }
-            Text(
-                if (percent == null) "—" else PersianFormat.percent(percent),
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontFamily = FontFamily.Monospace
-                ),
-                color = MrmColors.PrimaryText,
-                softWrap = false
-            )
+        },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(MrmSpacing.Xs)
+    ) {
+        Text(
+            if (percent == null) "—" else PersianFormat.percent(percent),
+            style = MaterialTheme.typography.labelLarge.copy(
+                fontFamily = FontFamily.Monospace
+            ),
+            color = MrmColors.PrimaryText,
+            softWrap = false
+        )
+        Box(
+            Modifier.weight(1f).width(44.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(MrmColors.ElevatedSurface)
+        ) {
+            if (animated > 0f) {
+                Box(
+                    Modifier.align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        // A tiny measured value stays visible as a
+                        // sliver instead of vanishing or blobbing.
+                        .fillMaxHeight(animated.coerceAtLeast(0.04f))
+                        .background(barColor)
+                )
+            }
         }
-        Spacer(Modifier.height(MrmSpacing.Xxs + 2.dp))
         Text(
             label,
-            modifier = Modifier.heightIn(min = 20.dp),
             style = MaterialTheme.typography.labelMedium,
             color = MrmColors.SecondaryText,
             softWrap = true,
@@ -301,11 +347,15 @@ fun DashboardResourceRing(
     }
 }
 
-/** CPU / RAM / disk from the measured snapshot; no network card exists
- *  because the probe reports no traffic counters. */
+/**
+ * Resources card from the mockup: CPU percent as the big number,
+ * cores/load beside it, then the snapshot bar chart of CPU / RAM /
+ * disk. No network card exists because the probe reports no
+ * traffic counters, and no history line is drawn because the app
+ * stores no CPU history.
+ */
 @Composable
 fun DashboardResourcesCard(
-    cpuLabel: String,
     cpuPercent: Int?,
     cpuDetail: String,
     ramPercent: Int?,
@@ -314,15 +364,46 @@ fun DashboardResourcesCard(
     diskDetail: String
 ) {
     PremiumCard(modifier = Modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(MrmSpacing.Sm)) {
-            SectionHeader(title = "منابع سیستم")
+        Column(verticalArrangement = Arrangement.spacedBy(MrmSpacing.Md)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(MrmSpacing.Xs)
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(MrmSpacing.Sm)
             ) {
-                DashboardResourceRing(cpuLabel, cpuPercent, cpuDetail, Modifier.weight(1f))
-                DashboardResourceRing("رم", ramPercent, ramDetail, Modifier.weight(1f))
-                DashboardResourceRing("دیسک", diskPercent, diskDetail, Modifier.weight(1f))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "پردازنده · مصرف لحظه‌ای",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MrmColors.SecondaryText,
+                        softWrap = true
+                    )
+                    Text(
+                        if (cpuPercent == null) "—"
+                        else PersianFormat.percent(cpuPercent),
+                        fontSize = 32.sp,
+                        lineHeight = 42.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace,
+                        color = MrmColors.PrimaryText,
+                        softWrap = false
+                    )
+                }
+                Text(
+                    PersianFormat.mixed(cpuDetail),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MrmColors.SecondaryText,
+                    softWrap = true,
+                    textAlign = TextAlign.End
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().height(168.dp),
+                horizontalArrangement = Arrangement.spacedBy(MrmSpacing.Md)
+            ) {
+                // Cores/load already sit beside the big CPU number.
+                DashboardResourceBar("پردازنده", cpuPercent, "", Modifier.weight(1f))
+                DashboardResourceBar("رم", ramPercent, ramDetail, Modifier.weight(1f))
+                DashboardResourceBar("دیسک", diskPercent, diskDetail, Modifier.weight(1f))
             }
         }
     }
@@ -340,8 +421,8 @@ fun DashboardToolsCard(tools: List<DashboardTool>) {
                     title = tool.title,
                     subtitle = tool.status,
                     onClick = tool.onClick,
-                    // Subtitle stays #A5ABB2; only a real warning/error
-                    // status keeps its semantic colour.
+                    // Subtitle stays secondary; only a real
+                    // warning/error status keeps its semantic colour.
                     subtitleColor = if (tool.statusColor == MrmColors.Error ||
                         tool.statusColor == MrmColors.Warning
                     ) tool.statusColor else MrmColors.SecondaryText
@@ -353,9 +434,9 @@ fun DashboardToolsCard(tools: List<DashboardTool>) {
 }
 
 /**
- * Full dashboard preview with sample values that exist only inside this
- * preview; the real screen passes measured server data through the same
- * components.
+ * Full dashboard preview with sample values that exist only inside
+ * this preview; the real screen passes measured server data
+ * through the same components.
  */
 @Preview(name = "MRM Dashboard", showBackground = true, widthDp = 390, heightDp = 844)
 @Composable
@@ -370,6 +451,7 @@ private fun DashboardPreview() {
         ) {
             DashboardHeader(
                 serverName = "سرور نمونه",
+                hostLabel = "server.example.com:22",
                 statusLabel = "آنلاین",
                 status = MrmStatus.Success,
                 refreshing = false,
@@ -382,23 +464,21 @@ private fun DashboardPreview() {
                     )
                 }
             )
-            DashboardStatusCard(
-                uptimeLabel = PersianFormat.uptime(16L * 86_400 + 15L * 3_600),
-                hostLabel = "server.example.com:22",
-                lastCheckedLabel = "آخرین بررسی ۰۸:۰۰",
-                latencyLabel = PersianFormat.latency(42),
+            DashboardHero(
+                uptimeLabel = PersianFormat.uptime(3L * 86_400 + 3_600),
+                panelLabel = "PasarGuard",
                 osName = "Ubuntu 24.04.5 LTS",
-                kernel = "6.8.0-147-generic",
-                panelLabel = "PasarGuard نصب است"
+                lastCheckedLabel = "۱۱:۳۵",
+                latencyLabel = PersianFormat.latency(1090),
+                kernel = "6.8.0-163-generic"
             )
             DashboardResourcesCard(
-                cpuLabel = "پردازنده",
-                cpuPercent = 10,
-                cpuDetail = "۴ هسته · بار ۰·۴۲",
+                cpuPercent = 27,
+                cpuDetail = "۴ هسته · بار ۱دقیقه‌ای ۰·۲۲",
                 ramPercent = 16,
                 ramDetail = "۱·۲ از ۷·۷ گیگ",
-                diskPercent = 30,
-                diskDetail = "۲۳·۰ از ۷۶·۴ گیگ"
+                diskPercent = 10,
+                diskDetail = "۷·۳ از ۷۶·۴ گیگ"
             )
             DashboardToolsCard(
                 listOf(

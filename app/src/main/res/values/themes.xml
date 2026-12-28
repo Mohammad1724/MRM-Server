@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Dark green from the first frame: the top and bottom match the
+    <!-- Dark navy from the first frame: the top and bottom match the
          shared Compose background gradient, without a white flash. -->
     <style name="Theme.MrmServer" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#0B120E</item>
-        <item name="android:statusBarColor">#0B120E</item>
-        <item name="android:navigationBarColor">#060A08</item>
+        <item name="android:windowBackground">#0A1428</item>
+        <item name="android:statusBarColor">#0A1428</item>
+        <item name="android:navigationBarColor">#060B18</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
     </style>

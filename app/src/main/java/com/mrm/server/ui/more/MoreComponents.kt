@@ -48,9 +48,9 @@ import com.mrm.server.ui.designsystem.MrmTheme
 
 /**
  * «بیشتر» page (1.4.25), rebuilt on the phase-1 Design System:
- * graphite background, flat charcoal cards (14dp), one emerald
- * accent, 56dp rows, 22dp icons, no text under 12sp, secondary
- * text #A5ABB2 on #14171A (contrast above 7:1). Navigation and
+ * navy background, flat navy cards (14dp), one neon-orange
+ * accent (1.4.27), 56dp rows, 22dp icons, no text under 12sp,
+ * secondary text contrast above 7:1. Navigation and
  * behaviour are unchanged: servers, advanced terminal, settings.
  */
 @Composable
@@ -174,7 +174,7 @@ fun MoreRow(
     }
 }
 
-@Preview(name = "MRM More", showBackground = true, backgroundColor = 0xFF0B0D0F)
+@Preview(name = "MRM More", showBackground = true, backgroundColor = 0xFF060B18)
 @Composable
 private fun MorePagePreview() {
     MrmTheme {

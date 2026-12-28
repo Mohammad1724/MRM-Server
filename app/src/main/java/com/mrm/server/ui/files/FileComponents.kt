@@ -108,7 +108,7 @@ import com.mrm.server.ui.designsystem.IconButton as MrmIconButton
 /**
  * Files presentation (phase 5, 1.4.22) built only from the phase-1
  * Design System, inspired by the user's visual reference (deep
- * graphite surfaces, emerald accent, typed file icon tiles, search +
+ * navy surfaces, neon-orange accent (1.4.27), typed file icon tiles, search +
  * sort row, breadcrumb bar, per-entry cards, bottom action bar) but
  * adapted to the app's real structure and dock — never a literal copy.
  * These composables receive already-known listing values plus
@@ -916,7 +916,7 @@ fun FilesEmptyState(
     }
 }
 
-@Preview(name = "MRM Files", showBackground = true, backgroundColor = 0xFF0B0D0F)
+@Preview(name = "MRM Files", showBackground = true, backgroundColor = 0xFF060B18)
 @Composable
 private fun FilesPreview() {
     // Sample values live only in this preview; the real screen is fed

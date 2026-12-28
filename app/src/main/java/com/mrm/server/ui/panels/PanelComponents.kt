@@ -265,7 +265,7 @@ fun PanelsEmptyState(
     }
 }
 
-@Preview(name = "MRM Panels", showBackground = true, backgroundColor = 0xFF0B0D0F)
+@Preview(name = "MRM Panels", showBackground = true, backgroundColor = 0xFF060B18)
 @Composable
 private fun PanelsPreview() {
     // Sample values live only in this preview; the real screen is fed

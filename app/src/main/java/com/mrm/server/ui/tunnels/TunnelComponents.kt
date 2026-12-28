@@ -286,7 +286,7 @@ fun TunnelsEmptyState(
     }
 }
 
-@Preview(name = "MRM Tunnels", showBackground = true, backgroundColor = 0xFF0B0D0F)
+@Preview(name = "MRM Tunnels", showBackground = true, backgroundColor = 0xFF060B18)
 @Composable
 private fun TunnelsPreview() {
     // Sample values live only in this preview; the real screen is fed

@@ -40,10 +40,11 @@ import com.mrm.server.model.PersianFormat
 /**
  * Shared list row (1.4.26) for panels, tunnels and dashboard tools,
  * on the user's exact row rules: 56dp row, 16dp horizontal padding,
- * 22dp icon at the RTL start, 15sp bold title #F4F5F6, 13sp
- * subtitle #A5ABB2, no text under 12sp, zero vertical gap with a
- * 1dp #262C31 divider, arrow/action at the end, touch target at
- * least 48dp, parent card 14dp on #14171A. Height is a minimum so
+ * 22dp icon at the RTL start, 15sp bold title, 13sp secondary
+ * subtitle, no text under 12sp, zero vertical gap with a 1dp
+ * border divider, arrow/action at the end, touch target at
+ * least 48dp, parent card 14dp on the navy surface (1.4.27).
+ * Height is a minimum so
  * large system fonts grow the row instead of clipping text.
  */
 object MrmRowStyles {
@@ -57,7 +58,7 @@ object MrmRowStyles {
     val BadgeIconSize = 14.dp
 }
 
-/** Parent card for a unified list: flat #14171A, 14dp, no padding. */
+/** Parent card for a unified list: flat navy surface, 14dp, no padding. */
 @Composable
 fun MrmListCard(
     modifier: Modifier = Modifier,
@@ -71,7 +72,7 @@ fun MrmListCard(
     }
 }
 
-/** 1dp #262C31 divider between rows; rows themselves have no gap. */
+/** 1dp border divider between rows; rows themselves have no gap. */
 @Composable
 fun MrmRowDivider() {
     Box(
@@ -84,8 +85,8 @@ fun MrmRowDivider() {
 
 /**
  * Install badge, identical size and padding everywhere:
- * «نصب است» soft emerald chip with #20B982 text, «نصب نیست» grey
- * chip with #A5ABB2 text; unknown/warning keep their honest amber.
+ * «نصب است» soft neon-orange chip, «نصب نیست» grey chip;
+ * unknown/warning keep their honest yellow.
  * Icon + label, never colour alone.
  */
 @Composable
