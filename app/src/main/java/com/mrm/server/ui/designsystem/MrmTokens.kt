@@ -38,7 +38,7 @@ object MrmColors {
     val SuccessContainer = Color(0xFF0E2E21)
     val WarningContainer = Color(0xFF33270E)
     val ErrorContainer = Color(0xFF33191C)
-    val DisabledContent = Color(0xFF6E767F)
+    val DisabledContent = Color(0xFF8A939D)
     val DisabledContainer = Color(0xFF1B2024)
 }
 
