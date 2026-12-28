@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -29,7 +30,6 @@ import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -46,6 +46,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -62,12 +63,11 @@ import com.mrm.server.ui.designsystem.MrmSpacing
 import com.mrm.server.ui.designsystem.MrmStatus
 import com.mrm.server.ui.designsystem.MrmTheme
 import com.mrm.server.ui.designsystem.PremiumCard
-import com.mrm.server.ui.designsystem.SectionHeader
 import com.mrm.server.ui.designsystem.StatusBadge
 import com.mrm.server.ui.designsystem.IconButton as MrmIconButton
 
 /**
- * Dashboard presentation (1.4.27, user's approved mockup 3) built
+ * Dashboard presentation (1.4.27 mockup 3, compacted in 1.4.28) built
  * only from the Design System tokens (dark navy + neon orange).
  * These composables receive already-measured values and callbacks
  * from ServerDetailScreen; they never fetch, invent or format
@@ -104,63 +104,66 @@ fun DashboardHeader(
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(MrmSpacing.Sm)
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(MrmSpacing.Xs)
     ) {
         Column(
             Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(MrmSpacing.Xs)
-        ) {
-            Text(
-                PersianFormat.mixed(serverName),
-                style = MaterialTheme.typography.displaySmall,
-                color = MrmColors.PrimaryText,
-                softWrap = true
-            )
-            StatusBadge(statusLabel, status)
-        }
-        Column(
-            horizontalAlignment = Alignment.End,
-            verticalArrangement = Arrangement.spacedBy(MrmSpacing.Xxs)
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(MrmSpacing.Xs)
             ) {
-                if (refreshing) {
-                    Box(
-                        Modifier.size(MrmIconSizes.TouchTarget)
-                            .semantics { contentDescription = "در حال تازه‌سازی آمار" },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        CircularProgressIndicator(
-                            Modifier.size(MrmIconSizes.Medium),
-                            color = MrmColors.Primary,
-                            strokeWidth = 2.dp
-                        )
-                    }
-                } else {
-                    MrmIconButton(
-                        icon = Icons.Default.Refresh,
-                        contentDescription = "تازه‌سازی آمار",
-                        onClick = onRefresh
-                    )
-                }
-                menu()
+                Text(
+                    PersianFormat.mixed(serverName),
+                    fontSize = 20.sp,
+                    lineHeight = 28.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MrmColors.PrimaryText,
+                    softWrap = true,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                StatusBadge(statusLabel, status)
             }
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Text(
                     hostLabel,
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontFamily = FontFamily.Monospace
-                    ),
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                    fontFamily = FontFamily.Monospace,
                     color = MrmColors.SecondaryText,
                     softWrap = true,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.semantics {
                         contentDescription = "نشانی سرور: $hostLabel"
                     }
                 )
             }
         }
+        if (refreshing) {
+            Box(
+                Modifier.size(MrmIconSizes.TouchTarget)
+                    .semantics { contentDescription = "در حال تازه‌سازی آمار" },
+                contentAlignment = Alignment.Center
+            ) {
+                CircularProgressIndicator(
+                    Modifier.size(MrmIconSizes.Small),
+                    color = MrmColors.Primary,
+                    strokeWidth = 2.dp
+                )
+            }
+        } else {
+            MrmIconButton(
+                icon = Icons.Default.Refresh,
+                contentDescription = "تازه‌سازی آمار",
+                onClick = onRefresh
+            )
+        }
+        menu()
     }
 }
 
@@ -168,24 +171,27 @@ fun DashboardHeader(
 @Composable
 private fun DashboardHeroStat(label: String, value: String, modifier: Modifier = Modifier) {
     Column(
-        modifier.padding(horizontal = MrmSpacing.Xs),
+        modifier.padding(horizontal = MrmSpacing.Xxs),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp)
+        verticalArrangement = Arrangement.spacedBy(0.dp)
     ) {
         Text(
             label,
-            style = MaterialTheme.typography.labelMedium,
+            fontSize = 12.sp,
+            lineHeight = 17.sp,
             color = MrmColors.SecondaryText,
             softWrap = true,
             textAlign = TextAlign.Center
         )
         Text(
             PersianFormat.mixed(value),
-            fontSize = 15.sp,
-            lineHeight = 22.sp,
+            fontSize = 13.sp,
+            lineHeight = 19.sp,
             fontWeight = FontWeight.Bold,
             color = MrmColors.PrimaryText,
             softWrap = true,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center
         )
     }
@@ -211,32 +217,33 @@ fun DashboardHero(
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(MrmSpacing.Xs)
+        verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         Text(
             "زمان روشن بودن سرور",
-            style = MaterialTheme.typography.labelMedium,
+            fontSize = 12.sp,
+            lineHeight = 17.sp,
             color = MrmColors.SecondaryText,
             softWrap = true,
             textAlign = TextAlign.Center
         )
         Text(
             uptimeLabel,
-            fontSize = 40.sp,
-            lineHeight = 54.sp,
+            fontSize = 28.sp,
+            lineHeight = 38.sp,
             fontWeight = FontWeight.Bold,
             color = MrmColors.PrimaryText,
             softWrap = true,
             textAlign = TextAlign.Center
         )
-        Spacer(Modifier.height(MrmSpacing.Xs))
+        Spacer(Modifier.height(MrmSpacing.Xxs))
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             DashboardHeroStat("پنل", panelLabel, Modifier.weight(1f))
             Box(
-                Modifier.width(1.dp).height(36.dp)
+                Modifier.width(1.dp).height(30.dp)
                     .background(MrmColors.Border)
             )
             DashboardHeroStat(
@@ -245,7 +252,7 @@ fun DashboardHero(
                 Modifier.weight(1f)
             )
             Box(
-                Modifier.width(1.dp).height(36.dp)
+                Modifier.width(1.dp).height(30.dp)
                     .background(MrmColors.Border)
             )
             DashboardHeroStat("آخرین بررسی", lastCheckedLabel, Modifier.weight(1f))
@@ -257,9 +264,12 @@ fun DashboardHero(
         if (detail.isNotBlank()) {
             Text(
                 PersianFormat.mixed(detail),
-                style = MaterialTheme.typography.bodySmall,
+                fontSize = 12.sp,
+                lineHeight = 17.sp,
                 color = MrmColors.SecondaryText,
                 softWrap = true,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center
             )
         }
@@ -303,19 +313,20 @@ fun DashboardResourceBar(
             }
         },
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(MrmSpacing.Xs)
+        verticalArrangement = Arrangement.spacedBy(MrmSpacing.Xxs)
     ) {
         Text(
             if (percent == null) "—" else PersianFormat.percent(percent),
-            style = MaterialTheme.typography.labelLarge.copy(
-                fontFamily = FontFamily.Monospace
-            ),
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
+            fontWeight = FontWeight.Bold,
+            fontFamily = FontFamily.Monospace,
             color = MrmColors.PrimaryText,
             softWrap = false
         )
         Box(
-            Modifier.weight(1f).width(44.dp)
-                .clip(RoundedCornerShape(10.dp))
+            Modifier.weight(1f).width(36.dp)
+                .clip(RoundedCornerShape(8.dp))
                 .background(MrmColors.ElevatedSurface)
         ) {
             if (animated > 0f) {
@@ -331,18 +342,22 @@ fun DashboardResourceBar(
         }
         Text(
             label,
-            style = MaterialTheme.typography.labelMedium,
+            fontSize = 12.sp,
+            lineHeight = 17.sp,
             color = MrmColors.SecondaryText,
             softWrap = true,
             textAlign = TextAlign.Center
         )
         Text(
             detail,
-            style = MaterialTheme.typography.bodySmall,
+            fontSize = 12.sp,
+            lineHeight = 17.sp,
             color = MrmColors.SecondaryText,
-            modifier = Modifier.heightIn(min = 36.dp).padding(horizontal = 1.dp),
+            modifier = Modifier.heightIn(min = 18.dp).padding(horizontal = 1.dp),
             textAlign = TextAlign.Center,
-            softWrap = true
+            softWrap = true,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
@@ -363,42 +378,51 @@ fun DashboardResourcesCard(
     diskPercent: Int?,
     diskDetail: String
 ) {
-    PremiumCard(modifier = Modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(MrmSpacing.Md)) {
+    PremiumCard(
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(MrmSpacing.Sm)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(MrmSpacing.Xs)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(MrmSpacing.Sm)
             ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        "پردازنده · مصرف لحظه‌ای",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MrmColors.SecondaryText,
-                        softWrap = true
-                    )
-                    Text(
-                        if (cpuPercent == null) "—"
-                        else PersianFormat.percent(cpuPercent),
-                        fontSize = 32.sp,
-                        lineHeight = 42.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace,
-                        color = MrmColors.PrimaryText,
-                        softWrap = false
-                    )
-                }
                 Text(
-                    PersianFormat.mixed(cpuDetail),
-                    style = MaterialTheme.typography.bodySmall,
+                    "پردازنده · مصرف لحظه‌ای",
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp,
+                    fontWeight = FontWeight.SemiBold,
                     color = MrmColors.SecondaryText,
                     softWrap = true,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    if (cpuPercent == null) "—"
+                    else PersianFormat.percent(cpuPercent),
+                    fontSize = 22.sp,
+                    lineHeight = 30.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace,
+                    color = MrmColors.PrimaryText,
+                    softWrap = false
+                )
+                Text(
+                    PersianFormat.mixed(cpuDetail),
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                    color = MrmColors.SecondaryText,
+                    softWrap = true,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.End
                 )
             }
             Row(
-                modifier = Modifier.fillMaxWidth().height(168.dp),
-                horizontalArrangement = Arrangement.spacedBy(MrmSpacing.Md)
+                modifier = Modifier.fillMaxWidth().height(104.dp),
+                horizontalArrangement = Arrangement.spacedBy(MrmSpacing.Sm)
             ) {
                 // Cores/load already sit beside the big CPU number.
                 DashboardResourceBar("پردازنده", cpuPercent, "", Modifier.weight(1f))
@@ -409,11 +433,18 @@ fun DashboardResourcesCard(
     }
 }
 
-/** Grouped tool rows in one parent card; unified 56dp rows (1.4.26). */
+/** Grouped tool rows in one parent card; compact 52dp rows (1.4.28). */
 @Composable
 fun DashboardToolsCard(tools: List<DashboardTool>) {
-    Column(verticalArrangement = Arrangement.spacedBy(MrmSpacing.Sm)) {
-        SectionHeader(title = "ابزارها")
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            "ابزارها",
+            fontSize = 15.sp,
+            lineHeight = 22.sp,
+            fontWeight = FontWeight.Bold,
+            color = MrmColors.PrimaryText,
+            softWrap = true
+        )
         MrmListCard {
             tools.forEachIndexed { index, tool ->
                 MrmListRow(
@@ -425,7 +456,8 @@ fun DashboardToolsCard(tools: List<DashboardTool>) {
                     // warning/error status keeps its semantic colour.
                     subtitleColor = if (tool.statusColor == MrmColors.Error ||
                         tool.statusColor == MrmColors.Warning
-                    ) tool.statusColor else MrmColors.SecondaryText
+                    ) tool.statusColor else MrmColors.SecondaryText,
+                    compact = true
                 )
                 if (index != tools.lastIndex) MrmRowDivider()
             }
@@ -446,8 +478,8 @@ private fun DashboardPreview() {
             modifier = Modifier.fillMaxSize()
                 .background(MrmColors.Background)
                 .verticalScroll(rememberScrollState())
-                .padding(MrmSpacing.ScreenPadding),
-            verticalArrangement = Arrangement.spacedBy(MrmSpacing.Md)
+                .padding(horizontal = MrmSpacing.Sm, vertical = MrmSpacing.Xxs),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             DashboardHeader(
                 serverName = "سرور نمونه",

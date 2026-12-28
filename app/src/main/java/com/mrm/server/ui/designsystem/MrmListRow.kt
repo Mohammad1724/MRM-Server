@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mrm.server.model.PersianFormat
@@ -56,6 +57,12 @@ object MrmRowStyles {
     val BadgeHeight = 28.dp
     val BadgePadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
     val BadgeIconSize = 14.dp
+    // Compact dashboard-tool row (1.4.28): still above the 48dp
+    // touch minimum, one-line subtitle; panels/tunnels keep 56dp.
+    val CompactHeight = 52.dp
+    val CompactHorizontalPadding = 12.dp
+    val CompactVerticalPadding = 5.dp
+    val CompactIconSize = 20.dp
 }
 
 /** Parent card for a unified list: flat navy surface, 14dp, no padding. */
@@ -150,12 +157,16 @@ fun MrmListRow(
     subtitleColor: Color = MrmColors.SecondaryText,
     clickLabel: String = title,
     stateLabel: String? = null,
+    compact: Boolean = false,
     trailing: (@Composable () -> Unit)? = null
 ) {
     val interaction = remember { MutableInteractionSource() }
     Row(
         modifier.fillMaxWidth()
-            .heightIn(min = MrmRowStyles.Height)
+            .heightIn(
+                min = if (compact) MrmRowStyles.CompactHeight
+                else MrmRowStyles.Height
+            )
             .clickable(
                 interactionSource = interaction,
                 indication = ripple(color = MrmColors.Primary.copy(alpha = 0.18f)),
@@ -167,17 +178,24 @@ fun MrmListRow(
                 if (stateLabel != null) stateDescription = stateLabel
             }
             .padding(
-                horizontal = MrmRowStyles.HorizontalPadding,
-                vertical = MrmRowStyles.VerticalPadding
+                horizontal = if (compact) MrmRowStyles.CompactHorizontalPadding
+                else MrmRowStyles.HorizontalPadding,
+                vertical = if (compact) MrmRowStyles.CompactVerticalPadding
+                else MrmRowStyles.VerticalPadding
             ),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(MrmSpacing.Sm)
+        horizontalArrangement = Arrangement.spacedBy(
+            if (compact) MrmSpacing.Xs else MrmSpacing.Sm
+        )
     ) {
         Icon(
             icon,
             contentDescription = null,
             tint = iconTint,
-            modifier = Modifier.size(MrmRowStyles.IconSize)
+            modifier = Modifier.size(
+                if (compact) MrmRowStyles.CompactIconSize
+                else MrmRowStyles.IconSize
+            )
         )
         Column(
             Modifier.weight(1f),
@@ -186,17 +204,23 @@ fun MrmListRow(
             Text(
                 PersianFormat.mixed(title),
                 color = MrmColors.PrimaryText,
-                fontSize = 15.sp,
-                lineHeight = 22.sp,
+                fontSize = if (compact) 14.sp else 15.sp,
+                lineHeight = if (compact) 20.sp else 22.sp,
                 fontWeight = FontWeight.Bold,
-                softWrap = true
+                softWrap = true,
+                maxLines = if (compact) 1 else Int.MAX_VALUE,
+                overflow = TextOverflow.Ellipsis
             )
             Text(
                 PersianFormat.mixed(subtitle),
                 color = subtitleColor,
-                fontSize = 13.sp,
-                lineHeight = 20.sp,
-                softWrap = true
+                fontSize = if (compact) 12.sp else 13.sp,
+                lineHeight = if (compact) 17.sp else 20.sp,
+                softWrap = true,
+                // Compact rows stay one line visually; the full
+                // status remains in the row's semantics above.
+                maxLines = if (compact) 1 else Int.MAX_VALUE,
+                overflow = TextOverflow.Ellipsis
             )
         }
         if (trailing != null) {
@@ -206,7 +230,10 @@ fun MrmListRow(
                 Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                 contentDescription = null,
                 tint = MrmColors.SecondaryText,
-                modifier = Modifier.size(MrmRowStyles.IconSize)
+                modifier = Modifier.size(
+                    if (compact) MrmRowStyles.CompactIconSize
+                    else MrmRowStyles.IconSize
+                )
             )
         }
     }

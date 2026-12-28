@@ -513,8 +513,34 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=58" not in gradle or 'versionName="1.4.27"' not in gradle:
-    errors.append("1.4.27 version (versionCode 58, versionName 1.4.27) missing")
+if "versionCode=59" not in gradle or 'versionName="1.4.28"' not in gradle:
+    errors.append("1.4.28 version (versionCode 59, versionName 1.4.28) missing")
+# 1.4.28: dashboard compacted after the phone screenshot («بازم همه
+# چیز بزرگه»): smaller header/hero/resources/tools/dock, readable
+# fonts (nothing under 12sp), touch targets stay at least 48dp,
+# navy + neon orange kept, operations/SSH untouched.
+for required in ("fontSize = 20.sp", "fontSize = 28.sp",
+                 "lineHeight = 38.sp", "height(104.dp)",
+                 "fontSize = 22.sp", "compact = true",
+                 "maxLines = 1"):
+    if required not in dash_src:
+        errors.append(f"1.4.28 compact dashboard element missing: {required}")
+for banned in ("fontSize = 40.sp", "fontSize = 32.sp", "height(168.dp)"):
+    if banned in dash_src:
+        errors.append(f"1.4.28 oversized dashboard element back: {banned}")
+for small in re.findall(r"fontSize\s*=\s*([0-9]+(?:\.[0-9]+)?)\.sp", dash_src):
+    if float(small) < 12:
+        errors.append(f"1.4.28 dashboard font under 12sp: {small}sp")
+row_src_1428 = (root/"app/src/main/java/com/mrm/server/ui/designsystem"
+                /"MrmListRow.kt").read_text()
+for required in ("val CompactHeight = 52.dp", "compact: Boolean = false"):
+    if required not in row_src_1428:
+        errors.append(f"1.4.28 compact row element missing: {required}")
+dock_src = main.split("private fun HorizontalDock", 1)[1].split(
+    "private fun SurfaceCard", 1)[0]
+for required in ("heightIn(min = 48.dp)", "Modifier.size(20.dp)"):
+    if required not in dock_src:
+        errors.append(f"1.4.28 compact dock element missing: {required}")
 # 1.4.27: user-approved dashboard mockup 3 (hero uptime, three stats,
 # snapshot resource bars from measured data only — no invented CPU
 # history) and the whole app recoloured dark navy + neon orange
@@ -552,8 +578,8 @@ for required in ("fun MrmListRow", "fun MrmListCard", "fun MrmRowDivider",
                  "val DividerThickness = 1.dp", "MrmColors.Border",
                  "MrmColors.PrimaryContainer", "MrmColors.Primary",
                  "MrmColors.ElevatedSurface", "MrmColors.SecondaryText",
-                 "fontSize = 15.sp", "fontSize = 13.sp", "fontSize = 12.sp",
-                 "FontWeight.Bold", "heightIn(min = MrmRowStyles.Height)"):
+                 "else 15.sp", "else 13.sp", "fontSize = 12.sp",
+                 "FontWeight.Bold", "else MrmRowStyles.Height"):
     if required not in row_src:
         errors.append(f"1.4.26 shared row element missing: {required}")
 for section_dir in ("panels", "tunnels", "dashboard"):
@@ -751,7 +777,7 @@ for required in ("fun DashboardHeader", "fun DashboardHero",
                  "fun DashboardResourcesCard", "fun DashboardResourceBar",
                  "fun DashboardToolsCard", "data class DashboardTool",
                  "@Preview", "MrmColors.Background", "PremiumCard",
-                 "StatusBadge", "SectionHeader", "LoadingState", "ErrorState",
+                 "StatusBadge", "LoadingState", "ErrorState",
                  "زمان روشن بودن سرور", "نشانی سرور", "آخرین بررسی",
                  "مصرف لحظه‌ای"):
     if required not in dash_src:
@@ -1299,7 +1325,7 @@ manual_sizes = {int(size) for size in re.findall(r'fontSize\s*=\s*(\d+)\.sp', ma
 allowed_sizes = {11, 12, 13, 14, 15, 16, 18, 20, 24, 28, 32}
 if not manual_sizes <= allowed_sizes:
     errors.append(f"text sizes outside the shared scale: {sorted(manual_sizes - allowed_sizes)}")
-for required in ("fun DashboardResourceBar", "Modifier.heightIn(min = 36.dp)",
+for required in ("fun DashboardResourceBar", "Modifier.heightIn(min = 18.dp)",
                  "softWrap = true", "contentDescription = buildString"):
     if required not in dash_src:
         errors.append(f"resource detail typography missing: {required}")

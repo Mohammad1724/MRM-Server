@@ -699,13 +699,13 @@ private fun HorizontalDock(
     )
     Box(
         Modifier.fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 12.dp)
+            .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 8.dp)
     ) {
         Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
                 .background(Color(0xFF0D1730))
-                .border(1.dp, Color(0xFF22335A), RoundedCornerShape(28.dp))
-                .padding(horizontal = 8.dp, vertical = 8.dp),
+                .border(1.dp, Color(0xFF22335A), RoundedCornerShape(22.dp))
+                .padding(horizontal = 6.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -730,8 +730,8 @@ private fun HorizontalDock(
                     else -> LivingRaised
                 }
                 Column(
-                    Modifier.weight(1f).heightIn(min = 56.dp)
-                        .clip(RoundedCornerShape(20.dp))
+                    Modifier.weight(1f).heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(16.dp))
                         .background(itemBackground)
                         .semantics {
                             selected = active
@@ -744,20 +744,20 @@ private fun HorizontalDock(
                         ) {
                             onSelect(screen)
                         }
-                        .padding(vertical = 6.dp),
+                        .padding(vertical = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Icon(
                         icon, null,
                         tint = itemColor,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(20.dp)
                     )
                     Text(
                         label,
                         color = itemColor,
                         fontSize = 12.sp,
-                        lineHeight = 16.sp,
+                        lineHeight = 15.sp,
                         fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
                         maxLines = 1
                     )
@@ -2061,10 +2061,10 @@ private fun ServerDetailScreen(
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                 .padding(
-                    start = MrmSpacing.ScreenPadding, end = MrmSpacing.ScreenPadding,
-                    top = MrmSpacing.Xs, bottom = MrmSpacing.Md
+                    start = MrmSpacing.Sm, end = MrmSpacing.Sm,
+                    top = MrmSpacing.Xxs, bottom = MrmSpacing.Xs
                 ),
-            verticalArrangement = Arrangement.spacedBy(MrmSpacing.Md)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             DashboardHeader(
                 serverName = server.name,
