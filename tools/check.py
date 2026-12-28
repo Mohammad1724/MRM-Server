@@ -513,26 +513,30 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=64" not in gradle or 'versionName="1.4.33"' not in gradle:
-    errors.append("1.4.33 version (versionCode 64, versionName 1.4.33) missing")
-# 1.4.33: dashboard type simplified to three sizes only — titles
-# 14sp SemiBold in PrimaryText, other text 12sp Normal in
-# SecondaryText, uptime alone 18sp Bold; orange only for status
-# and the resource chart (tool icons grey), nothing under 12sp.
+if "versionCode=65" not in gradle or 'versionName="1.4.34"' not in gradle:
+    errors.append("1.4.34 version (versionCode 65, versionName 1.4.34) missing")
+# 1.4.34: dashboard font weight/size only — four clear levels:
+# uptime 20sp Bold alone, server name 15sp SemiBold, section
+# titles/percents 13sp SemiBold, stat values/meter labels/tool
+# titles 13sp Medium, everything else 12sp Normal, >=12sp.
 dash_sizes = {float(x) for x in re.findall(
     r"fontSize\s*=\s*([0-9]+(?:\.[0-9]+)?)\.sp", dash_src)}
-if dash_sizes != {12.0, 14.0, 18.0}:
-    errors.append(f"1.4.33 dashboard font sizes must be 12/14/18 only: {sorted(dash_sizes)}")
+if dash_sizes != {12.0, 13.0, 15.0, 20.0}:
+    errors.append(f"1.4.34 dashboard font sizes must be 12/13/15/20 only: {sorted(dash_sizes)}")
 if dash_src.count("FontWeight.Bold") != 1:
-    errors.append("1.4.33 only the uptime may be Bold on the dashboard")
-for required in ("Type scale (1.4.33)", "fontSize = 18.sp",
+    errors.append("1.4.34 only the uptime may be Bold on the dashboard")
+if dash_src.count("FontWeight.Medium") != 2:
+    errors.append("1.4.34 stat values and meter labels must be Medium")
+for required in ("Type scale (1.4.34)", "fontSize = 20.sp",
+                 "fontSize = 15.sp", "fontSize = 13.sp",
                  "iconTint = MrmColors.SecondaryText"):
     if required not in dash_src:
-        errors.append(f"1.4.33 quiet-type element missing: {required}")
+        errors.append(f"1.4.34 type element missing: {required}")
 row_src_1433 = (root/"app/src/main/java/com/mrm/server/ui/designsystem"
                 /"MrmListRow.kt").read_text()
-for required in ("if (compact) 14.sp else 15.sp",
-                 "if (compact) 19.sp else 22.sp",
+for required in ("if (compact) 13.sp else 15.sp",
+                 "if (compact) 18.sp else 22.sp",
+                 "if (compact) FontWeight.Medium else FontWeight.Bold",
                  "tint = MrmColors.SecondaryText"):
     if required not in row_src_1433:
         errors.append(f"1.4.33 compact tool-row element missing: {required}")
@@ -543,7 +547,7 @@ for required in ("if (compact) 14.sp else 15.sp",
 # 13 SemiBold section/stat/meter labels, 14 Bold percent, 12 Normal
 # secondary at full strength, compact tool titles SemiBold), >=12sp.
 for required in ("height(6.dp)", "RoundedCornerShape(3.dp)",
-                 "Alignment.CenterStart", "fontSize = 14.sp",
+                 "Alignment.CenterStart", "fontSize = 13.sp",
                  "height(6.dp)"):
     if required not in dash_src:
         errors.append(f"1.4.32 meter/type element missing: {required}")
@@ -554,7 +558,7 @@ for banned in ("height(92.dp)", "width(28.dp)",
         errors.append(f"1.4.32 old block/dimmed text back: {banned}")
 row_src_1432 = (root/"app/src/main/java/com/mrm/server/ui/designsystem"
                 /"MrmListRow.kt").read_text()
-if "if (compact) FontWeight.SemiBold else FontWeight.Bold" not in row_src_1432:
+if "if (compact) FontWeight.Medium else FontWeight.Bold" not in row_src_1432:
     errors.append("1.4.32 compact tool title weight missing")
 for small in re.findall(r"fontSize\s*=\s*([0-9]+(?:\.[0-9]+)?)\.sp", dash_src):
     if float(small) < 12:
@@ -598,11 +602,11 @@ for required in ("0xFF2E4470", "0xFFB9C6DE", "0xFF241503"):
 # kernel line, resources top row, whole tools section); text already
 # at the 12sp floor got tighter line height / lighter weight and a
 # smaller badge/row instead of going under 12sp.
-for required in ('"مصرف لحظه‌ای منابع"', "fontSize = 14.sp",
+for required in ('"مصرف لحظه‌ای منابع"', "fontSize = 13.sp",
                  '"ابزارها"', "lineHeight = 16.sp"):
     if required not in dash_src:
         errors.append(f"1.4.30 circled-area element missing: {required}")
-for banned in ("fontSize = 22.sp", "fontSize = 15.sp"):
+for banned in ("fontSize = 22.sp", "fontSize = 14.sp"):
     if banned in dash_src:
         errors.append(f"1.4.30 oversized circled-area element back: {banned}")
 # 1.4.29: dashboard top shrunk again after the phone screenshot
@@ -610,9 +614,9 @@ for banned in ("fontSize = 22.sp", "fontSize = 15.sp"):
 # compact online badge, much smaller uptime hero, smaller header and
 # stats, OS name never ellipsised, nothing under 12sp, navy/orange
 # and operations untouched.
-for required in ("fontSize = 14.sp", "lineHeight = 19.sp",
+for required in ("fontSize = 15.sp", "lineHeight = 20.sp",
                  "StatusBadge(statusLabel, status, compact = true)",
-                 "fontSize = 18.sp", "lineHeight = 24.sp",
+                 "fontSize = 20.sp", "lineHeight = 26.sp",
                  "valueMaxLines = 2", "Modifier.weight(1.35f)"):
     if required not in dash_src:
         errors.append(f"1.4.29 compact dashboard-top element missing: {required}")
@@ -646,7 +650,7 @@ row_src_1428 = (root/"app/src/main/java/com/mrm/server/ui/designsystem"
 for required in ("val CompactHeight = 48.dp", "compact: Boolean = false"):
     if required not in row_src_1428:
         errors.append(f"1.4.28 compact row element missing: {required}")
-for required in ("if (compact) 14.sp else 15.sp",
+for required in ("if (compact) 13.sp else 15.sp",
                  "if (compact) 16.sp else 20.sp",
                  "val CompactIconSize = 18.dp"):
     if required not in row_src_1428:

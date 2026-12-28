@@ -70,10 +70,11 @@ import com.mrm.server.ui.designsystem.IconButton as MrmIconButton
  * from ServerDetailScreen; they never fetch, invent or format
  * server data beyond the shared PersianFormat helpers, and they
  * hold no SSH or navigation logic.
- * Type scale (1.4.33), deliberately quiet: only three sizes.
- * Titles are 14sp SemiBold in PrimaryText, all other text is
- * 12sp Normal in SecondaryText, and the uptime alone is 18sp
- * Bold in PrimaryText. Orange is reserved for status and the
+ * Type scale (1.4.34), four clear levels by weight and size:
+ * uptime alone 20sp Bold; server name 15sp SemiBold; section
+ * titles and percents 13sp SemiBold; stat values, meter labels
+ * and tool titles 13sp Medium; everything else 12sp Normal.
+ * Orange is reserved for status and the
  * resource chart. Nothing under 12sp. Unknown values arrive as null /
  * «بررسی نشده» and stay unknown on screen. The resource chart is a
  * snapshot meters of the three measured percents — the app has
@@ -119,8 +120,8 @@ fun DashboardHeader(
             ) {
                 Text(
                     PersianFormat.mixed(serverName),
-                    fontSize = 14.sp,
-                    lineHeight = 19.sp,
+                    fontSize = 15.sp,
+                    lineHeight = 20.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = MrmColors.PrimaryText,
                     softWrap = true,
@@ -188,9 +189,9 @@ private fun DashboardHeroStat(label: String, value: String, modifier: Modifier =
         )
         Text(
             PersianFormat.mixed(value),
-            fontSize = 14.sp,
-            lineHeight = 19.sp,
-            fontWeight = FontWeight.SemiBold,
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
+            fontWeight = FontWeight.Medium,
             color = MrmColors.PrimaryText,
             softWrap = true,
             maxLines = valueMaxLines,
@@ -233,8 +234,8 @@ fun DashboardHero(
         )
         Text(
             uptimeLabel,
-            fontSize = 18.sp,
-            lineHeight = 24.sp,
+            fontSize = 20.sp,
+            lineHeight = 26.sp,
             fontWeight = FontWeight.Bold,
             color = MrmColors.PrimaryText,
             softWrap = true,
@@ -333,10 +334,10 @@ fun DashboardResourceBar(
         ) {
             Text(
                 label,
-                fontSize = 14.sp,
-                lineHeight = 19.sp,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
                 color = MrmColors.PrimaryText,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Medium,
                 softWrap = true,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -355,8 +356,8 @@ fun DashboardResourceBar(
             )
             Text(
                 if (percent == null) "—" else PersianFormat.percent(percent),
-                fontSize = 14.sp,
-                lineHeight = 19.sp,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
                 fontWeight = FontWeight.SemiBold,
                 fontFamily = FontFamily.Monospace,
                 color = barColor,
@@ -410,8 +411,8 @@ fun DashboardResourcesCard(
             ) {
                 Text(
                     "مصرف لحظه‌ای منابع",
-                    fontSize = 14.sp,
-                    lineHeight = 19.sp,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = MrmColors.PrimaryText,
                     softWrap = true,
@@ -447,8 +448,8 @@ fun DashboardToolsCard(tools: List<DashboardTool>) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
             "ابزارها",
-            fontSize = 14.sp,
-            lineHeight = 19.sp,
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
             fontWeight = FontWeight.SemiBold,
             color = MrmColors.PrimaryText,
             softWrap = true

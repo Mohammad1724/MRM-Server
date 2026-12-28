@@ -204,9 +204,9 @@ fun MrmListRow(
             Text(
                 PersianFormat.mixed(title),
                 color = MrmColors.PrimaryText,
-                fontSize = if (compact) 14.sp else 15.sp,
-                lineHeight = if (compact) 19.sp else 22.sp,
-                fontWeight = if (compact) FontWeight.SemiBold else FontWeight.Bold,
+                fontSize = if (compact) 13.sp else 15.sp,
+                lineHeight = if (compact) 18.sp else 22.sp,
+                fontWeight = if (compact) FontWeight.Medium else FontWeight.Bold,
                 softWrap = true,
                 maxLines = if (compact) 1 else Int.MAX_VALUE,
                 overflow = TextOverflow.Ellipsis
