@@ -95,7 +95,7 @@ object PersianFormat {
         val ms = valueMs?.coerceAtLeast(0) ?: return "بررسی نشده"
         if (ms < 1000) return "$RLM${isolate(digits(ms))} میلی‌ثانیه"
         val tenths = (ms + 50) / 100
-        return "$RLM${isolate("${digits(tenths / 10)}·${digits(tenths % 10)}")} ثانیه"
+        return "$RLM${isolate("${digits(tenths / 10)}.${digits(tenths % 10)}")} ثانیه"
     }
 
     /** Bare latency number for the big tile, isolated like every token. */
@@ -143,13 +143,13 @@ object PersianFormat {
         }
     }
 
-    /** KiB from /proc and df, shown as GiB with one decimal with a middle dot (the Persian decimal glyph renders like a comma in this font). The decimal token is LTR-isolated so ۱·۴ never renders as ۴·۱. */
+    /** KiB from /proc and df, shown as GiB with one decimal. The decimal token is LTR-isolated so 1.4 never renders as 4.1. */
     fun gib(kb: Long?): String {
         if (kb == null || kb < 0) return "—"
         // Divide before multiplying so huge KiB values cannot overflow.
         val tenths = (kb / 1_048_576) * 10 +
             ((kb % 1_048_576) * 10 + 524_288) / 1_048_576
-        return "$RLM${isolate("${digits(tenths / 10)}·${digits((tenths % 10).toInt())}")} گیگ"
+        return "$RLM${isolate("${digits(tenths / 10)}.${digits((tenths % 10).toInt())}")} گیگ"
     }
 
     // Label-first so RTL order cannot swap used/total (the phone
@@ -166,7 +166,7 @@ object PersianFormat {
     private fun gibNumber(kb: Long): String {
         val tenths = (kb / 1_048_576) * 10 +
             ((kb % 1_048_576) * 10 + 524_288) / 1_048_576
-        return "$RLM${isolate("${digits(tenths / 10)}·${digits((tenths % 10).toInt())}")}"
+        return "$RLM${isolate("${digits(tenths / 10)}.${digits((tenths % 10).toInt())}")}"
     }
 
     /** One compact line under a ring: «۱·۲ از ۷·۷ گیگ». */

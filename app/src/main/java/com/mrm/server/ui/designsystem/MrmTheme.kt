@@ -24,6 +24,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
 
 /**
  * Design System theme entry point. Phase 1 only defines it (and the
@@ -44,7 +45,7 @@ fun MrmTheme(
             ProvideTextStyle(
                 TextStyle(
                     fontFamily = fontFamily,
-                    letterSpacing = androidx.compose.ui.unit.TextUnit.Unspecified,
+                    letterSpacing = 0.sp,
                     lineHeight = 1.5.em
                 )
             ) { content() }

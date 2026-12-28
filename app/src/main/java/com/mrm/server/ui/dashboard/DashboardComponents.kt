@@ -170,12 +170,12 @@ private fun DashboardHeroStat(label: String, value: String, modifier: Modifier =
     Column(
         modifier.padding(horizontal = MrmSpacing.Xxs),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(0.dp)
+        verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         Text(
             label,
             fontSize = 12.sp,
-            lineHeight = 15.sp,
+            lineHeight = 18.sp,
             color = MrmColors.SecondaryText.copy(alpha = 0.82f),
             fontWeight = FontWeight.Normal,
             softWrap = true,
@@ -184,7 +184,7 @@ private fun DashboardHeroStat(label: String, value: String, modifier: Modifier =
         Text(
             PersianFormat.mixed(value),
             fontSize = 12.sp,
-            lineHeight = 16.sp,
+            lineHeight = 18.sp,
             fontWeight = FontWeight.SemiBold,
             color = MrmColors.PrimaryText,
             softWrap = true,
@@ -215,12 +215,12 @@ fun DashboardHero(
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(0.dp)
+        verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         Text(
             "زمان روشن بودن سرور",
             fontSize = 12.sp,
-            lineHeight = 16.sp,
+            lineHeight = 18.sp,
             color = MrmColors.SecondaryText,
             softWrap = true,
             textAlign = TextAlign.Center
@@ -354,7 +354,7 @@ fun DashboardResourceBar(
             fontSize = 12.sp,
             lineHeight = 15.sp,
             color = MrmColors.SecondaryText,
-            modifier = Modifier.heightIn(min = 30.dp).padding(horizontal = 1.dp),
+            modifier = Modifier.heightIn(min = 18.dp).padding(horizontal = 1.dp),
             textAlign = TextAlign.Center,
             softWrap = true,
             maxLines = 2,
@@ -412,7 +412,7 @@ fun DashboardResourcesCard(
                 )
             }
             Row(
-                modifier = Modifier.fillMaxWidth().height(92.dp),
+                modifier = Modifier.fillMaxWidth().height(128.dp),
                 horizontalArrangement = Arrangement.spacedBy(MrmSpacing.Sm)
             ) {
                 // Cores/load already sit beside the big CPU number.
@@ -427,11 +427,11 @@ fun DashboardResourcesCard(
 /** Grouped tool rows in one parent card; compact 48dp rows (1.4.30). */
 @Composable
 fun DashboardToolsCard(tools: List<DashboardTool>) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             "ابزارها",
-            fontSize = 12.sp,
-            lineHeight = 16.sp,
+            fontSize = 14.sp,
+            lineHeight = 20.sp,
             fontWeight = FontWeight.Bold,
             color = MrmColors.PrimaryText,
             softWrap = true
@@ -498,11 +498,11 @@ private fun DashboardPreview() {
             )
             DashboardResourcesCard(
                 cpuPercent = 27,
-                cpuDetail = "۴ هسته · بار ۱دقیقه‌ای ۰·۲۲",
+                cpuDetail = "۴ هسته · بار ۱ دقیقه‌ای ۰.۲۲",
                 ramPercent = 16,
-                ramDetail = "۱·۲ از ۷·۷ گیگ",
+                ramDetail = "۱.۲ از ۷.۷ گیگ",
                 diskPercent = 10,
-                diskDetail = "۷·۳ از ۷۶·۴ گیگ"
+                diskDetail = "۷.۳ از ۷۶.۴ گیگ"
             )
             DashboardToolsCard(
                 listOf(
