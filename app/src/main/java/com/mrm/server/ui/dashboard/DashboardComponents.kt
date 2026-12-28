@@ -8,9 +8,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,8 +21,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Speed
@@ -48,15 +54,19 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.mrm.server.model.PersianFormat
+import com.mrm.server.ui.designsystem.ErrorState
+import com.mrm.server.ui.designsystem.LoadingState
 import com.mrm.server.ui.designsystem.MrmColors
 import com.mrm.server.ui.designsystem.MrmIconSizes
 import com.mrm.server.ui.designsystem.MrmShapes
 import com.mrm.server.ui.designsystem.MrmSpacing
 import com.mrm.server.ui.designsystem.MrmStatus
+import com.mrm.server.ui.designsystem.MrmTheme
 import com.mrm.server.ui.designsystem.PremiumCard
 import com.mrm.server.ui.designsystem.SectionHeader
 import com.mrm.server.ui.designsystem.StatusBadge
@@ -98,15 +108,17 @@ fun DashboardHeader(
             // Slim header (1.4.17): server name + connection status
             // only. Address and OS live in the status card below, so
             // they are not repeated here.
-            Column(
+            Row(
                 Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(MrmSpacing.Xs)
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(MrmSpacing.Sm)
             ) {
                 Text(
                     PersianFormat.mixed(serverName),
                     style = MaterialTheme.typography.headlineLarge,
                     color = MrmColors.PrimaryText,
-                    softWrap = true
+                    softWrap = true,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
                 StatusBadge(statusLabel, status)
             }
@@ -138,7 +150,7 @@ fun DashboardHeader(
 @Composable
 private fun DashboardDetailRow(label: String, value: String, ltr: Boolean = false) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = MrmSpacing.Xxs),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(MrmSpacing.Sm)
     ) {
@@ -184,8 +196,6 @@ private fun DashboardDetailRow(label: String, value: String, ltr: Boolean = fals
  */
 @Composable
 fun DashboardStatusCard(
-    statusLabel: String,
-    status: MrmStatus,
     uptimeLabel: String,
     hostLabel: String,
     lastCheckedLabel: String,
@@ -196,27 +206,20 @@ fun DashboardStatusCard(
 ) {
     PremiumCard(modifier = Modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(MrmSpacing.Xxs)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(MrmSpacing.Sm)
-            ) {
-                Text(
-                    "وضعیت سرور",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MrmColors.PrimaryText,
-                    softWrap = true,
-                    modifier = Modifier.weight(1f)
-                )
-                StatusBadge(statusLabel, status)
-            }
+            // Connection status lives once, in the header badge.
+            Text(
+                "وضعیت سرور",
+                style = MaterialTheme.typography.titleMedium,
+                color = MrmColors.PrimaryText,
+                softWrap = true
+            )
             DashboardDetailRow("زمان روشن بودن", uptimeLabel)
             DashboardDetailRow("نشانی سرور", hostLabel, ltr = true)
             DashboardDetailRow("آخرین بررسی", lastCheckedLabel)
             latencyLabel?.let { DashboardDetailRow("زمان پاسخ SSH (تقریبی)", it) }
             DashboardDetailRow(
                 "سیستم‌عامل",
-                osName?.let { PersianFormat.isolate(it) } ?: "بررسی نشده"
+                osName?.let { PersianFormat.latinPhrase(it) } ?: "بررسی نشده"
             )
             kernel?.let { DashboardDetailRow("کرنل", it, ltr = true) }
             DashboardDetailRow("پنل", panelLabel)
@@ -233,18 +236,18 @@ fun DashboardResourceRing(
     modifier: Modifier = Modifier,
     ringSize: Dp? = null
 ) {
+    // Scale the ring with the system font scale (main-branch
+    // accessibility refinement) so the percentage keeps the same
+    // relationship to its container at large font sizes.
+    val fontScale = LocalDensity.current.fontScale
+    val resolvedRingSize = ringSize ?: (76.dp * fontScale)
+    val ringStroke = 9.dp * (resolvedRingSize / 76.dp)
     val fraction = (percent ?: 0).coerceIn(0, 100) / 100f
     val animated by animateFloatAsState(
         targetValue = fraction,
         animationSpec = tween(durationMillis = 900),
         label = "dashboardResourceRing"
     )
-    // Scale the ring with the system font scale so the percentage keeps
-    // the same relationship to its container at large font sizes.
-    val fontScale = LocalDensity.current.fontScale
-    val resolvedRingSize = ringSize ?: (76.dp * fontScale)
-    val ringScale = resolvedRingSize / 76.dp
-    val ringStroke = 9.dp * ringScale
     val ringColor = when {
         percent == null -> MrmColors.SecondaryText
         percent >= 85 -> MrmColors.Error
@@ -299,16 +302,17 @@ fun DashboardResourceRing(
         Spacer(Modifier.height(MrmSpacing.Xxs + 2.dp))
         Text(
             label,
+            modifier = Modifier.heightIn(min = 20.dp),
             style = MaterialTheme.typography.labelMedium,
             color = MrmColors.SecondaryText,
             softWrap = true,
             textAlign = TextAlign.Center
         )
         Text(
-            PersianFormat.mixed(detail),
+            detail,
             style = MaterialTheme.typography.bodySmall,
             color = MrmColors.SecondaryText,
-            modifier = Modifier.heightIn(min = 18.dp).padding(horizontal = 1.dp),
+            modifier = Modifier.heightIn(min = 36.dp).padding(horizontal = 1.dp),
             textAlign = TextAlign.Center,
             softWrap = true
         )
@@ -363,12 +367,6 @@ fun DashboardResourcesCard(
                     )
                 }
             }
-            Text(
-                "درصد پردازنده میانگین مصرف همهٔ هسته‌ها در نمونهٔ کوتاه است؛ «بار» میانگین ۱ دقیقه‌ای صف اجراست و با درصد مصرف یکی نیست.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MrmColors.SecondaryText,
-                softWrap = true
-            )
         }
     }
 }
@@ -443,6 +441,92 @@ fun DashboardToolsCard(tools: List<DashboardTool>) {
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * Full dashboard preview with sample values that exist only inside this
+ * preview; the real screen passes measured server data through the same
+ * components.
+ */
+@Preview(name = "MRM Dashboard", showBackground = true, widthDp = 390, heightDp = 844)
+@Composable
+private fun DashboardPreview() {
+    MrmTheme {
+        Column(
+            modifier = Modifier.fillMaxSize()
+                .background(MrmColors.Background)
+                .verticalScroll(rememberScrollState())
+                .padding(MrmSpacing.ScreenPadding),
+            verticalArrangement = Arrangement.spacedBy(MrmSpacing.Md)
+        ) {
+            DashboardHeader(
+                serverName = "سرور نمونه",
+                statusLabel = "آنلاین",
+                status = MrmStatus.Success,
+                refreshing = false,
+                onRefresh = {},
+                menu = {
+                    MrmIconButton(
+                        icon = Icons.Default.MoreVert,
+                        contentDescription = "گزینه‌های سرور",
+                        onClick = {}
+                    )
+                }
+            )
+            DashboardStatusCard(
+                uptimeLabel = PersianFormat.uptime(16L * 86_400 + 15L * 3_600),
+                hostLabel = "server.example.com:22",
+                lastCheckedLabel = "آخرین بررسی ۰۸:۰۰",
+                latencyLabel = PersianFormat.latency(42),
+                osName = "Ubuntu 24.04.5 LTS",
+                kernel = "6.8.0-147-generic",
+                panelLabel = "PasarGuard نصب است"
+            )
+            DashboardResourcesCard(
+                cpuLabel = "پردازنده",
+                cpuPercent = 10,
+                cpuDetail = "۴ هسته · بار ۰·۴۲",
+                ramPercent = 16,
+                ramDetail = "۱·۲ از ۷·۷ گیگ",
+                diskPercent = 30,
+                diskDetail = "۲۳·۰ از ۷۶·۴ گیگ"
+            )
+            DashboardToolsCard(
+                listOf(
+                    DashboardTool(
+                        Icons.Default.SystemUpdate, "آپدیت و آپگرید",
+                        "سرور به‌روز است", MrmColors.Success
+                    ) {},
+                    DashboardTool(
+                        Icons.Default.Speed, "اپتیمایز، BBR و ساعت",
+                        "BBR فعال است · ساعت: همگام است", MrmColors.Success
+                    ) {},
+                    DashboardTool(
+                        Icons.Default.Shield, "فایروال و Fail2Ban",
+                        "Fail2Ban: فعال · فایروال: روشن", MrmColors.SecondaryText
+                    ) {},
+                    DashboardTool(
+                        Icons.Default.Apps, "سرویس‌ها و لاگ‌ها",
+                        "واحد خرابی نیست", MrmColors.Success
+                    ) {},
+                    DashboardTool(
+                        Icons.Default.Favorite, "مشکل‌ها و سلامت",
+                        "در بررسی قبلی مشکلی نبود", MrmColors.Success
+                    ) {},
+                    DashboardTool(
+                        Icons.Default.Backup, "بکاپ و ریستور",
+                        "آخرین بکاپ امروز", MrmColors.Success
+                    ) {}
+                )
+            )
+            LoadingState(message = "در حال بررسی وضعیت سرور…")
+            ErrorState(
+                title = "آمار تازه گرفته نشد",
+                message = "سرور پاسخ نداد یا ورود رد شد. اعداد بالا آخرین نتیجهٔ ذخیره‌شده‌اند.",
+                onRetry = {}
+            )
         }
     }
 }

@@ -5,6 +5,8 @@ import com.mrm.server.model.HostKeys
 import com.mrm.server.model.PinLock
 import com.mrm.server.model.SecuritySettings
 import com.mrm.server.model.SecuritySettingsCodec
+import com.mrm.server.ssh.HostKeyPinStorageException
+import com.mrm.server.ssh.HostKeyPins
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -49,6 +51,56 @@ class SecurityTest {
     }
 
     @Test
+    fun hostKeyStoreRequiresRegistrationAndRejectsFailedCommits() {
+        val missing = runCatching { HostKeyPins.current(null) }.exceptionOrNull()
+        assertTrue(missing is HostKeyPinStorageException)
+        assertTrue(missing!!.message!!.contains("آماده نیست"))
+
+        val calls = mutableListOf<Triple<String, String, String?>>()
+        val failing = HostKeyPins.Store(
+            provider = { null },
+            learner = { id, fingerprint, algorithm ->
+                calls += Triple(id, fingerprint, algorithm)
+                false
+            }
+        )
+        assertNull(failing.lookup("server"))
+        assertEquals(failing, HostKeyPins.current(failing))
+        val failed = runCatching {
+            failing.commit("server", "SHA256:key", "ssh-ed25519")
+        }.exceptionOrNull()
+        assertTrue(failed is HostKeyPinStorageException)
+        assertTrue(failed!!.message!!.contains("ذخیره نشد"))
+        assertEquals(listOf(Triple("server", "SHA256:key", "ssh-ed25519")), calls)
+
+        val exception = IllegalStateException("disk failed")
+        val throwing = HostKeyPins.Store(provider = { null }, learner = { _, _, _ -> throw exception })
+        val thrown = runCatching { throwing.commit("server", "SHA256:key", null) }.exceptionOrNull()
+        assertTrue(thrown is HostKeyPinStorageException)
+        assertEquals(exception, thrown!!.cause)
+
+        val saved = mutableMapOf<String, String>()
+        val working = HostKeyPins.Store(
+            provider = { saved[it] },
+            learner = { id, fingerprint, _ -> saved[id] = fingerprint; true }
+        )
+        working.commit("server", "SHA256:key", null)
+        assertEquals("SHA256:key", working.lookup("server"))
+    }
+
+    @Test
+    fun hostKeyStoreNeverTreatsBlankOrUnreadablePinsAsFirstUse() {
+        val blank = HostKeyPins.Store(provider = { "  " }, learner = { _, _, _ -> true })
+        assertTrue(runCatching { blank.lookup("server") }.exceptionOrNull() is HostKeyPinStorageException)
+
+        val cause = IllegalStateException("read failed")
+        val unreadable = HostKeyPins.Store(provider = { throw cause }, learner = { _, _, _ -> true })
+        val failure = runCatching { unreadable.lookup("server") }.exceptionOrNull()
+        assertTrue(failure is HostKeyPinStorageException)
+        assertEquals(cause, failure!!.cause)
+    }
+
+    @Test
     fun pinHashVerifiesAndRejects() {
         val (salt, hash) = PinLock.hash("1234")
         assertTrue(PinLock.verify("1234", salt, hash))
@@ -81,11 +133,13 @@ class SecurityTest {
                     .encodeToString(ByteArray(16))
             ).hasPin
         )
-        // Sanitized drops invalid material and the lock depending on it.
+        // Sanitized drops invalid material, but a claimed lock must require recovery.
         val cleaned = SecuritySettings(
             lockEnabled = true, pinSalt = "junk", pinHash = "junk"
         ).sanitized()
         assertFalse(cleaned.lockEnabled)
+        assertTrue(cleaned.requiresRecovery)
+        assertTrue(cleaned.flagSecure)
         assertEquals(null, cleaned.pinSalt)
         assertEquals(null, cleaned.pinHash)
         // Fingerprint padding/whitespace/case differences still match.
@@ -101,6 +155,8 @@ class SecurityTest {
         val padded = SecuritySettingsCodec.decode("v1|true|false|15")
         assertEquals(15, padded.autoLockMinutes)
         assertFalse(padded.effectiveLockEnabled)
+        assertTrue(padded.requiresRecovery)
+        assertFalse(SecuritySettingsCodec.decode("v1|false|false|15").requiresRecovery)
     }
 
     @Test
@@ -121,6 +177,25 @@ class SecurityTest {
         assertEquals(120L, PinLock.lockoutSeconds(8))
         assertEquals(600L, PinLock.lockoutSeconds(11))
         assertEquals(600L, PinLock.lockoutSeconds(50))
+    }
+
+    @Test
+    fun failedAttemptsAreSharedAndCanBeKeptInMemoryWhenStorageFails() {
+        val base = SecuritySettings(lockEnabled = true, flagSecure = true,
+            pinSalt = "salt", pinHash = "hash")
+        val four = base.copy(failedAttempts = 4)
+        val fifth = PinLock.failedAttempt(four, 100)
+        assertEquals(5, fifth.failedAttempts)
+        assertEquals(130L, fifth.lockedUntilEpochSeconds)
+        assertTrue(PinLock.isLockedOut(fifth, 129))
+        assertFalse(PinLock.isLockedOut(fifth, 130))
+        assertTrue(PinLock.onlyAttemptsChanged(four, fifth))
+        assertFalse(PinLock.onlyAttemptsChanged(four, fifth.copy(flagSecure = false)))
+        assertFalse(PinLock.onlyAttemptsChanged(four, fifth.copy(lockEnabled = false)))
+        assertEquals(0, PinLock.clearAttempts(fifth).failedAttempts)
+        assertEquals(0L, PinLock.clearAttempts(fifth).lockedUntilEpochSeconds)
+        assertEquals(100, PinLock.failedAttempt(four.copy(failedAttempts = Int.MAX_VALUE), 100).failedAttempts)
+        assertEquals(700L, PinLock.failedAttempt(four.copy(failedAttempts = 10), 100).lockedUntilEpochSeconds)
     }
 
     @Test
@@ -150,8 +225,17 @@ class SecurityTest {
         assertEquals(settings, SecuritySettingsCodec.decode(
             SecuritySettingsCodec.encode(settings)
         ))
-        // Corrupt text falls back to safe defaults, never a bricked lock.
-        assertFalse(SecuritySettingsCodec.decode("garbage").effectiveLockEnabled)
+        // Present corrupt text must require recovery, never silently unlock.
+        assertTrue(SecuritySettingsCodec.decode("garbage").requiresRecovery)
+        assertTrue(SecuritySettingsCodec.decode("").requiresRecovery)
+        assertTrue(SecuritySettingsCodec.decode("v1|invalid|false|5").requiresRecovery)
+        assertTrue(SecuritySettingsCodec.decode("v1|false|false|bad").requiresRecovery)
+        assertTrue(SecuritySettingsCodec.decode("v1|false|false|5|invalid").requiresRecovery)
+        assertTrue(SecuritySettingsCodec.decode("v1|true|false|5|false|bad|bad").requiresRecovery)
+        assertTrue(SecuritySettingsCodec.decode("v1|false|false|5|false|||bad").requiresRecovery)
+        assertTrue(SecuritySettingsCodec.decode("v1|false|false|5|false|||-1").requiresRecovery)
+        assertTrue(SecuritySettingsCodec.decode("v1|false|false|5|false|||0|-1").requiresRecovery)
+        assertTrue(SecuritySettingsCodec.decode("garbage").flagSecure)
         // Lock flag without a PIN is never honoured.
         assertFalse(
             SecuritySettings(lockEnabled = true).effectiveLockEnabled

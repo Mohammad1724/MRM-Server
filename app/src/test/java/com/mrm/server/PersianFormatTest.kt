@@ -3,6 +3,7 @@ package com.mrm.server
 import com.mrm.server.model.PersianFormat
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PersianFormatTest {
@@ -12,6 +13,7 @@ class PersianFormatTest {
     private val lri = "\u2066"
     private val pdi = "\u2069"
     private val rlm = "\u200F"
+    private val lrm = "\u200E"
 
     @Test fun digitsArePersian() {
         assertEquals("۸۲", PersianFormat.digits(82))
@@ -20,14 +22,14 @@ class PersianFormatTest {
     }
 
     @Test fun percentTokenIsIsolated() {
-        assertEquals("$rlm${lri}٪۴۱$pdi", PersianFormat.percent(41))
-        assertEquals("$rlm${lri}٪۱۸$pdi", PersianFormat.percent(18))
+        assertEquals("$rlm${lri}۴۱$lrm٪$pdi", PersianFormat.percent(41))
+        assertEquals("$rlm${lri}۱۸$lrm٪$pdi", PersianFormat.percent(18))
         assertEquals("—", PersianFormat.percent(null))
     }
 
     @Test fun latencyPhraseStaysRtlWithIsolatedNumber() {
         assertEquals("$rlm${lri}۸۲$pdi میلی‌ثانیه", PersianFormat.latency(82))
-        assertEquals("$rlm${lri}۲۱۱۴$pdi میلی‌ثانیه", PersianFormat.latency(2114))
+        assertEquals("$rlm${lri}۲·۱$pdi ثانیه", PersianFormat.latency(2114))
         assertEquals("${lri}۲۱۱۴$pdi", PersianFormat.latencyNumber(2114))
         assertEquals("بررسی نشده", PersianFormat.latency(null))
         assertEquals("—", PersianFormat.latencyNumber(null))
@@ -46,6 +48,15 @@ class PersianFormatTest {
             PersianFormat.usedOfTotal(7 * gib, 80111206)
         )
         assertEquals("بررسی نشده", PersianFormat.usedOfTotal(null, 7 * gib))
+        assertEquals(
+            "$rlm${lri}۱·۴$pdi از $rlm${lri}۷·۷$pdi گیگ",
+            PersianFormat.usedOfTotalCompact(1468006, 8074035)
+        )
+        assertEquals("بررسی نشده", PersianFormat.usedOfTotalCompact(null, 7 * gib))
+        assertEquals(
+            "${lri}Ubuntu\u00A024.04.5\u00A0LTS$pdi",
+            PersianFormat.latinPhrase("Ubuntu 24.04.5 LTS")
+        )
         assertFalse(PersianFormat.gib(8_189_768).contains('٫'))
         assertFalse(PersianFormat.gib(8_189_768).contains(','))
     }
@@ -83,12 +94,49 @@ class PersianFormatTest {
             PersianFormat.mixed("اوبونتو ۲۲٫۰۴ تا ۲۶٫۰۴، حداقل ۱ گیگ رم.")
         )
         assertEquals("متن فارسی ساده", PersianFormat.mixed("متن فارسی ساده"))
+        // Hidden file names keep their leading dot (1.4.23 phone shot
+        // showed «cache.» with the dot at the visual end).
+        assertEquals("\u2066.cache\u2069", PersianFormat.mixed(".cache"))
+        assertEquals("\u2066.bash_history\u2069", PersianFormat.mixed(".bash_history"))
+        // Phone defects 1.4.18: Latin tokens with digits/separators
+        // split apart and flipped inside Persian sentences.
+        assertEquals(
+            "${lri}Fail2Ban$pdi: نصب نیست",
+            PersianFormat.mixed("Fail2Ban: نصب نیست")
+        )
+        assertEquals(
+            "${lri}AES-256$pdi؛ رمز",
+            PersianFormat.mixed("AES-256؛ رمز")
+        )
+        assertEquals(
+            "در ${lri}/var/mrmbackups/$pdi می‌ماند",
+            PersianFormat.mixed("در /var/mrmbackups/ می‌ماند")
+        )
+        assertEquals(
+            "منطقهٔ زمانی: ${lri}Etc/UTC$pdi",
+            PersianFormat.mixed("منطقهٔ زمانی: Etc/UTC")
+        )
+        // mixed() on a pre-formatted phrase must not nest isolates.
+        val compact = PersianFormat.usedOfTotalCompact(7_660_000, 80_111_206)
+        assertEquals(compact, PersianFormat.mixed(compact))
     }
 
     @Test fun coresAndClockTokensAreIsolated() {
         assertEquals("$rlm${lri}۴$pdi هسته", PersianFormat.cores(4))
         assertEquals(null, PersianFormat.cores(null))
         assertEquals("آخرین بررسی ${lri}۰۸:۰۰$pdi", PersianFormat.checkedAt(8, 0))
+    }
+
+    @Test fun epochChecksUsePersianDigitsAndRejectInvalidValues() {
+        val epoch = java.time.Instant.parse("2020-01-02T08:05:00Z").epochSecond
+        val label = PersianFormat.checkedAtEpoch(epoch)
+        assertFalse(label.isNullOrBlank())
+        assertFalse(label!!.contains("2020"))
+        assertFalse(Regex("[0-9]").containsMatchIn(label))
+        assertTrue(label.contains("آخرین بررسی"))
+        assertEquals(null, PersianFormat.checkedAtEpoch(null))
+        assertEquals(null, PersianFormat.checkedAtEpoch(0))
+        assertEquals(null, PersianFormat.checkedAtEpoch(Long.MAX_VALUE))
     }
 
     @Test fun loadingLineIsRtlAnchoredWithIsolatedEllipsis() {
@@ -104,8 +152,8 @@ class PersianFormatTest {
     }
 
     @Test fun boundsClampAndLoadingEllipsisOnce() {
-        assertEquals("$rlm${lri}٪۱۰۰$pdi", PersianFormat.percent(250))
-        assertEquals("$rlm${lri}٪۰$pdi", PersianFormat.percent(-5))
+        assertEquals("$rlm${lri}۱۰۰$lrm٪$pdi", PersianFormat.percent(250))
+        assertEquals("$rlm${lri}۰$lrm٪$pdi", PersianFormat.percent(-5))
         assertEquals("$rlm${lri}۰$pdi میلی‌ثانیه", PersianFormat.latency(-10))
         assertEquals(null, PersianFormat.cores(0))
         assertEquals(null, PersianFormat.cores(-2))

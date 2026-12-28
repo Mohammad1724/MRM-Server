@@ -48,7 +48,7 @@ object TunnelCatalog {
         ),
         TunnelInfo(
             "backpack", "BackPack",
-            "تونل معکوس ایران و خارج با ترنسپورت‌های زیاد؛ اینجا TCP با احراز سخت‌گیرانه نصب می‌شود تا توکن روی سیم نرود، ولی خود ترنسپورت TCP رمزنگاری ندارد و ترافیک داخلی باید رمزنگاری‌شده باشد. پروژه جوان و فعال است (v2.1.0).",
+            "تونل معکوس ایران و خارج با ترنسپورت‌های زیاد؛ اینجا TCP با احراز سخت‌گیرانه نصب می‌شود؛ ترنسپورت TCP رمزنگاری ندارد و ترافیک داخلی باید خودش رمزنگاری‌شده باشد.",
             TunnelCategory.REVERSE, "v2.1.0", 8443, "tcp"
         ),
         TunnelInfo(
@@ -129,7 +129,7 @@ object TunnelCatalog {
         TunnelInfo(
             "tailscale", "Tailscale",
             "VPN مش WireGuard با هماهنگی Tailscale؛ کلید احراز لازم دارد و خروجی‌کردن سرور به تأیید در کنسول Tailscale هم نیاز دارد.",
-            TunnelCategory.OVERLAY, "1.106.7", 0, "udp"
+            TunnelCategory.OVERLAY, InstallerSources.TAILSCALE_VERSION, 0, "udp"
         ),
         TunnelInfo(
             "zerotier", "ZeroTier",
@@ -566,8 +566,12 @@ data class TunnelPrecheck(
 
     fun warnings(tunnel: TunnelInfo, options: TunnelOptions): List<String> {
         val out = mutableListOf<String>()
-        if (TunnelInstall.unitName(tunnel) in installedUnits) {
-            out += "${tunnel.name} همین حالا با MRM روی این سرور هست؛ ادامه یعنی پیکربندی دوباره و ری‌استارت سرویس. از کانفیگ قبلی روی سرور بکاپ گرفته می‌شود."
+        if (TunnelInstall.isInstalled(tunnel, installedUnits)) {
+            out += if (TunnelInstall.unitName(tunnel) in installedUnits) {
+                "${tunnel.name} همین حالا با MRM روی این سرور هست؛ ادامه یعنی پیکربندی دوباره و ری‌استارت سرویس. از کانفیگ قبلی روی سرور بکاپ گرفته می‌شود."
+            } else {
+                "${tunnel.name} همین حالا روی این سرور هست (بیرون از MRM نصب شده)؛ ادامه یعنی نصب دوباره کنار آن و ممکن است تانل در حال کار قطع شود."
+            }
         }
         when (tunnel.id) {
             "backpack" -> out += "ترنسپورت TCP در BackPack رمزنگاری ندارد؛ احراز سخت‌گیرانه توکن را روی سیم نمی‌فرستد ولی ترافیک داخلی باید خودش رمزنگاری‌شده باشد. برای ترنسپورت‌های دیگر از منوی خود BackPack روی سرور استفاده کن."
@@ -592,7 +596,8 @@ data class TunnelPrecheck(
 
 object TunnelPrecheckProbe {
     // Read-only: os/arch, elevation, tools, listening sockets and the
-    // MRM tunnel units already present. Writes nothing.
+    // All real systemd service units present, so tunnels installed
+    // outside MRM (BackPack's own units) are detected too. Writes nothing.
     val command: String = """
         LC_ALL=C; export LC_ALL
         os_name=""
@@ -609,10 +614,7 @@ object TunnelPrecheckProbe {
         if [ -e /dev/net/tun ]; then echo 'tun=1'; else echo 'tun=0'; fi
         printf 'tcp_ports=%s\n' "${'$'}(ss -tlnH 2>/dev/null | awk '{print ${'$'}4}' | sed 's/.*://' | sort -un | tr '\n' ',')"
         printf 'udp_ports=%s\n' "${'$'}(ss -ulnH 2>/dev/null | awk '{print ${'$'}4}' | sed 's/.*://' | sort -un | tr '\n' ',')"
-        units=""
-        for u in ${TunnelCatalog.all.joinToString(" ") { TunnelInstall.unitName(it) }}; do
-          if systemctl list-unit-files "${'$'}u" >/dev/null 2>&1 && systemctl cat "${'$'}u" >/dev/null 2>&1; then units="${'$'}units ${'$'}u"; fi
-        done
+        units=${'$'}({ systemctl list-unit-files --type=service --no-legend --no-pager 2>/dev/null | awk '{print ${'$'}1}'; systemctl list-units --all --type=service --no-legend --no-pager 2>/dev/null | awk '{print ${'$'}1}'; } | grep '\.service${'$'}' | sort -u | tr '\n' ' ')
         printf 'units=%s\n' "${'$'}units"
     """.trimIndent()
 

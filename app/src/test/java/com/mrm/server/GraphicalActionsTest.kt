@@ -53,6 +53,9 @@ class GraphicalActionsTest {
 
     @Test fun commandsAreGraphicalBackendOnly() {
         assertTrue(GraphicalActions.servicesCommand.contains("list-units"))
+        assertTrue(GraphicalActions.servicesCommand.contains("|| exit \$?"))
+        assertFalse(GraphicalActions.servicesCommand.contains("| head -n"))
+        assertFalse(GraphicalActions.logCommand(null).contains("| tail -n"))
         assertTrue(GraphicalActions.actionCommand("cron.service", ServiceAction.RESTART)
             .contains("systemctl restart 'cron.service'"))
         assertTrue(GraphicalActions.logCommand("cron.service").contains("journalctl -u 'cron.service'"))
@@ -61,9 +64,10 @@ class GraphicalActionsTest {
 
     @Test fun updateAndUpgradeAreSeparateButtons() {
         assertEquals(15, MaintenanceTask.entries.size)
-        assertEquals("آپدیت فهرست بسته‌ها", MaintenanceTask.PACKAGE_REFRESH.label)
+        assertEquals("آپدیت", MaintenanceTask.PACKAGE_REFRESH.label)
         assertEquals("آپگرید سرور", MaintenanceTask.UPDATE.label)
         val state = MaintenanceState(packageManager = "apt", isRoot = true)
+        assertEquals("آپدیت", MaintenanceTask.PACKAGE_REFRESH.actionLabel(state))
         val refresh = MaintenanceRun.script(MaintenanceTask.PACKAGE_REFRESH, state, 22)
         assertTrue(refresh.contains("apt-get update"))
         assertFalse(refresh.contains("-y -o Dpkg::Options::=--force-confold upgrade"))

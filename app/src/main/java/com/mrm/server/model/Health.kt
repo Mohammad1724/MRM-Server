@@ -329,7 +329,7 @@ object HealthDiagnosis {
             issues += HealthIssue(
                 "containers-down", HealthSeverity.WARNING,
                 "کانتینر متوقف یا ناسالم هست",
-                stoppedContainers.joinToString("، ") { "${it.name} (${it.state})" },
+                stoppedContainers.joinToString("، ") { PersianFormat.latinPhrase("${it.name} (${it.state})") },
                 "اگر پنل داکری است از تب پنل‌ها لاگ بگیر؛ کانتینر عمداً متوقف را می‌شود نادیده گرفت.",
                 subject = stoppedContainers.map { it.name }.sorted().joinToString(",")
             )

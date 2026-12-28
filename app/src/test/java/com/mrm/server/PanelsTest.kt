@@ -12,6 +12,7 @@ import com.mrm.server.model.ThreeXUiInstall
 import com.mrm.server.model.ThreeXUiInstallOptions
 import com.mrm.server.model.GenericPanelInstall
 import com.mrm.server.model.GenericPanelInstallOptions
+import com.mrm.server.model.InstallerSources
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -328,16 +329,16 @@ class PanelsTest {
             adminUsername = "admin", adminPassword = "secret123"
         )
         val markers = mapOf(
-            "s-ui" to "alireza0/s-ui/v1.6.12/install.sh",
-            "rebecca" to "rebecca-binary.sh",
-            "marzban" to "--version v0.8.4",
-            "hiddify" to "i.hiddify.com/v14.2.0",
-            "remnawave" to "remnawave/backend",
-            "marzneshin" to "marzneshin/marzneshin/raw/master/script.sh",
-            "tx-ui" to "Incognito-Coder/tx-ui/master/install.sh",
-            "outline" to "OutlineFoundation/outline-apps",
+            "s-ui" to InstallerSources.S_UI_URL,
+            "rebecca" to InstallerSources.REBECCA_URL,
+            "marzban" to InstallerSources.MARZBAN_URL,
+            "hiddify" to InstallerSources.HIDDIFY_INSTALLER_URL,
+            "remnawave" to InstallerSources.REMNAWAVE_COMPOSE_URL,
+            "marzneshin" to InstallerSources.MARZNESHIN_URL,
+            "tx-ui" to InstallerSources.TX_UI_URL,
+            "outline" to InstallerSources.OUTLINE_URL,
             "wg-easy" to "ghcr.io/wg-easy/wg-easy:15.5.0",
-            "netbird" to "netbirdio/netbird/releases/latest/download/getting-started.sh"
+            "netbird" to InstallerSources.NETBIRD_URL
         )
         for ((id, marker) in markers) {
             val panel = PanelCatalog.byId(id)!!
@@ -453,19 +454,110 @@ class PanelsTest {
         )
         assertTrue(launch.command.contains(": > /root/.mrm/s-ui-install.status"))
         assertFalse(launch.command.contains("2>&1 & echo launched"))
-        // wg-easy unhealthy must fail; remnawave sed is verified.
+        // wg-easy unhealthy must fail; Remnawave secrets never enter sed argv.
         assertTrue(
             GenericPanelInstall.installScript(PanelCatalog.byId("wg-easy")!!)
                 .contains("never became healthy")
         )
-        assertTrue(
-            GenericPanelInstall.installScript(PanelCatalog.byId("remnawave")!!)
-                .contains(".env key missing after sed")
-        )
+        val remnawave = GenericPanelInstall.installScript(PanelCatalog.byId("remnawave")!!)
+        assertTrue(remnawave.contains(".env key missing after rewrite"))
+        assertFalse(remnawave.contains("sudo sed -i"))
+        assertTrue(remnawave.contains("chmod 600 \"\$WORK/remnawave-config.env\""))
         assertTrue(
             GenericPanelInstall.installScript(PanelCatalog.byId("marzban")!!)
                 .contains("curl -fs -o /dev/null")
         )
+    }
+
+    @Test
+    fun panelCredentialsUseLocalApiAndNeverExposeChosenPassword() {
+        val three = ThreeXUiInstall.installScript()
+        assertTrue(three.contains("panel_change_credentials 3x-ui"))
+        assertTrue(three.contains("panel_csrf"))
+        assertTrue(three.contains("XUI_PASSWORD=\"\$bootstrap\""))
+        assertFalse(three.contains("XUI_PASSWORD=\"\$MRM_XUI_PASSWORD\""))
+        for (id in listOf("s-ui", "tx-ui")) {
+            val script = GenericPanelInstall.installScript(PanelCatalog.byId(id)!!)
+            assertTrue(script.contains("panel_change_credentials $id"))
+            assertTrue(script.contains("--data-urlencode"))
+            assertTrue(script.contains("panel_json_success"))
+            assertFalse(script.contains("-password \"\$MRM_PASSWORD\""))
+        }
+        val rebecca = GenericPanelInstall.installScript(PanelCatalog.byId("rebecca")!!)
+        assertTrue(rebecca.contains("printf '%s\\n' \"\$MRM_PASSWORD\" | sudo -n rebecca cli admin create"))
+        assertFalse(rebecca.contains("--password \"\$MRM_PASSWORD\""))
+    }
+
+    @Test
+    fun verifiedPanelTemplatesAreUsedLocallyAndCliCopiesStayPinned() {
+        val pg = PasarGuardInstall.installScript(PasarGuardInstallOptions())
+        assertTrue(pg.contains("cp \"\$WORK/pg.sh\" \"\$WORK/pg-cli.sh\""))
+        assertTrue(pg.contains("file://\$WORK/panel.env"))
+        assertTrue(pg.contains("file://\$WORK/compose.yml"))
+        assertTrue(pg.contains("install_shared_libs_from_local"))
+        assertTrue(pg.contains("install -m 755 \"\$WORK/pg-cli.sh\" /usr/local/bin/pasarguard"))
+        for (id in listOf("marzban", "marzneshin")) {
+            val script = GenericPanelInstall.installScript(PanelCatalog.byId(id)!!)
+            assertTrue(script.contains("file://\$WORK/$id-files"))
+            assertTrue(script.contains("cp \"\$WORK/$id-install.sh\" \"\$WORK/$id-cli.sh\""))
+            assertTrue(script.contains("install -m 755 \"\$WORK/$id-cli.sh\" /usr/local/bin/$id"))
+        }
+    }
+
+    @Test
+    fun hiddifyAndWgEasySecondarySecurity() {
+        val hiddify = GenericPanelInstall.installScript(PanelCatalog.byId("hiddify")!!)
+        assertTrue(hiddify.contains(InstallerSources.HIDDIFY_ARCHIVE_URL))
+        assertTrue(hiddify.contains(InstallerSources.HIDDIFY_ARCHIVE_SHA256))
+        assertTrue(hiddify.contains("file://\$WORK/hiddify-manager.zip"))
+        assertTrue(hiddify.contains(InstallerSources.HIDDIFY_PANEL_REF))
+        assertTrue(hiddify.contains("if ! { git clone --quiet --depth 1 --recurse-submodules"))
+        assertTrue(hiddify.contains("&& [ \"\$(git -C \"\$dir/src\" rev-parse HEAD)\" = \"${InstallerSources.HIDDIFY_PANEL_REF}\" ]; }; then"))
+        assertTrue(hiddify.contains("panel_update=\$?; [ \"\$panel_update\" -eq 0 ] || return \"\$panel_update\""))
+        assertTrue(hiddify.contains("config_update=\$?; [ \"\$config_update\" -eq 0 ] || return \"\$config_update\""))
+        assertTrue(hiddify.contains(InstallerSources.UV_AMD64_SHA256))
+        assertTrue(hiddify.contains(InstallerSources.UV_ARM64_SHA256))
+        assertTrue(hiddify.contains("uv export --directory"))
+        assertTrue(hiddify.contains("--frozen --no-dev --no-emit-project"))
+        assertTrue(hiddify.contains("uv pip install --require-hashes"))
+        assertTrue(hiddify.contains("uv pip install --no-deps --no-build-isolation"))
+        assertTrue(hiddify.contains(InstallerSources.HIDDIFY_SETUPTOOLS_SHA256))
+        val outline = GenericPanelInstall.installScript(PanelCatalog.byId("outline")!!)
+        assertTrue(outline.contains("nickfedor/watchtower:${InstallerSources.OUTLINE_WATCHTOWER_VERSION} --cleanup"))
+        assertTrue(outline.contains("outline_capture"))
+        assertTrue(outline.contains("Outline sensitive output redacted"))
+        assertTrue(GenericPanelInstall.handoverCommand(PanelCatalog.byId("outline")!!)!!
+            .contains(GenericPanelInstall.handoverPath(PanelCatalog.byId("outline")!!)))
+        val wg = GenericPanelInstall.installScript(PanelCatalog.byId("wg-easy")!!)
+        assertTrue(wg.contains("127.0.0.1:%s:51821/tcp"))
+        assertTrue(wg.contains("chmod 600 .env"))
+        assertTrue(wg.contains("INIT_PASSWORD='%s'"))
+        assertTrue(wg.contains("INSECURE: \"%s\""))
+        assertTrue(wg.contains("[ -n \"\$MRM_DOMAIN\" ] && insecure=false"))
+        assertTrue(wg.contains("printf '' | sudo -n tee .env"))
+        val options = GenericPanelInstallOptions(secondaryPort = 24568)
+        val panel = PanelCatalog.byId("wg-easy")!!
+        assertTrue(GenericPanelInstall.dashboardUrl(panel, options, "server.example.com")
+            .contains("ssh -L 24568:localhost:24568"))
+        assertEquals("https://panel.example.com/", GenericPanelInstall.dashboardUrl(
+            panel, options.copy(domain = "panel.example.com"), "server.example.com"
+        ))
+    }
+
+    @Test
+    fun txUiHealthDeterminesDashboardScheme() {
+        val panel = PanelCatalog.byId("tx-ui")!!
+        val options = GenericPanelInstallOptions(port = 24567, path = "aB3xY9kLmN2p")
+        val health = GenericPanelInstall.healthCommand(panel, options)
+        assertTrue(health.contains("https://127.0.0.1:24567"))
+        assertTrue(health.contains("http://127.0.0.1:24567"))
+        val tls = GenericPanelInstall.parseHealth("files=1\nservice=active\nhttp=302\nscheme=https")
+        assertTrue(tls.dashboardReachable)
+        assertEquals("https", tls.scheme)
+        assertTrue(GenericPanelInstall.dashboardUrl(panel, options, "server.example.com", tls.scheme)
+            .startsWith("https://server.example.com:24567/"))
+        assertEquals("http", GenericPanelInstall.parseHealth("http=200\nscheme=http").scheme)
+        assertEquals(null, GenericPanelInstall.parseHealth("http=200\nscheme=ftp").scheme)
     }
 
     @Test

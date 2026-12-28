@@ -58,6 +58,140 @@ yaml_dq() { printf '"%s"' "${'$'}(printf '%s' "${'$'}1" | sed 's/\\/\\\\/g; s/"/
 json_dq() { printf '"%s"' "${'$'}(printf '%s' "${'$'}1" | tr -d '\n\r' | sed 's/\\/\\\\/g; s/"/\\"/g')"; }
 """
 
+/** Download an immutable installer into a private temp file and fail closed on mismatch. */
+val VERIFIED_DOWNLOAD_HELPER: String = """
+download_checked() {
+  local url=${'$'}1 file=${'$'}2 expected=${'$'}3 actual
+  [ "${'$'}{#expected}" -eq 64 ] || return 1
+  case "${'$'}expected" in *[!0-9a-f]*) return 1 ;; esac
+  rm -f "${'$'}file" || return 1
+  curl -fsSL "${'$'}url" -o "${'$'}file" || { rm -f "${'$'}file"; return 1; }
+  actual=${'$'}(sha256sum < "${'$'}file" 2>/dev/null) || { rm -f "${'$'}file"; return 1; }
+  actual=${'$'}{actual%% *}
+  if [ "${'$'}actual" != "${'$'}expected" ]; then
+    printf '%s\n' '[mrm] installer checksum mismatch' >&2
+    rm -f "${'$'}file"
+    return 1
+  fi
+  return 0
+}
+# Change only exact, reviewed references in an already checksum-verified file.
+# A failed match must abort instead of silently leaving a mutable reference.
+pin_installer_ref() {
+  local file=${'$'}1 old=${'$'}2 new=${'$'}3 escaped_old escaped_new
+  [ -n "${'$'}old" ] && [ -n "${'$'}new" ] && [ -f "${'$'}file" ] || return 1
+  case "${'$'}old${'$'}new" in *${'$'}'\n'*|*${'$'}'\r'*) return 1 ;; esac
+  grep -Fq -- "${'$'}old" "${'$'}file" || return 1
+  # BRE metacharacters are literal on the left; only backslash, ampersand
+  # and our delimiter are special on the replacement side.
+  escaped_old=${'$'}(printf '%s' "${'$'}old" | sed 's/[][\\.^$*|]/\\&/g') || return 1
+  escaped_new=${'$'}(printf '%s' "${'$'}new" | sed 's/[\\&|]/\\&/g') || return 1
+  sed -i "s|${'$'}escaped_old|${'$'}escaped_new|g" "${'$'}file" || return 1
+  grep -Fq -- "${'$'}new" "${'$'}file" || return 1
+  case "${'$'}new" in *"${'$'}old"*) return 0 ;; esac
+  ! grep -Fq -- "${'$'}old" "${'$'}file"
+}
+"""
+
+/**
+ * Panel bootstrap helpers. The installer-generated password is disposable;
+ * the chosen password is sent only in a local HTTP form read from 0600
+ * files (never in curl/CLI argv or a log). 3x-ui rotates CSRF on login.
+ */
+val PANEL_CREDENTIAL_HELPERS: String = """
+panel_bootstrap_password() {
+  local value
+  value=${'$'}(od -An -N24 -tx1 /dev/urandom 2>/dev/null | tr -d ' \n') || return 1
+  [ "${'$'}{#value}" -eq 48 ] || return 1
+  case "${'$'}value" in *[!0-9a-f]*) return 1 ;; esac
+  printf '%s' "${'$'}value"
+}
+panel_log_sanitized() {
+  local line
+  while IFS= read -r line || [ -n "${'$'}line" ]; do
+    case "${'$'}line" in
+      *[Uu]sername:*|*[Pp]assword:*|*[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]=*|*[Tt][Oo][Kk][Ee][Nn]=*|*[Aa][Pp][Ii]\ [Tt]oken:*|*XUI_PASSWORD=*|*XUI_API_TOKEN=*|*PGADMIN_PASSWORD=*|*DB_PASSWORD=*|*accessUrl*|*[Aa]dmin*[Ll]ink*|*[Aa]dmin*[Uu][Rr][Ll]*|*admin/*)
+        printf '%s\n' '[mrm] installer credential output redacted' ;;
+      *) printf '%s\n' "${'$'}line" ;;
+    esac
+  done
+  return 0
+}
+panel_json_success() {
+  grep -Eq '"success"[[:space:]]*:[[:space:]]*true' "${'$'}1"
+}
+panel_csrf() {
+  local cookie=${'$'}1 output=${'$'}2 url=${'$'}3 token
+  curl -fks --max-time 10 -b "${'$'}cookie" -c "${'$'}cookie" -o "${'$'}output" "${'$'}url" || return 1
+  token=${'$'}(sed -nE 's/.*"obj"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' "${'$'}output")
+  [ -n "${'$'}token" ] || return 1
+  printf 'X-CSRF-Token: %s\n' "${'$'}token" > "${'$'}WORK/panel-csrf-header"
+}
+panel_change_credentials() (
+  local kind=${'$'}1 port=${'$'}2 path=${'$'}3 old_user=${'$'}4 old_pass=${'$'}5 new_user=${'$'}6 new_pass=${'$'}7
+  local origin base scheme code cookie="${'$'}WORK/panel-cookies" i
+  local -a headers csrf_headers=()
+  [ -n "${'$'}old_user" ] && [ -n "${'$'}old_pass" ] && [ -n "${'$'}new_user" ] && [ -n "${'$'}new_pass" ] || return 1
+  case "${'$'}port" in ''|*[!0-9]*) return 1 ;; esac
+  [ "${'$'}port" -ge 1 ] && [ "${'$'}port" -le 65535 ] || return 1
+  path=${'$'}{path#/}; path=${'$'}{path%/}
+  case "${'$'}path" in ''|*[!A-Za-z0-9_-]*) return 1 ;; esac
+  trap 'rm -f "${'$'}WORK/panel-cookies" "${'$'}WORK/panel-csrf.json" "${'$'}WORK/panel-csrf-header" "${'$'}WORK/panel-old-user" "${'$'}WORK/panel-old-pass" "${'$'}WORK/panel-new-user" "${'$'}WORK/panel-new-pass" "${'$'}WORK/panel-response.json"' EXIT
+  printf '%s' "${'$'}old_user" > "${'$'}WORK/panel-old-user" &&
+    printf '%s' "${'$'}old_pass" > "${'$'}WORK/panel-old-pass" &&
+    printf '%s' "${'$'}new_user" > "${'$'}WORK/panel-new-user" &&
+    printf '%s' "${'$'}new_pass" > "${'$'}WORK/panel-new-pass" || return 1
+  chmod 600 "${'$'}WORK/panel-old-user" "${'$'}WORK/panel-old-pass" "${'$'}WORK/panel-new-user" "${'$'}WORK/panel-new-pass" || return 1
+  : > "${'$'}cookie" && chmod 600 "${'$'}cookie" || return 1
+  for i in ${'$'}(seq 1 30); do
+    for scheme in https http; do
+      # TX-UI may install a self-signed cert. TLS verification is disabled
+      # only for this loopback bootstrap, never for a remote connection.
+      [ "${'$'}kind" = tx-ui ] || [ "${'$'}scheme" = http ] || continue
+      origin="${'$'}scheme://127.0.0.1:${'$'}port"
+      base="${'$'}origin/${'$'}path"
+      code=${'$'}(curl -ks -o /dev/null -w '%{http_code}' --max-time 3 "${'$'}base/" 2>/dev/null)
+      case "${'$'}code" in 200|301|302|303|307|308|401|403) break 2 ;; esac
+    done
+    sleep 2
+  done
+  case "${'$'}code" in 200|301|302|303|307|308|401|403) ;; *) return 1 ;; esac
+  headers=(-H "Origin: ${'$'}origin" -H 'X-Requested-With: XMLHttpRequest')
+  if [ "${'$'}kind" = 3x-ui ]; then
+    panel_csrf "${'$'}cookie" "${'$'}WORK/panel-csrf.json" "${'$'}base/csrf-token" || return 1
+    csrf_headers=(-H "@${'$'}WORK/panel-csrf-header")
+  fi
+  case "${'$'}kind" in
+    s-ui)
+      curl -fks --max-time 10 -b "${'$'}cookie" -c "${'$'}cookie" "${'$'}{headers[@]}" \
+        --data-urlencode "user@${'$'}WORK/panel-old-user" --data-urlencode "pass@${'$'}WORK/panel-old-pass" \
+        -o "${'$'}WORK/panel-response.json" "${'$'}base/api/login" || return 1 ;;
+    3x-ui|tx-ui)
+      curl -fks --max-time 10 -b "${'$'}cookie" -c "${'$'}cookie" "${'$'}{headers[@]}" "${'$'}{csrf_headers[@]}" \
+        --data-urlencode "username@${'$'}WORK/panel-old-user" --data-urlencode "password@${'$'}WORK/panel-old-pass" \
+        -o "${'$'}WORK/panel-response.json" "${'$'}base/login" || return 1 ;;
+    *) return 1 ;;
+  esac
+  panel_json_success "${'$'}WORK/panel-response.json" || return 1
+  if [ "${'$'}kind" = 3x-ui ]; then
+    panel_csrf "${'$'}cookie" "${'$'}WORK/panel-csrf.json" "${'$'}base/panel/csrf-token" || return 1
+  fi
+  case "${'$'}kind" in
+    s-ui)
+      curl -fks --max-time 10 -b "${'$'}cookie" -c "${'$'}cookie" "${'$'}{headers[@]}" \
+        --data-urlencode "oldPass@${'$'}WORK/panel-old-pass" --data-urlencode "newUsername@${'$'}WORK/panel-new-user" \
+        --data-urlencode "newPass@${'$'}WORK/panel-new-pass" -o "${'$'}WORK/panel-response.json" "${'$'}base/api/changePass" || return 1 ;;
+    3x-ui|tx-ui)
+      if [ "${'$'}kind" = 3x-ui ]; then base="${'$'}base/panel/api"; else base="${'$'}base/panel"; fi
+      curl -fks --max-time 10 -b "${'$'}cookie" -c "${'$'}cookie" "${'$'}{headers[@]}" "${'$'}{csrf_headers[@]}" \
+        --data-urlencode "oldUsername@${'$'}WORK/panel-old-user" --data-urlencode "oldPassword@${'$'}WORK/panel-old-pass" \
+        --data-urlencode "newUsername@${'$'}WORK/panel-new-user" --data-urlencode "newPassword@${'$'}WORK/panel-new-pass" \
+        -o "${'$'}WORK/panel-response.json" "${'$'}base/setting/updateUser" || return 1 ;;
+  esac
+  panel_json_success "${'$'}WORK/panel-response.json"
+)
+"""
+
 /**
  * Detached launch with honest failure: [setup] runs synchronously in
  * the SSH command (mkdir/chmod/status-clear/credentials), and only if
