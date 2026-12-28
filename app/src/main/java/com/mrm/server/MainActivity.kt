@@ -1744,7 +1744,7 @@ private fun ServerDetailScreen(
     LaunchedEffect(sheetVisible) { onToolPageChange(sheetVisible) }
     fun opBelongsTo(sheet: ToolSheet, op: MaintenanceTask?): Boolean =
         when (sheet) {
-            ToolSheet.UPDATE -> op?.isUpdateTask == true
+            ToolSheet.UPDATE -> op?.isUpdateTask == true || op?.isMirrorTask == true
             ToolSheet.OPTIMIZE -> op?.isOptimizeTask == true
             ToolSheet.FIREWALL -> op == MaintenanceTask.FAIL2BAN ||
                 op == MaintenanceTask.UFW
@@ -2451,7 +2451,12 @@ private fun ServerDetailScreen(
                                 onRefresh = { openTask(MaintenanceTask.PACKAGE_REFRESH, start = true) },
                                 onUpgrade = { openTask(MaintenanceTask.UPDATE, start = true) },
                                 onCombined = { openTask(MaintenanceTask.UPDATE_AND_UPGRADE, start = true) },
-                                onFull = { openTask(MaintenanceTask.FULL_UPGRADE, start = true) }
+                                onFull = { openTask(MaintenanceTask.FULL_UPGRADE, start = true) },
+                                onMirror = { openTask(MaintenanceTask.APT_MIRROR, start = true) },
+                                onMirrorRestore = {
+                                    openTask(MaintenanceTask.APT_MIRROR_RESTORE, start = true)
+                                },
+                                onAyeneh = { openTask(MaintenanceTask.AYENEH, start = true) }
                             )
                         }
                         ToolSheet.OPTIMIZE -> {
@@ -2579,7 +2584,7 @@ private fun ServerDetailScreen(
                         // update/upgrade operations are recorded,
                         // once, on the running -> finished edge.
                         if (sheetOpRunning && !running && op != null &&
-                            op.isUpdateTask
+                            (op.isUpdateTask || op.isMirrorTask)
                         ) {
                             operationHistory = OperationHistoryCodec.append(
                                 operationHistory,
@@ -2962,7 +2967,10 @@ private fun UpdateActions(
     onRefresh: () -> Unit,
     onUpgrade: () -> Unit,
     onCombined: () -> Unit,
-    onFull: () -> Unit
+    onFull: () -> Unit,
+    onMirror: () -> Unit = {},
+    onMirrorRestore: () -> Unit = {},
+    onAyeneh: () -> Unit = {}
 ) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         UpdateOverviewCard(overview)
@@ -3023,6 +3031,18 @@ private fun UpdateActions(
                 onClick = onFull
             )
         }
+        // 1.4.43: mirror switching lives on this page, where the
+        // user asked for it: current apt mirror, speed test and
+        // switch with backup/rollback, restore, and Ayeneh for
+        // pip/npm/Gradle/Maven (explicitly not apt).
+        MirrorCard(
+            state = state,
+            enabled = enabled,
+            checking = checking,
+            onMirror = onMirror,
+            onMirrorRestore = onMirrorRestore,
+            onAyeneh = onAyeneh
+        )
         // 1.4.42: the page no longer ends at the buttons. Real
         // server/package details, package sources, a read-only
         // recheck and the recorded operation history fill it
@@ -3190,7 +3210,7 @@ private fun UpdateHistoryCard(history: List<OperationHistoryRecord>) {
         )
         if (history.isEmpty()) {
             Text(
-                "هنوز عملیاتی از این صفحه ثبت نشده؛ بعد از اولین آپدیت یا آپگرید، نتیجه‌اش اینجا دیده می‌شود.",
+                "هنوز عملیاتی از این صفحه ثبت نشده؛ بعد از اولین آپدیت، آپگرید یا تعویض میرور، نتیجه‌اش اینجا دیده می‌شود.",
                 color = Muted, fontSize = 12.sp, lineHeight = 17.sp
             )
         } else {
@@ -3237,6 +3257,396 @@ private fun UpdateHistoryCard(history: List<OperationHistoryRecord>) {
                         fontWeight = FontWeight.SemiBold
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MirrorCard(
+    state: MaintenanceState?,
+    enabled: Boolean,
+    checking: Boolean,
+    onMirror: () -> Unit,
+    onMirrorRestore: () -> Unit,
+    onAyeneh: () -> Unit
+) {
+    Column(
+        Modifier.fillMaxWidth().clip(MrmShapes.Card)
+            .background(LivingRaised).border(1.dp, LivingLine, MrmShapes.Card)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            "تعویض میرور", color = TextPrimary, fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        when {
+            state?.packageManager == "dnf" -> Text(
+                "این سرور dnf دارد؛ تعویض میرور apt برایش نیست. آینه پایین برای pip و npm و Gradle و Maven است.",
+                color = Muted, fontSize = 12.sp, lineHeight = 17.sp
+            )
+            state?.aptMirror != null -> UpdateDetailRow(
+                "میرور فعلی apt", state.aptMirror
+            )
+            checking -> Text(
+                "در حال خواندن میرور فعلی از سرور…",
+                color = Muted, fontSize = 12.sp, lineHeight = 17.sp
+            )
+            else -> Text(
+                "میرور فعلی هنوز خوانده نشده؛ «بررسی دوباره» در کارت جزئیات وضعیت واقعی را می‌گیرد.",
+                color = Muted, fontSize = 12.sp, lineHeight = 17.sp
+            )
+        }
+        if (state?.aptMirrorBackup == true) {
+            val whenLabel = state.aptMirrorBackupEpochSeconds?.let { epoch ->
+                PersianFormat.checkedAtEpoch(epoch)
+                    ?.removePrefix("آخرین بررسی: ")
+            }
+            UpdateDetailRow(
+                "بکاپ میرور قبلی",
+                if (whenLabel != null) "هست؛ $whenLabel" else "هست",
+                Accent
+            )
+        }
+        if (state?.packageManager != "dnf") {
+            UpdateActionButton(
+                title = "تست سرعت و انتخاب بهترین میرور",
+                subtitle = "میرور فعلی و چند میرور شناخته‌شده تست می‌شوند؛ تعویض با بکاپ و برگشت خودکار اگر آپدیت فهرست خطا بدهد",
+                icon = Icons.Default.Speed,
+                enabled = enabled && state?.aptMirror != null,
+                onClick = onMirror
+            )
+            if (state?.aptMirrorBackup == true) {
+                UpdateActionButton(
+                    title = "برگشت به میرور قبلی",
+                    subtitle = "منابع apt از بکاپ قبلی برمی‌گردند؛ از وضعیت فعلی هم قبلش بکاپ گرفته می‌شود",
+                    icon = Icons.Default.History,
+                    tertiary = true,
+                    enabled = enabled,
+                    onClick = onMirrorRestore
+                )
+            }
+        }
+        UpdateDetailRow(
+            "آینه برای pip و npm و Gradle و Maven",
+            when (state?.ayenehInstalled) {
+                true -> "نصب است"
+                false -> "نصب نیست"
+                null -> "بررسی نشده"
+            },
+            if (state?.ayenehInstalled == true) Accent else Muted
+        )
+        UpdateActionButton(
+            title = if (state?.ayenehInstalled == true) {
+                "تست سرعت آینه"
+            } else "نصب و تست آینه",
+            subtitle = when {
+                state?.ayenehInstalled == true ->
+                    "هر سه رجیستری PyPI و npm و Gradle بنچمارک می‌شوند؛ بسته‌ای نصب نمی‌شود"
+                state?.gitAvailable == true && state.cargoAvailable == true ->
+                    "از سورس پین‌شده ساخته می‌شود و بعد هر سه رجیستری تست می‌شوند؛ برای apt نیست"
+                state?.ayenehInstalled == false ->
+                    "git یا Cargo نیست؛ باینری بدون چک‌سام نصب نمی‌شود"
+                else -> "اول وضعیت سرور بررسی می‌شود؛ برای apt نیست"
+            },
+            icon = Icons.Default.SwapHoriz,
+            tertiary = true,
+            enabled = enabled && state?.ayenehInstalled != null &&
+                (state.ayenehInstalled == true ||
+                    (state.gitAvailable == true && state.cargoAvailable == true)),
+            onClick = onAyeneh
+        )
+    }
+}
+
+@Composable
+private fun MirrorConfirmation(
+    task: MaintenanceTask,
+    state: MaintenanceState?,
+    probing: Boolean,
+    failed: Boolean,
+    status: String?,
+    onRetry: () -> Unit,
+    onConfirm: () -> Unit,
+    onCancel: () -> Unit
+) {
+    val blocker = state?.let { task.blocker(it) }
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(LivingRaised)
+            .border(1.dp, LivingLine, RoundedCornerShape(18.dp)).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(taskIcon(task), null, tint = Accent, modifier = Modifier.size(24.dp))
+            Column(
+                Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Text(
+                    PersianFormat.mixed(
+                        state?.let { task.actionLabel(it) } ?: task.label
+                    ),
+                    color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    "هنوز هیچ تغییری انجام نشده است.",
+                    color = Muted, fontSize = 12.sp
+                )
+            }
+        }
+        Text(
+            PersianFormat.mixed(task.description),
+            color = TextPrimary, fontSize = 13.sp, lineHeight = 20.sp
+        )
+        if (probing) Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            CircularProgressIndicator(
+                Modifier.size(17.dp), color = Accent, strokeWidth = 2.dp
+            )
+            Text(
+                "در حال بررسی تازهٔ وضعیت سرور…",
+                color = Muted, fontSize = 12.sp, lineHeight = 18.sp,
+                modifier = Modifier.weight(1f)
+            )
+        } else if (failed || state == null) {
+            UpdateNotice(
+                "وضعیت تازه معلوم نیست",
+                status ?: "برای تأیید، اول وضعیت سرور باید بررسی شود."
+            )
+            TextButton(onClick = onRetry) {
+                Text("بررسی دوباره", color = Accent, fontSize = 12.sp)
+            }
+        } else {
+            task.confirmationDetails(state)?.let { detail ->
+                Text(
+                    PersianFormat.mixed(detail),
+                    color = Muted, fontSize = 12.sp, lineHeight = 19.sp
+                )
+            }
+            if (blocker != null) UpdateNotice("الان قابل اجرا نیست", blocker)
+        }
+        UpdateNotice("خطر", task.risk)
+        Text(
+            PersianFormat.mixed(task.reversible),
+            color = Muted, fontSize = 12.sp, lineHeight = 18.sp
+        )
+        Button(
+            onClick = onConfirm,
+            enabled = state != null && blocker == null && !probing && !failed,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = AccentButton, contentColor = AccentInk,
+                disabledContainerColor = Raised, disabledContentColor = Faint
+            )
+        ) {
+            Text(
+                when {
+                    probing -> "در حال بررسی وضعیت…"
+                    task == MaintenanceTask.APT_MIRROR ->
+                        "تأیید و تست سرعت میرورها"
+                    task == MaintenanceTask.APT_MIRROR_RESTORE ->
+                        "تأیید و برگشت به میرور قبلی"
+                    state?.ayenehInstalled == true -> "تأیید و تست سرعت آینه"
+                    else -> "تأیید و نصب آینه"
+                },
+                fontWeight = FontWeight.Bold
+            )
+        }
+        OutlinedButton(
+            onClick = onCancel,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+        ) {
+            Text("لغو", color = TextPrimary, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun MirrorOperationCard(
+    task: MaintenanceTask,
+    result: MaintenanceOperationResult?,
+    running: Boolean,
+    checking: Boolean,
+    elapsed: Long,
+    log: String,
+    status: String?,
+    failed: Boolean,
+    startedAt: Long,
+    onRetry: (() -> Unit)? = null
+) {
+    var logExpanded by remember(task, startedAt) { mutableStateOf(false) }
+    val unknown = result?.unknown == true
+    val tone = when {
+        unknown -> Warn
+        failed || result?.succeeded == false -> Danger
+        else -> Accent
+    }
+    val title = when {
+        checking -> "در حال بررسی نتیجه"
+        running -> when (task) {
+            MaintenanceTask.APT_MIRROR -> "تست سرعت میرورها در حال انجام"
+            MaintenanceTask.APT_MIRROR_RESTORE -> "برگشت میرور در حال انجام"
+            else -> "آینه در حال انجام"
+        }
+        result != null -> MaintenanceFeedback.updateResultTitle(task, result, log)
+        else -> task.label
+    }
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(LivingRaised)
+            .border(
+                1.dp,
+                if (tone == Danger) DangerLine
+                else if (tone == Warn) Color(0xFF8A6220)
+                else LivingLine,
+                RoundedCornerShape(18.dp)
+            )
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                Modifier.size(42.dp).clip(RoundedCornerShape(13.dp))
+                    .background(if (tone == Accent) AccentSoft else Raised),
+                contentAlignment = Alignment.Center
+            ) {
+                if (running || checking) CircularProgressIndicator(
+                    Modifier.size(21.dp), color = Accent, strokeWidth = 2.dp
+                ) else Icon(
+                    if (tone == Accent) Icons.Default.CheckCircle
+                    else Icons.Default.Warning,
+                    if (tone == Accent) null else "هشدار",
+                    tint = tone, modifier = Modifier.size(23.dp)
+                )
+            }
+            Column(
+                Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Text(
+                    title, color = TextPrimary, fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                if (running || checking) Text(
+                    if (checking) "نتیجه روی سرور بررسی می‌شود."
+                    else "اگر برگردی، کار روی سرور ادامه دارد؛ از داشبورد و همین صفحه قابل پیگیری است.",
+                    color = Muted, fontSize = 12.sp, lineHeight = 17.sp
+                )
+            }
+            PanelBadge(
+                PersianFormat.mixed(
+                    "${if (running || checking) "زمان سپری‌شده" else "مدت اجرا"}: " +
+                        PersianFormat.digits(
+                            MaintenanceFeedback.elapsedLabel(elapsed)
+                        )
+                ),
+                Muted
+            )
+        }
+        if (running || checking || log.isNotBlank()) {
+            key(task, startedAt) {
+                UpdateRadarCard(
+                    radar = MaintenanceFeedback.radar(
+                        task = task, log = log,
+                        finished = !running && !checking && result != null,
+                        failed = failed || result?.succeeded == false
+                    ),
+                    running = running || checking,
+                    phaseLabel = if (checking) {
+                        "در حال بررسی وضعیت تازهٔ سرور"
+                    } else MaintenanceFeedback.phase(task, log),
+                    elapsedLabel = MaintenanceFeedback.elapsedLabel(elapsed),
+                    failed = failed || result?.succeeded == false
+                )
+            }
+        }
+        result?.let { done ->
+            val summary = when {
+                log.contains("mirror unchanged") ->
+                    "میرور فعلی سریع‌ترین بود و هیچ فایلی عوض نشد."
+                log.contains("mirror done") ->
+                    "میرور تازه انتخاب شد، از منابع قبلی بکاپ هست و آپدیت فهرست با میرور تازه موفق بود."
+                log.contains("mirror restored") ->
+                    "منابع apt از بکاپ قبلی برگشتند و آپدیت فهرست موفق بود."
+                log.contains("mirror rollback done") ->
+                    "تغییر جواب نداد و منابع قبلی خودکار برگشتند."
+                log.contains("benchmark complete") ->
+                    "هر سه رجیستری PyPI و npm و Gradle تست شدند؛ رتبهٔ میرورها در لاگ خام است."
+                done.succeeded -> null
+                else -> null
+            }
+            summary?.let {
+                Text(
+                    PersianFormat.mixed(it), color = Muted,
+                    fontSize = 12.sp, lineHeight = 19.sp
+                )
+            }
+            done.exitCode?.let {
+                Text(PersianFormat.exitCode(it), color = Danger, fontSize = 12.sp)
+            }
+        }
+        if (failed && status != null) Text(
+            PersianFormat.mixed("علت: $status"),
+            color = if (unknown) Warn else Danger,
+            fontSize = 12.sp, lineHeight = 19.sp
+        )
+        if (!running && !checking &&
+            (failed || result?.succeeded == false) && onRetry != null
+        ) {
+            Button(
+                onClick = onRetry,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = AccentButton, contentColor = AccentInk
+                )
+            ) {
+                Text("تلاش دوباره", fontWeight = FontWeight.Bold)
+            }
+        }
+        if (log.isNotBlank()) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "لاگ خام", color = Muted, fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                TextButton(
+                    onClick = { logExpanded = !logExpanded },
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                ) {
+                    Text(
+                        if (logExpanded) "جمع‌کردن" else "نمایش",
+                        color = Muted, fontSize = 12.sp
+                    )
+                    Icon(
+                        if (logExpanded) Icons.Default.ExpandLess
+                        else Icons.Default.ExpandMore,
+                        null, tint = Muted, modifier = Modifier.size(17.dp)
+                    )
+                }
+            }
+            if (logExpanded) {
+                RawLogTerminal(
+                    log = log,
+                    command = when (task) {
+                        MaintenanceTask.APT_MIRROR -> "apt mirror speed test"
+                        MaintenanceTask.APT_MIRROR_RESTORE -> "apt mirror restore"
+                        else -> "ayeneh-cli run pypi/npm/gradle"
+                    },
+                    running = running || checking
+                )
             }
         }
     }
@@ -3884,7 +4294,7 @@ private fun MaintenanceSection(
         if (initialState != null && state == null) state = initialState
     }
     var probing by remember(server.id) {
-        mutableStateOf(autoLoad && (focusTask?.needsUpdateConfirmation == true || focusTask?.needsOptimizeConfirmation == true))
+        mutableStateOf(autoLoad && (focusTask?.needsUpdateConfirmation == true || focusTask?.needsOptimizeConfirmation == true || focusTask?.needsMirrorConfirmation == true))
     }
     var confirm by remember(server.id) { mutableStateOf<MaintenanceTask?>(null) }
     var running by remember(server.id) { mutableStateOf<MaintenanceTask?>(null) }
@@ -4147,12 +4557,12 @@ private fun MaintenanceSection(
     LaunchedEffect(focusTask, focusRequest, focusStartPending, focusVisible, state, probing, running) {
         val task = focusTask ?: return@LaunchedEffect
         if (!focusVisible) {
-            if (confirm?.isUpdateTask == true || confirm?.isOptimizeTask == true) confirm = null
+            if (confirm?.isUpdateTask == true || confirm?.isOptimizeTask == true || confirm?.isMirrorTask == true) confirm = null
             return@LaunchedEffect
         }
         if (confirm != null && confirm != task) confirm = null
         if (!focusStartPending || focusStarted || running != null) return@LaunchedEffect
-        if (task.needsUpdateConfirmation || task.needsOptimizeConfirmation) {
+        if (task.needsUpdateConfirmation || task.needsOptimizeConfirmation || task.needsMirrorConfirmation) {
             if (operationResult != null) {
                 operationTask = null
                 operationResult = null
@@ -4183,19 +4593,19 @@ private fun MaintenanceSection(
 
     SurfaceCard(
         Modifier.fillMaxWidth(),
-        contentPadding = if (focusTask?.isUpdateTask == true || focusTask?.isOptimizeTask == true) 0 else if (focusTask != null) 10 else 12,
-        plain = focusTask?.isUpdateTask == true || focusTask?.isOptimizeTask == true
+        contentPadding = if (focusTask?.isUpdateTask == true || focusTask?.isOptimizeTask == true || focusTask?.isMirrorTask == true) 0 else if (focusTask != null) 10 else 12,
+        plain = focusTask?.isUpdateTask == true || focusTask?.isOptimizeTask == true || focusTask?.isMirrorTask == true
     ) {
         Column(
             verticalArrangement = Arrangement.spacedBy(
-                if (focusTask?.isUpdateTask == true || focusTask?.isOptimizeTask == true) 12.dp else if (focusTask != null) 6.dp else 8.dp
+                if (focusTask?.isUpdateTask == true || focusTask?.isOptimizeTask == true || focusTask?.isMirrorTask == true) 12.dp else if (focusTask != null) 6.dp else 8.dp
             )
         ) {
             if (focusTask == null) Text(
                 "آپدیت، آپگرید، ری‌استارت و بهینه‌سازی با دکمه انجام می‌شوند؛ بدون نوشتن دستور. اول وضعیت واقعی بررسی می‌شود و هیچ تغییری بدون تأیید تو انجام نمی‌شود.",
                 color = Muted, fontSize = 12.sp
             )
-            if (focusTask?.isUpdateTask != true && focusTask?.isOptimizeTask != true && state?.updatesAvailable == null && sharedUpdates != null) {
+            if (focusTask?.isUpdateTask != true && focusTask?.isOptimizeTask != true && focusTask?.isMirrorTask != true && state?.updatesAvailable == null && sharedUpdates != null) {
                 Text(
                     PersianFormat.mixed(
                         "شمار ذخیره‌شده: ${PersianFormat.digits(sharedUpdates)} آپدیت؛ تا بررسی تازه تمام نشود قطعی نیست" +
@@ -4250,6 +4660,41 @@ private fun MaintenanceSection(
                         Text("بررسی دوباره", color = Accent)
                     }
                 }
+            } else if (focusTask != null && focusTask.isMirrorTask) {
+                if (confirm == focusTask && operationTask == null) {
+                    MirrorConfirmation(
+                        task = focusTask, state = state, probing = probing,
+                        failed = failed, status = status,
+                        onRetry = { probe() },
+                        onConfirm = {
+                            val current = state
+                            if (current != null &&
+                                focusTask.blocker(current) == null &&
+                                !probing && !failed && running == null
+                            ) {
+                                confirm = null
+                                run(focusTask)
+                            }
+                        },
+                        onCancel = { confirm = null; onCancelFocus() }
+                    )
+                } else if (operationTask == null && (probing || failed)) {
+                    if (probing) Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CircularProgressIndicator(
+                            Modifier.size(17.dp), color = Accent, strokeWidth = 2.dp
+                        )
+                        Text(
+                            "در حال بررسی تازهٔ وضعیت سرور…",
+                            color = Muted, fontSize = 12.sp
+                        )
+                    }
+                    if (failed && !probing) TextButton(onClick = { probe() }) {
+                        Text("بررسی دوباره", color = Accent, fontSize = 12.sp)
+                    }
+                }
             } else if (focusTask != null) {
                 TextButton(
                     onClick = { probe() },
@@ -4298,6 +4743,19 @@ private fun MaintenanceSection(
                                 confirm = task
                                 probe()
                             }
+                        }
+                    )
+                } else if (task.isMirrorTask) {
+                    MirrorOperationCard(
+                        task = task, result = result,
+                        running = running == task, checking = checkingResult,
+                        elapsed = operationElapsed, log = log, status = status,
+                        failed = failed, startedAt = operationStartedAt,
+                        onRetry = {
+                            operationTask = null; operationResult = null
+                            failed = false; status = null
+                            confirm = task
+                            probe()
                         }
                     )
                 } else if (task.isOptimizeTask) {
@@ -4584,7 +5042,7 @@ private fun MaintenanceSection(
                 }
             }
 
-            if (focusTask?.isUpdateTask != true && focusTask?.isOptimizeTask != true && probing && state != null && running == null && !checkingResult) {
+            if (focusTask?.isUpdateTask != true && focusTask?.isOptimizeTask != true && focusTask?.isMirrorTask != true && probing && state != null && running == null && !checkingResult) {
                 Text(
                     "در حال بررسی تازه؛ عددهای زیر تا پایان بررسی ممکن است قدیمی باشند.",
                     color = Warn, fontSize = 12.sp, fontWeight = FontWeight.Bold
@@ -4863,7 +5321,8 @@ private fun MaintenanceSection(
             }
 
             if (operationTask == null && !(focusTask?.isUpdateTask == true && confirm?.isUpdateTask == true) &&
-                !(focusTask?.isOptimizeTask == true && confirm?.isOptimizeTask == true)) {
+                !(focusTask?.isOptimizeTask == true && confirm?.isOptimizeTask == true) &&
+                !(focusTask?.isMirrorTask == true && confirm?.isMirrorTask == true)) {
                 status?.let {
                     Text(it, color = if (failed) Danger else TermText, fontSize = 12.sp)
                 }
@@ -4872,7 +5331,8 @@ private fun MaintenanceSection(
     }
 
     confirm?.takeIf { (focusTask?.isUpdateTask != true || !it.isUpdateTask) &&
-        (focusTask?.isOptimizeTask != true || !it.isOptimizeTask) }?.let { task ->
+        (focusTask?.isOptimizeTask != true || !it.isOptimizeTask) &&
+        (focusTask?.isMirrorTask != true || !it.isMirrorTask) }?.let { task ->
         val current = state
         AlertDialog(
             containerColor = Surface, titleContentColor = TextPrimary, textContentColor = Muted,
@@ -5901,6 +6361,9 @@ private fun taskIcon(task: MaintenanceTask): ImageVector = when (task) {
     MaintenanceTask.UPDATE -> Icons.Default.SystemUpdate
     MaintenanceTask.UPDATE_AND_UPGRADE -> Icons.Default.Upgrade
     MaintenanceTask.FULL_UPGRADE -> Icons.Default.Upgrade
+    MaintenanceTask.APT_MIRROR -> Icons.Default.Speed
+    MaintenanceTask.APT_MIRROR_RESTORE -> Icons.Default.History
+    MaintenanceTask.AYENEH -> Icons.Default.SwapHoriz
     MaintenanceTask.REBOOT -> Icons.Default.RestartAlt
     MaintenanceTask.CLEANUP -> Icons.Default.CleaningServices
     MaintenanceTask.BBR -> Icons.Default.Speed

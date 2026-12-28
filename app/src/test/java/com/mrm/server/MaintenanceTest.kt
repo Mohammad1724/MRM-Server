@@ -20,7 +20,9 @@ import com.mrm.server.model.OptimizationOutcome
 import com.mrm.server.model.isOptimizeTask
 import com.mrm.server.model.needsOptimizeConfirmation
 import com.mrm.server.model.optimizationHint
+import com.mrm.server.model.isMirrorTask
 import com.mrm.server.model.isUpdateTask
+import com.mrm.server.model.needsMirrorConfirmation
 import com.mrm.server.model.needsUpdateConfirmation
 import java.io.File
 import java.nio.file.Files
@@ -67,7 +69,7 @@ class MaintenanceTest {
 
     @Test
     fun catalogCoversWholeStageWithHonestRisks() {
-        assertEquals(15, MaintenanceTask.entries.size)
+        assertEquals(18, MaintenanceTask.entries.size)
         for (task in MaintenanceTask.entries) {
             assertTrue(task.description.isNotBlank())
             assertTrue(task.risk.isNotBlank())
@@ -1042,5 +1044,71 @@ class MaintenanceTest {
         }
         assertEquals(OperationHistoryCodec.MAX_RECORDS, history.size)
         assertEquals(1_700_001_011L, history.first().finishedAtEpochSeconds)
+    }
+    @Test
+    fun mirrorTasksConfirmAndScriptsAreReversible() {
+        for (task in listOf(
+            MaintenanceTask.APT_MIRROR,
+            MaintenanceTask.APT_MIRROR_RESTORE,
+            MaintenanceTask.AYENEH
+        )) {
+            assertTrue(task.isMirrorTask)
+            assertTrue(task.needsMirrorConfirmation)
+            assertFalse(task.isUpdateTask)
+        }
+        val state = rootState().copy(
+            aptMirror = "https://archive.ubuntu.com/ubuntu",
+            aptMirrorCount = 3,
+            aptMirrorBackup = true,
+            ayenehInstalled = false,
+            cargoAvailable = true,
+            gitAvailable = true
+        )
+        assertNull(MaintenanceTask.APT_MIRROR.blocker(state))
+        assertNull(MaintenanceTask.APT_MIRROR_RESTORE.blocker(state))
+        assertNull(MaintenanceTask.AYENEH.blocker(state))
+        assertTrue(
+            MaintenanceTask.AYENEH.blocker(
+                state.copy(cargoAvailable = false)
+            )?.contains("چک‌سام") == true
+        )
+        assertTrue(
+            MaintenanceTask.APT_MIRROR.blocker(
+                state.copy(packageManager = "dnf")
+            )?.contains("dnf") == true
+        )
+        val parsed = MaintenanceProbe.parse(
+            "pkg=apt\napt_mirror=https://archive.ubuntu.com/ubuntu\n" +
+                "apt_mirror_count=3\napt_mirror_backup=1\n" +
+                "apt_mirror_backup_epoch=1700000000\nayeneh_installed=0\n" +
+                "cargo_available=1\ngit_available=1"
+        )
+        assertEquals("https://archive.ubuntu.com/ubuntu", parsed.aptMirror)
+        assertEquals(3, parsed.aptMirrorCount)
+        assertEquals(true, parsed.aptMirrorBackup)
+        assertEquals(false, parsed.ayenehInstalled)
+        assertTrue(MaintenanceProbe.command.contains("apt_mirror="))
+        assertTrue(MaintenanceProbe.command.contains("sources.list.d"))
+        val mirror = MaintenanceRun.script(MaintenanceTask.APT_MIRROR, state, 22)
+        assertTrue(mirror.contains("mirror candidate"))
+        assertTrue(mirror.contains("dists/"))
+        assertTrue(mirror.contains("InRelease"))
+        assertTrue(mirror.contains("snapshot_sources"))
+        assertTrue(mirror.contains("apt-mirror-latest"))
+        assertTrue(mirror.contains("mirror rollback done"))
+        assertFalse(mirror.contains("§"))
+        val restore = MaintenanceRun.script(
+            MaintenanceTask.APT_MIRROR_RESTORE, state, 22
+        )
+        assertTrue(restore.contains("mirror restored"))
+        assertTrue(restore.contains("before-restore"))
+        assertFalse(restore.contains("§"))
+        val ayeneh = MaintenanceRun.script(MaintenanceTask.AYENEH, state, 22)
+        assertTrue(ayeneh.contains("pasta-engineers/ayeneh"))
+        assertTrue(ayeneh.contains("e39f1f066f5f30c761d2180a8c8b7b1f6ad823e7"))
+        assertTrue(ayeneh.contains("build --release --locked -p ayeneh-cli"))
+        assertTrue(ayeneh.contains("ayeneh-cli run"))
+        assertFalse(ayeneh.contains("releases/download"))
+        assertFalse(ayeneh.contains("§"))
     }
 }

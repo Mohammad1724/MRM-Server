@@ -173,4 +173,10 @@ object InstallerSources {
 
     const val ZEROTIER_URL = "https://raw.githubusercontent.com/zerotier/install.zerotier.com/09f44a3d7384148b5584f3cea3272b03ff6f10b6/htdocs/install.sh"
     const val ZEROTIER_SHA256 = "514693f18ec94bb680a20ce1d5f1e94107e81e11694f3540e25d0c84ef0528ee"
+
+    // Ayeneh publishes release binaries without a checksum, so the
+    // app never downloads one: it builds ayeneh-cli from this exact
+    // reviewed commit with Cargo --locked, or does not install it.
+    const val AYENEH_REPO = "https://github.com/pasta-engineers/ayeneh.git"
+    const val AYENEH_REF = "e39f1f066f5f30c761d2180a8c8b7b1f6ad823e7"
 }

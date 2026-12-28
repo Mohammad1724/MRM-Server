@@ -49,6 +49,24 @@ enum class MaintenanceTask(
         "ممکن است بسته‌های تازه نصب و سرویس‌ها لحظه‌ای ری‌استارت شوند؛ اگر کرنل تازه بیاید ری‌استارت سرور لازم است. بسته‌های مرحله‌ای اوبونتو با آپگرید کامل هم زودتر نصب نمی‌شوند.",
         "آپگرید کامل برگشت‌پذیر نیست؛ نسخهٔ قبلی بسته‌ها برنمی‌گردد."
     ),
+    APT_MIRROR(
+        "apt-mirror", "تعویض میرور apt",
+        "سرعت میرور فعلی و چند میرور شناخته‌شدهٔ اوبونتو یا دبیان با گرفتن فایل InRelease همان نسخهٔ سرور تست می‌شود؛ سریع‌ترین میرور پاسخ‌دهنده انتخاب می‌شود. قبل از تعویض از همهٔ فایل‌های منابع apt بکاپ گرفته می‌شود و بعد از تعویض، آپدیت فهرست اجرا می‌شود؛ اگر موفق نباشد، منابع قبلی خودکار برمی‌گردند. میرور امنیتی جدا دست نمی‌خورد و بسته‌ای نصب نمی‌شود.",
+        "میرور کند یا ناقص می‌تواند آپدیت را کند یا موقتاً ناموفق کند؛ امضای apt همچنان اصالت بسته‌ها را بررسی می‌کند، ولی میرور می‌تواند پاسخ ندهد یا نسخه‌ها را دیر برساند. برای همین بعد از تعویض آپدیت فهرست تست می‌شود و در صورت خطا برگشت خودکار انجام می‌شود.",
+        "کاملاً برگشت‌پذیر: بکاپ منابع قبلی روی سرور می‌ماند و دکمهٔ «برگشت به میرور قبلی» همان را برمی‌گرداند."
+    ),
+    APT_MIRROR_RESTORE(
+        "apt-mirror-restore", "برگشت به میرور قبلی",
+        "فایل‌های منابع apt از آخرین بکاپی که اپ قبل از تعویض میرور گرفته برگردانده می‌شوند و بعد آپدیت فهرست برای اطمینان اجرا می‌شود. قبل از برگشت، از وضعیت فعلی هم بکاپ تازه گرفته می‌شود تا خود برگشت هم قابل برگشت باشد.",
+        "اگر میرور قبلی دیگر پاسخ ندهد، آپدیت فهرست ناموفق می‌شود و وضعیت فعلی خودکار برمی‌گردد.",
+        "برگشت‌پذیر: بکاپ وضعیت قبل از برگشت نگه داشته می‌شود."
+    ),
+    AYENEH(
+        "ayeneh", "آینه برای pip و npm و Gradle و Maven",
+        "آینه (ayeneh) میرورهای pip و uv و npm و Gradle و Maven را بنچمارک و رتبه‌بندی می‌کند و هنگام نصب، اگر میروری خطا بدهد سراغ بعدی می‌رود؛ برای apt نیست. اگر نصب باشد، هر سه رجیستری PyPI و npm و Gradle تست سرعت می‌شوند. اگر نصب نباشد و git و Cargo روی سرور باشند، فقط با تأیید تو از سورس پین‌شدهٔ مخزن pasta-engineers/ayeneh ساخته و نصب می‌شود؛ باینری ریلیز بدون چک‌سام دانلود و اجرا نمی‌شود. بنچمارک نمونهٔ واقعی دانلود و فایل موقتش را پاک می‌کند و بسته‌ای نصب نمی‌کند.",
+        "ساخت از سورس ممکن است چند دقیقه طول بکشد و به شبکه برای گرفتن وابستگی‌های Rust نیاز دارد. اگر git یا Cargo نباشد، نصب خودکار انجام نمی‌شود تا باینری بررسی‌نشده روی سرور اجرا نشود.",
+        "حذفش ساده است: فایل‌های /usr/local/bin/ayeneh-cli و /usr/local/lib/ayeneh و /usr/local/share/ayeneh پاک می‌شوند؛ تنظیم pip یا npm یا Gradle و Maven عوض نمی‌شود."
+    ),
     REBOOT(
         "reboot", "ری‌استارت سرور",
         "سرور یک بار ری‌استارت می‌شود تا کرنل یا کتابخانه‌های تازه فعال شوند.",
@@ -131,6 +149,9 @@ enum class MaintenanceTask(
         UPDATE -> "شروع آپگرید"
         UPDATE_AND_UPGRADE -> "شروع آپدیت و آپگرید"
         FULL_UPGRADE -> "شروع آپگرید کامل"
+        APT_MIRROR -> "تست سرعت و تعویض میرور"
+        APT_MIRROR_RESTORE -> "برگشت به میرور قبلی"
+        AYENEH -> if (state.ayenehInstalled == true) "تست سرعت آینه" else "نصب و تست آینه"
         REBOOT -> "ری‌استارت"
         else -> label
     }
@@ -186,6 +207,30 @@ enum class MaintenanceTask(
                     "فضای آزاد دیسک کمتر از ۵۱۲ مگابایت است؛ آپگرید کامل، مخصوصاً کرنل تازه، امن نیست."
                 else -> null
             }
+            APT_MIRROR -> when {
+                state.packageManager == null ->
+                    "مدیر بستهٔ سرور معلوم نیست؛ اول وضعیت را دوباره بررسی کن."
+                state.packageManager != "apt" ->
+                    "تعویض میرور این صفحه فقط برای apt است؛ این سرور dnf دارد."
+                state.aptMirror == null ->
+                    "میرور فعلی apt از فایل‌های منابع خوانده نشد؛ اول «بررسی دوباره» را بزن."
+                else -> null
+            }
+            APT_MIRROR_RESTORE -> when {
+                state.packageManager != "apt" ->
+                    "برگشت میرور فقط برای apt است."
+                state.aptMirrorBackup != true ->
+                    "بکاپ میرور قبلی روی سرور پیدا نشد؛ چیزی برای برگرداندن نیست."
+                else -> null
+            }
+            AYENEH -> when {
+                state.ayenehInstalled == true -> null
+                state.ayenehInstalled == null ->
+                    "نصب بودن آینه معلوم نیست؛ اول «بررسی دوباره» را بزن."
+                state.gitAvailable != true || state.cargoAvailable != true ->
+                    "آینه نصب نیست و git یا Cargo روی سرور نیست؛ باینری ریلیز چک‌سام ندارد و برای امنیت خودکار دانلود و اجرا نمی‌شود."
+                else -> null
+            }
             SWAP -> when {
                 (state.swapTotalKb ?: 0) > 0 ->
                     "این سرور همین حالا ${PersianFormat.gib(state.swapTotalKb)} Swap دارد."
@@ -239,6 +284,15 @@ enum class MaintenanceTask(
             state.keptBackUpdates == null && state.updatesAvailable != 0 -> "نامعلوم"
             (state.phasedUpdates ?: 0) > 0 -> "مرحله‌ای؛ صبر لازم است"
             else -> "لازم نیست"
+        }
+        APT_MIRROR -> state.aptMirror ?: "میرور فعلی نامعلوم"
+        APT_MIRROR_RESTORE -> if (state.aptMirrorBackup == true) "بکاپ قبلی هست" else "بکاپی نیست"
+        AYENEH -> when (state.ayenehInstalled) {
+            true -> "نصب است"
+            false -> if (state.gitAvailable == true && state.cargoAvailable == true) {
+                "نصب نیست؛ قابل ساخت از سورس"
+            } else "نصب نیست"
+            null -> "نامعلوم"
         }
         REBOOT -> when (state.rebootRequired) {
             true -> "ری‌استارت لازم است"
@@ -326,6 +380,20 @@ enum class MaintenanceTask(
         UPDATE, UPDATE_AND_UPGRADE -> if (state.deferredUpdates > 0) {
             "${PersianFormat.digits(state.deferredUpdates)} بسته نگه داشته شده‌اند و آپگرید معمولی نصبشان نمی‌کند؛ دلیل هرکدام در فهرست آپدیت‌ها جدا شده است."
         } else null
+        APT_MIRROR -> buildString {
+            append("میرور فعلی apt: ${state.aptMirror ?: "نامعلوم"}.")
+            state.aptMirrorCount?.let {
+                append("\n${PersianFormat.digits(it)} منبع apt در فایل‌های منابع دیده شد؛ فقط میرور اصلی عوض می‌شود و میرور امنیتی و مخزن‌های جدا دست نمی‌خورند.")
+            }
+            append("\nاول سرعت میرورها تست می‌شود؛ اگر میرور فعلی سریع‌ترین باشد، هیچ تغییری انجام نمی‌شود.")
+        }
+        APT_MIRROR_RESTORE ->
+            "آخرین بکاپ منابع apt که اپ گرفته برگردانده می‌شود و از وضعیت فعلی هم قبلش بکاپ تازه گرفته می‌شود."
+        AYENEH -> if (state.ayenehInstalled == true) {
+            "آینه نصب است${state.ayenehPath?.let { " ($it)" } ?: ""}؛ هر سه رجیستری PyPI و npm و Gradle تست سرعت می‌شوند و بسته‌ای نصب نمی‌شود."
+        } else {
+            "آینه از سورس پین‌شدهٔ ${InstallerSources.AYENEH_REF.take(7)} مخزن pasta-engineers/ayeneh با Cargo ساخته می‌شود؛ باینری ریلیز بدون چک‌سام اجرا نمی‌شود. بعد از نصب، هر سه رجیستری تست سرعت می‌شوند."
+        }
         BBR -> buildString {
             if (state.mrmBbrApplied == true) {
                 append("تنظیم BBR متعلق به این اپ پیدا شد؛ حذف آن فقط تنظیم همین اپ را تغییر می‌دهد.")
@@ -421,6 +489,14 @@ val MaintenanceTask.isUpdateTask: Boolean
 val MaintenanceTask.needsUpdateConfirmation: Boolean
     get() = this == MaintenanceTask.UPDATE || this == MaintenanceTask.UPDATE_AND_UPGRADE ||
         this == MaintenanceTask.FULL_UPGRADE
+
+val MaintenanceTask.isMirrorTask: Boolean
+    get() = this == MaintenanceTask.APT_MIRROR ||
+        this == MaintenanceTask.APT_MIRROR_RESTORE ||
+        this == MaintenanceTask.AYENEH
+
+val MaintenanceTask.needsMirrorConfirmation: Boolean
+    get() = isMirrorTask
 
 val MaintenanceTask.isOptimizeTask: Boolean
     get() = this == MaintenanceTask.BBR || this == MaintenanceTask.TIME_SYNC
@@ -548,6 +624,14 @@ data class MaintenanceState(
     val journalUsage: String? = null,
     val mrmJournalLimit: Boolean? = null,
     val dockerVersion: String? = null,
+    val aptMirror: String? = null,
+    val aptMirrorCount: Int? = null,
+    val aptMirrorBackup: Boolean? = null,
+    val aptMirrorBackupEpochSeconds: Long? = null,
+    val ayenehInstalled: Boolean? = null,
+    val ayenehPath: String? = null,
+    val cargoAvailable: Boolean? = null,
+    val gitAvailable: Boolean? = null,
     val listeningTcpPorts: Set<Int> = emptySet()
 ) {
     val canElevate: Boolean get() = isRoot == true || passwordlessSudo == true
@@ -888,6 +972,30 @@ object MaintenanceProbe {
         printf 'journal=%s\n' "${'$'}(journalctl --disk-usage 2>/dev/null | sed -n 's/.*take up \(.*\) in.*/\1/p')"
         if [ -f /etc/systemd/journald.conf.d/99-mrm.conf ]; then echo 'mrm_journal=1'; else echo 'mrm_journal=0'; fi
         printf 'docker=%s\n' "${'$'}(docker --version 2>/dev/null | head -n 1)"
+        apt_mirror=""
+        apt_mirror_count=""
+        apt_mirror_backup=""
+        apt_mirror_backup_epoch=""
+        if command -v apt-get >/dev/null 2>&1; then
+          mirror_uris=${'$'}({ grep -hE '^[[:space:]]*deb(-src)?[[:space:]]' /etc/apt/sources.list /etc/apt/sources.list.d/*.list 2>/dev/null | sed -E 's/^[[:space:]]*deb(-src)?[[:space:]]+(\[[^]]*\][[:space:]]+)?([^[:space:]]+).*/\3/'; grep -hiE '^[[:space:]]*URIs:' /etc/apt/sources.list.d/*.sources 2>/dev/null | sed -E 's/^[[:space:]]*[Uu][Rr][Ii]s:[[:space:]]*//' | tr ' ' '\n'; } | grep -E '^(https?|ftp)://' | sed 's:/*${'$'}::' | awk '!seen[${'$'}0]++')
+          apt_mirror_count=${'$'}(printf '%s\n' "${'$'}mirror_uris" | grep -c .)
+          apt_mirror=${'$'}(printf '%s\n' "${'$'}mirror_uris" | grep -E '/(ubuntu|debian)(/|${'$'})' | grep -v security | head -n 1)
+          if [ -z "${'$'}apt_mirror" ]; then apt_mirror=${'$'}(printf '%s\n' "${'$'}mirror_uris" | grep -v security | head -n 1); fi
+          if [ -z "${'$'}apt_mirror" ]; then apt_mirror=${'$'}(printf '%s\n' "${'$'}mirror_uris" | head -n 1); fi
+          if [ -d /var/backups/mrm/apt-mirror-latest ]; then
+            apt_mirror_backup=1
+            apt_mirror_backup_epoch=${'$'}(stat -c %Y /var/backups/mrm/apt-mirror-latest 2>/dev/null)
+          else apt_mirror_backup=0; fi
+        fi
+        printf 'apt_mirror=%s\n' "${'$'}apt_mirror"
+        printf 'apt_mirror_count=%s\n' "${'$'}apt_mirror_count"
+        printf 'apt_mirror_backup=%s\n' "${'$'}apt_mirror_backup"
+        printf 'apt_mirror_backup_epoch=%s\n' "${'$'}apt_mirror_backup_epoch"
+        ayeneh_path=${'$'}(command -v ayeneh-cli 2>/dev/null)
+        if [ -n "${'$'}ayeneh_path" ]; then echo 'ayeneh_installed=1'; else echo 'ayeneh_installed=0'; fi
+        printf 'ayeneh_path=%s\n' "${'$'}ayeneh_path"
+        if command -v cargo >/dev/null 2>&1 || [ -x /root/.cargo/bin/cargo ] || [ -x "${'$'}HOME/.cargo/bin/cargo" ]; then echo 'cargo_available=1'; else echo 'cargo_available=0'; fi
+        if command -v git >/dev/null 2>&1; then echo 'git_available=1'; else echo 'git_available=0'; fi
         printf 'ports=%s\n' "${'$'}(ss -tlnH 2>/dev/null | awk '{print ${'$'}4}' | sed 's/.*://' | sort -un | tr '\n' ',')"
     """.trimIndent()
 
@@ -1053,6 +1161,20 @@ object MaintenanceProbe {
             journalUsage = values["journal"]?.takeIf { it.isNotBlank() },
             mrmJournalLimit = bool("mrm_journal"),
             dockerVersion = values["docker"]?.takeIf { it.isNotBlank() },
+            aptMirror = values["apt_mirror"]?.trim()?.take(300)?.takeIf {
+                it.matches(Regex("(https?|ftp)://[^\\s|]+"))
+            },
+            aptMirrorCount = values["apt_mirror_count"]?.trim()?.toIntOrNull()
+                ?.takeIf { it >= 0 },
+            aptMirrorBackup = bool("apt_mirror_backup"),
+            aptMirrorBackupEpochSeconds = values["apt_mirror_backup_epoch"]
+                ?.trim()?.toLongOrNull()?.takeIf { it > 0 },
+            ayenehInstalled = bool("ayeneh_installed"),
+            ayenehPath = values["ayeneh_path"]?.trim()?.take(300)?.takeIf {
+                it.matches(Regex("/[^\\s|]+"))
+            },
+            cargoAvailable = bool("cargo_available"),
+            gitAvailable = bool("git_available"),
             listeningTcpPorts = values["ports"].orEmpty().split(',')
                 .mapNotNull { it.trim().toIntOrNull() }
                 .filter { it in 1..65535 }.toSet()
@@ -1066,6 +1188,226 @@ object MaintenanceRun {
     fun logPath(task: MaintenanceTask) = "/tmp/.mrm-maint-${task.id}.log"
     fun statusPath(task: MaintenanceTask) = "/tmp/.mrm-maint-${task.id}.status"
     private fun scriptPath(task: MaintenanceTask) = "/tmp/.mrm-maint-${task.id}.sh"
+
+    // Mirror bodies use § as the shell-dollar placeholder so the
+    // Kotlin raw string needs no escaping on every shell variable.
+    private fun shell(body: String): String =
+        body.trimIndent().replace('§', '$')
+
+    private val mirrorHelpers: String = shell("""
+        mirror_uris() {
+          { grep -hE '^[[:space:]]*deb(-src)?[[:space:]]' /etc/apt/sources.list /etc/apt/sources.list.d/*.list 2>/dev/null | sed -E 's/^[[:space:]]*deb(-src)?[[:space:]]+(\[[^]]*\][[:space:]]+)?([^[:space:]]+).*/\3/'
+            grep -hiE '^[[:space:]]*URIs:' /etc/apt/sources.list.d/*.sources 2>/dev/null | sed -E 's/^[[:space:]]*[Uu][Rr][Ii]s:[[:space:]]*//' | tr ' ' '\n'
+          } | grep -E '^(https?|ftp)://' | sed 's:/*§::' | awk '!seen[§0]++'
+        }
+        current_mirror() {
+          uris=§(mirror_uris)
+          picked=§(printf '%s\n' "§uris" | grep -E '/(ubuntu|debian)(/|§)' | grep -v security | head -n 1)
+          if [ -z "§picked" ]; then picked=§(printf '%s\n' "§uris" | grep -v security | head -n 1); fi
+          if [ -z "§picked" ]; then picked=§(printf '%s\n' "§uris" | head -n 1); fi
+          printf '%s' "§picked"
+        }
+        snapshot_sources() {
+          dest=§1
+          mkdir -p "§dest/sources.list.d" || return 1
+          if [ -f /etc/apt/sources.list ]; then cp -a /etc/apt/sources.list "§dest/sources.list" || return 1; fi
+          cp -a /etc/apt/sources.list.d/. "§dest/sources.list.d/" 2>/dev/null || true
+          return 0
+        }
+        restore_sources() {
+          src=§1
+          if [ -f "§src/sources.list" ]; then cp -a "§src/sources.list" /etc/apt/sources.list || return 1
+          else rm -f /etc/apt/sources.list || return 1; fi
+          mkdir -p /etc/apt/sources.list.d || return 1
+          find /etc/apt/sources.list.d -mindepth 1 -maxdepth 1 -type f -delete || return 1
+          cp -a "§src/sources.list.d/." /etc/apt/sources.list.d/ 2>/dev/null || true
+          return 0
+        }
+        point_latest() {
+          rm -f /var/backups/mrm/apt-mirror-latest || return 1
+          ln -s "§1" /var/backups/mrm/apt-mirror-latest || return 1
+        }
+    """)
+
+    private fun aptMirrorBody(): String = shell("""
+        export LC_ALL=C
+        export DEBIAN_FRONTEND=noninteractive
+        command -v apt-get >/dev/null 2>&1 || { echo "[mrm] apt-get not found; nothing changed"; exit 13; }
+        if [ -L /etc/apt/sources.list ] || [ -L /etc/apt/sources.list.d ]; then echo "[mrm] apt sources path is a symlink; refusing"; exit 14; fi
+        if [ -e /var/backups/mrm/apt-mirror-latest ] && [ ! -L /var/backups/mrm/apt-mirror-latest ]; then echo "[mrm] mirror backup pointer is not a symlink; refusing"; exit 14; fi
+        distro=""; codename=""
+        if [ -r /etc/os-release ]; then
+          distro=§(sed -n 's/^ID=//p' /etc/os-release | head -n 1 | tr -d '"')
+          codename=§(sed -n 's/^VERSION_CODENAME=//p' /etc/os-release | head -n 1 | tr -d '"')
+        fi
+        case "§distro" in ubuntu|debian) ;; *) echo "[mrm] mirror switch supports Ubuntu/Debian only (found: §distro); nothing changed"; exit 14;; esac
+        if ! command -v curl >/dev/null 2>&1 && ! command -v wget >/dev/null 2>&1; then echo "[mrm] curl/wget not found for speed test; nothing changed"; exit 13; fi
+        @MIRROR_HELPERS@
+        current=§(current_mirror)
+        if [ -z "§current" ]; then echo "[mrm] current apt mirror not found; nothing changed"; exit 14; fi
+        echo "[mrm] mirror current=§current distro=§distro codename=§codename"
+        if [ "§distro" = ubuntu ]; then
+          candidates="§current
+        https://archive.ubuntu.com/ubuntu
+        https://mirrors.edge.kernel.org/ubuntu
+        https://mirror.init7.net/ubuntu
+        https://ftp.halifax.rwth-aachen.de/ubuntu
+        https://mirrors.tuna.tsinghua.edu.cn/ubuntu
+        https://mirrors.aliyun.com/ubuntu
+        https://mirror.yandex.ru/ubuntu
+        https://ubuntu.mirror.constant.com
+        https://mirrors.digitalocean.com/ubuntu
+        https://ftp.uni-stuttgart.de/ubuntu"
+        else
+          candidates="§current
+        https://deb.debian.org/debian
+        https://ftp.debian.org/debian
+        https://mirrors.edge.kernel.org/debian
+        https://mirror.init7.net/debian
+        https://ftp.halifax.rwth-aachen.de/debian
+        https://mirrors.tuna.tsinghua.edu.cn/debian
+        https://mirrors.aliyun.com/debian
+        https://mirror.yandex.ru/debian
+        https://mirrors.digitalocean.com/debian
+        https://ftp.uni-stuttgart.de/debian"
+        fi
+        best=""; best_ms=""
+        for mirror in §(printf '%s\n' "§candidates" | awk '!seen[§0]++'); do
+          if [ -n "§codename" ]; then test_url="§mirror/dists/§codename/InRelease"; else test_url="§mirror/"; fi
+          ms=""
+          if command -v curl >/dev/null 2>&1; then
+            seconds=§(curl -fsSL --connect-timeout 3 --max-time 10 -o /dev/null -w '%{time_total}' "§test_url" 2>/dev/null) && ms=§(awk -v t="§seconds" 'BEGIN { printf "%d", t * 1000 }')
+          else
+            start_ns=§(date +%s%N)
+            if wget -q -T 10 -O /dev/null "§test_url" 2>/dev/null; then
+              end_ns=§(date +%s%N); ms=§(( (end_ns - start_ns) / 1000000 ))
+            fi
+          fi
+          if [ -n "§ms" ]; then
+            echo "[mrm] mirror candidate §mirror §{ms}ms"
+            if [ -z "§best_ms" ] || [ "§ms" -lt "§best_ms" ]; then best="§mirror"; best_ms="§ms"; fi
+          else
+            echo "[mrm] mirror candidate §mirror failed"
+          fi
+        done
+        if [ -z "§best" ]; then echo "[mrm] no mirror answered; nothing changed"; exit 15; fi
+        echo "[mrm] mirror best=§best §{best_ms}ms"
+        if [ "§best" = "§current" ]; then echo "[mrm] mirror unchanged; current mirror is fastest"; exit 0; fi
+        stamp=§(date +%Y%m%d%H%M%S)
+        backup="/var/backups/mrm/apt-mirror-§stamp"
+        if [ -e "§backup" ]; then backup="§backup-§§"; fi
+        mkdir -p /var/backups/mrm || exit 12
+        snapshot_sources "§backup" || { echo "[mrm] mirror backup failed; nothing changed"; exit 12; }
+        printf 'from=%s\nto=%s\nepoch=%s\n' "§current" "§best" "§(date +%s)" > "§backup/mrm-mirror.txt" || exit 12
+        echo "[mrm] mirror backup=§backup"
+        old_esc=§(printf '%s' "§current" | sed 's/[.[\*^$#]/\\&/g')
+        new_esc=§(printf '%s' "§best" | sed 's/[&#]/\\&/g')
+        for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
+          [ -f "§f" ] && [ ! -L "§f" ] || continue
+          sed -i -E "/^[[:space:]]*(deb(-src)?[[:space:]]|[Uu][Rr][Ii]s:)/ s#§old_esc/*#§new_esc#g" "§f" || { echo "[mrm] mirror edit failed; rolling back"; restore_sources "§backup"; exit 12; }
+        done
+        if ! grep -Rqs "§best" /etc/apt/sources.list /etc/apt/sources.list.d 2>/dev/null; then
+          echo "[mrm] mirror switch did not apply; rolling back"
+          restore_sources "§backup" || true
+          exit 12
+        fi
+        echo "[mrm] mirror switched from=§current to=§best; verifying with apt-get update"
+        if ! apt-get update; then
+          echo "[mrm] apt-get update failed on new mirror; rolling back to previous sources"
+          restore_sources "§backup" || { echo "[mrm] mirror rollback failed; backup is at §backup"; exit 16; }
+          apt-get update || true
+          echo "[mrm] mirror rollback done"
+          exit 16
+        fi
+        point_latest "§backup" || { echo "[mrm] mirror switched but backup pointer failed; backup is at §backup"; exit 12; }
+        echo "[mrm] mirror done current=§best backup=§backup"
+    """).replace("@MIRROR_HELPERS@", mirrorHelpers)
+
+    private fun aptMirrorRestoreBody(): String = shell("""
+        export LC_ALL=C
+        export DEBIAN_FRONTEND=noninteractive
+        command -v apt-get >/dev/null 2>&1 || { echo "[mrm] apt-get not found; nothing changed"; exit 13; }
+        latest=/var/backups/mrm/apt-mirror-latest
+        if [ ! -L "§latest" ]; then echo "[mrm] no mirror backup pointer; nothing changed"; exit 14; fi
+        target=§(readlink -f "§latest" 2>/dev/null)
+        case "§target" in /var/backups/mrm/apt-mirror-*) ;; *) echo "[mrm] mirror backup target is outside the backup directory; refusing"; exit 14;; esac
+        if [ ! -d "§target/sources.list.d" ]; then echo "[mrm] mirror backup is incomplete; nothing changed"; exit 14; fi
+        @MIRROR_HELPERS@
+        stamp=§(date +%Y%m%d%H%M%S)
+        snapshot="/var/backups/mrm/apt-mirror-before-restore-§stamp"
+        if [ -e "§snapshot" ]; then snapshot="§snapshot-§§"; fi
+        snapshot_sources "§snapshot" || { echo "[mrm] snapshot before restore failed; nothing changed"; exit 12; }
+        printf 'before-restore-of=%s\nepoch=%s\n' "§target" "§(date +%s)" > "§snapshot/mrm-mirror.txt" || exit 12
+        echo "[mrm] mirror restore from=§target snapshot=§snapshot"
+        restore_sources "§target" || { echo "[mrm] mirror restore failed; rolling back"; restore_sources "§snapshot" || true; exit 12; }
+        if ! apt-get update; then
+          echo "[mrm] apt-get update failed after restore; rolling back"
+          restore_sources "§snapshot" || { echo "[mrm] restore rollback failed; snapshot is at §snapshot"; exit 16; }
+          apt-get update || true
+          echo "[mrm] mirror rollback done"
+          exit 16
+        fi
+        point_latest "§snapshot" || { echo "[mrm] mirror restored but backup pointer failed; snapshot is at §snapshot"; exit 12; }
+        current=§(current_mirror)
+        echo "[mrm] mirror restored current=§current backup=§snapshot"
+    """).replace("@MIRROR_HELPERS@", mirrorHelpers)
+
+    private fun ayenehBody(): String = shell("""
+        export LC_ALL=C
+        data_dir=""
+        for d in /usr/local/share/ayeneh/data /opt/ayeneh/data "§HOME/.local/share/ayeneh/data"; do
+          if [ -f "§d/pypi.json" ] && [ -f "§d/npm.json" ] && [ -f "§d/gradle.json" ]; then data_dir="§d"; break; fi
+        done
+        if command -v ayeneh-cli >/dev/null 2>&1; then
+          echo "[mrm] ayeneh already installed at §(command -v ayeneh-cli)"
+        else
+          if [ -e /usr/local/bin/ayeneh-cli ]; then echo "[mrm] /usr/local/bin/ayeneh-cli exists but is not on PATH; refusing to overwrite"; exit 14; fi
+          cargo_bin=§(command -v cargo 2>/dev/null)
+          if [ -z "§cargo_bin" ] && [ -x /root/.cargo/bin/cargo ]; then cargo_bin=/root/.cargo/bin/cargo; fi
+          if [ -z "§cargo_bin" ] && [ -x "§HOME/.cargo/bin/cargo" ]; then cargo_bin="§HOME/.cargo/bin/cargo"; fi
+          if [ -z "§cargo_bin" ] || ! command -v git >/dev/null 2>&1; then
+            echo "[mrm] ayeneh not installed and git/Cargo missing; release binary has no checksum, refusing unsafe install"
+            exit 17
+          fi
+          work=§(mktemp -d /tmp/mrm-ayeneh.XXXXXX) || exit 12
+          echo "[mrm] ayeneh building from pinned source ${InstallerSources.AYENEH_REF}"
+          if ! git clone --filter=blob:none ${InstallerSources.AYENEH_REPO} "§work/src"; then rm -rf "§work"; echo "[mrm] ayeneh clone failed"; exit 11; fi
+          if ! git -C "§work/src" fetch --depth 1 origin ${InstallerSources.AYENEH_REF} || ! git -C "§work/src" checkout --detach ${InstallerSources.AYENEH_REF}; then
+            rm -rf "§work"; echo "[mrm] ayeneh pinned checkout failed"; exit 11
+          fi
+          head=§(git -C "§work/src" rev-parse HEAD 2>/dev/null)
+          if [ "§head" != "${InstallerSources.AYENEH_REF}" ]; then rm -rf "§work"; echo "[mrm] ayeneh source revision mismatch; refusing"; exit 14; fi
+          if ! (cd "§work/src" && "§cargo_bin" build --release --locked -p ayeneh-cli); then
+            rm -rf "§work"; echo "[mrm] ayeneh build failed"; exit 12
+          fi
+          mkdir -p /usr/local/lib/ayeneh /usr/local/share/ayeneh/data || { rm -rf "§work"; exit 12; }
+          install -m 0755 "§work/src/target/release/ayeneh-cli" /usr/local/lib/ayeneh/ayeneh-cli || { rm -rf "§work"; exit 12; }
+          install -m 0644 "§work/src/data/pypi.json" "§work/src/data/npm.json" "§work/src/data/gradle.json" /usr/local/share/ayeneh/data/ || { rm -rf "§work"; exit 12; }
+          printf '%s\n' '#!/bin/sh' '# mrm-ayeneh-wrapper' 'AYN_DATA_DIR=§{AYN_DATA_DIR:-/usr/local/share/ayeneh/data}' 'export AYN_DATA_DIR' 'exec /usr/local/lib/ayeneh/ayeneh-cli "§@"' > /usr/local/bin/ayeneh-cli || { rm -rf "§work"; exit 12; }
+          chmod 0755 /usr/local/bin/ayeneh-cli || { rm -rf "§work"; exit 12; }
+          rm -rf "§work"
+          data_dir=/usr/local/share/ayeneh/data
+          echo "[mrm] ayeneh installed from pinned source ${InstallerSources.AYENEH_REF}"
+        fi
+        if [ -z "§data_dir" ]; then
+          echo "[mrm] ayeneh data files (pypi.json/npm.json/gradle.json) not found; benchmark cannot run"
+          exit 14
+        fi
+        failures=0
+        for registry in pypi npm gradle; do
+          echo "[mrm] ayeneh benchmark §registry started"
+          if command -v timeout >/dev/null 2>&1; then
+            timeout 180 env AYN_DATA_DIR="§data_dir" ayeneh-cli run "§registry"
+          else
+            env AYN_DATA_DIR="§data_dir" ayeneh-cli run "§registry"
+          fi
+          code=§?
+          if [ "§code" -eq 0 ]; then echo "[mrm] ayeneh benchmark §registry ok"
+          else echo "[mrm] ayeneh benchmark §registry failed code=§code"; failures=§((failures + 1)); fi
+        done
+        if [ "§failures" -ne 0 ]; then echo "[mrm] ayeneh benchmark finished with §failures failed registries"; exit 18; fi
+        echo "[mrm] ayeneh benchmark complete"
+    """)
 
     /**
      * Detached background script. [sshPort] is only used by UFW (allow it
@@ -1124,6 +1466,9 @@ object MaintenanceRun {
                 else echo "[mrm] full-upgrade is apt-only"; exit 13; fi
                 if [ -f /var/run/reboot-required ]; then echo "[mrm] reboot required"; fi
             """.trimIndent()
+            MaintenanceTask.APT_MIRROR -> aptMirrorBody()
+            MaintenanceTask.APT_MIRROR_RESTORE -> aptMirrorRestoreBody()
+            MaintenanceTask.AYENEH -> ayenehBody()
             MaintenanceTask.REBOOT -> """
                 echo "[mrm] reboot scheduled in 5 seconds; done means scheduled, not yet rebooted"
                 sync
@@ -1471,6 +1816,33 @@ object MaintenanceFeedback {
             task == MaintenanceTask.TIME_SYNC && marker.contains("could not be enabled") -> "سرویس همگام‌سازی روشن نشد"
             task == MaintenanceTask.TIME_SYNC && marker.contains("no timedatectl") -> "ابزار همگام‌سازی پیدا نشد"
             task == MaintenanceTask.TIME_SYNC -> "در حال روشن کردن همگام‌سازی ساعت"
+            task == MaintenanceTask.APT_MIRROR && marker.contains("mirror done") ->
+                "میرور عوض شد و آپدیت فهرست موفق بود"
+            task == MaintenanceTask.APT_MIRROR && marker.contains("mirror unchanged") ->
+                "میرور فعلی سریع‌ترین بود؛ تغییری انجام نشد"
+            task == MaintenanceTask.APT_MIRROR && marker.contains("mirror rollback done") ->
+                "میرور تازه جواب نداد؛ منابع قبلی برگشتند"
+            task == MaintenanceTask.APT_MIRROR && marker.contains("mirror switched") ->
+                "میرور عوض شد؛ در حال تست آپدیت فهرست"
+            task == MaintenanceTask.APT_MIRROR && marker.contains("mirror best=") ->
+                "سریع‌ترین میرور انتخاب شد"
+            task == MaintenanceTask.APT_MIRROR && lines.any { it.contains("mirror candidate") } ->
+                "در حال تست سرعت میرورها"
+            task == MaintenanceTask.APT_MIRROR -> "در حال خواندن میرور فعلی"
+            task == MaintenanceTask.APT_MIRROR_RESTORE && marker.contains("mirror restored") ->
+                "میرور قبلی برگشت و آپدیت فهرست موفق بود"
+            task == MaintenanceTask.APT_MIRROR_RESTORE && marker.contains("mirror rollback done") ->
+                "برگشت ناموفق بود؛ وضعیت فعلی برگردانده شد"
+            task == MaintenanceTask.APT_MIRROR_RESTORE -> "در حال برگرداندن میرور قبلی"
+            task == MaintenanceTask.AYENEH && marker.contains("benchmark complete") ->
+                "تست سرعت آینه برای هر سه رجیستری تمام شد"
+            task == MaintenanceTask.AYENEH && marker.contains("benchmark") && marker.contains("started") ->
+                "در حال تست سرعت آینه: ${marker.substringAfter("benchmark ").substringBefore(" started")}"
+            task == MaintenanceTask.AYENEH && marker.contains("ayeneh installed") ->
+                "آینه نصب شد؛ تست سرعت شروع می‌شود"
+            task == MaintenanceTask.AYENEH && marker.contains("building from pinned") ->
+                "در حال ساخت آینه از سورس پین‌شده"
+            task == MaintenanceTask.AYENEH -> "در حال بررسی نصب آینه"
             error != null -> "خطا در گرفتن بسته‌ها: $error"
             last.startsWith("Setting up ") ->
                 "در حال نصب و تنظیم بسته: ${last.removePrefix("Setting up ").substringBefore(" ")}"
@@ -1517,6 +1889,32 @@ object MaintenanceFeedback {
             lines.any { it.contains("clock synchronized") || it.contains("not synchronized yet") } -> 0.95f
             lines.any { it.contains("waiting for synchronization") } -> 0.65f
             lines.any { it.contains("started") } -> 0.15f
+            else -> null
+        }
+        if (task == MaintenanceTask.APT_MIRROR) return when {
+            lines.any { it.contains("mirror done") || it.contains("mirror unchanged") } -> 0.95f
+            lines.any { it.contains("mirror switched") } -> 0.85f
+            lines.any { it.contains("mirror best=") } -> 0.7f
+            lines.any { it.contains("mirror candidate") } ->
+                0.15f + 0.05f * lines.count { it.contains("mirror candidate") }.coerceAtMost(10)
+            lines.any { it.contains("mirror current=") } -> 0.1f
+            lines.any { it.contains("started") } -> 0.08f
+            else -> null
+        }
+        if (task == MaintenanceTask.APT_MIRROR_RESTORE) return when {
+            lines.any { it.contains("mirror restored") } -> 0.95f
+            lines.any { it.contains("mirror restore from=") } -> 0.55f
+            lines.any { it.contains("started") } -> 0.15f
+            else -> null
+        }
+        if (task == MaintenanceTask.AYENEH) return when {
+            lines.any { it.contains("benchmark complete") } -> 0.95f
+            lines.any { it.contains("benchmark gradle") } -> 0.85f
+            lines.any { it.contains("benchmark npm") } -> 0.7f
+            lines.any { it.contains("benchmark pypi") } -> 0.55f
+            lines.any { it.contains("ayeneh installed") || it.contains("already installed") } -> 0.45f
+            lines.any { it.contains("building from pinned") } -> 0.25f
+            lines.any { it.contains("started") } -> 0.1f
             else -> null
         }
         // dnf/yum print real percentages while downloading/installing.
@@ -1622,6 +2020,11 @@ object MaintenanceFeedback {
     ): String = when {
         result.unknown -> "نتیجه هنوز معلوم نیست"
         !result.succeeded -> "عملیات ناموفق بود"
+        task == MaintenanceTask.APT_MIRROR &&
+            log.contains("mirror unchanged") -> "میرور فعلی سریع‌ترین بود"
+        task == MaintenanceTask.APT_MIRROR -> "میرور عوض شد"
+        task == MaintenanceTask.APT_MIRROR_RESTORE -> "میرور قبلی برگشت"
+        task == MaintenanceTask.AYENEH -> "تست سرعت آینه تمام شد"
         task == MaintenanceTask.PACKAGE_REFRESH -> "آپدیت انجام شد"
         result.afterUpdates == 0 -> "سرور به‌روز است"
         log.lineSequence().any {
@@ -1767,6 +2170,41 @@ object MaintenanceFeedback {
                             it.contains("Processing triggers")
                     },
                     any { it.contains("reboot required") } || (finished && !failed)
+                )
+            MaintenanceTask.APT_MIRROR ->
+                listOf("شروع", "تست سرعت", "انتخاب", "اعمال", "پایان") to booleanArrayOf(
+                    true,
+                    lines.any { it.contains("mirror candidate") },
+                    lines.any { it.contains("mirror best=") },
+                    lines.any {
+                        it.contains("mirror switched") || it.contains("mirror unchanged")
+                    },
+                    lines.any {
+                        it.contains("mirror done") || it.contains("mirror unchanged")
+                    } || (finished && !failed)
+                )
+            MaintenanceTask.APT_MIRROR_RESTORE ->
+                listOf("شروع", "بکاپ فعلی", "برگشت", "تست", "پایان") to booleanArrayOf(
+                    true,
+                    lines.any { it.contains("mirror restore from=") },
+                    lines.any { it.contains("mirror restore from=") },
+                    lines.any { it.contains("Get:") || it.contains("Hit:") },
+                    lines.any { it.contains("mirror restored") } || (finished && !failed)
+                )
+            MaintenanceTask.AYENEH ->
+                listOf("شروع", "نصب", "PyPI", "npm و Gradle", "پایان") to booleanArrayOf(
+                    true,
+                    lines.any {
+                        it.contains("ayeneh installed") ||
+                            it.contains("already installed") ||
+                            it.contains("building from pinned")
+                    },
+                    lines.any { it.contains("benchmark pypi") },
+                    lines.any {
+                        it.contains("benchmark npm") || it.contains("benchmark gradle")
+                    },
+                    lines.any { it.contains("benchmark complete") } ||
+                        (finished && !failed)
                 )
             else ->
                 listOf("شروع", "مخزن‌ها", "دریافت", "بررسی", "پایان") to booleanArrayOf(

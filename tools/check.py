@@ -513,8 +513,8 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=73" not in gradle or 'versionName="1.4.42"' not in gradle:
-    errors.append("1.4.42 version (versionCode 73, versionName 1.4.42) missing")
+if "versionCode=74" not in gradle or 'versionName="1.4.43"' not in gradle:
+    errors.append("1.4.43 version (versionCode 74, versionName 1.4.43) missing")
 # 1.4.38: update drawer per phone screenshots — the package
 # list is not shown in the drawer, operations run in workflow
 # order (آپدیت first, then آپگرید), and the difference between
@@ -1134,6 +1134,28 @@ for required in ("data class OperationHistoryRecord",
                  "object OperationHistoryCodec", "MAX_RECORDS"):
     if required not in model_src:
         errors.append(f"1.4.42 operation history model missing: {required}")
+# 1.4.43: mirror switching on the update page — current apt
+# mirror from the real sources, speed test, switch with backup
+# and automatic rollback, restore, and Ayeneh for
+# pip/npm/Gradle/Maven built only from the pinned source.
+for required in ("MirrorCard(", "MirrorConfirmation(", "MirrorOperationCard(",
+                 "تعویض میرور", "میرور فعلی apt",
+                 "تست سرعت و انتخاب بهترین میرور", "برگشت به میرور قبلی",
+                 "آینه برای pip و npm و Gradle و Maven",
+                 "openTask(MaintenanceTask.APT_MIRROR, start = true)",
+                 "openTask(MaintenanceTask.AYENEH, start = true)"):
+    if required not in main:
+        errors.append(f"1.4.43 mirror page element missing: {required}")
+for required in ("APT_MIRROR", "APT_MIRROR_RESTORE", "AYENEH",
+                 "apt_mirror=", "ayeneh_installed=", "mirror candidate",
+                 "mirror best=", "mirror backup=", "mirror rollback done",
+                 "mirror restored", "apt-mirror-latest",
+                 "ayeneh benchmark", "building from pinned source",
+                 "InstallerSources.AYENEH_REF", "cargo", "--locked"):
+    if required not in model_src:
+        errors.append(f"1.4.43 mirror model/script missing: {required}")
+if "ayeneh/releases" in model_src or "ayeneh-cli run" not in model_src:
+    errors.append("1.4.43: Ayeneh must run from pinned source, never latest binary")
 detail = main.split("private fun ServerDetailScreen", 1)[1].split("private fun TerminalScreen", 1)[0]
 for required in ("fetchStats", "تازه‌سازی آمار", "DashboardResourceBar", "panelLabel"):
     if required not in detail and required not in main and required not in dash_src:
@@ -1571,8 +1593,8 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=73" not in gradle or 'versionName="1.4.42"' not in gradle:
-    errors.append("1.4.42 version (versionCode 73, versionName 1.4.42) missing")
+if "versionCode=74" not in gradle or 'versionName="1.4.43"' not in gradle:
+    errors.append("1.4.43 version (versionCode 74, versionName 1.4.43) missing")
 # 1.4.38: update drawer per phone screenshots — the package
 # list is not shown in the drawer, operations run in workflow
 # order (آپدیت first, then آپگرید), and the difference between
@@ -2697,7 +2719,7 @@ for required in ("fun openTask(task: MaintenanceTask, start: Boolean = false)",
                  "openTask(MaintenanceTask.FULL_UPGRADE, start = true)",
                  "focusStartPending = sheetFocus.startPending", "onFocusConsumed",
                  "if (!focusStartPending || focusStarted || running != null)",
-                 "if (task.needsUpdateConfirmation || task.needsOptimizeConfirmation)", "confirm = task", "UpdateConfirmation(",
+                 "if (task.needsUpdateConfirmation || task.needsOptimizeConfirmation || task.needsMirrorConfirmation)", "confirm = task", "UpdateConfirmation(",
                  "UpdateOperationCard(", "UpdateOverviewCard(overview)"):
     if required not in main:
         errors.append(f"update drawer safe navigation/confirmation missing: {required}")
@@ -2731,7 +2753,7 @@ if "onRefresh" not in update_confirmation or "if (onRefresh != null) Button" not
     errors.append("empty update confirmation must offer a direct list refresh")
 if "برگشت به فهرست دکمه‌ها" not in home:
     errors.append("confirmation must not repeat the bottom back button")
-for required in ("mutableStateOf(autoLoad && (focusTask?.needsUpdateConfirmation == true || focusTask?.needsOptimizeConfirmation == true))",
+for required in ("mutableStateOf(autoLoad && (focusTask?.needsUpdateConfirmation == true || focusTask?.needsOptimizeConfirmation == true || focusTask?.needsMirrorConfirmation == true))",
                  "if (!probing) probe()", "confirmation.updateHint(current) == UpdateTaskHint.NONE && !probing && !failed",
                  "onRefresh = onRefreshTask", "onRefreshTask = { openTask(MaintenanceTask.PACKAGE_REFRESH, start = true) }"):
     if required not in main:
