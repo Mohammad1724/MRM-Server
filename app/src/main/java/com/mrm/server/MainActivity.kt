@@ -3609,13 +3609,13 @@ private fun ResourcesSummary(server: ServerProfile) {
         cpuDetail = listOfNotNull(
             server.cpuCores?.let { "${PersianFormat.digits(it)} هسته" },
             server.loadAverage?.let {
-                "بار ۱ دقیقه‌ای ${PersianFormat.isolate(PersianFormat.digits(String.format(java.util.Locale.US, "%.2f", it)))}"
+                "بار ۱دقیقه‌ای ${PersianFormat.isolate(PersianFormat.digits(String.format(java.util.Locale.US, "%.2f", it)))}"
             }
         ).joinToString(" · ").ifBlank { "بررسی نشده" },
         ramPercent = server.ramPercent,
-        ramDetail = PersianFormat.usedOfTotalCompact(server.ramUsedKb, server.ramTotalKb),
+        ramDetail = PersianFormat.usedOfTotal(server.ramUsedKb, server.ramTotalKb),
         diskPercent = server.diskPercent,
-        diskDetail = PersianFormat.usedOfTotalCompact(server.diskUsedKb, server.diskTotalKb)
+        diskDetail = PersianFormat.usedOfTotal(server.diskUsedKb, server.diskTotalKb)
     )
 }
 

@@ -513,8 +513,31 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=62" not in gradle or 'versionName="1.4.31"' not in gradle:
-    errors.append("1.4.31 version (versionCode 62, versionName 1.4.31) missing")
+if "versionCode=63" not in gradle or 'versionName="1.4.32"' not in gradle:
+    errors.append("1.4.32 version (versionCode 63, versionName 1.4.32) missing")
+# 1.4.32 stage 1: three ugly vertical resource blocks replaced by
+# slim horizontal snapshot meters (label/detail/percent over a 6dp
+# track, real measured data only, unknown stays empty).
+# Stage 2: one dashboard type hierarchy (16 Bold name, 20 Bold hero,
+# 13 SemiBold section/stat/meter labels, 14 Bold percent, 12 Normal
+# secondary at full strength, compact tool titles SemiBold), >=12sp.
+for required in ("height(6.dp)", "RoundedCornerShape(3.dp)",
+                 "Alignment.CenterStart", "fontSize = 14.sp",
+                 "Type scale (1.4.32)"):
+    if required not in dash_src:
+        errors.append(f"1.4.32 meter/type element missing: {required}")
+for banned in ("height(92.dp)", "width(28.dp)",
+               "SecondaryText.copy(alpha = 0.72f)",
+               "SecondaryText.copy(alpha = 0.82f)"):
+    if banned in dash_src:
+        errors.append(f"1.4.32 old block/dimmed text back: {banned}")
+row_src_1432 = (root/"app/src/main/java/com/mrm/server/ui/designsystem"
+                /"MrmListRow.kt").read_text()
+if "if (compact) FontWeight.SemiBold else FontWeight.Bold" not in row_src_1432:
+    errors.append("1.4.32 compact tool title weight missing")
+for small in re.findall(r"fontSize\s*=\s*([0-9]+(?:\.[0-9]+)?)\.sp", dash_src):
+    if float(small) < 12:
+        errors.append(f"1.4.32 dashboard font under 12sp: {small}sp")
 # 1.4.31: all three screenshot-review rounds fixed stage by stage:
 # duplicate CPU percent gone, quiet aligned resources header, bars
 # narrower/shorter with aligned columns, health subtitle wraps,
@@ -524,10 +547,10 @@ if "versionCode=62" not in gradle or 'versionName="1.4.31"' not in gradle:
 # dock radius/active harmonised, firewall subtitle de-duplicated,
 # backup not-found non-warning, readable subtitles, clearer card
 # border, better online-badge contrast. Navy/orange kept.
-for required in ('"مصرف لحظه‌ای منابع"', "height(128.dp)", "width(28.dp)",
+for required in ('"مصرف لحظه‌ای منابع"',
                  "IntrinsicSize.Min", "fillMaxHeight().padding(vertical = 3.dp)",
-                 "copy(alpha = 0.72f)", "PersianFormat.isolate(hostLabel)",
-                 "PersianFormat.mixed(detail)", "heightIn(min = 18.dp)"):
+                 "PersianFormat.isolate(hostLabel)",
+                 "PersianFormat.mixed(detail)"):
     if required not in dash_src:
         errors.append(f"1.4.31 dashboard element missing: {required}")
 if dash_src.count("PersianFormat.percent(cpuPercent)") != 0:
@@ -539,8 +562,8 @@ for required in ("maxLines = if (compact) 2 else Int.MAX_VALUE",
     if required not in row_src_1431:
         errors.append(f"1.4.31 row element missing: {required}")
 for required in ('"بکاپی پیدا نشد" to Muted', "نصب است، خاموش",
-                 "usedOfTotalCompact(server.ramUsedKb",
-                 "usedOfTotalCompact(server.diskUsedKb",
+                 "usedOfTotal(server.ramUsedKb",
+                 "usedOfTotal(server.diskUsedKb",
                  "RoundedCornerShape(14.dp))",
                  "enabled -> Color(0xFF14213F)"):
     if required not in main:
@@ -587,8 +610,7 @@ for required in ("compact: Boolean = false",
 # چیز بزرگه»): smaller header/hero/resources/tools/dock, readable
 # fonts (nothing under 12sp), touch targets stay at least 48dp,
 # navy + neon orange kept, operations/SSH untouched.
-for required in ("height(128.dp)",
-                 "compact = true",
+for required in ("compact = true",
                  "maxLines = 1"):
     if required not in dash_src:
         errors.append(f"1.4.28 compact dashboard element missing: {required}")
@@ -831,7 +853,7 @@ for required in ("بررسی قدیمی است", "nothingToInstall",
 # (not ping), CPU percent vs 1-minute load distinguished, health row
 # with real severity counts/check time/coverage, update vs upgrade
 # wording explicit, Fail2Ban spelling locked everywhere.
-for required in ("زمان پاسخ SSH (تقریبی)", "بار ۱ دقیقه‌ای",
+for required in ("زمان پاسخ SSH (تقریبی)", "بار ۱دقیقه‌ای",
                  "مشکل جدی", "پوشش بررسی",
                  "آپدیت یعنی تازه‌کردن فهرست بسته‌ها",
                  "این آپگرید است، نه آپدیت"):
@@ -899,7 +921,7 @@ for required in ("usedOfTotal", "latinPhrase", "نصب است",
                  "در حال بررسی وضعیت…", "قبل از شروع بدان",
                  "تلاش دوباره", "علت: $status", "پیشرفت تقریبی",
                  "زمان سپری‌شده", "مدت اجرا", "Icons.Default.Warning",
-                 "برگشت به فهرست دکمه‌ها", "animated.coerceAtLeast(0.04f)",
+                 "برگشت به فهرست دکمه‌ها", "animated.coerceAtLeast(0.02f)",
                  "سرور به‌روز است · آخرین بررسی ذخیره شده",
                  "primary = true", "heightIn(min = 52.dp)"):
     if required not in main and required not in dash_src:
@@ -1264,7 +1286,7 @@ for required in ("fun SheetTaskButton", "apt update", "apt upgrade",
     if required not in main:
         errors.append(f"stage-1 follow-up UI missing: {required}")
 for required in ("animateFloatAsState", "DashboardResourceBar",
-                 "fillMaxHeight(animated"):
+                 "fillMaxWidth(animated"):
     if required not in dash_src:
         errors.append(f"resource snapshot bar missing: {required}")
 maint_new = (root/"app/src/main/java/com/mrm/server/model/Maintenance.kt").read_text()
@@ -1397,7 +1419,7 @@ manual_sizes = {int(size) for size in re.findall(r'fontSize\s*=\s*(\d+)\.sp', ma
 allowed_sizes = {11, 12, 13, 14, 15, 16, 18, 20, 24, 28, 32}
 if not manual_sizes <= allowed_sizes:
     errors.append(f"text sizes outside the shared scale: {sorted(manual_sizes - allowed_sizes)}")
-for required in ("fun DashboardResourceBar", "Modifier.heightIn(min = 18.dp)",
+for required in ("fun DashboardResourceBar",
                  "softWrap = true", "contentDescription = buildString"):
     if required not in dash_src:
         errors.append(f"resource detail typography missing: {required}")

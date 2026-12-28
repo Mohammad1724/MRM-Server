@@ -29,7 +29,7 @@ class PersianFormatTest {
 
     @Test fun latencyPhraseStaysRtlWithIsolatedNumber() {
         assertEquals("$rlm${lri}۸۲$pdi میلی‌ثانیه", PersianFormat.latency(82))
-        assertEquals("$rlm${lri}۲.۱$pdi ثانیه", PersianFormat.latency(2114))
+        assertEquals("$rlm${lri}۲·۱$pdi ثانیه", PersianFormat.latency(2114))
         assertEquals("${lri}۲۱۱۴$pdi", PersianFormat.latencyNumber(2114))
         assertEquals("بررسی نشده", PersianFormat.latency(null))
         assertEquals("—", PersianFormat.latencyNumber(null))
@@ -38,18 +38,18 @@ class PersianFormatTest {
     @Test fun gibDecimalTokenIsIsolatedNotReversed() {
         // Phone values: RAM 1.4 of 7.7 GiB, disk 7.0 of 76.4 GiB.
         val gib = 1_048_576L
-        assertEquals("$rlm${lri}۱.۴$pdi گیگ", PersianFormat.gib(1468006))
+        assertEquals("$rlm${lri}۱·۴$pdi گیگ", PersianFormat.gib(1468006))
         assertEquals(
-            "مصرف $rlm${lri}۱.۴$pdi گیگ از $rlm${lri}۷.۷$pdi گیگ",
+            "مصرف $rlm${lri}۱·۴$pdi گیگ از $rlm${lri}۷·۷$pdi گیگ",
             PersianFormat.usedOfTotal(1468006, 8074035)
         )
         assertEquals(
-            "مصرف $rlm${lri}۷.۰$pdi گیگ از $rlm${lri}۷۶.۴$pdi گیگ",
+            "مصرف $rlm${lri}۷·۰$pdi گیگ از $rlm${lri}۷۶·۴$pdi گیگ",
             PersianFormat.usedOfTotal(7 * gib, 80111206)
         )
         assertEquals("بررسی نشده", PersianFormat.usedOfTotal(null, 7 * gib))
         assertEquals(
-            "$rlm${lri}۱.۴$pdi از $rlm${lri}۷.۷$pdi گیگ",
+            "$rlm${lri}۱·۴$pdi از $rlm${lri}۷·۷$pdi گیگ",
             PersianFormat.usedOfTotalCompact(1468006, 8074035)
         )
         assertEquals("بررسی نشده", PersianFormat.usedOfTotalCompact(null, 7 * gib))

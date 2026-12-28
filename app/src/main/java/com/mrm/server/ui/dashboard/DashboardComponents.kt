@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -70,9 +69,15 @@ import com.mrm.server.ui.designsystem.IconButton as MrmIconButton
  * These composables receive already-measured values and callbacks
  * from ServerDetailScreen; they never fetch, invent or format
  * server data beyond the shared PersianFormat helpers, and they
- * hold no SSH or navigation logic. Unknown values arrive as null /
+ * hold no SSH or navigation logic.
+ * Type scale (1.4.32), one hierarchy everywhere on the dashboard:
+ * server name 16sp Bold, hero value 20sp Bold, section titles and
+ * stat/meter labels 13sp SemiBold in PrimaryText, percent 14sp
+ * Bold in its semantic colour, everything secondary 12sp Normal
+ * in SecondaryText at full strength (no alpha dimming), tool-row
+ * titles 13sp SemiBold. Nothing under 12sp. Unknown values arrive as null /
  * «بررسی نشده» and stay unknown on screen. The resource chart is a
- * snapshot bar chart of the three measured percents — the app has
+ * snapshot meters of the three measured percents — the app has
  * no CPU history, so no history line is drawn or implied.
  */
 
@@ -170,20 +175,20 @@ private fun DashboardHeroStat(label: String, value: String, modifier: Modifier =
     Column(
         modifier.padding(horizontal = MrmSpacing.Xxs),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp)
+        verticalArrangement = Arrangement.spacedBy(0.dp)
     ) {
         Text(
             label,
             fontSize = 12.sp,
-            lineHeight = 18.sp,
-            color = MrmColors.SecondaryText.copy(alpha = 0.82f),
+            lineHeight = 15.sp,
+            color = MrmColors.SecondaryText,
             fontWeight = FontWeight.Normal,
             softWrap = true,
             textAlign = TextAlign.Center
         )
         Text(
             PersianFormat.mixed(value),
-            fontSize = 12.sp,
+            fontSize = 13.sp,
             lineHeight = 18.sp,
             fontWeight = FontWeight.SemiBold,
             color = MrmColors.PrimaryText,
@@ -215,12 +220,12 @@ fun DashboardHero(
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(3.dp)
+        verticalArrangement = Arrangement.spacedBy(0.dp)
     ) {
         Text(
             "زمان روشن بودن سرور",
             fontSize = 12.sp,
-            lineHeight = 18.sp,
+            lineHeight = 16.sp,
             color = MrmColors.SecondaryText,
             softWrap = true,
             textAlign = TextAlign.Center
@@ -265,7 +270,7 @@ fun DashboardHero(
                 PersianFormat.mixed(detail),
                 fontSize = 12.sp,
                 lineHeight = 15.sp,
-                color = MrmColors.SecondaryText.copy(alpha = 0.72f),
+                color = MrmColors.SecondaryText,
                 softWrap = true,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -277,9 +282,14 @@ fun DashboardHero(
 }
 
 /**
- * One snapshot bar: measured percent over an animated bar, label
- * and real detail under it. Unknown percent stays an empty track
- * with «—» / «بررسی نشده», never a guessed height.
+ * One snapshot meter (1.4.32): label, real detail and percent on
+ * one line over a slim 6dp horizontal track. The old vertical
+ * blocks were mostly empty navy at low percents and read as three
+ * ugly slabs; a horizontal track stays honest and legible at any
+ * measured value. Unknown percent stays an empty track with
+ * «—» / «بررسی نشده», never a guessed fill. Fill grows from the
+ * RTL start; warning/error keep their semantic colours, normal
+ * fill is the moonlight orange.
  */
 @Composable
 fun DashboardResourceBar(
@@ -301,7 +311,7 @@ fun DashboardResourceBar(
         else -> MrmColors.Primary
     }
     Column(
-        modifier.fillMaxHeight().clearAndSetSemantics {
+        modifier.clearAndSetSemantics {
             contentDescription = buildString {
                 append(label)
                 append(": ")
@@ -312,60 +322,67 @@ fun DashboardResourceBar(
                 }
             }
         },
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(MrmSpacing.Xxs)
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Text(
-            if (percent == null) "—" else PersianFormat.percent(percent),
-            fontSize = 12.sp,
-            lineHeight = 16.sp,
-            fontWeight = FontWeight.Bold,
-            fontFamily = FontFamily.Monospace,
-            color = MrmColors.PrimaryText,
-            softWrap = false
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(MrmSpacing.Xs)
+        ) {
+            Text(
+                label,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                color = MrmColors.PrimaryText,
+                fontWeight = FontWeight.SemiBold,
+                softWrap = true,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                PersianFormat.mixed(detail),
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                color = MrmColors.SecondaryText,
+                fontWeight = FontWeight.Normal,
+                softWrap = true,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.End,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                if (percent == null) "—" else PersianFormat.percent(percent),
+                fontSize = 14.sp,
+                lineHeight = 18.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace,
+                color = barColor,
+                softWrap = false
+            )
+        }
         Box(
-            Modifier.weight(1f).width(28.dp)
-                .clip(RoundedCornerShape(7.dp))
+            Modifier.fillMaxWidth().height(6.dp)
+                .clip(RoundedCornerShape(3.dp))
                 .background(MrmColors.ElevatedSurface)
         ) {
             if (animated > 0f) {
                 Box(
-                    Modifier.align(Alignment.BottomCenter)
-                        .fillMaxWidth()
+                    Modifier.align(Alignment.CenterStart)
+                        .fillMaxHeight()
                         // A tiny measured value stays visible as a
-                        // sliver instead of vanishing or blobbing.
-                        .fillMaxHeight(animated.coerceAtLeast(0.04f))
+                        // sliver instead of vanishing.
+                        .fillMaxWidth(animated.coerceAtLeast(0.02f))
                         .background(barColor)
                 )
             }
         }
-        Text(
-            label,
-            fontSize = 12.sp,
-            lineHeight = 15.sp,
-            color = MrmColors.PrimaryText.copy(alpha = 0.88f),
-            fontWeight = FontWeight.SemiBold,
-            softWrap = true,
-            textAlign = TextAlign.Center
-        )
-        Text(
-            PersianFormat.mixed(detail),
-            fontSize = 12.sp,
-            lineHeight = 15.sp,
-            color = MrmColors.SecondaryText,
-            modifier = Modifier.heightIn(min = 18.dp).padding(horizontal = 1.dp),
-            textAlign = TextAlign.Center,
-            softWrap = true,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
     }
 }
 
 /**
  * Resources card: quiet header (title + cores/load, CPU percent
- * shown once on its bar), then the snapshot bar chart of CPU / RAM /
+ * shown once on its bar), then the snapshot meters of CPU / RAM /
  * disk. No network card exists because the probe reports no
  * traffic counters, and no history line is drawn because the app
  * stores no CPU history.
@@ -383,7 +400,7 @@ fun DashboardResourcesCard(
         modifier = Modifier.fillMaxWidth(),
         contentPadding = PaddingValues(MrmSpacing.Sm)
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(MrmSpacing.Xs)) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -391,10 +408,10 @@ fun DashboardResourcesCard(
             ) {
                 Text(
                     "مصرف لحظه‌ای منابع",
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp,
-                    fontWeight = FontWeight.Normal,
-                    color = MrmColors.SecondaryText,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MrmColors.PrimaryText,
                     softWrap = true,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -411,14 +428,11 @@ fun DashboardResourcesCard(
                     textAlign = TextAlign.End
                 )
             }
-            Row(
-                modifier = Modifier.fillMaxWidth().height(128.dp),
-                horizontalArrangement = Arrangement.spacedBy(MrmSpacing.Sm)
-            ) {
-                // Cores/load already sit beside the big CPU number.
-                DashboardResourceBar("پردازنده", cpuPercent, "", Modifier.weight(1f))
-                DashboardResourceBar("رم", ramPercent, ramDetail, Modifier.weight(1f))
-                DashboardResourceBar("دیسک", diskPercent, diskDetail, Modifier.weight(1f))
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                // Cores/load already sit in the card header.
+                DashboardResourceBar("پردازنده", cpuPercent, "")
+                DashboardResourceBar("رم", ramPercent, ramDetail)
+                DashboardResourceBar("دیسک", diskPercent, diskDetail)
             }
         }
     }
@@ -427,12 +441,12 @@ fun DashboardResourcesCard(
 /** Grouped tool rows in one parent card; compact 48dp rows (1.4.30). */
 @Composable
 fun DashboardToolsCard(tools: List<DashboardTool>) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
             "ابزارها",
-            fontSize = 14.sp,
-            lineHeight = 20.sp,
-            fontWeight = FontWeight.Bold,
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
+            fontWeight = FontWeight.SemiBold,
             color = MrmColors.PrimaryText,
             softWrap = true
         )
@@ -498,11 +512,11 @@ private fun DashboardPreview() {
             )
             DashboardResourcesCard(
                 cpuPercent = 27,
-                cpuDetail = "۴ هسته · بار ۱ دقیقه‌ای ۰.۲۲",
+                cpuDetail = "۴ هسته · بار ۱دقیقه‌ای ۰·۲۲",
                 ramPercent = 16,
-                ramDetail = "۱.۲ از ۷.۷ گیگ",
+                ramDetail = "۱·۲ از ۷·۷ گیگ",
                 diskPercent = 10,
-                diskDetail = "۷.۳ از ۷۶.۴ گیگ"
+                diskDetail = "۷·۳ از ۷۶·۴ گیگ"
             )
             DashboardToolsCard(
                 listOf(

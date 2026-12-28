@@ -60,8 +60,8 @@ object MrmRowStyles {
     // Compact dashboard-tool row (1.4.28, tightened 1.4.30): at the 48dp
     // touch minimum, one-line subtitle; panels/tunnels keep 56dp.
     val CompactHeight = 48.dp
-    val CompactHorizontalPadding = 14.dp
-    val CompactVerticalPadding = 6.dp
+    val CompactHorizontalPadding = 12.dp
+    val CompactVerticalPadding = 3.dp
     val CompactIconSize = 18.dp
 }
 
@@ -206,7 +206,7 @@ fun MrmListRow(
                 color = MrmColors.PrimaryText,
                 fontSize = if (compact) 13.sp else 15.sp,
                 lineHeight = if (compact) 17.sp else 22.sp,
-                fontWeight = FontWeight.Bold,
+                fontWeight = if (compact) FontWeight.SemiBold else FontWeight.Bold,
                 softWrap = true,
                 maxLines = if (compact) 1 else Int.MAX_VALUE,
                 overflow = TextOverflow.Ellipsis
