@@ -3,6 +3,10 @@ import pathlib, re, sys
 root = pathlib.Path(__file__).resolve().parent.parent
 errors = []
 main = (root/"app/src/main/java/com/mrm/server/MainActivity.kt").read_text()
+dash_dir = root/"app/src/main/java/com/mrm/server/ui/dashboard"
+dash_src = "".join(
+    f.read_text() for f in sorted(dash_dir.glob("*.kt"))
+) if dash_dir.exists() else ""
 if "VerticalDock" in main:
     errors.append("vertical dock found; user direction is horizontal bottom dock only")
 if "HorizontalDock" not in main:
@@ -75,8 +79,9 @@ if "screen != Screen.ADD && screen != Screen.EDIT && !imeVisible" not in main:
 if "به‌زودی" in main:
     errors.append("coming-soon clutter must stay removed until implemented")
 detail = main.split("private fun ServerDetailScreen", 1)[1].split("private fun TerminalScreen", 1)[0]
-for required in ("fetchStats", "تازه‌سازی آمار", "ResourceRing", "panelLabel"):
-    if required not in detail and required not in main:
+for required in ("fetchStats", "تازه‌سازی آمار", "DashboardResourceRing", "panelLabel"):
+    if (required not in detail and required not in main
+            and required not in dash_src):
         errors.append(f"server detail missing real-stats element: {required}")
 for banned in ("QuickAction", "نصب پنل تازه"):
     if banned in detail:
@@ -131,7 +136,7 @@ for required in ("fun openTask", "fun backFromTaskPage", "دیدن روند",
     if required not in main:
         errors.append(f"1.4.5 in-drawer task element missing: {required}")
 # 1.4.3 unified header: name + online/OS only, no uptime line.
-if '"ابزارها"' not in main or "fun ToolDivider" not in main:
+if '"ابزارها"' not in dash_src or "fun DashboardToolsCard" not in dash_src:
     errors.append("1.4.3 unified tools card missing")
 if 'DetailRow("کرنل", snap.stats.kernel ?: "بررسی نشده", ltr = true)' not in main:
     errors.append("kernel DetailRow must force LTR")
@@ -673,7 +678,7 @@ for banned in ("HealthSection(", "ServicesLogsSection(",
                'DetailRow("سیستم‌عامل"', 'Text("حذف سرور", color = Danger'):
     if banned in home:
         errors.append(f"home must stay decluttered, found: {banned}")
-for required in ("openToolSheet(ToolSheet.UPDATE)", "ToolGroupRow(", "ResourcesSummary(server)",
+for required in ("openToolSheet(ToolSheet.UPDATE)", "DashboardToolsCard(", "ResourcesSummary(server)",
                  "sharedUpdates?.count", "onMaintenance", "DropdownMenu(",
                  "Icons.Default.MoreVert", 'Text("حذف سرور", color = Muted)'):
     if required not in home:
@@ -720,7 +725,7 @@ if "current.host != server.host" not in worker_src3:
 
 # 1.2.2 screenshot round (2026-12-24): online not clipped, metric
 # order, sort chips fit, file rows date-only, graphical catalogs.
-for required in ("● آنلاین", "fun CatalogTile", "panelIcon(panel.id)",
+for required in ("آنلاین", "fun CatalogTile", "panelIcon(panel.id)",
                  "tunnelIcon(tunnel.category)", "روی این سرور فعال است",
                  "روی این سرور نصب است", "fileListMeta("):
     if required not in main:

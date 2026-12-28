@@ -85,6 +85,18 @@ import com.mrm.server.security.VaultRead
 import com.mrm.server.ssh.HostKeyPins
 import com.mrm.server.ssh.JschSshClient
 import com.mrm.server.ssh.SshResult
+import com.mrm.server.ui.dashboard.DashboardHeader
+import com.mrm.server.ui.dashboard.DashboardResourcesCard
+import com.mrm.server.ui.dashboard.DashboardStatusCard
+import com.mrm.server.ui.dashboard.DashboardTool
+import com.mrm.server.ui.dashboard.DashboardToolsCard
+import com.mrm.server.ui.designsystem.ErrorState
+import com.mrm.server.ui.designsystem.LoadingState
+import com.mrm.server.ui.designsystem.MrmColors
+import com.mrm.server.ui.designsystem.MrmSpacing
+import com.mrm.server.ui.designsystem.MrmStatus
+import com.mrm.server.ui.designsystem.MrmTheme
+import com.mrm.server.ui.designsystem.PremiumCard
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.security.SecureRandom
@@ -1665,243 +1677,267 @@ private fun ServerDetailScreen(
         it.severity != HealthSeverity.INFO && it.id != "updates"
     }
 
-    Box(Modifier.fillMaxSize().background(Color(0xFF0D1117))) {
-        Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+    val maintenance = maintenanceState
+    val backupStatus = when {
+        maintenance == null -> "بررسی نشده" to Muted
+        maintenance.newestBackupEpochSeconds != null &&
+            maintenance.newestBackupEpochSeconds >
+            System.currentTimeMillis() / 1000 + 86_400 ->
+            "تاریخ بکاپ جلوتر از ساعت گوشی است" to Warn
+        maintenance.newestBackupEpochSeconds != null -> {
+            val ageDays = ((System.currentTimeMillis() / 1000 -
+                maintenance.newestBackupEpochSeconds) / 86_400)
+                .coerceAtLeast(0)
+            val label = when (ageDays) {
+                0L -> "آخرین بکاپ امروز"
+                1L -> "آخرین بکاپ دیروز"
+                else -> "آخرین بکاپ ${PersianFormat.digits(ageDays)} روز پیش"
+            }
+            label to if (ageDays >= 7 || !maintenance.backupChecked) {
+                Warn
+            } else Accent
+        }
+        !maintenance.backupChecked -> "بررسی کامل نشد" to Warn
+        else -> "بکاپی پیدا نشد" to Warn
+    }
+    val serviceStatus = when (val failed = maintenance?.failedServiceCount) {
+        null -> "بررسی نشده" to Muted
+        0 -> "واحد خرابی نیست" to Accent
+        else -> "${PersianFormat.digits(failed)} واحد خراب" to Danger
+    }
+    val problemStatus = when (problemCount) {
+        null -> "بررسی نشده" to Muted
+        0 -> "مشکلی پیدا نشد" to Accent
+        else -> "${PersianFormat.digits(problemCount)} مورد در بررسی قبلی" to Warn
+    }
+    val updateStatus = when (val count = sharedUpdates?.count) {
+        null -> "بررسی نشده" to Muted
+        0 -> "سرور به‌روز است" to Accent
+        else -> "${PersianFormat.digits(count)} آپدیت آماده" to Warn
+    }
+    val serverStatusText = when (server.status) {
+        ServerStatus.ONLINE -> "آنلاین"
+        ServerStatus.WARNING -> "هشدار"
+        ServerStatus.OFFLINE -> "آفلاین"
+        ServerStatus.UNKNOWN -> "بررسی نشده"
+    }
+    val dashboardStatusLabel = when {
+        refreshing -> PersianFormat.loading("در حال تازه‌سازی…")
+        refreshError != null && server.status != ServerStatus.UNKNOWN ->
+            "آخرین وضعیت: $serverStatusText"
+        else -> serverStatusText
+    }
+    val dashboardStatus = when {
+        refreshing -> MrmStatus.Running
+        server.status == ServerStatus.ONLINE && refreshError == null -> MrmStatus.Success
+        server.status == ServerStatus.WARNING -> MrmStatus.Warning
+        server.status == ServerStatus.OFFLINE -> MrmStatus.Error
+        refreshError != null -> MrmStatus.Warning
+        else -> MrmStatus.Neutral
+    }
+    fun dashboardTone(color: Color): Color = when (color) {
+        Accent -> MrmColors.Success
+        Warn -> MrmColors.Warning
+        Danger -> MrmColors.Error
+        else -> MrmColors.SecondaryText
+    }
+
+    Box(Modifier.fillMaxSize().background(MrmColors.Background)) {
+        MrmTheme(fontFamily = vazirmatnFamily(LocalContext.current)) {
+            Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                    .padding(
+                        start = MrmSpacing.ScreenPadding,
+                        end = MrmSpacing.ScreenPadding,
+                        top = MrmSpacing.Xs,
+                        bottom = MrmSpacing.Md
+                    ),
+                verticalArrangement = Arrangement.spacedBy(MrmSpacing.Md)
             ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        server.name, color = TextPrimary, fontSize = 19.sp,
-                        fontWeight = FontWeight.Bold, maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        PersianFormat.mixed(
-                            buildString {
-                                append(
-                                    if (server.status == ServerStatus.ONLINE) {
-                                        "● آنلاین"
-                                    } else {
-                                        server.lastCheckedLabel
+                DashboardHeader(
+                    serverName = server.name,
+                    statusLabel = dashboardStatusLabel,
+                    status = dashboardStatus,
+                    refreshing = refreshing,
+                    onRefresh = { refresh() },
+                    menu = {
+                        Box {
+                            IconButton(
+                                onClick = { showServerMenu = true },
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.MoreVert,
+                                    "گزینه‌های سرور",
+                                    tint = MrmColors.PrimaryText
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = showServerMenu,
+                                onDismissRequest = { showServerMenu = false },
+                                containerColor = MrmColors.ElevatedSurface
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("انتخاب سرور", color = MrmColors.PrimaryText) },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Default.Storage, null,
+                                            tint = MrmColors.SecondaryText
+                                        )
+                                    },
+                                    onClick = { showServerMenu = false; onBack() }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("ویرایش سرور", color = MrmColors.PrimaryText) },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Default.Edit, null,
+                                            tint = MrmColors.SecondaryText
+                                        )
+                                    },
+                                    onClick = { showServerMenu = false; onEdit() }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("ترمینال پیشرفته", color = MrmColors.PrimaryText) },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Default.Terminal, null,
+                                            tint = MrmColors.SecondaryText
+                                        )
+                                    },
+                                    onClick = { showServerMenu = false; onTerminal() }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("حذف سرور", color = Muted) },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Default.Delete, null,
+                                            tint = MrmColors.SecondaryText
+                                        )
+                                    },
+                                    onClick = {
+                                        showServerMenu = false
+                                        confirmDelete = true
                                     }
                                 )
-                                server.osName?.let { append(" · $it") }
                             }
-                        ),
-                        color = Muted,
-                        fontSize = 11.sp, maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Box(
-                    Modifier.clip(RoundedCornerShape(999.dp))
-                        .background(Color(0xFF17251C))
-                        .padding(horizontal = 11.dp, vertical = 5.dp)
-                ) {
-                    Text(
-                        PersianFormat.mixed(
-                            when {
-                                server.panel != null -> "✓ ${server.panel}"
-                                server.panelChecked -> "پنلی پیدا نشد"
-                                else -> "پنل بررسی نشده"
-                            }
-                        ),
-                        color = if (server.panel != null) Accent else Muted,
-                        fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis
-                    )
-                }
-                IconButton(
-                    onClick = { refresh() },
-                    enabled = !refreshing,
-                    modifier = Modifier.size(40.dp).clip(RoundedCornerShape(12.dp))
-                        .background(Raised)
-                        .border(1.dp, LineSoft, RoundedCornerShape(12.dp))
-                ) {
-                    if (refreshing) {
-                        CircularProgressIndicator(
-                            Modifier.size(20.dp), color = Accent, strokeWidth = 2.dp
-                        )
-                    } else {
-                        Icon(Icons.Default.Refresh, "تازه‌سازی آمار", tint = TextPrimary)
-                    }
-                }
-                Box {
-                    IconButton(
-                        onClick = { showServerMenu = true },
-                        modifier = Modifier.size(40.dp).clip(RoundedCornerShape(12.dp))
-                            .background(Raised)
-                            .border(1.dp, LineSoft, RoundedCornerShape(12.dp))
-                    ) {
-                        Icon(Icons.Default.MoreVert, "گزینه‌های سرور", tint = TextPrimary)
-                    }
-                    DropdownMenu(
-                        expanded = showServerMenu,
-                        onDismissRequest = { showServerMenu = false },
-                        containerColor = Surface
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("انتخاب سرور", color = TextPrimary) },
-                            leadingIcon = {
-                                Icon(Icons.Default.Storage, null, tint = Muted)
-                            },
-                            onClick = { showServerMenu = false; onBack() }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("ویرایش سرور", color = TextPrimary) },
-                            leadingIcon = {
-                                Icon(Icons.Default.Edit, null, tint = Muted)
-                            },
-                            onClick = { showServerMenu = false; onEdit() }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("ترمینال پیشرفته", color = TextPrimary) },
-                            leadingIcon = {
-                                Icon(Icons.Default.Terminal, null, tint = Muted)
-                            },
-                            onClick = { showServerMenu = false; onTerminal() }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("حذف سرور", color = Muted) },
-                            leadingIcon = {
-                                Icon(Icons.Default.Delete, null, tint = Muted)
-                            },
-                            onClick = {
-                                showServerMenu = false
-                                confirmDelete = true
-                            }
-                        )
-                    }
-                }
-            }
-
-            refreshError?.let {
-                SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 12) {
-                    Text(it, color = Danger, fontSize = 12.sp)
-                }
-            }
-
-            val maintenance = maintenanceState
-            val backupStatus = when {
-                maintenance == null -> "بررسی نشده" to Muted
-                maintenance.newestBackupEpochSeconds != null &&
-                    maintenance.newestBackupEpochSeconds >
-                    System.currentTimeMillis() / 1000 + 86_400 ->
-                    "تاریخ بکاپ جلوتر از ساعت گوشی است" to Warn
-                maintenance.newestBackupEpochSeconds != null -> {
-                    val ageDays = ((System.currentTimeMillis() / 1000 -
-                        maintenance.newestBackupEpochSeconds) / 86_400)
-                        .coerceAtLeast(0)
-                    val label = when (ageDays) {
-                        0L -> "آخرین بکاپ امروز"
-                        1L -> "آخرین بکاپ دیروز"
-                        else -> "آخرین بکاپ ${PersianFormat.digits(ageDays)} روز پیش"
-                    }
-                    label to if (ageDays >= 7 || !maintenance.backupChecked) {
-                        Warn
-                    } else Accent
-                }
-                !maintenance.backupChecked -> "بررسی کامل نشد" to Warn
-                else -> "بکاپی پیدا نشد" to Warn
-            }
-            val serviceStatus = when (val failed = maintenance?.failedServiceCount) {
-                null -> "بررسی نشده" to Muted
-                0 -> "واحد خرابی نیست" to Accent
-                else -> "${PersianFormat.digits(failed)} واحد خراب" to Danger
-            }
-            val problemStatus = when (problemCount) {
-                null -> "بررسی نشده" to Muted
-                0 -> "مشکلی پیدا نشد" to Accent
-                else -> "${PersianFormat.digits(problemCount)} مورد در بررسی قبلی" to Warn
-            }
-
-            ResourcesSummary(server)
-
-            Text(
-                "ابزارها", color = Muted, fontSize = 12.sp,
-                modifier = Modifier.padding(horizontal = 2.dp)
-            )
-            Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
-                    .background(Surface)
-                    .border(1.dp, LineSoft, RoundedCornerShape(18.dp))
-            ) {
-            ToolGroupRow(
-                Icons.Default.SystemUpdate, "آپدیت و آپگرید",
-                when (val count = sharedUpdates?.count) {
-                    null -> "بررسی نشده"
-                    0 -> "سرور به‌روز است"
-                    else -> "${PersianFormat.digits(count)} آپدیت آماده"
-                },
-                { openToolSheet(ToolSheet.UPDATE) },
-                grouped = true,
-                statusColor = when (sharedUpdates?.count) {
-                    0 -> Accent; null -> Muted; else -> Warn
-                }
-            )
-            ToolDivider()
-            ToolGroupRow(
-                Icons.Default.Speed, "اپتیمایز، BBR و ساعت",
-                maintenance?.let {
-                    "${MaintenanceTask.BBR.stateLabel(it)} · ساعت: " +
-                        MaintenanceTask.TIME_SYNC.stateLabel(it)
-                } ?: "بررسی نشده",
-                { openToolSheet(ToolSheet.OPTIMIZE) }, grouped = true
-            )
-            ToolDivider()
-            ToolGroupRow(
-                Icons.Default.Shield, "فایروال و Fail2Ban",
-                maintenance?.let {
-                    "Fail2Ban: ${MaintenanceTask.FAIL2BAN.stateLabel(it)} · فایروال: " +
-                        MaintenanceTask.UFW.stateLabel(it)
-                } ?: "بررسی نشده",
-                { openToolSheet(ToolSheet.FIREWALL) }, grouped = true
-            )
-            ToolDivider()
-            ToolGroupRow(
-                Icons.Default.Apps, "سرویس‌ها و لاگ‌ها",
-                serviceStatus.first, onServices,
-                grouped = true, statusColor = serviceStatus.second
-            )
-            ToolDivider()
-            ToolGroupRow(
-                Icons.Default.Favorite, "مشکل‌ها و سلامت",
-                problemStatus.first, onHealth,
-                grouped = true, statusColor = problemStatus.second
-            )
-            ToolDivider()
-            ToolGroupRow(
-                Icons.Default.Backup, "بکاپ و ریستور",
-                backupStatus.first, onBackup,
-                grouped = true, statusColor = backupStatus.second
-            )
-            }
-
-            if (confirmDelete) {
-                AlertDialog(
-                    containerColor = Surface, titleContentColor = TextPrimary,
-                    textContentColor = Muted,
-                    onDismissRequest = { confirmDelete = false },
-                    title = { Text("سرور حذف شود؟") },
-                    text = {
-                        Text(
-                            "«${PersianFormat.isolate(server.name)}» و رمز ذخیره‌شده‌اش از این گوشی حذف می‌شوند. خود سرور و پنلش دست نمی‌خورند."
-                        )
-                    },
-                    confirmButton = {
-                        TextButton(onClick = onDelete) { Text("حذف", color = Danger) }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = { confirmDelete = false }) { Text("انصراف") }
+                        }
                     }
                 )
+
+                refreshError?.let {
+                    ErrorState(
+                        title = "آمار تازه گرفته نشد",
+                        message = it + (if (server.cpuPercent != null ||
+                            server.ramPercent != null || server.diskPercent != null
+                        ) "\nاعداد زیر آخرین نتیجهٔ ذخیره‌شده‌اند." else ""),
+                        onRetry = { refresh() }
+                    )
+                }
+
+                DashboardStatusCard(
+                    statusLabel = dashboardStatusLabel,
+                    status = dashboardStatus,
+                    uptimeLabel = PersianFormat.uptime(server.uptimeSeconds),
+                    hostLabel = "${server.host}:${server.port}",
+                    lastCheckedLabel = server.lastCheckedLabel,
+                    latencyLabel = server.latencyMs?.let { PersianFormat.latency(it) },
+                    osName = server.osName,
+                    kernel = server.kernel,
+                    panelLabel = when {
+                        server.panel != null -> "${server.panel} نصب است"
+                        server.panelChecked -> "پنلی پیدا نشد"
+                        else -> "پنل بررسی نشده"
+                    }
+                )
+
+                if (refreshing && server.cpuPercent == null &&
+                    server.ramPercent == null && server.diskPercent == null
+                ) {
+                    PremiumCard(Modifier.fillMaxWidth()) {
+                        LoadingState(message = "در حال بررسی وضعیت سرور…")
+                    }
+                } else {
+                    ResourcesSummary(server)
+                }
+
+                DashboardToolsCard(
+                    listOf(
+                        DashboardTool(
+                            icon = Icons.Default.SystemUpdate,
+                            title = "آپدیت و آپگرید",
+                            status = updateStatus.first,
+                            statusColor = dashboardTone(updateStatus.second),
+                            onClick = { openToolSheet(ToolSheet.UPDATE) }
+                        ),
+                        DashboardTool(
+                            icon = Icons.Default.Speed,
+                            title = "اپتیمایز، BBR و ساعت",
+                            status = maintenance?.let {
+                                "${MaintenanceTask.BBR.stateLabel(it)} · ساعت: " +
+                                    MaintenanceTask.TIME_SYNC.stateLabel(it)
+                            } ?: "بررسی نشده",
+                            statusColor = MrmColors.SecondaryText,
+                            onClick = { openToolSheet(ToolSheet.OPTIMIZE) }
+                        ),
+                        DashboardTool(
+                            icon = Icons.Default.Shield,
+                            title = "فایروال و Fail2Ban",
+                            status = maintenance?.let {
+                                "Fail2Ban: ${MaintenanceTask.FAIL2BAN.stateLabel(it)} · فایروال: " +
+                                    MaintenanceTask.UFW.stateLabel(it)
+                            } ?: "بررسی نشده",
+                            statusColor = MrmColors.SecondaryText,
+                            onClick = { openToolSheet(ToolSheet.FIREWALL) }
+                        ),
+                        DashboardTool(
+                            icon = Icons.Default.Apps,
+                            title = "سرویس‌ها و لاگ‌ها",
+                            status = serviceStatus.first,
+                            statusColor = dashboardTone(serviceStatus.second),
+                            onClick = onServices
+                        ),
+                        DashboardTool(
+                            icon = Icons.Default.Favorite,
+                            title = "مشکل‌ها و سلامت",
+                            status = problemStatus.first,
+                            statusColor = dashboardTone(problemStatus.second),
+                            onClick = onHealth
+                        ),
+                        DashboardTool(
+                            icon = Icons.Default.Backup,
+                            title = "بکاپ و ریستور",
+                            status = backupStatus.first,
+                            statusColor = dashboardTone(backupStatus.second),
+                            onClick = onBackup
+                        )
+                    )
+                )
+
+                if (confirmDelete) {
+                    AlertDialog(
+                        containerColor = MrmColors.ElevatedSurface,
+                        titleContentColor = MrmColors.PrimaryText,
+                        textContentColor = MrmColors.SecondaryText,
+                        onDismissRequest = { confirmDelete = false },
+                        title = { Text("سرور حذف شود؟") },
+                        text = {
+                            Text(
+                                "«${PersianFormat.isolate(server.name)}» و رمز ذخیره‌شده‌اش از این گوشی حذف می‌شوند. خود سرور و پنلش دست نمی‌خورند."
+                            )
+                        },
+                        confirmButton = {
+                            TextButton(onClick = onDelete) {
+                                Text("حذف", color = MrmColors.Error)
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { confirmDelete = false }) {
+                                Text("انصراف")
+                            }
+                        }
+                    )
+                }
             }
         }
         if (sheetVisible) toolSheet?.let { sheet ->
@@ -2309,34 +2345,22 @@ private fun MoreScreen(
 
 @Composable
 private fun ResourcesSummary(server: ServerProfile) {
-    Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
-            .background(Surface)
-            .border(1.dp, LineSoft, RoundedCornerShape(18.dp))
-            .padding(14.dp)
-    ) {
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            ResourceRing(
-                "پردازنده", server.cpuPercent,
-                server.cpuCores?.let { "${PersianFormat.digits(it)} هسته" }
-                    ?: "بررسی نشده",
-                Modifier.weight(1f)
-            )
-            ResourceRing(
-                "رم", server.ramPercent,
-                PersianFormat.usedOfTotalLines(server.ramUsedKb, server.ramTotalKb),
-                Modifier.weight(1f)
-            )
-            ResourceRing(
-                "دیسک", server.diskPercent,
-                PersianFormat.usedOfTotalLines(server.diskUsedKb, server.diskTotalKb),
-                Modifier.weight(1f)
-            )
-        }
-    }
+    // Real measured snapshot only; unknown fields stay «بررسی نشده».
+    // Use the base formatter rather than importing later PersianFormat
+    // helpers that are outside the phase 1/2 scope.
+    DashboardResourcesCard(
+        cpuLabel = server.cpuCores?.let {
+            "پردازنده · ${PersianFormat.digits(it)} هسته"
+        } ?: "پردازنده",
+        cpuPercent = server.cpuPercent,
+        cpuDetail = server.loadAverage?.let {
+            "بار ۱دقیقه‌ای ${PersianFormat.isolate(PersianFormat.digits(String.format(java.util.Locale.US, "%.2f", it)))}"
+        } ?: "بررسی نشده",
+        ramPercent = server.ramPercent,
+        ramDetail = PersianFormat.usedOfTotalLines(server.ramUsedKb, server.ramTotalKb),
+        diskPercent = server.diskPercent,
+        diskDetail = PersianFormat.usedOfTotalLines(server.diskUsedKb, server.diskTotalKb)
+    )
 }
 
 /** Animated circular resource gauge; unknown values stay unknown. */
