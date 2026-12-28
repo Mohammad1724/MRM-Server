@@ -513,8 +513,8 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=71" not in gradle or 'versionName="1.4.40"' not in gradle:
-    errors.append("1.4.40 version (versionCode 71, versionName 1.4.40) missing")
+if "versionCode=72" not in gradle or 'versionName="1.4.41"' not in gradle:
+    errors.append("1.4.41 version (versionCode 72, versionName 1.4.41) missing")
 # 1.4.38: update drawer per phone screenshots — the package
 # list is not shown in the drawer, operations run in workflow
 # order (آپدیت first, then آپگرید), and the difference between
@@ -1095,46 +1095,1055 @@ for required in (".navigationBarsPadding()",
                  "Color(0xFFB4C2DC)", "Color(0xFFB9C6DE)"):
     if required not in main and required not in dash_src:
         errors.append(f"1.4.13 UX element missing: {required}")
-# 1.4.12: back to the standard Material3 ModalBottomSheet. The
-# custom drawer (1.4.7-1.4.11) kept breaking on the phone -
-# invisible layer, full-height, flicker, no scroll-expand - so
-# drag/expand/dismiss are the library's anchored gestures, with
-# no hand-written gesture code. skipPartiallyExpanded = false
-# gives the fixed partial opening that scrolls up to expanded;
-# confirmValueChange vetoes hiding while an operation runs;
-# every close goes through hide() and only then removal from
-# the tree, so no hidden-but-composed sheet can eat touches.
-for required in ("rememberModalBottomSheetState(",
-                 "skipPartiallyExpanded = false",
-                 "confirmValueChange = { value ->",
-                 "value != SheetValue.Hidden || !sheetOpRunning",
-                 "toolSheetState.hide()",
-                 "closeToolSheet(generation = sheetGeneration)",
-                 "sheetState = toolSheetState",
+# 1.4.41: the drawer is gone. Every dashboard tool opens its
+# own full-screen page with a back step; the dock hides while
+# it is open, back goes task view -> button list -> dashboard,
+# and a running operation cannot be left. Same content and
+# wiring as the sheet, no drag/dismiss gestures at all.
+for required in ("onToolPageChange", "toolPageOpen",
+                 "LaunchedEffect(sheetVisible) { onToolPageChange(sheetVisible) }",
+                 "برگشت به داشبورد",
                  "if (sheetVisible) toolSheet?.let",
-                 "fillMaxHeight(0.98f)",
                  "BackHandler(enabled = sheetVisible)"):
     if required not in main:
-        errors.append(f"1.4.12 standard sheet element missing: {required}")
-for banned in ("ToolDrawerOverlay", "detectVerticalDragGestures",
-               "nestedScroll", "NestedScrollConnection",
-               "awaitPointerEvent(", "PointerEventPass",
+        errors.append(f"1.4.41 full-screen tool page element missing: {required}")
+for banned in ("ModalBottomSheet", "rememberModalBottomSheetState",
+               "ToolDrawerOverlay", "detectVerticalDragGestures",
                "sheetGesturesEnabled", "shouldDismissOnClickOutside",
                "shouldDismissOnBackPress", "ModalBottomSheetProperties",
-               "fillMaxHeight(0.92f)", "drawerCloseRequest"):
+               "drawerCloseRequest"):
     if banned in main:
-        errors.append(f"1.4.12: custom/unavailable drawer API is back: {banned}")
+        errors.append(f"1.4.41: drawer/sheet API is back: {banned}")
+detail = main.split("private fun ServerDetailScreen", 1)[1].split("private fun TerminalScreen", 1)[0]
+for required in ("fetchStats", "تازه‌سازی آمار", "DashboardResourceBar", "panelLabel"):
+    if required not in detail and required not in main and required not in dash_src:
+        errors.append(f"server detail missing real-stats element: {required}")
+for banned in ("QuickAction", "نصب پنل تازه"):
+    if banned in detail:
+        errors.append(f"server detail must not contain unimplemented clutter: {banned}")
+stats_src = (root/"app/src/main/java/com/mrm/server/model/ServerStats.kt").read_text()
+for required in ("/proc/stat", "/proc/meminfo", "/proc/uptime", "os-release",
+                 "PasarGuard", "Marzban", "3x-ui", "panel_checked"):
+    if required not in stats_src:
+        errors.append(f"stats probe missing: {required}")
+for banned in ("pgrep", "systemctl restart", "rm -", "sed -i"):
+    if banned in stats_src:
+        errors.append(f"stats probe must stay read-only / false-positive-free: {banned}")
+manifest = (root/"app/src/main/AndroidManifest.xml").read_text()
+if 'android:allowBackup="false"' not in manifest:
+    errors.append("allowBackup must be false")
+# Stable signing must stay secret-driven: no keystore/password in the repo.
+gradle = (root/"app/build.gradle.kts").read_text()
+if "ANDROID_KEYSTORE_PATH" not in gradle:
+    errors.append("stable signing config (env-driven) missing")
+for p in root.rglob("*"):
+    if p.suffix in (".jks", ".keystore", ".p12") and ".git" not in p.parts:
+        errors.append(f"keystore file must never be committed: {p.relative_to(root)}")
+needle = 'StrictHostKeyChecking", "no"'
+for p in root.rglob("*.kt"):
+    t = p.read_text()
+    if needle in t and "TODO(stage2)" not in t:
+        errors.append(f"{p}: host-key bypass without pinning TODO")
+
+# Persistence / edit / delete / terminal / bidi fixes (2026-12-22).
+for required in ("Screen.EDIT", '"ویرایش سرور"', '"حذف سرور"', "vault.remove(current.id)",
+                 "JschSshClient().exec(server, password, cmd)", "LayoutDirection.Ltr"):
+    if required not in main:
+        errors.append(f"missing persistence/edit/terminal element: {required}")
+if "هنوز به SSH زنده وصل نشده" in main:
+    errors.append("terminal must run real SSH commands, not a placeholder")
+fmt = (root/"app/src/main/java/com/mrm/server/model/PersianFormat.kt").read_text()
+if "·" not in fmt or "٫" in fmt:
+    errors.append("decimal separator must be the middle dot, not the comma-looking glyph")
+# Bidi numeric defects (2026-12-22 on-phone): decimal tokens reversed in
+# RTL (1.4 GiB showed 4.1), percent/latency flipped, uptime phrase
+# reversed by the LTR-forced DetailRow. Numeric tokens must be
+# LRI…PDI-isolated and only Latin detail values may force LTR.
+for required in (r"\u2066", r"\u2069", r"\u200F", "fun isolate", "fun usedOfTotal"):
+    if required not in fmt:
+        errors.append(f"PersianFormat bidi isolate missing: {required}")
+# 1.4.5 task view inside the same drawer: buttons open the task view
+# in-sheet with back to the button list; only explicit start requests
+# execute, package refresh is direct, installs confirm, and firewall asks.
+for required in ("fun openTask", "fun backFromTaskPage", "دیدن روند",
+                 "MaintenanceFeedback.progress",
+                 "BackHandler(enabled = sheetVisible)"):
+    if required not in main:
+        errors.append(f"1.4.5 in-drawer task element missing: {required}")
+# 1.4.3 unified header: name + online/OS only, no uptime line.
+if '"ابزارها"' not in dash_src or "fun DashboardToolsCard" not in dash_src:
+    errors.append("1.4.3 unified tools card missing")
+if 'DetailRow("کرنل", snap.stats.kernel ?: "بررسی نشده", ltr = true)' not in main:
+    errors.append("kernel DetailRow must force LTR")
+if "PersianFormat.latency" not in main or "زمان پاسخ SSH (تقریبی)" not in main:
+    errors.append("latency must go through isolated PersianFormat helpers")
+# Terminal bidi (2026-12-22 screenshots): Persian intro/exit inside the
+# LTR output reversed; "df -h /" chip slash jumped left.
+for required in ("PersianFormat.exitCode", "زمان روشن بودن", "var notice"):
+    if required not in main:
+        errors.append(f"terminal bidi fix missing: {required}")
+if "[کد خروج:" in main:
+    errors.append("exit code must not use neutral brackets inside LTR output")
+
+# Panels stage (2026-12-22): real catalog + PasarGuard wizard, honest
+# availability for the rest, admin password never in the install script.
+panels_src = (root/"app/src/main/java/com/mrm/server/model/Panels.kt").read_text()
+installer_src = (root/"app/src/main/java/com/mrm/server/model/InstallerSources.kt").read_text()
+for name in ("PasarGuard", "3x-ui", "S-UI", "Rebecca", "Marzban", "Hiddify", "Remnawave", "Marzneshin", "TX-UI", "Outline", "wg-easy", "NetBird"):
+    if name not in panels_src:
+        errors.append(f"panel catalog missing: {name}")
+for required in ("FULL_INSTALL", "PREVIEW_ONLY", "MANAGE_ONLY",
+                 "InstallerSources.PASARGUARD_URL", "download_checked",
+                 "nohup", "pasarguard-install.log", "generate-temp-key"):
+    if required not in panels_src and required not in main:
+        errors.append(f"panels stage missing: {required}")
+if "adminPassword" in panels_src.split("fun installScript")[1].split("fun launchSpec")[0]:
+    errors.append("admin password must never enter the server install script")
+for required in ("PanelsScreen", "PasarGuardWizard", "PanelPrecheckProbe.command",
+                 "panel_admin_", "PasarGuardInstall.launchSpec",
+                 "PasarGuardInstall.pollCommand", "دستور رسمی نصب"):
+    if required not in main:
+        errors.append(f"panels UI missing: {required}")
+if 'PlaceholderScreen("نصب پنل‌ها"' in main:
+    errors.append("panels placeholder must be replaced by the real tab")
+
+panels_ui_dir = root/"app/src/main/java/com/mrm/server/ui/panels"
+panels_ui_src = ""
+for panels_file in sorted(panels_ui_dir.glob("*.kt")):
+    panels_ui_src += panels_file.read_text()
+# Panels defects from phone (2026-12-22): tall cards, reversed numbers
+# in descriptions, huge command block; installed PasarGuard needs real
+# management actions instead of install precheck/command.
+if "PersianFormat.mixed(panel.description)" not in main:
+    errors.append("panel descriptions must isolate Latin/digit tokens via PersianFormat.mixed")
+if "fun mixed" not in fmt:
+    errors.append("PersianFormat.mixed missing")
+panels_screen = main.split("private fun PanelsScreen", 1)[1].split("private fun PanelDetail", 1)[0]
+if panels_screen.count("PersianFormat.mixed(panel.description)") != 1:
+    errors.append("description must render once, only in the expanded accordion body")
+if "ExpandMore" not in panels_screen + panels_ui_src or "openPanelId" not in panels_screen:
+    errors.append("panels must be a compact one-expanded accordion with chevrons")
+if "showCommand" not in main or "heightIn(max = 110.dp)" not in main:
+    errors.append("official command block must stay collapsed and height-capped")
+for required in ("PasarGuardManageActions", "PasarGuardAction.entries.chunked(2)",
+                 "PasarGuardManage.launchSpec", "PasarGuardManage.pollCommand",
+                 "needsConfirmation", "AlertDialog"):
+    if required not in main:
+        errors.append(f"installed PasarGuard management missing: {required}")
+for required in ("sudo -n pasarguard restart", "sudo -n pasarguard update",
+                 "sudo -n pasarguard backup", "pasarguard logs", "nohup"):
+    if required not in panels_src:
+        errors.append(f"PasarGuard manage command missing: {required}")
+
+
+# 3x-ui full wizard + minor bidi/alignment defects (2026-12-22 phone):
+# SSL sentence must not end with a Latin token, loading lines go through
+# PersianFormat.loading, precheck DetailRow values align to one edge.
+for required in ("ThreeXUiWizard", "ThreeXUiInstall.launchSpec",
+                 "ThreeXUiInstall.pollCommand", "panel_admin_3x-ui_",
+                 "PersianFormat.loading", "textAlign = TextAlign.End",
+                 "textAlign = TextAlign.Start"):
+    if required not in main:
+        errors.append(f"3x-ui wizard / bidi alignment missing: {required}")
+for required in ("object ThreeXUiInstall", "XUI_NONINTERACTIVE=1",
+                 "InstallerSources.THREE_X_UI_URL", "download_checked",
+                 "x-ui setting", "trap finish EXIT", "chmod 600"):
+    if required not in panels_src and required not in main:
+        errors.append(f"3x-ui install missing: {required}")
+if "با SSL." in panels_src:
+    errors.append("panel description must not end with Latin SSL token (bidi line drop)")
+if "fun loading" not in fmt:
+    errors.append("PersianFormat.loading missing")
+threex = panels_src.split("object ThreeXUiInstall")[1].split("object PasarGuardManage")[0]
+if "adminPassword" in threex.split("fun installScript")[1].split("fun launchSpec")[0]:
+    errors.append("3x-ui admin password must never enter the install script")
+
+# Design 1 superseded the flat redesign for home/files on 2026-12-22:
+# deep-green gradients and the living orb are approved there, but the
+# rejected purple/glass language must not return.
+for banned in ("0xFF7C3AED", "0xFFA78BFA", "0xFF38BDF8", "GlassCard",
+               "CosmicBackground", "DeepPurple", "Violet"):
+    if banned in main:
+        errors.append(f"pre-redesign purple/glass element returned: {banned}")
+for required in ("Color(0xFF060B18)", "Color(0xFF0D1730)", "Color(0xFF2E4470)",
+                 "Color(0xFFFF9A3C)", "AccentInk", "SurfaceCard", "chipColors()"):
+    if required not in main:
+        errors.append(f"redesign token/component missing: {required}")
+
+# All-panels stage (2026-12-22): every catalog panel has a full wizard.
+for required in ("object GenericPanelInstall", "GenericPanelWizard",
+                 "panel_admin_${panel.id}_", "run_until_healthy",
+                 "InstallerSources.S_UI_URL", "InstallerSources.REBECCA_URL",
+                 "InstallerSources.HIDDIFY_INSTALLER_URL", "InstallerSources.HIDDIFY_UTILS_URL",
+                 "InstallerSources.REMNAWAVE_COMPOSE_URL", "InstallerSources.MARZNESHIN_URL",
+                 "InstallerSources.TX_UI_URL", "InstallerSources.OUTLINE_URL",
+                 "ghcr.io/wg-easy/wg-easy:15.5.0", "InstallerSources.NETBIRD_URL"):
+    if required not in panels_src and required not in main:
+        errors.append(f"all-panels wizard missing: {required}")
+generic = panels_src.split("object GenericPanelInstall")[1].split("object PasarGuardManage")[0]
+if "adminPassword" in generic.split("fun installScript")[1].split("fun launchSpec")[0]:
+    errors.append("generic admin password must never enter the install script")
+
+# Tunnels stage (2026-12-22): full catalog + wizards, pinned official
+# sources, secrets never in the install script, honest stale notes.
+tunnels_src = (root/"app/src/main/java/com/mrm/server/model/Tunnels.kt").read_text()
+tunnel_install_src = (root/"app/src/main/java/com/mrm/server/model/TunnelInstall.kt").read_text()
+for name in ("FRP", "BackPack", "Kariz", "Backhaul", "Rathole", "GOST", "Chisel", "wstunnel", "bore",
+             "WireGuard", "AmneziaWG", "Hysteria2", "TUIC", "Xray", "sing-box",
+             "Shadowsocks", "Cloudflare Tunnel", "Tailscale", "ZeroTier", "Nebula"):
+    if name not in tunnels_src:
+        errors.append(f"tunnel catalog missing: {name}")
+for required in ("TunnelsScreen", "TunnelWizard", "TunnelManageActions",
+                 "TunnelPrecheckProbe.command", "TunnelInstall.launchSpec",
+                 "TunnelInstall.pollCommand", "tunnel_${tunnel.id}_",
+                 "deleteHandoverCommand"):
+    if required not in main:
+        errors.append(f"tunnels UI missing: {required}")
+if 'PlaceholderScreen("تانل‌ها"' in main:
+    errors.append("tunnels placeholder must be replaced by the real tab")
+for required in ("fatedier/frp/releases/download/v0.72.1", "frp_sha256_checksums.txt",
+                 "AminMGMT/BackPack/releases/download/v2.1.0",
+                 "InstallerSources.KARIZ_URL", "InstallerSources.KARIZ_SHA256",
+                 "InstallerSources.BACKHAUL_AMD64_URL", "InstallerSources.RATHOLE_AMD64_ASSET",
+                 "InstallerSources.GOST_AMD64_URL", "InstallerSources.CHISEL_AMD64_URL",
+                 "InstallerSources.WSTUNNEL_AMD64_URL", "InstallerSources.BORE_AMD64_URL",
+                 "ppa:amnezia/ppa", "--version v2.14.1",
+                 "InstallerSources.SING_BOX_AMD64_URL", "InstallerSources.XRAY_AMD64_URL",
+                 "InstallerSources.CLOUDFLARE_AMD64_URL", "InstallerSources.CLOUDFLARE_ARM64_URL",
+                 "InstallerSources.NEBULA_AMD64_URL",
+                 "web_port = 0", "--restrict-to", "trap finish EXIT",
+                 "/usr/local/lib/mrm-tunnels/", "mrm-tunnel-"):
+    if required not in tunnel_install_src:
+        errors.append(f"tunnel install missing: {required}")
+if "MRM_SECRET='" in tunnel_install_src.split("fun credentialsFile")[0]:
+    errors.append("tunnel secret must only travel in the credentials file")
+
+
+# Update/optimize stage (2026-12-22): precheck first, confirm with risk,
+# detached background run; SSH hardening must never lock out password
+# login and UFW must allow SSH before enabling.
+maint_src = (root/"app/src/main/java/com/mrm/server/model/Maintenance.kt").read_text()
+for name in ("PACKAGE_REFRESH", "UPDATE", "REBOOT", "CLEANUP", "BBR", "SWAP", "FAIL2BAN", "UFW",
+             "SSH_HARDEN", "UNATTENDED", "TIME_SYNC", "JOURNAL", "DOCKER_CLEANUP"):
+    if name not in maint_src:
+        errors.append(f"maintenance task missing: {name}")
+for required in ("MaintenanceSection", "MaintenanceProbe.command",
+                 "MaintenanceRun.launchSpec", "MaintenanceRun.pollCommand",
+                 "کارهای گرافیکی سرور", "بررسی وضعیت و آماده‌سازی دکمه‌ها"):
+    if required not in main:
+        errors.append(f"maintenance UI missing: {required}")
+for banned in ("PasswordAuthentication no", "PermitRootLogin no",
+               "docker system prune -a", "--volumes", "dist-upgrade"):
+    if banned in maint_src:
+        errors.append(f"maintenance safety rule broken: {banned}")
+if maint_src.index("ufw allow $sshPort/tcp") > maint_src.index("ufw --force enable"):
+    errors.append("UFW must allow the SSH port before enabling")
+probe = maint_src.split("object MaintenanceProbe")[1].split("object MaintenanceRun")[0]
+for banned in ("apt-get update", "systemctl restart", "ufw enable", "sysctl -w"):
+    if banned in probe:
+        errors.append(f"maintenance probe must stay read-only: {banned}")
+
+
+# Backup / restore stage (2026-12-22): probe first, confirm destructive
+# restore, pre-restore safety backup, archive path validation, encrypted
+# archives, scheduled backups with retention. Passphrase never inline.
+backup_src = (root/"app/src/main/java/com/mrm/server/model/Backup.kt").read_text()
+for required in ("BackupSection", "BackupProbe.command", "BackupRun.launchSpec",
+                 "BackupRun.pollCommand", "BackupRun.createBody",
+                 "BackupRun.restoreBody", "BackupRun.scheduleBody",
+                 "بکاپ و ریستور", "بررسی بکاپ‌ها", "می‌دانم دادهٔ فعلی جایگزین می‌شود"):
+    if required not in main:
+        errors.append(f"backup UI missing: {required}")
+for required in ("openssl enc -aes-256-cbc -pbkdf2 -iter 200000",
+                 "mrm-backup-prerestore-", "entry outside allowed paths",
+                 "sha256sum -c", "mrm-backup.timer", "Persistent=true",
+                 "/var/backups/mrm", "trap finish EXIT",
+                 "Docker volumes were not restored"):
+    if required not in backup_src:
+        errors.append(f"backup safety rule broken: {required}")
+if backup_src.index("mrm-backup-prerestore-") > backup_src.index("tar -xzf"):
+    errors.append("restore must take the safety backup before extracting")
+probe = backup_src.split("object BackupProbe")[1].split("object BackupNames")[0]
+for banned in ("mkdir", "rm -", "tar -c", "systemctl enable", "openssl enc", "chmod"):
+    if banned in probe:
+        errors.append(f"backup probe must stay read-only: {banned}")
+
+# Intelligence / alerts stage (2026-12-22): real-data health score,
+# diagnosis, thresholds, WorkManager background checks, deduped
+# notifications, history; honest Android background limits in the UI.
+health_src = (root/"app/src/main/java/com/mrm/server/model/Health.kt").read_text()
+worker_src = (root/"app/src/main/java/com/mrm/server/health/HealthWorker.kt").read_text()
+for required in ("HealthSection", "SettingsScreen", "سلامت و تشخیص",
+                 "هشدارهای سلامت", "آستانه‌های هشدار", "تاریخچهٔ سلامت",
+                 "HealthScheduler.apply", "HealthScheduler.checkNow",
+                 "POST_NOTIFICATIONS"):
+    if required not in main:
+        errors.append(f"health UI missing: {required}")
+if 'PlaceholderScreen("تنظیمات"' in main:
+    errors.append("settings placeholder must be replaced by real alert settings")
+for required in ("object HealthProbe", "object HealthDiagnosis",
+                 "failedServices", "newestBackupEpochSeconds",
+                 "panel-down", "tunnel-down", "backup-old",
+                 "coveragePercent", "fun newIssues", "fun recovered"):
+    if required not in health_src:
+        errors.append(f"health model missing: {required}")
+probe = health_src.split("object HealthProbe")[1].split("object HealthDiagnosis")[0]
+for banned in ("systemctl restart", "systemctl start", "apt-get update", "rm -", "mkdir"):
+    if banned in probe:
+        errors.append(f"health probe must stay read-only: {banned}")
+for required in ("CoroutineWorker", "PeriodicWorkRequestBuilder",
+                 "ExistingPeriodicWorkPolicy.UPDATE", "NetworkType.CONNECTED",
+                 "NotificationChannel", "newIssues", "recovered"):
+    if required not in worker_src:
+        errors.append(f"health worker missing: {required}")
+if "work-runtime-ktx" not in gradle:
+    errors.append("WorkManager dependency missing")
+if "POST_NOTIFICATIONS" not in manifest:
+    errors.append("notification permission missing from manifest")
+if "۱۵ دقیقه" not in main or "مدیریت باتری سامسونگ" not in main:
+    errors.append("honest Android background limits must be stated in settings")
+
+
+# Phone defect 2026-12-22: terminal tab showed the empty «add first
+# server» card titled «سرورها» while tunnels/settings still showed the
+# saved server. Root cause: selection started null and only the terminal
+# required it. Selection must resolve to a persisted server, and the
+# empty-state title must match the tapped tab.
+for required in ("servers.resolveSelected(savedSelectedId)",
+                 "updated.resolveSelected(selected?.id)",
+                 'EmptyServersScreen("ترمینال")',
+                 "title: String = \"سرورها\""):
+    if required not in main:
+        errors.append(f"selection/terminal empty-state fix missing: {required}")
+if "mutableStateOf<ServerProfile?>(null)" in main:
+    errors.append("selection must not start null when servers are persisted")
+
+
+# Security stage (0.9.0): TOFU host-key pinning, app lock, FLAG_SECURE.
+ssh_src = (root/"app/src/main/java/com/mrm/server/ssh/SshClient.kt").read_text()
+if 'StrictHostKeyChecking", "no"' in ssh_src:
+    errors.append("blind host-key trust must stay removed")
+for required in ('StrictHostKeyChecking", "yes"', "HostKeyRepository",
+                 "HostKeyVerdict.CHANGED", "HostKeyChangedException",
+                 "HostKeyPins.current()", "pinStore.lookup", "pinStore.commit"):
+    if required not in ssh_src:
+        errors.append(f"host-key pinning missing: {required}")
+security_src = (root/"app/src/main/java/com/mrm/server/model/Security.kt").read_text()
+for required in ("PBKDF2WithHmacSHA256", "lockoutSeconds", "shouldAutoLock",
+                 "effectiveLockEnabled"):
+    if required not in security_src:
+        errors.append(f"security model missing: {required}")
+for required in ("LockScreen", "SecuritySection", "FLAG_SECURE",
+                 "BiometricUnlock.prompt", "پاک کردن پین کلید",
+                 "HostKeys.vaultId(current.id)"):
+    if required not in main:
+        errors.append(f"security UI missing: {required}")
+if "USE_BIOMETRIC" not in manifest:
+    errors.append("biometric permission missing from manifest")
+if "androidx.biometric:biometric" not in gradle:
+    errors.append("biometric dependency missing")
+if 'allowBackup="false"' not in manifest:
+    errors.append("allowBackup must stay false")
+# Secrets audit: the vault is the only SharedPreferences in the app.
+import glob as _glob
+for _f in _glob.glob(str(root/"app/src/main/java/**/*.kt"), recursive=True):
+    _src = pathlib.Path(_f).read_text()
+    if "getSharedPreferences" in _src and "CredentialVault" not in _f:
+        errors.append(f"plaintext preferences outside vault: {_f}")
+    if "MODE_WORLD" in _src:
+        errors.append(f"world-readable storage: {_f}")
+
+# 1.0 hardening pass (model layer): launch honesty, quoting, exact
+# UFW state, jail.d drop-in, 00- sshd drop-in + sshd -T verify,
+# backup prune exclusions / temp+rename publish / entry-type check,
+# health archive-name filter + subject fingerprints, codec tolerance.
+model_src = ""
+import glob as _glob2
+for _f in sorted(_glob2.glob(str(root/"app/src/main/java/com/mrm/server/model/*.kt"))):
+    model_src += pathlib.Path(_f).read_text()
+for required in ("fun shellQuote", "fun detachedLaunch", "trap finish EXIT",
+                 "mktemp -d /tmp/.mrm-tunnel.XXXXXX",
+                 "mktemp -d /tmp/.mrm-panel.XXXXXX",
+                 '"Status: active"*', "ufw default deny incoming",
+                 "jail.d/mrm-sshd.local", "00-mrm-hardening.conf",
+                 "sshd -T", "grep -v 'mrm-backup-prerestore-'",
+                 "grep -v 'mrm-backup-upload-'", "--no-same-owner",
+                 "--no-same-permissions", "unsafe entry type",
+                 "mrm-backup-*.tar.gz.enc", "val subject",
+                 "MIN_PASSPHRASE_LENGTH = 12", "isValidEmail",
+                 "isValidHost", "yaml_dq", "json_dq",
+                 "3x-ui/TX-UI", "listening_${port}_$p"):
+    if required not in model_src:
+        errors.append(f"1.0 hardening missing: {required}")
+for banned in ("case \"$ufw_status\" in *active*)",
+               "> /etc/fail2ban/jail.local",
+               "99-mrm-hardening.conf >",
+               "2>&1 & echo launched",
+               "dashboardReachable = http.isNotBlank()"):
+    if banned in model_src:
+        errors.append(f"1.0 hardening regression: {banned}")
+
+# 1.0 hardening pass (UI/SSH/vault/worker): TOFU pin commits only after
+# auth, bounded SSH output, stdin exec, vault commit + corrupt-vs-missing
+# fail-closed, worker merge/dedupe honesty, edge-to-edge padding,
+# bounded polling with launch marker, SecureRandom secrets, app icon.
+ssh_src2 = (root/"app/src/main/java/com/mrm/server/ssh/SshClient.kt").read_text()
+if ssh_src2.index("session.connect(15_000)") > ssh_src2.index("pinStore.commit("):
+    errors.append("TOFU pin must commit only after successful auth")
+for required in ("learner: (String, String, String?) -> Boolean", "if (!saved)",
+                 "HostKeyPinStorageException", "pin != null && pin.isBlank()",
+                 "runCatching { session.disconnect() }"):
+    if required not in ssh_src2:
+        errors.append(f"SSH pin storage fail-closed missing: {required}")
+for required in ("BoundedOutputStream", "MAX_OUTPUT_BYTES",
+                 "PreferredAuthentications", "password,keyboard-interactive",
+                 "execWithStdin", "setInputStream"):
+    if required not in ssh_src2:
+        errors.append(f"SSH hardening missing: {required}")
+vault_src = (root/"app/src/main/java/com/mrm/server/security/CredentialVault.kt").read_text()
+for required in ("sealed interface VaultRead", "fun readState", "fun exists",
+                 "fun purgeServerSecrets", ".commit()"):
+    if required not in vault_src:
+        errors.append(f"vault hardening missing: {required}")
+if ".apply()" in vault_src:
+    errors.append("vault writes must commit(), not apply()")
+worker_src2 = (root/"app/src/main/java/com/mrm/server/health/HealthWorker.kt").read_text()
+for required in ('inputData.getBoolean("manual", false)', "notify(serverId, NOTIFICATION_ID",
+                 '"CORRUPT"', "val merged = fresh.map"):
+    if required not in worker_src2:
+        errors.append(f"health worker hardening missing: {required}")
+for required in ("navigationBarsPadding()", "CorruptSecurityLockScreen",
+                 "launchConfirmed", "pollBounded", "secureRandomPort",
+                 "rememberSaveable", "vault.purgeServerSecrets(current.id)",
+                 "Color(0xFF93A5C4)", "private val TermBg",
+                 'DetailRow("نسخه", versionName, ltr = true)',
+                 "TunnelSetup.needsRemotePort(tunnel, role)"):
+    if required not in main:
+        errors.append(f"UI hardening missing: {required}")
+if ".random()" in main:
+    errors.append("secret path/port generation must use SecureRandom")
+# No while(true) loops: install polling stays bounded
+# (pollBounded) and the drawer writes no manual gesture loop.
+if "while (true)" in main or "awaitFirstDown" in main:
+    errors.append("install polling must be bounded (pollBounded)")
+if main.count("Color(0xFF04070F)") != 1:
+    errors.append("terminal background must go through the TermBg token")
+if "پیش‌بررسی رد شد" in main or "حداقل ۸ حرف" in main:
+    errors.append("stale copy: precheck wording / 8-char passphrase")
+if 'android:icon="@mipmap/ic_launcher"' not in manifest:
+    errors.append("launcher icon missing from manifest")
+if "@style/Theme.MrmServer" not in manifest:
+    errors.append("dark theme missing from manifest")
+
+
+# 1.0 final pass: secrets via stdin (never in the SSH exec command,
+# where they would show in remote ps argv), release build, workflow.
+if "launchCommand" in main or "launchCommand" in model_src:
+    errors.append("launchCommand must stay replaced by launchSpec (command + stdin)")
+for required in ("class LaunchSpec", "fun stdinSecretFile",
+                 "install -m 600 /dev/stdin", "</dev/null & } && echo launched"):
+    if required not in model_src:
+        errors.append(f"stdin launch spec missing: {required}")
+for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
+               "$credentials' | base64", "$pass' | base64"):
+    if banned in model_src:
+        errors.append(f"credential/passphrase base64 back in launch command: {banned}")
+for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
+    if required not in main:
+        errors.append(f"UI must launch via execWithStdin: {required}")
+if "versionCode=72" not in gradle or 'versionName="1.4.41"' not in gradle:
+    errors.append("1.4.41 version (versionCode 72, versionName 1.4.41) missing")
+# 1.4.38: update drawer per phone screenshots — the package
+# list is not shown in the drawer, operations run in workflow
+# order (آپدیت first, then آپگرید), and the difference between
+# ordinary and full upgrade is spelled out in the subtitles
+# and confirmation. Operations/logic untouched.
+drawer_1438 = main.split("private fun UpdateActions(", 1)[1].split(
+    "private fun UpdateOverviewCard(", 1)[0]
+if "UpdatePackagePreview" in main or "فهرست آپدیت‌ها" in drawer_1438:
+    errors.append("1.4.38 package list must not show in the update drawer")
+if drawer_1438.index('title = "آپدیت"') > drawer_1438.index('title = "آپگرید بسته‌ها"'):
+    errors.append("1.4.38 آپدیت must come before آپگرید in the drawer")
+for required in ("قدم اول؛ فقط فهرست بسته‌های تازه گرفته می‌شود",
+                 "قدم دوم؛ نسخه‌های تازهٔ بسته‌های آماده نصب می‌شود؛ وابستگی تازه نمی‌آورد",
+                 "مثل آپگرید معمولی، ولی وابستگی تازه هم نصب می‌کند",
+                 "فرقش با آپگرید معمولی",
+                 "آن کار آپگرید کامل است"):
+    if required not in main:
+        errors.append(f"1.4.38 upgrade-difference wording missing: {required}")
+# 1.4.37: creative log view (mockup 3) — progress radar + CI
+# pipeline + live stats from the real log only; unknown stays
+# null/«—», raw log folded, >=12sp, operations/SSH untouched.
+radar_src = (root/"app/src/main/java/com/mrm/server/ui/update"
+             /"UpdateRadar.kt").read_text()
+for required in ("fun UpdateRadarCard(", "رادار پیشرفت",
+                 "مرحله‌ها", "منبع پاسخ‌داده", "دریافت‌شده",
+                 "پیشرفت تقریبی", "درصد معلوم نیست"):
+    if required not in radar_src:
+        errors.append(f"1.4.37 radar element missing: {required}")
+radar_sizes = {float(x) for x in re.findall(
+    r"fontSize\s*=\s*([0-9]+(?:\.[0-9]+)?)\.sp", radar_src)}
+if not radar_sizes or min(radar_sizes) < 12:
+    errors.append(f"1.4.37 radar font under 12sp: {sorted(radar_sizes)}")
+for required in ("fun radar(task: MaintenanceTask", "sourceCount",
+                 "fetchedLabel", "RadarStageState"):
+    if required not in model_src:
+        errors.append(f"1.4.37 radar parser missing: {required}")
+for required in ("UpdateRadarCard(", 'Text("لاگ خام"'):
+    if required not in main:
+        errors.append(f"1.4.37 main wiring missing: {required}")
+# 1.4.39: three radar defects from the phone — plain «مرحله‌ها»
+# title, task-ordered stages from the real log revealed one by
+# one (apt update finishes between log polls, so one snapshot
+# carries every stage), and result wording that remaining
+# packages are not installed yet and need آپگرید.
+if "خط لوله" in radar_src or "خط لوله" in main:
+    errors.append("1.4.39 pipeline wording back")
+for required in ("delay(380)", "animateFloatAsState", "shownStages"):
+    if required not in radar_src:
+        errors.append(f"1.4.39 gradual stage reveal missing: {required}")
+for required in ('listOf("شروع", "مخزن‌ها", "دریافت", "خواندن", "پایان")',
+                 'listOf("شروع", "بررسی", "دریافت", "نصب", "پایان")',
+                 "stillPending"):
+    if required not in model_src:
+        errors.append(f"1.4.39 stage order missing: {required}")
+for required in ("بسته هنوز نصب نشده‌اند",
+                 "آپدیت فقط فهرست را تازه کرد",
+                 "برای نصبشان «آپگرید» را بزن",
+                 "key(task, startedAt)"):
+    if required not in main:
+        errors.append(f"1.4.39 result wording missing: {required}")
+if "آپدیت در فهرست است" in main or "آپدیت هنوز در فهرست است" in main:
+    errors.append("1.4.39 confusing list wording back")
+# 1.4.40: raw-log mockup 1 — live terminal over the untouched
+# log: line numbers, live badge, Hit/Get/size syntax colours,
+# important-line highlight, auto-scroll + jump to end, copy and
+# search; no font under 12sp, operations untouched.
+rawlog_src = (root/"app/src/main/java/com/mrm/server/ui/update"
+              /"RawLogTerminal.kt").read_text()
+for required in ("fun RawLogTerminal(", "زنده", "پرش به آخر",
+                 "اسکرول خودکار", "کپی لاگ", "جستجو در لاگ",
+                 "hitPattern", "getPattern", "sizePattern",
+                 "animateScrollToItem", "clipboard.setText(AnnotatedString(log))"):
+    if required not in rawlog_src:
+        errors.append(f"1.4.40 raw-log terminal element missing: {required}")
+rawlog_sizes = {float(x) for x in re.findall(
+    r"fontSize\s*=\s*([0-9]+(?:\.[0-9]+)?)\.sp", rawlog_src)}
+if not rawlog_sizes or min(rawlog_sizes) < 12:
+    errors.append(f"1.4.40 raw-log font under 12sp: {sorted(rawlog_sizes)}")
+if "RawLogTerminal(log = log, command = command" not in main:
+    errors.append("1.4.40 raw-log terminal wiring missing")
+# 1.4.36: update/upgrade drawer in the dashboard language —
+# 12/13/15sp type, compact 48dp rows, compact status card,
+# soft-orange primary action only, no text under 12sp in the
+# drawer. Operations and update logic untouched.
+drawer_1436 = main.split("private fun UpdateActions(", 1)[1].split(
+    "private fun UpdateUnavailableCard(", 1)[0]
+for required in ("heightIn(min = 48.dp)", "background(AccentSoft)",
+                 ".border(1.dp, Accent, MrmShapes.Card)",
+                 "fontSize = 15.sp, fontWeight = FontWeight.SemiBold",
+                 'Text("عملیات", color = TextPrimary, fontSize = 13.sp'):
+    if required not in drawer_1436:
+        errors.append(f"1.4.36 drawer element missing: {required}")
+for banned in ("fontSize = 18.sp", "fontSize = 14.sp", "fontSize = 11.sp",
+               "heightIn(min = 60.dp)", "background(AccentButton)"):
+    if banned in drawer_1436:
+        errors.append(f"1.4.36 oversized drawer element back: {banned}")
+# 1.4.35: screenshot defects — percent beside its label on the
+# same RTL side the bar fills from, cores/load on the CPU row in
+# the same detail slot as RAM/disk, compact one-line health
+# subtitle with integrated date+time, per-tool checking labels
+# instead of five identical ones, quieter kernel line, soft
+# orange tool icons. Navy/orange kept, operations untouched.
+for required in ("DashboardResourceBar(\"پردازنده\", cpuPercent, cpuDetail)",
+                 "MrmColors.QuietText",
+                 "پاسخ SSH (تقریبی)",
+                 "iconTint = MrmColors.Primary.copy(alpha = 0.82f)"):
+    if required not in dash_src:
+        errors.append(f"1.4.35 dashboard element missing: {required}")
+bar_src_1435 = dash_src.split("fun DashboardResourceBar", 1)[1].split(
+    "fun DashboardResourcesCard", 1)[0]
+if bar_src_1435.index("PersianFormat.percent(percent)") > bar_src_1435.index(
+        "PersianFormat.mixed(detail)"):
+    errors.append("1.4.35 percent must sit beside the label, before detail")
+for required in ("fun checkingStatus(specific: String)",
+                 'checkingStatus("شمارش آپدیت‌ها…")',
+                 'checkingStatus("بررسی BBR و ساعت…")',
+                 'checkingStatus("بررسی فایروال و Fail2Ban…")',
+                 'checkingStatus("بررسی سرویس‌ها…")',
+                 'checkingStatus("بررسی بکاپ‌ها…")',
+                 "fun compactCheckedAt(epochSeconds: Long)",
+                 "بررسی قدیمی $whenLabel"):
+    if required not in main:
+        errors.append(f"1.4.35 main element missing: {required}")
+tokens_1435 = (root/"app/src/main/java/com/mrm/server/ui/designsystem"
+               /"MrmTokens.kt").read_text()
+if "val QuietText = Color(0xFF93A5C4)" not in tokens_1435:
+    errors.append("1.4.35 QuietText token missing")
+# 1.4.34: dashboard font weight/size only — four clear levels:
+# uptime 20sp Bold alone, server name 15sp SemiBold, section
+# titles/percents 13sp SemiBold, stat values/meter labels/tool
+# titles 13sp Medium, everything else 12sp Normal, >=12sp.
+dash_sizes = {float(x) for x in re.findall(
+    r"fontSize\s*=\s*([0-9]+(?:\.[0-9]+)?)\.sp", dash_src)}
+if dash_sizes != {12.0, 13.0, 15.0, 20.0}:
+    errors.append(f"1.4.34 dashboard font sizes must be 12/13/15/20 only: {sorted(dash_sizes)}")
+if dash_src.count("FontWeight.Bold") != 1:
+    errors.append("1.4.34 only the uptime may be Bold on the dashboard")
+if dash_src.count("FontWeight.Medium") != 2:
+    errors.append("1.4.34 stat values and meter labels must be Medium")
+for required in ("Type scale (1.4.34)", "fontSize = 20.sp",
+                 "fontSize = 15.sp", "fontSize = 13.sp"):
+    if required not in dash_src:
+        errors.append(f"1.4.34 type element missing: {required}")
+row_src_1433 = (root/"app/src/main/java/com/mrm/server/ui/designsystem"
+                /"MrmListRow.kt").read_text()
+for required in ("if (compact) 13.sp else 15.sp",
+                 "if (compact) 18.sp else 22.sp",
+                 "if (compact) FontWeight.Medium else FontWeight.Bold",
+                 "tint = MrmColors.SecondaryText"):
+    if required not in row_src_1433:
+        errors.append(f"1.4.33 compact tool-row element missing: {required}")
+# 1.4.32 stage 1: three ugly vertical resource blocks replaced by
+# slim horizontal snapshot meters (label/detail/percent over a 6dp
+# track, real measured data only, unknown stays empty).
+# Stage 2: one dashboard type hierarchy (16 Bold name, 20 Bold hero,
+# 13 SemiBold section/stat/meter labels, 14 Bold percent, 12 Normal
+# secondary at full strength, compact tool titles SemiBold), >=12sp.
+for required in ("height(6.dp)", "RoundedCornerShape(3.dp)",
+                 "Alignment.CenterStart", "fontSize = 13.sp",
+                 "height(6.dp)"):
+    if required not in dash_src:
+        errors.append(f"1.4.32 meter/type element missing: {required}")
+for banned in ("height(92.dp)", "width(28.dp)",
+               "SecondaryText.copy(alpha = 0.72f)",
+               "SecondaryText.copy(alpha = 0.82f)"):
+    if banned in dash_src:
+        errors.append(f"1.4.32 old block/dimmed text back: {banned}")
+row_src_1432 = (root/"app/src/main/java/com/mrm/server/ui/designsystem"
+                /"MrmListRow.kt").read_text()
+if "if (compact) FontWeight.Medium else FontWeight.Bold" not in row_src_1432:
+    errors.append("1.4.32 compact tool title weight missing")
+for small in re.findall(r"fontSize\s*=\s*([0-9]+(?:\.[0-9]+)?)\.sp", dash_src):
+    if float(small) < 12:
+        errors.append(f"1.4.32 dashboard font under 12sp: {small}sp")
+# 1.4.31: all three screenshot-review rounds fixed stage by stage:
+# duplicate CPU percent gone, quiet aligned resources header, bars
+# narrower/shorter with aligned columns, health subtitle wraps,
+# calmer kernel line, hero stats hierarchy + full-height dividers,
+# uniform 8dp sections, header one group same-direction address,
+# ram/disk label-first order, softer tool icons, readable arrow,
+# dock radius/active harmonised, firewall subtitle de-duplicated,
+# backup not-found non-warning, readable subtitles, clearer card
+# border, better online-badge contrast. Navy/orange kept.
+for required in ('"مصرف لحظه‌ای منابع"',
+                 "IntrinsicSize.Min", "fillMaxHeight().padding(vertical = 3.dp)",
+                 "PersianFormat.isolate(hostLabel)",
+                 "PersianFormat.mixed(detail)"):
+    if required not in dash_src:
+        errors.append(f"1.4.31 dashboard element missing: {required}")
+if dash_src.count("PersianFormat.percent(cpuPercent)") != 0:
+    errors.append("1.4.31 duplicate CPU percent back in resources header")
+row_src_1431 = (root/"app/src/main/java/com/mrm/server/ui/designsystem"
+                /"MrmListRow.kt").read_text()
+for required in ("maxLines = if (compact) 2 else Int.MAX_VALUE",
+                 "tint = MrmColors.SecondaryText"):
+    if required not in row_src_1431:
+        errors.append(f"1.4.31 row element missing: {required}")
+for required in ('"بکاپی پیدا نشد" to Muted', "نصب است، خاموش",
+                 "usedOfTotal(server.ramUsedKb",
+                 "usedOfTotal(server.diskUsedKb",
+                 "RoundedCornerShape(14.dp))",
+                 "enabled -> Color(0xFF14213F)"):
+    if required not in main:
+        errors.append(f"1.4.31 main element missing: {required}")
+tokens_1431 = (root/"app/src/main/java/com/mrm/server/ui/designsystem"
+               /"MrmTokens.kt").read_text()
+for required in ("0xFF2E4470", "0xFFB9C6DE", "0xFF241503"):
+    if required not in tokens_1431:
+        errors.append(f"1.4.31 token missing: {required}")
+# 1.4.30: circled areas shrunk again (online badge, hero stats +
+# kernel line, resources top row, whole tools section); text already
+# at the 12sp floor got tighter line height / lighter weight and a
+# smaller badge/row instead of going under 12sp.
+for required in ('"مصرف لحظه‌ای منابع"', "fontSize = 13.sp",
+                 '"ابزارها"', "lineHeight = 16.sp"):
+    if required not in dash_src:
+        errors.append(f"1.4.30 circled-area element missing: {required}")
+for banned in ("fontSize = 22.sp", "fontSize = 14.sp"):
+    if banned in dash_src:
+        errors.append(f"1.4.30 oversized circled-area element back: {banned}")
+# 1.4.29: dashboard top shrunk again after the phone screenshot
+# («آنلاین ... خیلی بزرگه»، «۳ روز و ۲ ساعت خیلی خیلی بزرگه»):
+# compact online badge, much smaller uptime hero, smaller header and
+# stats, OS name never ellipsised, nothing under 12sp, navy/orange
+# and operations untouched.
+for required in ("fontSize = 15.sp", "lineHeight = 20.sp",
+                 "StatusBadge(statusLabel, status, compact = true)",
+                 "fontSize = 20.sp", "lineHeight = 26.sp",
+                 "valueMaxLines = 2", "Modifier.weight(1.35f)"):
+    if required not in dash_src:
+        errors.append(f"1.4.29 compact dashboard-top element missing: {required}")
+for banned in ("fontSize = 28.sp", "lineHeight = 38.sp"):
+    if banned in dash_src:
+        errors.append(f"1.4.29 oversized dashboard-top element back: {banned}")
+comp_src_1429 = (root/"app/src/main/java/com/mrm/server/ui/designsystem"
+                 /"MrmComponents.kt").read_text()
+for required in ("compact: Boolean = false",
+                 "if (compact) 20.dp else 32.dp",
+                 "if (compact) 12.dp else MrmIconSizes.Small",
+                 "typography.labelSmall"):
+    if required not in comp_src_1429:
+        errors.append(f"1.4.29 compact badge element missing: {required}")
+# 1.4.28: dashboard compacted after the phone screenshot («بازم همه
+# چیز بزرگه»): smaller header/hero/resources/tools/dock, readable
+# fonts (nothing under 12sp), touch targets stay at least 48dp,
+# navy + neon orange kept, operations/SSH untouched.
+for required in ("compact = true",
+                 "maxLines = 1"):
+    if required not in dash_src:
+        errors.append(f"1.4.28 compact dashboard element missing: {required}")
+for banned in ("fontSize = 40.sp", "fontSize = 32.sp", "height(168.dp)"):
+    if banned in dash_src:
+        errors.append(f"1.4.28 oversized dashboard element back: {banned}")
+for small in re.findall(r"fontSize\s*=\s*([0-9]+(?:\.[0-9]+)?)\.sp", dash_src):
+    if float(small) < 12:
+        errors.append(f"1.4.28 dashboard font under 12sp: {small}sp")
+row_src_1428 = (root/"app/src/main/java/com/mrm/server/ui/designsystem"
+                /"MrmListRow.kt").read_text()
+for required in ("val CompactHeight = 48.dp", "compact: Boolean = false"):
+    if required not in row_src_1428:
+        errors.append(f"1.4.28 compact row element missing: {required}")
+for required in ("if (compact) 13.sp else 15.sp",
+                 "if (compact) 16.sp else 20.sp",
+                 "val CompactIconSize = 18.dp"):
+    if required not in row_src_1428:
+        errors.append(f"1.4.30 compact tool-row element missing: {required}")
+dock_src = main.split("private fun HorizontalDock", 1)[1].split(
+    "private fun SurfaceCard", 1)[0]
+for required in ("heightIn(min = 48.dp)", "Modifier.size(20.dp)"):
+    if required not in dock_src:
+        errors.append(f"1.4.28 compact dock element missing: {required}")
+# 1.4.27: user-approved dashboard mockup 3 (hero uptime, three stats,
+# snapshot resource bars from measured data only — no invented CPU
+# history) and the whole app recoloured dark navy + neon orange
+# instead of emerald on graphite, through the design tokens and the
+# legacy palette alike. Warning stays yellow, error red, and status
+# always pairs icon + label.
+tokens_src = (root/"app/src/main/java/com/mrm/server/ui/designsystem"
+              /"MrmTokens.kt").read_text()
+for required in ("0xFF060B18", "0xFF0D1730", "0xFF14213F", "0xFFFF9A3C",
+                 "0xFF2E4470", "0xFFB9C6DE"):
+    if required not in tokens_src:
+        errors.append(f"1.4.27 navy/orange token missing: {required}")
+for banned in ("0xFF20B982", "0xFF28C98B", "0xFF0E2E21", "0xFF0B0D0F",
+               "0xFF14171A", "DashboardResourceRing", "DashboardStatusCard"):
+    if banned in main or banned in dash_src or banned in tokens_src:
+        errors.append(f"1.4.27 old green/ring element back: {banned}")
+for required in ("fun DashboardHero", "fun DashboardResourceBar",
+                 "زمان روشن بودن سرور", "مصرف لحظه‌ای",
+                 "hostLabel: String", "نشانی سرور"):
+    if required not in dash_src:
+        errors.append(f"1.4.27 dashboard element missing: {required}")
+for required in ("DashboardHero(", 'hostLabel = "${server.host}:${server.port}"'):
+    if required not in main:
+        errors.append(f"1.4.27 dashboard wiring missing: {required}")
+# 1.4.26: unified list rows for panels, tunnels and dashboard tools
+# via shared MrmListRow/MrmListCard/MrmRowDivider/InstallBadge:
+# 56dp row, 16dp padding, 22dp icon, 15sp bold title, 13sp subtitle,
+# zero gap + 1dp #262C31 divider, parent card 14dp #14171A, uniform
+# install badge, and no font under 12sp in the three sections.
+row_src = (root/"app/src/main/java/com/mrm/server/ui/designsystem"
+           /"MrmListRow.kt").read_text()
+for required in ("fun MrmListRow", "fun MrmListCard", "fun MrmRowDivider",
+                 "fun InstallBadge", "val Height = 56.dp",
+                 "val HorizontalPadding = 16.dp", "val IconSize = 22.dp",
+                 "val DividerThickness = 1.dp", "MrmColors.Border",
+                 "MrmColors.PrimaryContainer", "MrmColors.Primary",
+                 "MrmColors.ElevatedSurface", "MrmColors.SecondaryText",
+                 "else 15.sp", "else 13.sp", "fontSize = 12.sp",
+                 "FontWeight.Bold", "else MrmRowStyles.Height"):
+    if required not in row_src:
+        errors.append(f"1.4.26 shared row element missing: {required}")
+for section_dir in ("panels", "tunnels", "dashboard"):
+    section_src = ""
+    for section_file in sorted(
+            (root/"app/src/main/java/com/mrm/server/ui"/section_dir).glob("*.kt")):
+        section_src += section_file.read_text()
+    for required in ("MrmListRow(", "MrmListCard", "MrmRowDivider"):
+        if required not in section_src:
+            errors.append(
+                f"1.4.26 {section_dir} must use shared row: {required}")
+    for small in re.findall(r"fontSize\s*=\s*([0-9]+(?:\.[0-9]+)?)\.sp",
+                            section_src):
+        if float(small) < 12:
+            errors.append(
+                f"1.4.26 {section_dir} font under 12sp: {small}sp")
+for small in re.findall(r"fontSize\s*=\s*([0-9]+(?:\.[0-9]+)?)\.sp", row_src):
+    if float(small) < 12:
+        errors.append(f"1.4.26 shared row font under 12sp: {small}sp")
+for required in ("showDivider = panelIndex != visiblePanels.lastIndex",
+                 "showDivider = tunnelIndex != visibleTunnels.lastIndex",
+                 "MrmListCard {"):
+    if required not in main:
+        errors.append(f"1.4.26 row wiring missing: {required}")
+# 1.4.25: «بیشتر» rebuilt on the user's design system in ui/more:
+# three flat 14dp group cards 24dp apart, 56dp rows, 22dp icons,
+# 15sp bold title / 13sp secondary subtitle, #262C31 border,
+# faint emerald ripple, no text under 12sp, navigation unchanged.
+more_ui_dir = root/"app/src/main/java/com/mrm/server/ui/more"
+more_ui_src = ""
+for more_file in sorted(more_ui_dir.glob("*.kt")):
+    more_ui_src += more_file.read_text()
+for required in ("fun MorePage", "fun MoreGroup", "fun MoreRow", "@Preview",
+                 "MrmColors.Background", "MrmColors.Surface", "MrmColors.Border",
+                 "MrmColors.Primary", "MrmColors.SecondaryText",
+                 "MrmShapes.Card", "MrmSpacing.SectionGap",
+                 "MrmIconSizes.Medium", "heightIn(min = 56.dp)",
+                 "fontSize = 20.sp", "fontSize = 15.sp", "fontSize = 13.sp",
+                 "ripple(color = MrmColors.Primary",
+                 "سرورها", "انتخاب، افزودن و ویرایش سرورها",
+                 "ترمینال پیشرفته", "اجرای دستور روی سرور انتخاب‌شده",
+                 "تنظیمات", "قفل اپ، هشدارها و تنظیمات"):
+    if required not in more_ui_src:
+        errors.append(f"1.4.25 more element missing: {required}")
+if "MorePage(onServers = onServers" not in main:
+    errors.append("1.4.25 more wiring missing: MorePage")
+for banned in ("Brush.verticalGradient", "Brush.radialGradient", "Glass",
+               "fontSize = 11.sp", "fontSize = 10.sp"):
+    if banned in more_ui_src:
+        errors.append(f"1.4.25 more must stay flat/readable, found: {banned}")
+# 1.4.24 compact files top (user-approved mockup): header+server
+# card merged into one row (name once, IP/address shown per explicit
+# user request, status badge), thin disk strip, path only in the
+# breadcrumb, counts once as folders/files in the breadcrumb row.
+# 1.4.23 premium files polish on the 1.4.22 phase-5 page:
+# compact cards, bright type tiles, neutral sort chips (emerald only
+# for the primary action), LTR breadcrumb order, hidden-name bidi.
+# 1.4.22 Design System phase 5: files page rebuilt from phase-1
+# tokens/components in ui/files (reference-inspired, not copied; the
+# app dock stays), honest listing data only (no invented folder item
+# counts), search/sort/hidden filter, breadcrumb, bottom action bar
+# with irreversible delete confirmation, SSH/SFTP/operations unchanged.
+files_ui_dir = root/"app/src/main/java/com/mrm/server/ui/files"
+files_ui_src = ""
+for files_file in sorted(files_ui_dir.glob("*.kt")):
+    files_ui_src += files_file.read_text()
+for required in ("fun FilesHeader", "fun FileDiskBar", "fun FileSearchBar",
+                 "fun FileSortRow", "fun FileBreadcrumb", "fun FileEntryCard",
+                 "fun FileActionBar", "fun FileClipboardBar",
+                 "fun FileTransferCard", "fun FilesEmptyState", "@Preview",
+                 "PremiumCard", "PrimaryButton", "StatusBadge",
+                 "SectionHeader", "EmptyState", "ProgressIndicator",
+                 "MrmColors.Background", "MinTouchTarget",
+                 "مدیریت فایل‌ها", "ایجاد جدید", "مخفی‌ها", "فضای آزاد",
+                 "PersianFormat.mixed(entry.name)",
+                 "PersianFormat.fileListMeta(entry.modifiedEpochSeconds)",
+                 "fileEntryIcon(entry), contentDescription = null"):
+    if required not in files_ui_src:
+        errors.append(f"1.4.22 files element missing: {required}")
+for required in ("FilesHeader(", "FileDiskBar(", "FileSearchBar(",
+                 "FileSortRow(", "FileBreadcrumb(", "FileEntryCard(",
+                 "FileActionBar(", "FileClipboardBar(", "FileTransferCard(",
+                 "FilesEmptyState(", "LoadingState(", "ErrorState(",
+                 "ConfirmationDialog(", "برگشتی ندارد",
+                 "uploadLauncher.launch(arrayOf(\"*/*\"))",
+                 "downloadLauncher.launch(entry.name)"):
+    if required not in main:
+        errors.append(f"1.4.22 files wiring missing: {required}")
+for banned in ("Brush.verticalGradient", "Brush.radialGradient", "Glass",
+               "203.0.113", "198.51.100", "192.0.2", "192.168.1.100",
+               "مورد در پوشه", "مسیر فعلی", "سرور مقصد",
+               "مورد در این پوشه"):
+    if banned in files_ui_src:
+        errors.append(f"1.4.22 files must stay flat/honest, found: {banned}")
+for required in ("hostLabel = \"${server.host}:${server.port}\"",
+                 "countLabel = currentListing?.let",
+                 "پوشه · ", "FileDiskBar("):
+    if required not in main:
+        errors.append(f"1.4.24 compact files top wiring missing: {required}")
+# 1.4.21: tunnels installed outside MRM (BackPack's own units) are
+# detected from the real unit list; manage actions use that unit.
+for required in ("fun detectedUnits", "fun isInstalled", "fun primaryUnit",
+                 "backpack", "list-unit-files --type=service"):
+    if required not in model_src:
+        errors.append(f"1.4.21 external tunnel detection missing: {required}")
+# 1.4.20 Design System phase 4: tunnels page rebuilt from phase-1
+# tokens/components in ui/tunnels, honest install states (the probe
+# only reports existing units, never Running/Stopped/Failed),
+# search+filter, wizard/manage behaviour unchanged, other pages
+# untouched.
+tunnels_ui_dir = root/"app/src/main/java/com/mrm/server/ui/tunnels"
+tunnels_ui_src = ""
+for tunnels_file in sorted(tunnels_ui_dir.glob("*.kt")):
+    tunnels_ui_src += tunnels_file.read_text()
+for required in ("enum class TunnelFilter", "fun TunnelsHeader",
+                 "fun TunnelServerCard", "fun TunnelFilterRow",
+                 "fun TunnelCard", "fun TunnelMetaLine",
+                 "fun TunnelsEmptyState", "@Preview", "PremiumCard",
+                 "StatusBadge", "EmptyState",
+                 "MrmColors.Background", "MinTouchTarget",
+                 "نصب است", "نصب نیست", "بررسی نشده",
+                 "بدون پورت ورودی"):
+    if required not in tunnels_ui_src:
+        errors.append(f"1.4.20 tunnels element missing: {required}")
+for required in ("TunnelsHeader(", "TunnelServerCard(", "TunnelFilterRow(",
+                 "TunnelCard(", "TunnelMetaLine(", "TunnelsEmptyState(",
+                 "TunnelFilter.INSTALLED", "TunnelFilter.INSTALLABLE",
+                 "precheck == null", "LoadingState(", "ErrorState("):
+    if required not in main:
+        errors.append(f"1.4.20 tunnels wiring missing: {required}")
+for banned in ("Brush.verticalGradient", "Brush.radialGradient", "Glass",
+               "203.0.113", "198.51.100", "192.0.2",
+               "در حال اجرا است", "متوقف است", "ناموفق است"):
+    if banned in tunnels_ui_src:
+        errors.append(f"1.4.20 tunnels must stay flat/honest, found: {banned}")
+# 1.4.19 Design System phase 3: panels page rebuilt from phase-1
+# tokens/components in ui/panels, honest install states, search+filter,
+# wizard/precheck/manage behaviour unchanged, other pages untouched.
+panels_ui_dir = root/"app/src/main/java/com/mrm/server/ui/panels"
+panels_ui_src = ""
+for panels_file in sorted(panels_ui_dir.glob("*.kt")):
+    panels_ui_src += panels_file.read_text()
+for required in ("enum class PanelFilter", "fun PanelsHeader",
+                 "fun PanelServerCard", "fun PanelFilterRow",
+                 "fun PanelCard", "fun PanelMetaLine",
+                 "fun PanelsEmptyState", "@Preview", "PremiumCard",
+                 "StatusBadge", "SectionHeader", "EmptyState",
+                 "MrmColors.Background", "MinTouchTarget",
+                 "نصب است", "نصب نیست", "بررسی نشده"):
+    if required not in panels_ui_src:
+        errors.append(f"1.4.19 panels element missing: {required}")
+for required in ("PanelsHeader(", "PanelServerCard(", "PanelFilterRow(",
+                 "PanelCard(", "PanelMetaLine(", "PanelsEmptyState(",
+                 "PanelFilter.INSTALLED", "PanelFilter.INSTALLABLE",
+                 "server.panelChecked", "panelTypeLabel(panel.id)",
+                 "ConfirmationDialog(", "ErrorState("):
+    if required not in main:
+        errors.append(f"1.4.19 panels wiring missing: {required}")
+for banned in ("Brush.verticalGradient", "Brush.radialGradient", "Glass",
+               "203.0.113", "198.51.100", "192.0.2"):
+    if banned in panels_ui_src:
+        errors.append(f"1.4.19 panels must stay flat/honest, found: {banned}")
+# 1.4.18 screenshot round: bidi Latin tokens stay whole, no health
+# score, no ring explanation, one online/backup/up-to-date message,
+# upgrade not primary when nothing to install, stale health labelled.
+for banned in ("امتیاز سلامت", "امتیاز ${", "درصد پردازنده میانگین",
+               "۰ آپدیت · در حال بررسی", "تغییری برای اعمال نیست"):
+    if banned in main:
+        errors.append(f"1.4.18 banned wording back: {banned}")
+for required in ("بررسی قدیمی است", "nothingToInstall",
+                 "همهٔ ابزارهای نگهداری سرور", "کاری لازم نیست",
+                 "takeUnless { probing }", "if (scheduleDirty) OutlinedButton"):
+    if required not in main:
+        errors.append(f"1.4.18 fix missing: {required}")
+# 1.4.17 pre-phase-3 dashboard fixes: slim header (name + status only,
+# address/OS only in the status card), honest SSH response-time label
+# (not ping), CPU percent vs 1-minute load distinguished, health row
+# with real severity counts/check time/coverage, update vs upgrade
+# wording explicit, Fail2Ban spelling locked everywhere.
+for required in ("زمان پاسخ SSH (تقریبی)", "بار ۱دقیقه‌ای",
+                 "مشکل جدی", "پوشش بررسی",
+                 "آپدیت یعنی تازه‌کردن فهرست بسته‌ها",
+                 "این آپگرید است، نه آپدیت"):
+    if required not in main and required not in dash_src:
+        errors.append(f"1.4.17 dashboard fix missing: {required}")
+# (1.4.27 mockup 3 superseded the slim-header rule: the address
+# lives in the header now, once, and not in the hero.)
+for banned in ("Ban2Fail", "تأخیر اتصال"):
+    if banned in main or banned in dash_src:
+        errors.append(f"1.4.17 banned wording back: {banned}")
+# 1.4.16 Design System phase 2: dashboard rebuilt from phase-1 tokens/
+# components in ui/dashboard, real data only, same sheet behaviour,
+# other pages untouched.
+for required in ("fun DashboardHeader", "fun DashboardHero",
+                 "fun DashboardResourcesCard", "fun DashboardResourceBar",
+                 "fun DashboardToolsCard", "data class DashboardTool",
+                 "@Preview", "MrmColors.Background", "PremiumCard",
+                 "StatusBadge", "LoadingState", "ErrorState",
+                 "زمان روشن بودن سرور", "نشانی سرور", "آخرین بررسی",
+                 "مصرف لحظه‌ای"):
+    if required not in dash_src:
+        errors.append(f"1.4.16 dashboard element missing: {required}")
+for required in ("DashboardHeader(", "DashboardHero(", "DashboardToolsCard(",
+                 "ResourcesSummary(server)", "MrmTheme(",
+                 "openToolSheet(ToolSheet.UPDATE)", "openToolSheet(ToolSheet.OPTIMIZE)",
+                 "openToolSheet(ToolSheet.FIREWALL)", "openToolSheet(ToolSheet.SERVICES)",
+                 "openToolSheet(ToolSheet.HEALTH)", "openToolSheet(ToolSheet.BACKUP)"):
+    if required not in main:
+        errors.append(f"1.4.16 dashboard wiring missing: {required}")
+for banned in ("Brush.verticalGradient", "Brush.radialGradient", "Glass",
+               "203.0.113", "198.51.100", "192.0.2"):
+    if banned in dash_src:
+        errors.append(f"1.4.16 dashboard must stay flat/honest, found: {banned}")
+# 1.4.15 Design System phase 1: tokens + base components + preview in
+# ui/designsystem, exact approved palette, no page restyle yet.
+ds_dir = root/"app/src/main/java/com/mrm/server/ui/designsystem"
+ds_src = ""
+for ds_file in sorted(ds_dir.glob("*.kt")):
+    ds_src += ds_file.read_text()
+for required in ("0xFF060B18", "0xFF0D1730", "0xFF14213F", "0xFFFF9A3C",
+                 "0xFFFFC65C", "0xFFE45D66", "0xFFF4F5F6",
+                 "0xFFB9C6DE", "object MrmColors", "object MrmSpacing",
+                 "object MrmShapes", "object MrmElevation",
+                 "object MrmIconSizes", "object MrmButtonStyles",
+                 "object MrmCardStyles", "object MrmInputStyles",
+                 "MrmStatusIndicators", "fun mrmTypography",
+                 "fun PremiumCard", "fun PrimaryButton", "fun SecondaryButton",
+                 "fun IconButton", "fun StatusBadge", "fun SectionHeader",
+                 "fun MetricCard", "fun ProgressIndicator", "fun LoadingState",
+                 "fun EmptyState", "fun ErrorState", "fun ConfirmationDialog",
+                 "fun MrmTheme", "@Preview", "MinTouchTarget = 48.dp"):
+    if required not in ds_src:
+        errors.append(f"1.4.15 design system element missing: {required}")
+for banned in ("Brush.verticalGradient", "Brush.radialGradient", "Glass"):
+    if banned in ds_src:
+        errors.append(f"1.4.15 design system must stay flat, found: {banned}")
+# 1.4.14 UX/accessibility pass on the ten screenshots: percent sign
+# locked after digits, OS name one LTR phrase, one-line ring detail,
+# confirm disabled+labelled while probing, risk stated once, equal
+# bottom buttons, retry+cause on update failure, zero updates never
+# a warning, upgrade is the primary action, warning triangle icons,
+# elapsed/progress labelled, one labelled back path, panel chip is
+# status text, proportional ring arc, cores folded into the label.
+for required in ("usedOfTotal", "latinPhrase", "نصب است",
+                 "در حال بررسی وضعیت…", "قبل از شروع بدان",
+                 "تلاش دوباره", "علت: $status", "پیشرفت تقریبی",
+                 "زمان سپری‌شده", "مدت اجرا", "Icons.Default.Warning",
+                 "برگشت به فهرست دکمه‌ها", "animated.coerceAtLeast(0.02f)",
+                 "سرور به‌روز است · آخرین بررسی ذخیره شده",
+                 "primary = true", "heightIn(min = 52.dp)"):
+    if required not in main and required not in dash_src:
+        errors.append(f"1.4.14 UX element missing: {required}")
+for banned in ("هنوز هیچ بسته‌ای نصب نشده است", "تأیید آپگرید کامل\"" ):
+    if banned in main:
+        errors.append(f"1.4.14 UX duplicate back in UI: {banned}")
+# 1.4.13 UX/accessibility pass on the server-tools screenshot:
+# sheet content keeps safe bottom padding so the primary action is
+# never clipped by the gesture bar; resource details wrap fully
+# (no ellipsis); the OS name keeps LTS on its own line group via
+# non-breaking spaces; an up-to-date server shows no zero metrics;
+# percent reads «۳۰٪»; muted/accent contrast raised; rings expose
+# a Persian contentDescription.
+for required in (".navigationBarsPadding()",
+                 "bottom = 24.dp",
+                 "overview.kind != UpdateOverviewKind.UP_TO_DATE",
+                 "latinPhrase",
+                 "contentDescription = buildString",
+                 "Color(0xFFB4C2DC)", "Color(0xFFB9C6DE)"):
+    if required not in main and required not in dash_src:
+        errors.append(f"1.4.13 UX element missing: {required}")
 detail = main.split("private fun ServerDetailScreen", 1)[1].split(
     "private fun SheetTaskButton", 1)[0]
-if "ModalBottomSheet(" not in detail:
-    errors.append("1.4.12: standard sheet missing from server tools")
+if "برگشت به داشبورد" not in detail:
+    errors.append("1.4.41: full-screen tool page missing from server tools")
 # All six home tools use the same sheet; sections retain their controls,
 # busy guard and shared status without navigating away from home.
 for sheet in ("UPDATE", "OPTIMIZE", "FIREWALL", "SERVICES", "HEALTH", "BACKUP"):
     if not re.search(rf'openToolSheet\(ToolSheet\.{sheet}\)', detail):
         errors.append(f"home tool must open the shared sheet: {sheet}")
 for required in ("ToolSheet.SERVICES, ToolSheet.HEALTH, ToolSheet.BACKUP ->",
-                 "key(sheet)", "ServerToolSection(", "sheetSectionBusy", "!sheetSectionBusy",
+                 "key(sheet)", "ServerToolSection(", "sheetSectionBusy", "sheetOpRunning || sheetSectionBusy",
                  "if (toolSheet == sheet) sheetSectionBusy = busy", "onReportChange = { latestHealth = it }",
                  "onUpdatesChange = ::recordUpdates", "maintenanceRefreshRequest++",
                  "if (sheet.isMaintenance) sheetTask?.let", "LaunchedEffect(sheetVisible, toolSheet)"):
@@ -1247,7 +2256,7 @@ for required in ("fun ToolGroupRow", "fun MoreScreen", "fun ResourcesSummary",
                  "updatesAvailable", "بسته آماده است",
                  "fun FileManagerScreen",
                  "چسباندن", "پوشهٔ تازه",
-                 "ModalBottomSheet", "combinedClickable",
+                 "combinedClickable",
                  "CreateDocument", "OpenDocument",
                  "downloadFile", "uploadFile", "cancelTransfer"):
     if required not in main:

@@ -367,6 +367,7 @@ fun MrmServerApp(vault: CredentialVault) {
     // leaving mid-upgrade/restore would lose polling and status while
     // the detached task keeps running.
     var sectionBusy by remember { mutableStateOf(false) }
+    var toolPageOpen by remember { mutableStateOf(false) }
     // Home's read-only maintenance probe is handed to the maintenance
     // page so «دیدن فهرست آپدیت‌ها» shows the same list immediately
     // instead of probing again and possibly losing it to a timeout.
@@ -528,6 +529,7 @@ fun MrmServerApp(vault: CredentialVault) {
                             onBack = { moreOrigin = false; screen = Screen.SERVERS },
                             onEdit = { moreOrigin = false; screen = Screen.EDIT },
                             onMaintenance = { selected = current; screen = Screen.MAINTENANCE },
+                            onToolPageChange = { toolPageOpen = it },
                             onMaintenanceState = { state ->
                                 cachedMaintenance = state?.let { current.id to it }
                             },
@@ -671,7 +673,7 @@ fun MrmServerApp(vault: CredentialVault) {
             // on the add-server form and whenever the keyboard is open, so
             // it never covers fields or the submit button.
             val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-            if (screen != Screen.ADD && screen != Screen.EDIT && !imeVisible) {
+            if (screen != Screen.ADD && screen != Screen.EDIT && !imeVisible && !toolPageOpen) {
                 HorizontalDock(screen, enabled = !sectionBusy) { destination ->
                     moreOrigin = false
                     if (destination == Screen.HOME || destination == Screen.FILES) {
@@ -1688,7 +1690,8 @@ private fun ServerDetailScreen(
     onMaintenance: () -> Unit,
     onDelete: () -> Unit,
     onTerminal: () -> Unit,
-    onMaintenanceState: (MaintenanceState?) -> Unit = {}
+    onMaintenanceState: (MaintenanceState?) -> Unit = {},
+    onToolPageChange: (Boolean) -> Unit = {}
 ) {
     var confirmDelete by remember(server.id) { mutableStateOf(false) }
     var refreshing by remember(server.id) { mutableStateOf(false) }
@@ -1717,56 +1720,24 @@ private fun ServerDetailScreen(
     var sheetOpTask by remember(server.id) { mutableStateOf<MaintenanceTask?>(null) }
     var sheetOpRunning by remember(server.id) { mutableStateOf(false) }
     var sheetOpSucceeded by remember(server.id) { mutableStateOf<Boolean?>(null) }
-    var sheetClosing by remember(server.id) { mutableStateOf(false) }
-    var sheetHasShown by remember(server.id) { mutableStateOf(false) }
-    var sheetGeneration by remember(server.id) { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
-    // Standard Material3 sheet (1.4.12): the custom drawer kept
-    // breaking on the phone, so drag/expand/dismiss are the
-    // library's anchored gestures again. skipPartiallyExpanded =
-    // false gives the two detents he asked for: opens at the
-    // fixed partial height, scroll/drag up expands it, drag down
-    // shrinks then dismisses. While an operation runs, hiding is
-    // vetoed up front so no path can leave a hidden-but-composed
-    // sheet (the invisible touch-eating layer of 1.4.5/1.4.6).
-    val toolSheetState = rememberModalBottomSheetState(
-        skipPartiallyExpanded = false,
-        confirmValueChange = { value ->
-            value != SheetValue.Hidden || !sheetOpRunning && !sheetSectionBusy
-        }
-    )
-    // The only close path: animate hide() to completion, then
-    // remove the sheet from the tree, so state and composition
-    // cannot disagree.
-    fun closeToolSheet(
-        afterClose: () -> Unit = {},
-        generation: Int = sheetGeneration
-    ) {
-        // A stale onDismissRequest from a previous opening must
-        // never hide a sheet the user has already reopened.
-        if (sheetClosing || sheetOpRunning || sheetSectionBusy || !sheetVisible) return
-        if (generation != sheetGeneration) return
-        sheetClosing = true
-        scope.launch {
-            try {
-                toolSheetState.hide()
-            } finally {
-                if (!toolSheetState.isVisible &&
-                    generation == sheetGeneration
-                ) {
-                    sheetVisible = false
-                    taskPageVisible = false
-                    sheetFocus = sheetFocus.clear()
-                    sheetOpTask = null
-                    sheetOpSucceeded = null
-                    afterClose()
-                }
-                sheetClosing = false
-            }
-        }
+    // 1.4.41: no drawer. Every dashboard tool opens its own
+    // full-screen page (the drawer kept fighting scroll/back
+    // gestures on the phone); the dock hides while it is open
+    // and back returns one step at a time. While an operation
+    // runs the page cannot be left, so the live log is never
+    // lost behind a half-closed surface.
+    LaunchedEffect(sheetVisible) { onToolPageChange(sheetVisible) }
+    fun closeToolSheet(afterClose: () -> Unit = {}) {
+        if (sheetOpRunning || sheetSectionBusy || !sheetVisible) return
+        sheetVisible = false
+        taskPageVisible = false
+        sheetFocus = sheetFocus.clear()
+        sheetOpTask = null
+        sheetOpSucceeded = null
+        afterClose()
     }
     fun openToolSheet(sheet: ToolSheet) {
-        sheetGeneration++
         if (toolSheet != sheet && !sheetOpRunning) {
             sheetFocus = sheetFocus.clear()
             sheetOpTask = null
@@ -1775,24 +1746,7 @@ private fun ServerDetailScreen(
         toolSheet = sheet
         taskPageVisible = false
         sheetSectionBusy = false
-        sheetHasShown = false
         sheetVisible = true
-    }
-    // Safety net for drag-dismiss: once the sheet has been shown
-    // and settles back to Hidden, remove it from the tree even if
-    // onDismissRequest is not delivered, so no invisible scrim
-    // can stay behind swallowing touches.
-    LaunchedEffect(toolSheetState.currentValue, sheetVisible) {
-        if (!sheetVisible) return@LaunchedEffect
-        if (toolSheetState.currentValue != SheetValue.Hidden) {
-            sheetHasShown = true
-        } else if (sheetHasShown && !sheetClosing) {
-            sheetVisible = false
-            taskPageVisible = false
-            sheetFocus = sheetFocus.clear()
-            sheetOpTask = null
-            sheetOpSucceeded = null
-        }
     }
     // These tools used to navigate away and re-probe on returning home.
     // In a sheet home stays composed, so refresh its statuses on close.
@@ -1803,7 +1757,7 @@ private fun ServerDetailScreen(
         ) maintenanceRefreshRequest++
     }
 
-    // A drawer action opens a task view; only an explicit start request
+    // A tool-page action opens a task view; only an explicit start request
     // may execute it. Viewing an operation (including a finished one)
     // never starts it again. Package-changing updates confirm separately.
     fun openTask(task: MaintenanceTask, start: Boolean = false) {
@@ -1822,23 +1776,19 @@ private fun ServerDetailScreen(
             sheetFocus = sheetFocus.view(task)
         }
         taskPageVisible = true
-        if (!sheetVisible) {
-            sheetGeneration++
-            sheetHasShown = false
-        }
         sheetVisible = true
     }
     fun backFromTaskPage() {
-        // Back returns to the button list of the same drawer. Keep a
+        // Back returns to the button list of the same tool page. Keep a
         // running/finished task composed, but cancel any pending start.
         sheetFocus = sheetFocus.task?.let { sheetFocus.view(it) } ?: sheetFocus
         taskPageVisible = false
         sheetVisible = toolSheet != null
     }
     // System back: one press task view -> button list, next press
-    // hides and closes the drawer. While an operation runs the
-    // press is consumed here (and confirmValueChange vetoes
-    // hiding), so back never falls through to the page behind.
+    // closes the tool page to the dashboard. While an operation
+    // runs the press is consumed here, so back never falls
+    // through to the page behind.
     BackHandler(enabled = sheetVisible) {
         if (taskPageVisible) backFromTaskPage()
         else closeToolSheet()
@@ -2283,21 +2233,12 @@ private fun ServerDetailScreen(
         }
         }
         if (sheetVisible) toolSheet?.let { sheet ->
-            // Standard Material3 modal sheet: composed only while
-            // sheetVisible, and every close path goes through
-            // closeToolSheet() (hide() first, removal after), so
-            // no invisible layer can outlive the sheet. Scrim tap
-            // and drag-dismiss arrive here as onDismissRequest;
-            // while an operation runs they are refused and
-            // confirmValueChange keeps the sheet from hiding.
-            ModalBottomSheet(
-                onDismissRequest = {
-                    closeToolSheet(generation = sheetGeneration)
-                },
-                sheetState = toolSheetState,
-                shape = MrmShapes.Sheet,
-                containerColor = MrmColors.Surface,
-                contentColor = MrmColors.PrimaryText
+            // Full-screen tool page (1.4.41): replaces the drawer.
+            // Same content and wiring, one independent page per
+            // tool with its own back step; the dashboard stays
+            // composed underneath so statuses stay live.
+            Column(
+                Modifier.fillMaxSize().background(MrmColors.Background)
             ) {
                 val sheetScroll = rememberScrollState()
                 LaunchedEffect(taskPageVisible) { sheetScroll.scrollTo(0) }
@@ -2306,14 +2247,33 @@ private fun ServerDetailScreen(
                 // up to expanded; the library's nested scrolling
                 // hands the drag between sheet and content.
                 Column(
-                    Modifier.fillMaxWidth()
-                        .fillMaxHeight(0.98f)
+                    Modifier.fillMaxSize()
                         .verticalScroll(sheetScroll)
                         .navigationBarsPadding()
-                        .padding(start = 12.dp, end = 12.dp, bottom = 24.dp),
+                        .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                   if (!taskPageVisible) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            Modifier.height(48.dp).clip(AppCardShape)
+                                .background(Raised)
+                                .border(1.dp, LineSoft, AppCardShape)
+                                .clickable(onClickLabel = "برگشت به داشبورد", role = Role.Button) {
+                                    closeToolSheet()
+                                }
+                                .padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(Icons.Default.ArrowForward, null, tint = TextPrimary, modifier = Modifier.size(20.dp))
+                            Text("برگشت", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Column(Modifier.weight(1f)) {
                     Text(
                         when (sheet) {
                             ToolSheet.UPDATE -> "آپدیت و آپگرید"
@@ -2326,6 +2286,8 @@ private fun ServerDetailScreen(
                         color = TextPrimary, fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold
                     )
+                        }
+                    }
                     Text(
                         PersianFormat.mixed(
                             when (sheet) {
@@ -2476,7 +2438,7 @@ private fun ServerDetailScreen(
                         }
                     }
                   } else {
-                    // Task page inside the same drawer: back at
+                    // Task page inside the same tool page: back at
                     // the top returns to its button list.
                     sheetTask?.let { task ->
                     Row(
@@ -2570,7 +2532,7 @@ private fun ServerDetailScreen(
 }
 
 
-/** All grouped server tools share the same Material bottom sheet. */
+/** All grouped server tools open as full-screen pages (1.4.41). */
 private enum class ToolSheet {
     UPDATE, OPTIMIZE, FIREWALL, SERVICES, HEALTH, BACKUP;
 
@@ -2610,7 +2572,7 @@ private fun SheetTaskButton(
         }
         if (command != null) {
             Text(
-                PersianFormat.isolate(command), color = Faint, fontSize = 11.sp,
+                PersianFormat.isolate(command), color = Faint, fontSize = 12.sp,
                 fontFamily = Mono
             )
         }
