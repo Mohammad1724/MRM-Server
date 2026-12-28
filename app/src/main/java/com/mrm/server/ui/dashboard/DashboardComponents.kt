@@ -75,7 +75,8 @@ import com.mrm.server.ui.designsystem.IconButton as MrmIconButton
  * titles and percents 13sp SemiBold; stat values, meter labels
  * and tool titles 13sp Medium; everything else 12sp Normal.
  * Orange is reserved for status and the
- * resource chart. Nothing under 12sp. Unknown values arrive as null /
+ * resource chart; tool icons use it softly so they stay alive
+ * without competing with titles. Nothing under 12sp. Unknown values arrive as null /
  * «بررسی نشده» and stay unknown on screen. The resource chart is a
  * snapshot meters of the three measured percents — the app has
  * no CPU history, so no history line is drawn or implied.
@@ -265,7 +266,7 @@ fun DashboardHero(
         }
         val detail = listOfNotNull(
             kernel?.let { "کرنل ${PersianFormat.isolate(it)}" },
-            latencyLabel?.let { "زمان پاسخ SSH (تقریبی): $it" }
+            latencyLabel?.let { "پاسخ SSH (تقریبی) $it" }
         ).joinToString(" · ")
         if (detail.isNotBlank()) {
             Text(
@@ -273,7 +274,7 @@ fun DashboardHero(
                 fontSize = 12.sp,
                 lineHeight = 16.sp,
                 fontWeight = FontWeight.Normal,
-                color = MrmColors.SecondaryText,
+                color = MrmColors.QuietText,
                 softWrap = true,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -342,6 +343,18 @@ fun DashboardResourceBar(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            // Percent sits beside its label at the RTL start — the
+            // same side the bar fills from — instead of across the
+            // card at the far end. Detail stays at the end.
+            Text(
+                if (percent == null) "—" else PersianFormat.percent(percent),
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                fontWeight = FontWeight.SemiBold,
+                fontFamily = FontFamily.Monospace,
+                color = barColor,
+                softWrap = false
+            )
             Text(
                 PersianFormat.mixed(detail),
                 fontSize = 12.sp,
@@ -353,15 +366,6 @@ fun DashboardResourceBar(
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.End,
                 modifier = Modifier.weight(1f)
-            )
-            Text(
-                if (percent == null) "—" else PersianFormat.percent(percent),
-                fontSize = 13.sp,
-                lineHeight = 18.sp,
-                fontWeight = FontWeight.SemiBold,
-                fontFamily = FontFamily.Monospace,
-                color = barColor,
-                softWrap = false
             )
         }
         Box(
@@ -384,11 +388,13 @@ fun DashboardResourceBar(
 }
 
 /**
- * Resources card: quiet header (title + cores/load, CPU percent
- * shown once on its bar), then the snapshot meters of CPU / RAM /
- * disk. No network card exists because the probe reports no
- * traffic counters, and no history line is drawn because the app
- * stores no CPU history.
+ * Resources card: quiet title, then the snapshot meters of CPU /
+ * RAM / disk. Cores/load sit on the CPU row itself, in the same
+ * detail slot RAM and disk use for used/total, so no meter is
+ * the odd one out and nothing floats alone in the header. No
+ * network card exists because the probe reports no traffic
+ * counters, and no history line is drawn because the app stores
+ * no CPU history.
  */
 @Composable
 fun DashboardResourcesCard(
@@ -404,37 +410,18 @@ fun DashboardResourcesCard(
         contentPadding = PaddingValues(MrmSpacing.Sm)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(MrmSpacing.Sm)
-            ) {
-                Text(
-                    "مصرف لحظه‌ای منابع",
-                    fontSize = 13.sp,
-                    lineHeight = 18.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MrmColors.PrimaryText,
-                    softWrap = true,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                Text(
-                    PersianFormat.mixed(cpuDetail),
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp,
-                    fontWeight = FontWeight.Normal,
-                    color = MrmColors.SecondaryText,
-                    softWrap = true,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.End
-                )
-            }
+            Text(
+                "مصرف لحظه‌ای منابع",
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MrmColors.PrimaryText,
+                softWrap = true,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                // Cores/load already sit in the card header.
-                DashboardResourceBar("پردازنده", cpuPercent, "")
+                DashboardResourceBar("پردازنده", cpuPercent, cpuDetail)
                 DashboardResourceBar("رم", ramPercent, ramDetail)
                 DashboardResourceBar("دیسک", diskPercent, diskDetail)
             }
@@ -461,9 +448,10 @@ fun DashboardToolsCard(tools: List<DashboardTool>) {
                     title = tool.title,
                     subtitle = tool.status,
                     onClick = tool.onClick,
-                    // Icons and subtitle stay grey; only a real
-                    // warning/error status keeps its semantic colour.
-                    iconTint = MrmColors.SecondaryText,
+                    // Icons carry the moonlight orange softly —
+                    // alive, but quieter than the bar/status orange;
+                    // only a real warning/error subtitle is semantic.
+                    iconTint = MrmColors.Primary.copy(alpha = 0.82f),
                     subtitleColor = if (tool.statusColor == MrmColors.Error ||
                         tool.statusColor == MrmColors.Warning
                     ) tool.statusColor else MrmColors.SecondaryText,

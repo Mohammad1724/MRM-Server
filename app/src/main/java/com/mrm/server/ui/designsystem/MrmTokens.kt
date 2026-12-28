@@ -32,6 +32,9 @@ object MrmColors {
     val Error = Color(0xFFE45D66)
     val PrimaryText = Color(0xFFF4F5F6)
     val SecondaryText = Color(0xFFB9C6DE)
+    // Quiet metadata (kernel / approximate latency): calmer than
+    // SecondaryText while keeping >7:1 contrast on Background.
+    val QuietText = Color(0xFF93A5C4)
 
     // Derived, still tokenised: borders, ink on primary, soft containers.
     val Border = Color(0xFF2E4470)

@@ -1934,6 +1934,12 @@ private fun ServerDetailScreen(
         maintenanceProbeFailed -> "بررسی ناموفق" to Warn
         else -> "بررسی نشده" to Muted
     }
+    // While the one maintenance probe runs, each tool row names
+    // what it is waiting for instead of five identical
+    // «در حال بررسی…» subtitles.
+    fun checkingStatus(specific: String): Pair<String, Color> =
+        if (maintenanceChecking) PersianFormat.loading(specific) to Muted
+        else maintenanceUnavailable
     val maintenance = maintenanceState
     val optimizationStatusColor = when {
         maintenance == null -> maintenanceUnavailable.second
@@ -1973,16 +1979,25 @@ private fun ServerDetailScreen(
     // Health row mirrors the stored report exactly: real counts by
     // severity (the updates issue stays on its own update row), the
     // check time, and incomplete coverage never reads as fully healthy.
+    // Date and time stay one compact token («۲۰۲۶/۱۲/۲۲ ۱۴:۳۰») so
+    // the subtitle fits one line instead of orphaning the time.
+    fun compactCheckedAt(epochSeconds: Long): String? =
+        PersianFormat.checkedAtEpoch(epochSeconds)
+            ?.removePrefix("آخرین بررسی: ")?.replace("، ", " ")
     val problemStatus = when {
         healthReport == null || problemCount == null -> "بررسی نشده" to Muted
         problemCount == 0 -> {
-            val whenLabel = PersianFormat.checkedAtEpoch(healthReport.checkedAtEpochSeconds)
+            val whenLabel = compactCheckedAt(healthReport.checkedAtEpochSeconds)
             val staleHealth = System.currentTimeMillis() / 1000 -
                 healthReport.checkedAtEpochSeconds > 86_400
-            val base = (if (staleHealth) "بررسی قدیمی است؛ در آن بررسی مشکلی نبود" else "در بررسی قبلی مشکلی نبود") +
-                (whenLabel?.let { " · $it" } ?: "")
+            val base = when {
+                staleHealth && whenLabel != null -> "مشکلی نبود · بررسی قدیمی $whenLabel"
+                staleHealth -> "بررسی قدیمی است؛ مشکلی نبود"
+                whenLabel != null -> "مشکلی نبود · $whenLabel"
+                else -> "در بررسی قبلی مشکلی نبود"
+            }
             if (healthReport.coveragePercent < 100) {
-                "$base · پوشش بررسی ${PersianFormat.percent(healthReport.coveragePercent)}" to Warn
+                "$base · پوشش ${PersianFormat.percent(healthReport.coveragePercent)}" to Warn
             } else base to if (staleHealth) Warn else Accent
         }
         else -> {
@@ -1996,19 +2011,24 @@ private fun ServerDetailScreen(
                 if (critical > 0) add("${PersianFormat.digits(critical)} مشکل جدی")
                 if (warning > 0) add("${PersianFormat.digits(warning)} هشدار")
             }
-            val whenLabel = PersianFormat.checkedAtEpoch(healthReport.checkedAtEpochSeconds)
+            val whenLabel = compactCheckedAt(healthReport.checkedAtEpochSeconds)
             val staleHealth = System.currentTimeMillis() / 1000 -
                 healthReport.checkedAtEpochSeconds > 86_400
-            ((if (staleHealth) "بررسی قدیمی است؛ " else "") + parts.joinToString(" و ") +
-                (whenLabel?.let { " · $it" } ?: "")) to
+            (parts.joinToString(" و ") + when {
+                staleHealth && whenLabel != null -> " · بررسی قدیمی $whenLabel"
+                staleHealth -> " · بررسی قدیمی است"
+                whenLabel != null -> " · $whenLabel"
+                else -> ""
+            }) to
                 if (critical > 0 && !staleHealth) Danger else Warn
         }
     }
     val cachedUpdates = sharedUpdates
     val updateStatus = when {
-        maintenanceChecking && cachedUpdates == null -> maintenanceUnavailable
+        maintenanceChecking && cachedUpdates == null ->
+            checkingStatus("شمارش آپدیت‌ها…")
         maintenanceChecking && cachedUpdates != null ->
-            if (cachedUpdates.count == 0) PersianFormat.loading("در حال بررسی…") to Muted
+            if (cachedUpdates.count == 0) checkingStatus("شمارش آپدیت‌ها…")
             else "آخرین شمار: ${PersianFormat.digits(cachedUpdates.count)} آپدیت · در حال بررسی" to Muted
         cachedUpdates == null -> maintenanceUnavailable
         updateCountStale && cachedUpdates.count == 0 ->
@@ -2200,7 +2220,7 @@ private fun ServerDetailScreen(
                         maintenance?.let {
                             "${MaintenanceTask.BBR.stateLabel(it)} · ساعت: " +
                                 MaintenanceTask.TIME_SYNC.stateLabel(it)
-                        } ?: maintenanceUnavailable.first,
+                        } ?: checkingStatus("بررسی BBR و ساعت…").first,
                         dashboardTone(optimizationStatusColor)
                     ) { openToolSheet(ToolSheet.OPTIMIZE) },
                     DashboardTool(
@@ -2212,14 +2232,17 @@ private fun ServerDetailScreen(
                                 .replace("روشن است", "روشن")
                             "Fail2Ban ${short(MaintenanceTask.FAIL2BAN.stateLabel(it))} · " +
                                 "فایروال ${short(MaintenanceTask.UFW.stateLabel(it))}"
-                        } ?: maintenanceUnavailable.first,
+                        } ?: checkingStatus("بررسی فایروال و Fail2Ban…").first,
                         dashboardTone(
                             if (maintenance == null) maintenanceUnavailable.second else Muted
                         )
                     ) { openToolSheet(ToolSheet.FIREWALL) },
                     DashboardTool(
                         Icons.Default.Apps, "سرویس‌ها و لاگ‌ها",
-                        serviceStatus.first, dashboardTone(serviceStatus.second)
+                        if (maintenance == null) {
+                            checkingStatus("بررسی سرویس‌ها…").first
+                        } else serviceStatus.first,
+                        dashboardTone(serviceStatus.second)
                     ) { openToolSheet(ToolSheet.SERVICES) },
                     DashboardTool(
                         Icons.Default.Favorite, "مشکل‌ها و سلامت",
@@ -2227,7 +2250,10 @@ private fun ServerDetailScreen(
                     ) { openToolSheet(ToolSheet.HEALTH) },
                     DashboardTool(
                         Icons.Default.Backup, "بکاپ و ریستور",
-                        backupStatus.first, dashboardTone(backupStatus.second)
+                        if (maintenance == null) {
+                            checkingStatus("بررسی بکاپ‌ها…").first
+                        } else backupStatus.first,
+                        dashboardTone(backupStatus.second)
                     ) { openToolSheet(ToolSheet.BACKUP) }
                 )
             )

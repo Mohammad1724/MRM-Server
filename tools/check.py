@@ -513,8 +513,39 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=65" not in gradle or 'versionName="1.4.34"' not in gradle:
-    errors.append("1.4.34 version (versionCode 65, versionName 1.4.34) missing")
+if "versionCode=66" not in gradle or 'versionName="1.4.35"' not in gradle:
+    errors.append("1.4.35 version (versionCode 66, versionName 1.4.35) missing")
+# 1.4.35: screenshot defects — percent beside its label on the
+# same RTL side the bar fills from, cores/load on the CPU row in
+# the same detail slot as RAM/disk, compact one-line health
+# subtitle with integrated date+time, per-tool checking labels
+# instead of five identical ones, quieter kernel line, soft
+# orange tool icons. Navy/orange kept, operations untouched.
+for required in ("DashboardResourceBar(\"پردازنده\", cpuPercent, cpuDetail)",
+                 "MrmColors.QuietText",
+                 "پاسخ SSH (تقریبی)",
+                 "iconTint = MrmColors.Primary.copy(alpha = 0.82f)"):
+    if required not in dash_src:
+        errors.append(f"1.4.35 dashboard element missing: {required}")
+bar_src_1435 = dash_src.split("fun DashboardResourceBar", 1)[1].split(
+    "fun DashboardResourcesCard", 1)[0]
+if bar_src_1435.index("PersianFormat.percent(percent)") > bar_src_1435.index(
+        "PersianFormat.mixed(detail)"):
+    errors.append("1.4.35 percent must sit beside the label, before detail")
+for required in ("fun checkingStatus(specific: String)",
+                 'checkingStatus("شمارش آپدیت‌ها…")',
+                 'checkingStatus("بررسی BBR و ساعت…")',
+                 'checkingStatus("بررسی فایروال و Fail2Ban…")',
+                 'checkingStatus("بررسی سرویس‌ها…")',
+                 'checkingStatus("بررسی بکاپ‌ها…")',
+                 "fun compactCheckedAt(epochSeconds: Long)",
+                 "بررسی قدیمی $whenLabel"):
+    if required not in main:
+        errors.append(f"1.4.35 main element missing: {required}")
+tokens_1435 = (root/"app/src/main/java/com/mrm/server/ui/designsystem"
+               /"MrmTokens.kt").read_text()
+if "val QuietText = Color(0xFF93A5C4)" not in tokens_1435:
+    errors.append("1.4.35 QuietText token missing")
 # 1.4.34: dashboard font weight/size only — four clear levels:
 # uptime 20sp Bold alone, server name 15sp SemiBold, section
 # titles/percents 13sp SemiBold, stat values/meter labels/tool
@@ -528,8 +559,7 @@ if dash_src.count("FontWeight.Bold") != 1:
 if dash_src.count("FontWeight.Medium") != 2:
     errors.append("1.4.34 stat values and meter labels must be Medium")
 for required in ("Type scale (1.4.34)", "fontSize = 20.sp",
-                 "fontSize = 15.sp", "fontSize = 13.sp",
-                 "iconTint = MrmColors.SecondaryText"):
+                 "fontSize = 15.sp", "fontSize = 13.sp"):
     if required not in dash_src:
         errors.append(f"1.4.34 type element missing: {required}")
 row_src_1433 = (root/"app/src/main/java/com/mrm/server/ui/designsystem"
