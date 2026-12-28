@@ -513,14 +513,35 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=59" not in gradle or 'versionName="1.4.28"' not in gradle:
-    errors.append("1.4.28 version (versionCode 59, versionName 1.4.28) missing")
+if "versionCode=60" not in gradle or 'versionName="1.4.29"' not in gradle:
+    errors.append("1.4.29 version (versionCode 60, versionName 1.4.29) missing")
+# 1.4.29: dashboard top shrunk again after the phone screenshot
+# («آنلاین ... خیلی بزرگه»، «۳ روز و ۲ ساعت خیلی خیلی بزرگه»):
+# compact online badge, much smaller uptime hero, smaller header and
+# stats, OS name never ellipsised, nothing under 12sp, navy/orange
+# and operations untouched.
+for required in ("fontSize = 16.sp", "lineHeight = 22.sp",
+                 "StatusBadge(statusLabel, status, compact = true)",
+                 "fontSize = 20.sp", "lineHeight = 28.sp",
+                 "valueMaxLines = 2", "Modifier.weight(1.35f)"):
+    if required not in dash_src:
+        errors.append(f"1.4.29 compact dashboard-top element missing: {required}")
+for banned in ("fontSize = 28.sp", "lineHeight = 38.sp"):
+    if banned in dash_src:
+        errors.append(f"1.4.29 oversized dashboard-top element back: {banned}")
+comp_src_1429 = (root/"app/src/main/java/com/mrm/server/ui/designsystem"
+                 /"MrmComponents.kt").read_text()
+for required in ("compact: Boolean = false",
+                 "if (compact) 24.dp else 32.dp",
+                 "if (compact) 14.dp else MrmIconSizes.Small",
+                 "typography.labelSmall"):
+    if required not in comp_src_1429:
+        errors.append(f"1.4.29 compact badge element missing: {required}")
 # 1.4.28: dashboard compacted after the phone screenshot («بازم همه
 # چیز بزرگه»): smaller header/hero/resources/tools/dock, readable
 # fonts (nothing under 12sp), touch targets stay at least 48dp,
 # navy + neon orange kept, operations/SSH untouched.
-for required in ("fontSize = 20.sp", "fontSize = 28.sp",
-                 "lineHeight = 38.sp", "height(104.dp)",
+for required in ("height(104.dp)",
                  "fontSize = 22.sp", "compact = true",
                  "maxLines = 1"):
     if required not in dash_src:

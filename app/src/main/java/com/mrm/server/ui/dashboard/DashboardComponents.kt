@@ -105,20 +105,20 @@ fun DashboardHeader(
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(MrmSpacing.Xs)
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Column(
             Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+            verticalArrangement = Arrangement.spacedBy(0.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(MrmSpacing.Xs)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
                     PersianFormat.mixed(serverName),
-                    fontSize = 20.sp,
-                    lineHeight = 28.sp,
+                    fontSize = 16.sp,
+                    lineHeight = 22.sp,
                     fontWeight = FontWeight.Bold,
                     color = MrmColors.PrimaryText,
                     softWrap = true,
@@ -126,13 +126,13 @@ fun DashboardHeader(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false)
                 )
-                StatusBadge(statusLabel, status)
+                StatusBadge(statusLabel, status, compact = true)
             }
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Text(
                     hostLabel,
                     fontSize = 12.sp,
-                    lineHeight = 17.sp,
+                    lineHeight = 16.sp,
                     fontFamily = FontFamily.Monospace,
                     color = MrmColors.SecondaryText,
                     softWrap = true,
@@ -169,7 +169,7 @@ fun DashboardHeader(
 
 /** One hero stat: small label over a bold value, centred, wrapping. */
 @Composable
-private fun DashboardHeroStat(label: String, value: String, modifier: Modifier = Modifier) {
+private fun DashboardHeroStat(label: String, value: String, modifier: Modifier = Modifier, valueMaxLines: Int = 1) {
     Column(
         modifier.padding(horizontal = MrmSpacing.Xxs),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -178,20 +178,20 @@ private fun DashboardHeroStat(label: String, value: String, modifier: Modifier =
         Text(
             label,
             fontSize = 12.sp,
-            lineHeight = 17.sp,
+            lineHeight = 16.sp,
             color = MrmColors.SecondaryText,
             softWrap = true,
             textAlign = TextAlign.Center
         )
         Text(
             PersianFormat.mixed(value),
-            fontSize = 13.sp,
-            lineHeight = 19.sp,
+            fontSize = 12.sp,
+            lineHeight = 17.sp,
             fontWeight = FontWeight.Bold,
             color = MrmColors.PrimaryText,
             softWrap = true,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            maxLines = valueMaxLines,
+            overflow = if (valueMaxLines > 1) TextOverflow.Visible else TextOverflow.Ellipsis,
             textAlign = TextAlign.Center
         )
     }
@@ -217,45 +217,46 @@ fun DashboardHero(
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp)
+        verticalArrangement = Arrangement.spacedBy(0.dp)
     ) {
         Text(
             "زمان روشن بودن سرور",
             fontSize = 12.sp,
-            lineHeight = 17.sp,
+            lineHeight = 16.sp,
             color = MrmColors.SecondaryText,
             softWrap = true,
             textAlign = TextAlign.Center
         )
         Text(
             uptimeLabel,
-            fontSize = 28.sp,
-            lineHeight = 38.sp,
+            fontSize = 20.sp,
+            lineHeight = 28.sp,
             fontWeight = FontWeight.Bold,
             color = MrmColors.PrimaryText,
             softWrap = true,
             textAlign = TextAlign.Center
         )
-        Spacer(Modifier.height(MrmSpacing.Xxs))
+        Spacer(Modifier.height(2.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            DashboardHeroStat("پنل", panelLabel, Modifier.weight(1f))
+            DashboardHeroStat("پنل", panelLabel, Modifier.weight(0.9f))
             Box(
-                Modifier.width(1.dp).height(30.dp)
+                Modifier.width(1.dp).height(24.dp)
                     .background(MrmColors.Border)
             )
             DashboardHeroStat(
                 "سیستم‌عامل",
                 osName?.let { PersianFormat.latinPhrase(it) } ?: "بررسی نشده",
-                Modifier.weight(1f)
+                Modifier.weight(1.35f),
+                valueMaxLines = 2
             )
             Box(
-                Modifier.width(1.dp).height(30.dp)
+                Modifier.width(1.dp).height(24.dp)
                     .background(MrmColors.Border)
             )
-            DashboardHeroStat("آخرین بررسی", lastCheckedLabel, Modifier.weight(1f))
+            DashboardHeroStat("آخرین بررسی", lastCheckedLabel, Modifier.weight(0.85f))
         }
         val detail = listOfNotNull(
             kernel?.let { "کرنل ${PersianFormat.isolate(it)}" },
@@ -265,7 +266,7 @@ fun DashboardHero(
             Text(
                 PersianFormat.mixed(detail),
                 fontSize = 12.sp,
-                lineHeight = 17.sp,
+                lineHeight = 16.sp,
                 color = MrmColors.SecondaryText,
                 softWrap = true,
                 maxLines = 1,

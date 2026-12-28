@@ -174,7 +174,8 @@ fun StatusBadge(
     text: String,
     status: MrmStatus,
     modifier: Modifier = Modifier,
-    icon: ImageVector? = null
+    icon: ImageVector? = null,
+    compact: Boolean = false
 ) {
     val resolvedIcon = icon ?: when (status) {
         MrmStatus.Success -> Icons.Default.CheckCircle
@@ -190,14 +191,17 @@ fun StatusBadge(
     ) {
         Row(
             modifier = Modifier
-                .heightIn(min = 32.dp)
-                .padding(horizontal = MrmSpacing.Sm, vertical = MrmSpacing.Xxs),
+                .heightIn(min = if (compact) 24.dp else 32.dp)
+                .padding(
+                    horizontal = if (compact) MrmSpacing.Xs else MrmSpacing.Sm,
+                    vertical = if (compact) 2.dp else MrmSpacing.Xxs
+                ),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(MrmSpacing.Xxs)
+            horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else MrmSpacing.Xxs)
         ) {
             if (status == MrmStatus.Running) {
                 CircularProgressIndicator(
-                    modifier = Modifier.size(14.dp),
+                    modifier = Modifier.size(if (compact) 12.dp else 14.dp),
                     color = MrmStatusIndicators.color(status),
                     strokeWidth = 2.dp
                 )
@@ -205,12 +209,12 @@ fun StatusBadge(
                 Icon(
                     resolvedIcon,
                     contentDescription = null,
-                    modifier = Modifier.size(MrmIconSizes.Small)
+                    modifier = Modifier.size(if (compact) 14.dp else MrmIconSizes.Small)
                 )
             }
             Text(
                 text,
-                style = MaterialTheme.typography.labelMedium,
+                style = if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium,
                 softWrap = true,
                 modifier = Modifier.widthIn(max = 200.dp)
             )
