@@ -7,9 +7,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,7 +16,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -47,7 +43,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -55,7 +50,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.mrm.server.model.PersianFormat
@@ -233,15 +227,8 @@ fun DashboardResourceRing(
     label: String,
     percent: Int?,
     detail: String,
-    modifier: Modifier = Modifier,
-    ringSize: Dp? = null
+    modifier: Modifier = Modifier
 ) {
-    // Scale the ring with the system font scale (main-branch
-    // accessibility refinement) so the percentage keeps the same
-    // relationship to its container at large font sizes.
-    val fontScale = LocalDensity.current.fontScale
-    val resolvedRingSize = ringSize ?: (76.dp * fontScale)
-    val ringStroke = 9.dp * (resolvedRingSize / 76.dp)
     val fraction = (percent ?: 0).coerceIn(0, 100) / 100f
     val animated by animateFloatAsState(
         targetValue = fraction,
@@ -266,9 +253,9 @@ fun DashboardResourceRing(
         },
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Box(Modifier.size(resolvedRingSize), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(76.dp), contentAlignment = Alignment.Center) {
             Canvas(Modifier.fillMaxSize()) {
-                val stroke = ringStroke.toPx()
+                val stroke = 9.dp.toPx()
                 drawArc(
                     color = MrmColors.ElevatedSurface,
                     startAngle = -90f, sweepAngle = 360f, useCenter = false,
@@ -294,9 +281,7 @@ fun DashboardResourceRing(
                     fontFamily = FontFamily.Monospace
                 ),
                 color = MrmColors.PrimaryText,
-                softWrap = true,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth()
+                softWrap = false
             )
         }
         Spacer(Modifier.height(MrmSpacing.Xxs + 2.dp))
@@ -321,7 +306,6 @@ fun DashboardResourceRing(
 
 /** CPU / RAM / disk from the measured snapshot; no network card exists
  *  because the probe reports no traffic counters. */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DashboardResourcesCard(
     cpuLabel: String,
@@ -335,37 +319,13 @@ fun DashboardResourcesCard(
     PremiumCard(modifier = Modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(MrmSpacing.Sm)) {
             SectionHeader(title = "منابع سیستم")
-            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                val availableWidth = maxWidth
-                val fontScale = LocalDensity.current.fontScale
-                val desiredRingSize = 76.dp * fontScale
-                val ringSize = if (desiredRingSize > availableWidth) {
-                    availableWidth
-                } else {
-                    desiredRingSize
-                }
-                val ringColumnWidth = if (ringSize + MrmSpacing.Sm > availableWidth) {
-                    availableWidth
-                } else {
-                    ringSize + MrmSpacing.Sm
-                }
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(MrmSpacing.Xs),
-                    verticalArrangement = Arrangement.spacedBy(MrmSpacing.Sm),
-                    maxItemsInEachRow = 3
-                ) {
-                    val ringModifier = Modifier
-                        .width(ringColumnWidth)
-                        .weight(1f)
-                    DashboardResourceRing(
-                        cpuLabel, cpuPercent, cpuDetail, ringModifier, ringSize
-                    )
-                    DashboardResourceRing("رم", ramPercent, ramDetail, ringModifier, ringSize)
-                    DashboardResourceRing(
-                        "دیسک", diskPercent, diskDetail, ringModifier, ringSize
-                    )
-                }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(MrmSpacing.Xs)
+            ) {
+                DashboardResourceRing(cpuLabel, cpuPercent, cpuDetail, Modifier.weight(1f))
+                DashboardResourceRing("رم", ramPercent, ramDetail, Modifier.weight(1f))
+                DashboardResourceRing("دیسک", diskPercent, diskDetail, Modifier.weight(1f))
             }
         }
     }

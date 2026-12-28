@@ -111,6 +111,7 @@ import com.mrm.server.ui.designsystem.PremiumCard
 import com.mrm.server.ui.designsystem.PrimaryButton
 import com.mrm.server.ui.designsystem.SecondaryButton
 import com.mrm.server.ui.files.FileActionBar
+import com.mrm.server.ui.more.MorePage
 import com.mrm.server.ui.files.FileBreadcrumb
 import com.mrm.server.ui.files.FileClipboardBar
 import com.mrm.server.ui.files.FileEntryCard
@@ -3588,25 +3589,7 @@ private fun MoreScreen(
     onTerminal: () -> Unit,
     onServers: () -> Unit
 ) {
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        AppPageHeader(title = "بیشتر")
-        ToolGroupRow(
-            Icons.Default.Storage, "سرورها",
-            "انتخاب، افزودن و ویرایش سرورها", onServers
-        )
-        ToolGroupRow(
-            Icons.Default.Terminal, "ترمینال پیشرفته",
-            "اجرای دستور روی سرور انتخاب‌شده", onTerminal
-        )
-        ToolGroupRow(
-            Icons.Default.Settings, "تنظیمات",
-            "قفل اپ، هشدارها و تنظیمات", onSettings
-        )
-    }
+    MorePage(onServers = onServers, onTerminal = onTerminal, onSettings = onSettings)
 }
 
 @Composable

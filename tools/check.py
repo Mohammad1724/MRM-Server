@@ -513,8 +513,34 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=55" not in gradle or 'versionName="1.4.24"' not in gradle:
-    errors.append("1.4.24 version (versionCode 55, versionName 1.4.24) missing")
+if "versionCode=56" not in gradle or 'versionName="1.4.25"' not in gradle:
+    errors.append("1.4.25 version (versionCode 56, versionName 1.4.25) missing")
+# 1.4.25: «بیشتر» rebuilt on the user's design system in ui/more:
+# three flat 14dp group cards 24dp apart, 56dp rows, 22dp icons,
+# 15sp bold title / 13sp secondary subtitle, #262C31 border,
+# faint emerald ripple, no text under 12sp, navigation unchanged.
+more_ui_dir = root/"app/src/main/java/com/mrm/server/ui/more"
+more_ui_src = ""
+for more_file in sorted(more_ui_dir.glob("*.kt")):
+    more_ui_src += more_file.read_text()
+for required in ("fun MorePage", "fun MoreGroup", "fun MoreRow", "@Preview",
+                 "MrmColors.Background", "MrmColors.Surface", "MrmColors.Border",
+                 "MrmColors.Primary", "MrmColors.SecondaryText",
+                 "MrmShapes.Card", "MrmSpacing.SectionGap",
+                 "MrmIconSizes.Medium", "heightIn(min = 56.dp)",
+                 "fontSize = 20.sp", "fontSize = 15.sp", "fontSize = 13.sp",
+                 "ripple(color = MrmColors.Primary",
+                 "سرورها", "انتخاب، افزودن و ویرایش سرورها",
+                 "ترمینال پیشرفته", "اجرای دستور روی سرور انتخاب‌شده",
+                 "تنظیمات", "قفل اپ، هشدارها و تنظیمات"):
+    if required not in more_ui_src:
+        errors.append(f"1.4.25 more element missing: {required}")
+if "MorePage(onServers = onServers" not in main:
+    errors.append("1.4.25 more wiring missing: MorePage")
+for banned in ("Brush.verticalGradient", "Brush.radialGradient", "Glass",
+               "fontSize = 11.sp", "fontSize = 10.sp"):
+    if banned in more_ui_src:
+        errors.append(f"1.4.25 more must stay flat/readable, found: {banned}")
 # 1.4.24 compact files top (user-approved mockup): header+server
 # card merged into one row (name once, IP/address shown per explicit
 # user request, status badge), thin disk strip, path only in the
@@ -1173,7 +1199,7 @@ for name, required in (("AddServerScreen", "if (!testing) requestBack()"),
     if required not in ui_function(name):
         errors.append(f"{name} must preserve its system-back behavior")
 for name in ("ServersScreen", "EmptyServersScreen", "AddServerScreen", "ServerSectionPage",
-             "MoreScreen", "TerminalScreen",
+             "TerminalScreen",
              "SettingsScreen", "PasarGuardWizard",
              "ThreeXUiWizard", "GenericPanelWizard", "TunnelWizard"):
     if "AppPageHeader(" not in ui_function(name):
