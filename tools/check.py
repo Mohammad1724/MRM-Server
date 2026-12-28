@@ -513,8 +513,20 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=60" not in gradle or 'versionName="1.4.29"' not in gradle:
-    errors.append("1.4.29 version (versionCode 60, versionName 1.4.29) missing")
+if "versionCode=61" not in gradle or 'versionName="1.4.30"' not in gradle:
+    errors.append("1.4.30 version (versionCode 61, versionName 1.4.30) missing")
+# 1.4.30: circled areas shrunk again (online badge, hero stats +
+# kernel line, resources top row, whole tools section); text already
+# at the 12sp floor got tighter line height / lighter weight and a
+# smaller badge/row instead of going under 12sp.
+for required in ('"پردازنده · مصرف لحظه‌ای"', "fontSize = 16.sp",
+                 "lineHeight = 20.sp", '"ابزارها"',
+                 "lineHeight = 15.sp", "height(20.dp)"):
+    if required not in dash_src:
+        errors.append(f"1.4.30 circled-area element missing: {required}")
+for banned in ("fontSize = 22.sp", "fontSize = 15.sp"):
+    if banned in dash_src:
+        errors.append(f"1.4.30 oversized circled-area element back: {banned}")
 # 1.4.29: dashboard top shrunk again after the phone screenshot
 # («آنلاین ... خیلی بزرگه»، «۳ روز و ۲ ساعت خیلی خیلی بزرگه»):
 # compact online badge, much smaller uptime hero, smaller header and
@@ -532,8 +544,8 @@ for banned in ("fontSize = 28.sp", "lineHeight = 38.sp"):
 comp_src_1429 = (root/"app/src/main/java/com/mrm/server/ui/designsystem"
                  /"MrmComponents.kt").read_text()
 for required in ("compact: Boolean = false",
-                 "if (compact) 24.dp else 32.dp",
-                 "if (compact) 14.dp else MrmIconSizes.Small",
+                 "if (compact) 20.dp else 32.dp",
+                 "if (compact) 12.dp else MrmIconSizes.Small",
                  "typography.labelSmall"):
     if required not in comp_src_1429:
         errors.append(f"1.4.29 compact badge element missing: {required}")
@@ -542,7 +554,7 @@ for required in ("compact: Boolean = false",
 # fonts (nothing under 12sp), touch targets stay at least 48dp,
 # navy + neon orange kept, operations/SSH untouched.
 for required in ("height(104.dp)",
-                 "fontSize = 22.sp", "compact = true",
+                 "compact = true",
                  "maxLines = 1"):
     if required not in dash_src:
         errors.append(f"1.4.28 compact dashboard element missing: {required}")
@@ -554,9 +566,14 @@ for small in re.findall(r"fontSize\s*=\s*([0-9]+(?:\.[0-9]+)?)\.sp", dash_src):
         errors.append(f"1.4.28 dashboard font under 12sp: {small}sp")
 row_src_1428 = (root/"app/src/main/java/com/mrm/server/ui/designsystem"
                 /"MrmListRow.kt").read_text()
-for required in ("val CompactHeight = 52.dp", "compact: Boolean = false"):
+for required in ("val CompactHeight = 48.dp", "compact: Boolean = false"):
     if required not in row_src_1428:
         errors.append(f"1.4.28 compact row element missing: {required}")
+for required in ("if (compact) 13.sp else 15.sp",
+                 "if (compact) 15.sp else 20.sp",
+                 "val CompactIconSize = 18.dp"):
+    if required not in row_src_1428:
+        errors.append(f"1.4.30 compact tool-row element missing: {required}")
 dock_src = main.split("private fun HorizontalDock", 1)[1].split(
     "private fun SurfaceCard", 1)[0]
 for required in ("heightIn(min = 48.dp)", "Modifier.size(20.dp)"):

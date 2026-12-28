@@ -191,17 +191,17 @@ fun StatusBadge(
     ) {
         Row(
             modifier = Modifier
-                .heightIn(min = if (compact) 24.dp else 32.dp)
+                .heightIn(min = if (compact) 20.dp else 32.dp)
                 .padding(
-                    horizontal = if (compact) MrmSpacing.Xs else MrmSpacing.Sm,
-                    vertical = if (compact) 2.dp else MrmSpacing.Xxs
+                    horizontal = if (compact) 6.dp else MrmSpacing.Sm,
+                    vertical = if (compact) 1.dp else MrmSpacing.Xxs
                 ),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else MrmSpacing.Xxs)
+            horizontalArrangement = Arrangement.spacedBy(if (compact) 3.dp else MrmSpacing.Xxs)
         ) {
             if (status == MrmStatus.Running) {
                 CircularProgressIndicator(
-                    modifier = Modifier.size(if (compact) 12.dp else 14.dp),
+                    modifier = Modifier.size(if (compact) 10.dp else 14.dp),
                     color = MrmStatusIndicators.color(status),
                     strokeWidth = 2.dp
                 )
@@ -209,7 +209,7 @@ fun StatusBadge(
                 Icon(
                     resolvedIcon,
                     contentDescription = null,
-                    modifier = Modifier.size(if (compact) 14.dp else MrmIconSizes.Small)
+                    modifier = Modifier.size(if (compact) 12.dp else MrmIconSizes.Small)
                 )
             }
             Text(

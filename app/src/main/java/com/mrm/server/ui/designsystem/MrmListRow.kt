@@ -57,12 +57,12 @@ object MrmRowStyles {
     val BadgeHeight = 28.dp
     val BadgePadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
     val BadgeIconSize = 14.dp
-    // Compact dashboard-tool row (1.4.28): still above the 48dp
+    // Compact dashboard-tool row (1.4.28, tightened 1.4.30): at the 48dp
     // touch minimum, one-line subtitle; panels/tunnels keep 56dp.
-    val CompactHeight = 52.dp
+    val CompactHeight = 48.dp
     val CompactHorizontalPadding = 12.dp
-    val CompactVerticalPadding = 5.dp
-    val CompactIconSize = 20.dp
+    val CompactVerticalPadding = 3.dp
+    val CompactIconSize = 18.dp
 }
 
 /** Parent card for a unified list: flat navy surface, 14dp, no padding. */
@@ -199,13 +199,13 @@ fun MrmListRow(
         )
         Column(
             Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+            verticalArrangement = Arrangement.spacedBy(if (compact) 0.dp else 2.dp)
         ) {
             Text(
                 PersianFormat.mixed(title),
                 color = MrmColors.PrimaryText,
-                fontSize = if (compact) 14.sp else 15.sp,
-                lineHeight = if (compact) 20.sp else 22.sp,
+                fontSize = if (compact) 13.sp else 15.sp,
+                lineHeight = if (compact) 17.sp else 22.sp,
                 fontWeight = FontWeight.Bold,
                 softWrap = true,
                 maxLines = if (compact) 1 else Int.MAX_VALUE,
@@ -215,7 +215,7 @@ fun MrmListRow(
                 PersianFormat.mixed(subtitle),
                 color = subtitleColor,
                 fontSize = if (compact) 12.sp else 13.sp,
-                lineHeight = if (compact) 17.sp else 20.sp,
+                lineHeight = if (compact) 15.sp else 20.sp,
                 softWrap = true,
                 // Compact rows stay one line visually; the full
                 // status remains in the row's semantics above.

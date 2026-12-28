@@ -178,7 +178,7 @@ private fun DashboardHeroStat(label: String, value: String, modifier: Modifier =
         Text(
             label,
             fontSize = 12.sp,
-            lineHeight = 16.sp,
+            lineHeight = 15.sp,
             color = MrmColors.SecondaryText,
             softWrap = true,
             textAlign = TextAlign.Center
@@ -186,8 +186,8 @@ private fun DashboardHeroStat(label: String, value: String, modifier: Modifier =
         Text(
             PersianFormat.mixed(value),
             fontSize = 12.sp,
-            lineHeight = 17.sp,
-            fontWeight = FontWeight.Bold,
+            lineHeight = 16.sp,
+            fontWeight = FontWeight.SemiBold,
             color = MrmColors.PrimaryText,
             softWrap = true,
             maxLines = valueMaxLines,
@@ -243,7 +243,7 @@ fun DashboardHero(
         ) {
             DashboardHeroStat("پنل", panelLabel, Modifier.weight(0.9f))
             Box(
-                Modifier.width(1.dp).height(24.dp)
+                Modifier.width(1.dp).height(20.dp)
                     .background(MrmColors.Border)
             )
             DashboardHeroStat(
@@ -253,7 +253,7 @@ fun DashboardHero(
                 valueMaxLines = 2
             )
             Box(
-                Modifier.width(1.dp).height(24.dp)
+                Modifier.width(1.dp).height(20.dp)
                     .background(MrmColors.Border)
             )
             DashboardHeroStat("آخرین بررسی", lastCheckedLabel, Modifier.weight(0.85f))
@@ -266,7 +266,7 @@ fun DashboardHero(
             Text(
                 PersianFormat.mixed(detail),
                 fontSize = 12.sp,
-                lineHeight = 16.sp,
+                lineHeight = 15.sp,
                 color = MrmColors.SecondaryText,
                 softWrap = true,
                 maxLines = 1,
@@ -318,8 +318,8 @@ fun DashboardResourceBar(
     ) {
         Text(
             if (percent == null) "—" else PersianFormat.percent(percent),
-            fontSize = 13.sp,
-            lineHeight = 18.sp,
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
             fontWeight = FontWeight.Bold,
             fontFamily = FontFamily.Monospace,
             color = MrmColors.PrimaryText,
@@ -344,7 +344,7 @@ fun DashboardResourceBar(
         Text(
             label,
             fontSize = 12.sp,
-            lineHeight = 17.sp,
+            lineHeight = 15.sp,
             color = MrmColors.SecondaryText,
             softWrap = true,
             textAlign = TextAlign.Center
@@ -352,7 +352,7 @@ fun DashboardResourceBar(
         Text(
             detail,
             fontSize = 12.sp,
-            lineHeight = 17.sp,
+            lineHeight = 15.sp,
             color = MrmColors.SecondaryText,
             modifier = Modifier.heightIn(min = 18.dp).padding(horizontal = 1.dp),
             textAlign = TextAlign.Center,
@@ -391,9 +391,9 @@ fun DashboardResourcesCard(
             ) {
                 Text(
                     "پردازنده · مصرف لحظه‌ای",
-                    fontSize = 13.sp,
-                    lineHeight = 19.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    fontWeight = FontWeight.Normal,
                     color = MrmColors.SecondaryText,
                     softWrap = true,
                     maxLines = 1,
@@ -403,8 +403,8 @@ fun DashboardResourcesCard(
                 Text(
                     if (cpuPercent == null) "—"
                     else PersianFormat.percent(cpuPercent),
-                    fontSize = 22.sp,
-                    lineHeight = 30.sp,
+                    fontSize = 16.sp,
+                    lineHeight = 20.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = FontFamily.Monospace,
                     color = MrmColors.PrimaryText,
@@ -413,7 +413,7 @@ fun DashboardResourcesCard(
                 Text(
                     PersianFormat.mixed(cpuDetail),
                     fontSize = 12.sp,
-                    lineHeight = 17.sp,
+                    lineHeight = 15.sp,
                     color = MrmColors.SecondaryText,
                     softWrap = true,
                     maxLines = 1,
@@ -434,14 +434,14 @@ fun DashboardResourcesCard(
     }
 }
 
-/** Grouped tool rows in one parent card; compact 52dp rows (1.4.28). */
+/** Grouped tool rows in one parent card; compact 48dp rows (1.4.30). */
 @Composable
 fun DashboardToolsCard(tools: List<DashboardTool>) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
             "ابزارها",
-            fontSize = 15.sp,
-            lineHeight = 22.sp,
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
             fontWeight = FontWeight.Bold,
             color = MrmColors.PrimaryText,
             softWrap = true
