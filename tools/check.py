@@ -513,8 +513,24 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=66" not in gradle or 'versionName="1.4.35"' not in gradle:
-    errors.append("1.4.35 version (versionCode 66, versionName 1.4.35) missing")
+if "versionCode=67" not in gradle or 'versionName="1.4.36"' not in gradle:
+    errors.append("1.4.36 version (versionCode 67, versionName 1.4.36) missing")
+# 1.4.36: update/upgrade drawer in the dashboard language —
+# 12/13/15sp type, compact 48dp rows, compact status card,
+# soft-orange primary action only, no text under 12sp in the
+# drawer. Operations and update logic untouched.
+drawer_1436 = main.split("private fun UpdateActions(", 1)[1].split(
+    "private fun UpdateUnavailableCard(", 1)[0]
+for required in ("heightIn(min = 48.dp)", "background(AccentSoft)",
+                 ".border(1.dp, Accent, MrmShapes.Card)",
+                 "fontSize = 15.sp, fontWeight = FontWeight.SemiBold",
+                 'Text("عملیات", color = TextPrimary, fontSize = 13.sp'):
+    if required not in drawer_1436:
+        errors.append(f"1.4.36 drawer element missing: {required}")
+for banned in ("fontSize = 18.sp", "fontSize = 14.sp", "fontSize = 11.sp",
+               "heightIn(min = 60.dp)", "background(AccentButton)"):
+    if banned in drawer_1436:
+        errors.append(f"1.4.36 oversized drawer element back: {banned}")
 # 1.4.35: screenshot defects — percent beside its label on the
 # same RTL side the bar fills from, cores/load on the CPU row in
 # the same detail slot as RAM/disk, compact one-line health
@@ -992,7 +1008,7 @@ for banned in ("هنوز هیچ بسته‌ای نصب نشده است", "تأی
 # percent reads «۳۰٪»; muted/accent contrast raised; rings expose
 # a Persian contentDescription.
 for required in (".navigationBarsPadding()",
-                 "bottom = 40.dp",
+                 "bottom = 24.dp",
                  "overview.kind != UpdateOverviewKind.UP_TO_DATE",
                  "latinPhrase",
                  "contentDescription = buildString",

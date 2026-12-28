@@ -2308,8 +2308,8 @@ private fun ServerDetailScreen(
                         .fillMaxHeight(0.98f)
                         .verticalScroll(sheetScroll)
                         .navigationBarsPadding()
-                        .padding(start = 16.dp, end = 16.dp, bottom = 40.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                        .padding(start = 12.dp, end = 12.dp, bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                   if (!taskPageVisible) {
                     Text(
@@ -2321,8 +2321,8 @@ private fun ServerDetailScreen(
                             ToolSheet.HEALTH -> "مشکل‌ها و سلامت"
                             ToolSheet.BACKUP -> "بکاپ و ریستور"
                         },
-                        color = TextPrimary, fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold
+                        color = TextPrimary, fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold
                     )
                     Text(
                         PersianFormat.mixed(
@@ -2909,7 +2909,7 @@ private fun UpdateActions(
     onCombined: () -> Unit,
     onFull: () -> Unit
 ) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         UpdateOverviewCard(overview)
         if (state?.rebootRequired == true) {
             UpdateNotice(
@@ -2920,7 +2920,7 @@ private fun UpdateActions(
         if ((overview.count ?: 0) > 0) {
             state?.takeIf { it.updatesAvailable != null }?.let { UpdatePackagePreview(it) }
         }
-        Text("عملیات", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        Text("عملیات", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         val nothingToInstall = overview.count == 0 && state?.updatesAvailable != null
         UpdateActionButton(
             title = "آپگرید بسته‌ها",
@@ -3019,41 +3019,41 @@ private fun UpdateOverviewCard(overview: UpdateOverview) {
         }
     }
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
-            .background(LivingRaised).border(1.dp, LivingLine, RoundedCornerShape(18.dp))
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        Modifier.fillMaxWidth().clip(MrmShapes.Card)
+            .background(LivingRaised).border(1.dp, LivingLine, MrmShapes.Card)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(
-            Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
+            Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
-                Modifier.size(44.dp).clip(RoundedCornerShape(14.dp))
+                Modifier.size(36.dp).clip(RoundedCornerShape(10.dp))
                     .background(if (color == Accent) AccentSoft else Raised),
                 contentAlignment = Alignment.Center
             ) {
                 if (overview.kind == UpdateOverviewKind.CHECKING) {
-                    CircularProgressIndicator(Modifier.size(22.dp), color = Accent, strokeWidth = 2.dp)
+                    CircularProgressIndicator(Modifier.size(18.dp), color = Accent, strokeWidth = 2.dp)
                 } else {
                     Icon(
                         if (color == Accent) Icons.Default.CheckCircle else Icons.Default.SystemUpdate,
-                        null, tint = color, modifier = Modifier.size(24.dp)
+                        null, tint = color, modifier = Modifier.size(20.dp)
                     )
                 }
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text("وضعیت بسته‌ها", color = Muted, fontSize = 11.sp)
-                Text(PersianFormat.mixed(title), color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                Text(PersianFormat.mixed(detail), color = color, fontSize = 12.sp, lineHeight = 18.sp)
+                Text("وضعیت بسته‌ها", color = Muted, fontSize = 12.sp)
+                Text(PersianFormat.mixed(title), color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text(PersianFormat.mixed(detail), color = color, fontSize = 12.sp, lineHeight = 17.sp)
             }
         }
         if (overview.kind != UpdateOverviewKind.UP_TO_DATE) {
             UpdateMetrics(overview)
-            if (overview.rebootRequired == false) Text("ری‌استارت لازم نیست", color = Muted, fontSize = 11.sp)
+            if (overview.rebootRequired == false) Text("ری‌استارت لازم نیست", color = Muted, fontSize = 12.sp)
         }
         PersianFormat.checkedAtEpoch(overview.checkedAt)?.let {
-            Text(it, color = Faint, fontSize = 11.sp)
+            Text(it, color = Faint, fontSize = 12.sp)
         }
     }
 }
@@ -3062,7 +3062,7 @@ private fun UpdateOverviewCard(overview: UpdateOverview) {
 private fun UpdateMetrics(overview: UpdateOverview) {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Surface)
-            .padding(vertical = 9.dp),
+            .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         UpdateMetric("قابل نصب", overview.installable?.let { PersianFormat.isolate(PersianFormat.digits(it)) } ?: "—")
@@ -3077,8 +3077,8 @@ private fun androidx.compose.foundation.layout.RowScope.UpdateMetric(label: Stri
         Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
-        Text(value, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-        Text(label, color = Muted, fontSize = 11.sp, maxLines = 1)
+        Text(value, color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Text(label, color = Muted, fontSize = 12.sp, maxLines = 1)
     }
 }
 
@@ -3093,37 +3093,48 @@ private fun UpdateActionButton(
     enabled: Boolean = true,
     onClick: () -> Unit
 ) {
+    // Dashboard language (1.4.36): compact 48dp row, 13sp Medium
+    // title, 12sp subtitle; the primary action is soft orange
+    // (container + border + icon), never a full bright block.
     val foreground = when {
         !enabled -> Faint
-        primary -> AccentInk
         warning -> Warn
         else -> TextPrimary
     }
-    val secondary = when {
+    val iconTint = when {
         !enabled -> Faint
-        primary -> AccentInk
-        else -> Color(0xFFD6DBE3)
+        primary -> Accent
+        warning -> Warn
+        else -> Accent.copy(alpha = 0.82f)
     }
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 60.dp).clip(AppCardShape)
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(MrmShapes.Card)
             .then(
                 when {
-                    primary && enabled -> Modifier.background(AccentButton)
-                    tertiary -> Modifier
-                    else -> Modifier.background(Raised).border(1.dp, LineSoft, AppCardShape)
+                    primary && enabled -> Modifier.background(AccentSoft)
+                        .border(1.dp, Accent, MrmShapes.Card)
+                    else -> Modifier.background(Raised)
+                        .border(1.dp, LineSoft, MrmShapes.Card)
                 }
             )
             .clickable(enabled = enabled, onClickLabel = title, role = Role.Button) { onClick() }
-            .padding(horizontal = 13.dp, vertical = 10.dp),
+            .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Icon(icon, null, tint = foreground, modifier = Modifier.size(23.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(PersianFormat.mixed(title), color = foreground, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-            Text(PersianFormat.mixed(subtitle), color = secondary, fontSize = 12.sp, lineHeight = 18.sp)
+        Icon(icon, null, tint = iconTint, modifier = Modifier.size(18.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                PersianFormat.mixed(title), color = foreground, fontSize = 13.sp,
+                fontWeight = if (primary) FontWeight.SemiBold else FontWeight.Medium
+            )
+            Text(
+                PersianFormat.mixed(subtitle),
+                color = if (enabled) Muted else Faint,
+                fontSize = 12.sp, lineHeight = 17.sp
+            )
         }
-        Icon(Icons.Default.ChevronLeft, null, tint = secondary, modifier = Modifier.size(18.dp))
+        Icon(Icons.Default.ChevronLeft, null, tint = Muted, modifier = Modifier.size(18.dp))
     }
 }
 
@@ -3137,7 +3148,7 @@ private fun UpdateNotice(title: String, detail: String) {
     ) {
         Icon(Icons.Default.Warning, "هشدار", tint = Warn, modifier = Modifier.size(19.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(PersianFormat.mixed(title), color = Warn, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text(PersianFormat.mixed(title), color = Warn, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             Text(PersianFormat.mixed(detail), color = Color(0xFFEAD9B8), fontSize = 12.sp, lineHeight = 18.sp)
         }
     }
@@ -3163,11 +3174,11 @@ private fun UpdatePackagePreview(state: MaintenanceState) {
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically) {
-            Text("فهرست آپدیت‌ها", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            Text("فهرست آپدیت‌ها", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             if (packages.isNotEmpty()) TextButton(
                 onClick = { expanded = !expanded }, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
             ) {
-                Text(if (expanded) "جمع‌کردن" else "نمایش بسته‌ها", color = Accent, fontSize = 11.sp)
+                Text(if (expanded) "جمع‌کردن" else "نمایش بسته‌ها", color = Accent, fontSize = 12.sp)
                 Icon(if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                     null, tint = Accent, modifier = Modifier.size(17.dp))
             }
@@ -3176,7 +3187,7 @@ private fun UpdatePackagePreview(state: MaintenanceState) {
             Text("نام بسته‌ها از سرور گرفته نشد؛ فقط تعدادشان معلوم است.", color = Warn, fontSize = 12.sp)
         } else {
             if (packages.size < (state.updatesAvailable ?: 0)) {
-                Text(PersianFormat.mixed("فهرست کامل نیست؛ ${PersianFormat.digits(packages.size)} از ${PersianFormat.digits(state.updatesAvailable ?: 0)} بسته نشان داده شده."), color = Warn, fontSize = 11.sp)
+                Text(PersianFormat.mixed("فهرست کامل نیست؛ ${PersianFormat.digits(packages.size)} از ${PersianFormat.digits(state.updatesAvailable ?: 0)} بسته نشان داده شده."), color = Warn, fontSize = 12.sp)
             }
             packages.take(if (expanded) packages.size else 3).forEach { update ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -3187,26 +3198,26 @@ private fun UpdatePackagePreview(state: MaintenanceState) {
                         val version = listOfNotNull(update.candidateVersion, update.suite, update.architecture)
                             .joinToString(" · ")
                         if (version.isNotBlank()) Text(PersianFormat.mixed(version), color = Muted,
-                            fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (update.disposition != UpdateDisposition.INSTALLABLE) Text(
                             update.disposition.label, color = if (update.disposition == UpdateDisposition.UNKNOWN) Muted else Warn,
-                            fontSize = 11.sp, lineHeight = 15.sp
+                            fontSize = 12.sp, lineHeight = 15.sp
                         )
                     }
                     if (update.security == true) PanelBadge("امنیتی", Warn)
                 }
             }
             if (!expanded && packages.size > 3) Text(
-                PersianFormat.mixed("و ${PersianFormat.digits(packages.size - 3)} بستهٔ دیگر"), color = Faint, fontSize = 11.sp
+                PersianFormat.mixed("و ${PersianFormat.digits(packages.size - 3)} بستهٔ دیگر"), color = Faint, fontSize = 12.sp
             )
         }
         if ((state.phasedUpdates ?: 0) > 0) Text(
             "بسته‌های مرحله‌ای اوبونتو فعلاً نصب نمی‌شوند؛ تکرار آپگرید نوبتشان را جلو نمی‌اندازد.",
-            color = Warn, fontSize = 11.sp, lineHeight = 17.sp
+            color = Warn, fontSize = 12.sp, lineHeight = 17.sp
         )
         if ((state.keptBackUpdates ?: 0) > 0) Text(
             "بسته‌های نگه‌داشته‌شده به وابستگی تازه نیاز دارند؛ برای آن‌ها آپگرید کامل جدا بررسی می‌شود.",
-            color = Warn, fontSize = 11.sp, lineHeight = 17.sp
+            color = Warn, fontSize = 12.sp, lineHeight = 17.sp
         )
     }
 }
