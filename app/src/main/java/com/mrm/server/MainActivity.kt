@@ -3001,20 +3001,20 @@ private fun UpdateOverviewCard(overview: UpdateOverview) {
         )
         UpdateOverviewKind.AVAILABLE -> when {
             installable == 0 && (overview.deferred ?: 0) > 0 -> Triple(
-                "${PersianFormat.digits(overview.count ?: 0)} آپدیت در فهرست است",
+                "${PersianFormat.digits(overview.count ?: 0)} بسته هنوز نصب نشده‌اند",
                 "فعلاً هیچ‌کدام با آپگرید معمولی نصب نمی‌شود.", Warn
             )
             installable == 0 -> Triple(
-                "${PersianFormat.digits(overview.count ?: 0)} آپدیت در فهرست است",
+                "${PersianFormat.digits(overview.count ?: 0)} بسته هنوز نصب نشده‌اند",
                 "هیچ بسته‌ای الان قابل نصب نیست؛ دلیلش مشخص نشد.", Warn
             )
             installable != null && installable < (overview.count ?: 0) -> Triple(
-                "${PersianFormat.digits(overview.count ?: 0)} آپدیت در فهرست است",
+                "${PersianFormat.digits(overview.count ?: 0)} بسته هنوز نصب نشده‌اند",
                 if (overview.deferred != null) "${PersianFormat.digits(installable)} بسته آماده است · ${PersianFormat.digits((overview.count ?: 0) - installable)} فعلاً نگه داشته شده"
                 else "${PersianFormat.digits(installable)} بسته آماده است؛ وضعیت بقیه مشخص نشد.", Warn
             )
             else -> Triple(
-                "${PersianFormat.digits(overview.count ?: 0)} آپدیت در فهرست است",
+                "${PersianFormat.digits(overview.count ?: 0)} بسته هنوز نصب نشده‌اند",
                 if (installable != null) "${PersianFormat.digits(installable)} بسته آماده است" else "وضعیت نصب هر بسته هنوز مشخص نشد.", Warn
             )
         }
@@ -3357,7 +3357,7 @@ private fun UpdateOperationCard(
                     if (it.startsWith("خطا در گرفتن بسته‌ها:")) "برخی مخازن پاسخ ندادند؛ جزئیات در لاگ است." else it
                 }
             }
-            UpdateRadarCard(
+            key(task, startedAt) { UpdateRadarCard(
                 radar = MaintenanceFeedback.radar(
                     task = task, log = log,
                     finished = !running && !checking && result != null,
@@ -3367,23 +3367,35 @@ private fun UpdateOperationCard(
                 phaseLabel = phase,
                 elapsedLabel = MaintenanceFeedback.elapsedLabel(elapsed),
                 failed = failed || result?.succeeded == false
-            )
+            ) }
         }
         result?.let { done ->
             val after = done.afterUpdates
             if (after != null) {
                 val before = done.beforeUpdates
+                // آپدیت only refreshes the list: packages that remain
+                // are not installed yet and need آپگرید — say exactly
+                // that instead of the old wording, which read as if
+                // the update had not worked.
                 val summary = when {
-                    task == MaintenanceTask.PACKAGE_REFRESH && after == 0 -> "هیچ آپدیتی در فهرست نیست."
+                    task == MaintenanceTask.PACKAGE_REFRESH && after == 0 ->
+                        "فهرست تازه است و بسته‌ای برای آپگرید نیست."
                     task == MaintenanceTask.PACKAGE_REFRESH && before != null && after > before ->
-                        "${PersianFormat.digits(after - before)} آپدیت تازه پیدا شد."
-                    task == MaintenanceTask.PACKAGE_REFRESH -> "${PersianFormat.digits(after)} آپدیت در فهرست است."
+                        "${PersianFormat.digits(after - before)} آپدیت تازه پیدا شد؛ در مجموع " +
+                            "${PersianFormat.digits(after)} بسته هنوز نصب نشده‌اند. " +
+                            "آپدیت فقط فهرست را تازه کرد؛ برای نصبشان «آپگرید» را بزن."
+                    task == MaintenanceTask.PACKAGE_REFRESH ->
+                        "${PersianFormat.digits(after)} بسته هنوز نصب نشده‌اند؛ " +
+                            "آپدیت فقط فهرست را تازه کرد و چیزی نصب نشد. " +
+                            "برای نصبشان «آپگرید» را بزن."
                     after == 0 && title != "سرور به‌روز است" -> "فهرست آپدیت‌ها خالی است."
                     after == 0 -> null
-                    before != null && before != after -> "آپدیت‌های آماده: قبل ${PersianFormat.digits(before)} ← بعد ${PersianFormat.digits(after)}"
-                    else -> "${PersianFormat.digits(after)} آپدیت هنوز در فهرست است."
+                    before != null && before != after -> "بسته‌های نصب‌نشده: قبل ${PersianFormat.digits(before)} ← بعد ${PersianFormat.digits(after)}"
+                    else -> "${PersianFormat.digits(after)} بسته هنوز نصب نشده‌اند."
                 }
-                summary?.let { Text(PersianFormat.mixed(it), color = Muted, fontSize = 12.sp) }
+                summary?.let {
+                    Text(PersianFormat.mixed(it), color = Muted, fontSize = 12.sp, lineHeight = 19.sp)
+                }
             } else if (done.succeeded) {
                 UpdateNotice("بررسی نتیجه انجام نشد", "عملیات روی سرور تمام شد، اما وضعیت تازهٔ بسته‌ها گرفته نشد.")
             }

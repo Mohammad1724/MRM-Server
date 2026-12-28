@@ -513,8 +513,8 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=69" not in gradle or 'versionName="1.4.38"' not in gradle:
-    errors.append("1.4.38 version (versionCode 69, versionName 1.4.38) missing")
+if "versionCode=70" not in gradle or 'versionName="1.4.39"' not in gradle:
+    errors.append("1.4.39 version (versionCode 70, versionName 1.4.39) missing")
 # 1.4.38: update drawer per phone screenshots — the package
 # list is not shown in the drawer, operations run in workflow
 # order (آپدیت first, then آپگرید), and the difference between
@@ -539,7 +539,7 @@ for required in ("قدم اول؛ فقط فهرست بسته‌های تازه �
 radar_src = (root/"app/src/main/java/com/mrm/server/ui/update"
              /"UpdateRadar.kt").read_text()
 for required in ("fun UpdateRadarCard(", "رادار پیشرفت",
-                 "خط لولهٔ آپدیت", "منبع پاسخ‌داده", "دریافت‌شده",
+                 "مرحله‌ها", "منبع پاسخ‌داده", "دریافت‌شده",
                  "پیشرفت تقریبی", "درصد معلوم نیست"):
     if required not in radar_src:
         errors.append(f"1.4.37 radar element missing: {required}")
@@ -554,6 +554,29 @@ for required in ("fun radar(task: MaintenanceTask", "sourceCount",
 for required in ("UpdateRadarCard(", 'Text("لاگ خام"'):
     if required not in main:
         errors.append(f"1.4.37 main wiring missing: {required}")
+# 1.4.39: three radar defects from the phone — plain «مرحله‌ها»
+# title, task-ordered stages from the real log revealed one by
+# one (apt update finishes between log polls, so one snapshot
+# carries every stage), and result wording that remaining
+# packages are not installed yet and need آپگرید.
+if "خط لوله" in radar_src or "خط لوله" in main:
+    errors.append("1.4.39 pipeline wording back")
+for required in ("delay(380)", "animateFloatAsState", "shownStages"):
+    if required not in radar_src:
+        errors.append(f"1.4.39 gradual stage reveal missing: {required}")
+for required in ('listOf("شروع", "مخزن‌ها", "دریافت", "خواندن", "پایان")',
+                 'listOf("شروع", "بررسی", "دریافت", "نصب", "پایان")',
+                 "stillPending"):
+    if required not in model_src:
+        errors.append(f"1.4.39 stage order missing: {required}")
+for required in ("بسته هنوز نصب نشده‌اند",
+                 "آپدیت فقط فهرست را تازه کرد",
+                 "برای نصبشان «آپگرید» را بزن",
+                 "key(task, startedAt)"):
+    if required not in main:
+        errors.append(f"1.4.39 result wording missing: {required}")
+if "آپدیت در فهرست است" in main or "آپدیت هنوز در فهرست است" in main:
+    errors.append("1.4.39 confusing list wording back")
 # 1.4.36: update/upgrade drawer in the dashboard language —
 # 12/13/15sp type, compact 48dp rows, compact status card,
 # soft-orange primary action only, no text under 12sp in the

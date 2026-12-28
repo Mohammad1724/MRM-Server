@@ -785,6 +785,23 @@ class MaintenanceTest {
         assertEquals(2, result.afterUpdates)
         assertEquals(listOf("openssl", "tmux"), result.changedPackages)
         assertEquals(listOf("curl"), result.newlyPendingPackages)
+        // Same package still pending under a different suite (seen
+        // after apt update on the phone): it neither left nor
+        // entered, so it appears in neither list.
+        val suiteChanged = MaintenanceFeedback.result(
+            MaintenanceTask.PACKAGE_REFRESH, true,
+            rootState().copy(
+                updatesAvailable = 1,
+                updatePackages = listOf(PendingUpdate("curl", suite = "noble-updates"))
+            ),
+            rootState().copy(
+                updatesAvailable = 1,
+                updatePackages = listOf(PendingUpdate("curl", suite = "noble-security"))
+            ),
+            22
+        )
+        assertTrue(suiteChanged.changedPackages.isEmpty())
+        assertTrue(suiteChanged.newlyPendingPackages.isEmpty())
         assertEquals("1 دقیقه و 15 ثانیه", MaintenanceFeedback.elapsedLabel(75))
         // Progress comes from real log markers only.
         assertEquals(
@@ -832,14 +849,65 @@ class MaintenanceTest {
         assertEquals(3, radar.sourceCount)
         assertEquals(listOf("noble", "main", "security"), radar.suites)
         assertEquals("7.1 MB", radar.fetchedLabel)
-        assertEquals(0.42f, radar.progress)
+        assertEquals(0.8f, radar.progress)
+        assertEquals(
+            listOf("شروع", "مخزن‌ها", "دریافت", "خواندن", "پایان"),
+            radar.stages.map { it.label }
+        )
         assertEquals(
             MaintenanceFeedback.RadarStageState.CURRENT, radar.stages[3].state
         )
         assertEquals(
             MaintenanceFeedback.RadarStageState.PENDING, radar.stages[4].state
         )
+        // Stages advance one at a time from real lines: started only
+        // is stage 0, first source line is stage 1, nothing ahead.
+        val startedOnly = MaintenanceFeedback.radar(
+            MaintenanceTask.PACKAGE_REFRESH, "[mrm] package_refresh started",
+            finished = false, failed = false
+        )
+        assertEquals(
+            MaintenanceFeedback.RadarStageState.CURRENT, startedOnly.stages[0].state
+        )
+        assertEquals(
+            MaintenanceFeedback.RadarStageState.PENDING, startedOnly.stages[1].state
+        )
+        val firstSource = MaintenanceFeedback.radar(
+            MaintenanceTask.PACKAGE_REFRESH,
+            "[mrm] package_refresh started\n" +
+                "Hit:1 http://archive.ubuntu.com/ubuntu noble InRelease",
+            finished = false, failed = false
+        )
+        assertEquals(
+            MaintenanceFeedback.RadarStageState.DONE, firstSource.stages[0].state
+        )
+        assertEquals(
+            MaintenanceFeedback.RadarStageState.CURRENT, firstSource.stages[1].state
+        )
+        assertEquals(
+            MaintenanceFeedback.RadarStageState.PENDING, firstSource.stages[2].state
+        )
+        // Upgrade order is check -> download -> install.
+        val checking = MaintenanceFeedback.radar(
+            MaintenanceTask.UPDATE,
+            "[mrm] update started\nReading package lists... Done\n" +
+                "Building dependency tree... Done",
+            finished = false, failed = false
+        )
+        assertEquals(
+            listOf("شروع", "بررسی", "دریافت", "نصب", "پایان"),
+            checking.stages.map { it.label }
+        )
+        assertEquals(
+            MaintenanceFeedback.RadarStageState.CURRENT, checking.stages[1].state
+        )
+        assertEquals(
+            MaintenanceFeedback.RadarStageState.PENDING, checking.stages[2].state
+        )
         val empty = MaintenanceFeedback.radar(MaintenanceTask.UPDATE, "", finished = false, failed = false)
+        assertEquals(
+            MaintenanceFeedback.RadarStageState.CURRENT, empty.stages[0].state
+        )
         assertEquals(null, empty.sourceCount)
         assertEquals(null, empty.fetchedLabel)
         assertEquals(null, empty.progress)

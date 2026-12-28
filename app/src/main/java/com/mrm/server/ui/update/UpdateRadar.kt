@@ -1,6 +1,7 @@
 package com.mrm.server.ui.update
 
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -29,7 +30,11 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,12 +53,13 @@ import com.mrm.server.model.MaintenanceFeedback
 import com.mrm.server.model.PersianFormat
 import com.mrm.server.ui.designsystem.MrmColors
 import com.mrm.server.ui.designsystem.MrmShapes
+import kotlinx.coroutines.delay
 import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Creative log view (user-picked mockup 3): progress radar + CI
- * pipeline + live stats. Every number comes from the real log via
+ * Creative log view (user-picked mockup 3): progress radar +
+ * stage row + live stats. Every number comes from the real log via
  * [MaintenanceFeedback.radar]; unknown values render as «—», the
  * sweep only animates while running, and the raw log stays folded
  * below this card in the caller.
@@ -82,8 +88,35 @@ fun UpdateRadarCard(
             )
         }
         RadarDial(radar, running, failed)
-        Text("خط لولهٔ آپدیت", color = MrmColors.PrimaryText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-        Pipeline(radar.stages)
+        Text("مرحله‌ها", color = MrmColors.PrimaryText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        // apt update often finishes between two log polls, so one
+        // snapshot can carry every stage at once. The stages are
+        // real log evidence; only their reveal steps one by one
+        // instead of all ticking in the same frame. A card first
+        // shown already finished shows the final state at once.
+        val targetIndex = radar.stages.indexOfLast {
+            it.state != MaintenanceFeedback.RadarStageState.PENDING
+        }
+        var shownIndex by remember { mutableIntStateOf(if (running) -1 else targetIndex) }
+        LaunchedEffect(targetIndex) {
+            if (shownIndex > targetIndex) shownIndex = targetIndex
+            while (shownIndex < targetIndex) {
+                if (shownIndex >= 0) delay(380)
+                shownIndex++
+            }
+        }
+        val shownStages = radar.stages.mapIndexed { index, stage ->
+            stage.copy(
+                state = when {
+                    index < shownIndex -> MaintenanceFeedback.RadarStageState.DONE
+                    index == shownIndex && shownIndex < targetIndex ->
+                        MaintenanceFeedback.RadarStageState.CURRENT
+                    index == shownIndex -> stage.state
+                    else -> MaintenanceFeedback.RadarStageState.PENDING
+                }
+            )
+        }
+        StagesRow(shownStages)
         Row(
             Modifier.fillMaxWidth().clip(MrmShapes.Card).background(MrmColors.ElevatedSurface)
                 .border(1.dp, MrmColors.BorderSoft, MrmShapes.Card).padding(vertical = 10.dp),
@@ -132,7 +165,14 @@ private fun RadarDial(radar: MaintenanceFeedback.Radar, running: Boolean, failed
         )
         angle
     } else -90f
-    val percentLabel = radar.progress?.let { PersianFormat.percent((it * 100).toInt()) } ?: "—"
+    val animatedProgress by animateFloatAsState(
+        targetValue = radar.progress ?: 0f,
+        animationSpec = tween(600),
+        label = "radarProgress"
+    )
+    val percentLabel = radar.progress?.let {
+        PersianFormat.percent((animatedProgress * 100).toInt())
+    } ?: "—"
     BoxWithConstraints(
         Modifier.fillMaxWidth().height(216.dp)
             .semantics { contentDescription = "رادار پیشرفت آپدیت، $percentLabel" },
@@ -175,11 +215,11 @@ private fun RadarDial(radar: MaintenanceFeedback.Radar, running: Boolean, failed
                     )
                 }
                 // Progress arc from real log markers only.
-                radar.progress?.let { progress ->
+                radar.progress?.let {
                     drawArc(
                         color = if (failed) MrmColors.Error else MrmColors.Primary,
                         startAngle = -90f,
-                        sweepAngle = 360f * progress.coerceIn(0f, 1f),
+                        sweepAngle = 360f * animatedProgress.coerceIn(0f, 1f),
                         useCenter = false,
                         topLeft = Offset(center.x - radius, center.y - radius),
                         size = Size(radius * 2f, radius * 2f),
@@ -224,7 +264,7 @@ private fun RadarDial(radar: MaintenanceFeedback.Radar, running: Boolean, failed
 }
 
 @Composable
-private fun Pipeline(stages: List<MaintenanceFeedback.RadarStage>) {
+private fun StagesRow(stages: List<MaintenanceFeedback.RadarStage>) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
         stages.forEachIndexed { index, stage ->
             if (index > 0) {

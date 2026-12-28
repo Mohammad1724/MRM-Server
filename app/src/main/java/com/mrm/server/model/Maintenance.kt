@@ -1479,13 +1479,30 @@ object MaintenanceFeedback {
         )
         if (!packageTask) return null
         fun any(marker: (String) -> Boolean) = lines.any(marker)
+        // apt update is short and strictly ordered (sources -> Fetched
+        // -> Reading -> refreshed), so its markers get their own
+        // scale; on the upgrade scale Reading would read as halfway
+        // when the refresh is in fact nearly done.
+        if (task == MaintenanceTask.PACKAGE_REFRESH) return when {
+            any { it.contains("package lists refreshed") } -> 0.95f
+            any { it.contains("Reading package lists") } -> 0.8f
+            any { it.startsWith("Fetched ") } -> 0.55f
+            any { it.startsWith("Get:") || it.startsWith("Hit:") || it.startsWith("Ign:") } -> 0.25f
+            any { it.contains("started") } -> 0.08f
+            else -> null
+        }
         return when {
             any { it.contains("Processing triggers") } -> 0.95f
             any { it.startsWith("Setting up ") } -> 0.88f
             any { it.startsWith("Unpacking ") || it.startsWith("Preparing to unpack") } -> 0.78f
+            // Fetched only means "downloads done" for a plain upgrade;
+            // combined/full runs fetch the lists first, so there the
+            // refreshed marker below is the honest early step.
+            task == MaintenanceTask.UPDATE && any { it.startsWith("Fetched ") } -> 0.7f
             any { it.contains("packages will be upgraded") || it.contains("Need to get") } -> 0.62f
             any { it.contains("Calculating upgrade") || it.contains("Building dependency tree") } -> 0.52f
             any { it.contains("Reading package lists") } -> 0.42f
+            any { it.contains("package lists refreshed") } -> 0.35f
             any { it.startsWith("Get:") || it.startsWith("Hit:") || it.startsWith("Ign:") } -> 0.25f
             any { it.contains("started") } -> 0.08f
             else -> null
@@ -1581,6 +1598,14 @@ object MaintenanceFeedback {
         val afterKeys = keys(after)
         fun names(changed: Set<String>) = changed.map { it.substringBefore("|") }
             .distinct().sorted()
+        // A package whose suite/version key changed is still pending:
+        // it neither left nor entered the list, so it must not show
+        // in both lists at once (seen on the phone after apt update).
+        val leftNames = if (!evidenceComplete) emptyList()
+            else names(beforeKeys - afterKeys)
+        val enteredNames = if (!evidenceComplete) emptyList()
+            else names(afterKeys - beforeKeys)
+        val stillPending = leftNames.intersect(enteredNames.toSet())
         return MaintenanceOperationResult(
             task = task,
             succeeded = succeeded,
@@ -1589,10 +1614,8 @@ object MaintenanceFeedback {
             // For upgrade these left the pending list; for refresh they
             // are no longer pending in the fresh list. Never invent a
             // name when either snapshot lacks package evidence.
-            changedPackages = if (!evidenceComplete) emptyList()
-                else names(beforeKeys - afterKeys),
-            newlyPendingPackages = if (!evidenceComplete) emptyList()
-                else names(afterKeys - beforeKeys),
+            changedPackages = leftNames - stillPending,
+            newlyPendingPackages = enteredNames - stillPending,
             remainingPhasedPackages = if (!complete(after)) emptyList()
                 else after?.updatePackages
                     ?.filter { it.disposition == UpdateDisposition.PHASED }
@@ -1620,7 +1643,7 @@ object MaintenanceFeedback {
     )
 
     /**
-     * Radar/pipeline state parsed only from lines the server printed.
+     * Radar/stage state parsed only from lines the server printed.
      * Progress stays the coarse marker-based estimate from [progress]
      * (labelled approximate in UI); sources/suites/fetched size are
      * counted from real apt lines, never invented. Unknown stays null.
@@ -1638,32 +1661,82 @@ object MaintenanceFeedback {
             Regex("""Fetched\s+([0-9]+(?:\.[0-9]+)?)\s*([kKMGT]?B)""").find(line)
                 ?.let { "${it.groupValues[1]} ${it.groupValues[2]}" }
         }
-        val reached = booleanArrayOf(
-            lines.isNotEmpty(),
-            sources.isNotEmpty() || any { it.contains("Reading package lists") },
-            fetched != null || any {
-                it.contains("Need to get") || it.contains("Downloading") ||
-                    it.startsWith("Preparing to unpack") || it.startsWith("Unpacking ") ||
-                    it.startsWith("Setting up ")
-            },
-            any {
-                it.contains("Reading package lists") || it.contains("Building dependency tree") ||
-                    it.contains("Calculating upgrade") || it.contains("packages will be upgraded") ||
-                    it.startsWith("Unpacking ") || it.startsWith("Setting up ")
-            },
-            any {
-                it.contains("Processing triggers") || it.contains("package lists refreshed") ||
-                    it.contains("reboot required")
-            } || (finished && !failed)
-        )
-        val labels = listOf("اتصال", "منبع‌ها", "دریافت", "بررسی", "پایان")
+        // Stage order follows what each task really does, in order,
+        // so evidence advances one stage at a time: a refresh goes
+        // sources -> fetched -> reading, an upgrade goes check ->
+        // download -> install. Stage 0 is the start/precheck itself,
+        // current even before the first log line arrives.
+        val (labels, reached) = when (task) {
+            MaintenanceTask.PACKAGE_REFRESH ->
+                listOf("شروع", "مخزن‌ها", "دریافت", "خواندن", "پایان") to booleanArrayOf(
+                    true,
+                    sources.isNotEmpty(),
+                    fetched != null,
+                    any { it.contains("Reading package lists") },
+                    any { it.contains("package lists refreshed") } || (finished && !failed)
+                )
+            MaintenanceTask.UPDATE ->
+                listOf("شروع", "بررسی", "دریافت", "نصب", "پایان") to booleanArrayOf(
+                    true,
+                    any {
+                        it.contains("Reading package lists") ||
+                            it.contains("Building dependency tree") ||
+                            it.contains("Calculating upgrade") ||
+                            it.contains("packages will be upgraded")
+                    },
+                    any {
+                        it.contains("Need to get") || it.contains("Downloading") ||
+                            it.startsWith("Get:") || fetched != null
+                    },
+                    any {
+                        it.startsWith("Preparing to unpack") ||
+                            it.startsWith("Unpacking ") || it.startsWith("Setting up ") ||
+                            it.contains("Processing triggers")
+                    },
+                    any { it.contains("reboot required") } || (finished && !failed)
+                )
+            MaintenanceTask.UPDATE_AND_UPGRADE, MaintenanceTask.FULL_UPGRADE ->
+                listOf("شروع", "آپدیت فهرست", "بررسی", "نصب", "پایان") to booleanArrayOf(
+                    true,
+                    sources.isNotEmpty() || fetched != null ||
+                        any { it.contains("package lists refreshed") },
+                    any {
+                        it.contains("Building dependency tree") ||
+                            it.contains("Calculating upgrade") ||
+                            it.contains("packages will be upgraded") ||
+                            it.contains("Need to get")
+                    },
+                    any {
+                        it.startsWith("Preparing to unpack") ||
+                            it.startsWith("Unpacking ") || it.startsWith("Setting up ") ||
+                            it.contains("Processing triggers")
+                    },
+                    any { it.contains("reboot required") } || (finished && !failed)
+                )
+            else ->
+                listOf("شروع", "مخزن‌ها", "دریافت", "بررسی", "پایان") to booleanArrayOf(
+                    true,
+                    sources.isNotEmpty(),
+                    fetched != null || any { it.contains("Need to get") },
+                    any {
+                        it.contains("Reading package lists") ||
+                            it.contains("Building dependency tree") ||
+                            it.contains("Calculating upgrade")
+                    },
+                    any {
+                        it.contains("Processing triggers") ||
+                            it.contains("package lists refreshed") ||
+                            it.contains("reboot required")
+                    } || (finished && !failed)
+                )
+        }
         val highest = reached.indexOfLast { it }.coerceAtLeast(0)
         val stages = labels.mapIndexed { index, label ->
             RadarStage(label, when {
                 finished && !failed -> RadarStageState.DONE
                 failed && index == highest -> RadarStageState.FAILED
                 index < highest -> RadarStageState.DONE
-                index == highest && lines.isNotEmpty() -> RadarStageState.CURRENT
+                index == highest -> RadarStageState.CURRENT
                 else -> RadarStageState.PENDING
             })
         }
