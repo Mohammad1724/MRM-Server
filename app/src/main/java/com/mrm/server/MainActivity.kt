@@ -166,8 +166,8 @@ private val Mono = FontFamily.Monospace
 private val LivingBg = Color(0xFF060B18)
 private val LivingSurface = Color(0xFF0D1730)
 private val LivingRaised = Color(0xFF101D3A)
-private val LivingLine = Color(0xFF22335A)
-private val LivingMuted = Color(0xFFA8B6D1)
+private val LivingLine = Color(0xFF2E4470)
+private val LivingMuted = Color(0xFFB9C6DE)
 private val LivingBright = Color(0xFFFF9A3C)
 private val AppBackgroundTop = Color(0xFF0A1428)
 private val AppBackgroundBottom = LivingBg
@@ -702,9 +702,9 @@ private fun HorizontalDock(
             .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 8.dp)
     ) {
         Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
                 .background(Color(0xFF0D1730))
-                .border(1.dp, Color(0xFF22335A), RoundedCornerShape(22.dp))
+                .border(1.dp, Color(0xFF2E4470), RoundedCornerShape(14.dp))
                 .padding(horizontal = 6.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
@@ -726,12 +726,12 @@ private fun HorizontalDock(
                 }
                 val itemBackground = when {
                     !active -> Color.Transparent
-                    enabled -> AccentSoft
+                    enabled -> Color(0xFF14213F)
                     else -> LivingRaised
                 }
                 Column(
                     Modifier.weight(1f).heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(RoundedCornerShape(10.dp))
                         .background(itemBackground)
                         .semantics {
                             selected = active
@@ -1963,7 +1963,7 @@ private fun ServerDetailScreen(
             } else Accent
         }
         !maintenance.backupChecked -> "بررسی کامل نشد" to Warn
-        else -> "بکاپی پیدا نشد" to Warn
+        else -> "بکاپی پیدا نشد" to Muted
     }
     val serviceStatus = when (val failed = maintenance?.failedServiceCount) {
         null -> maintenanceUnavailable
@@ -2064,7 +2064,7 @@ private fun ServerDetailScreen(
                     start = MrmSpacing.Sm, end = MrmSpacing.Sm,
                     top = MrmSpacing.Xxs, bottom = MrmSpacing.Xs
                 ),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             DashboardHeader(
                 serverName = server.name,
@@ -2206,8 +2206,12 @@ private fun ServerDetailScreen(
                     DashboardTool(
                         Icons.Default.Shield, "فایروال و Fail2Ban",
                         maintenance?.let {
-                            "Fail2Ban: ${MaintenanceTask.FAIL2BAN.stateLabel(it)} · فایروال: " +
-                                MaintenanceTask.UFW.stateLabel(it)
+                            fun short(label: String) = label
+                                .replace("نصب است، خاموش", "خاموش")
+                                .replace("فعال است", "فعال")
+                                .replace("روشن است", "روشن")
+                            "Fail2Ban ${short(MaintenanceTask.FAIL2BAN.stateLabel(it))} · " +
+                                "فایروال ${short(MaintenanceTask.UFW.stateLabel(it))}"
                         } ?: maintenanceUnavailable.first,
                         dashboardTone(
                             if (maintenance == null) maintenanceUnavailable.second else Muted
@@ -3609,9 +3613,9 @@ private fun ResourcesSummary(server: ServerProfile) {
             }
         ).joinToString(" · ").ifBlank { "بررسی نشده" },
         ramPercent = server.ramPercent,
-        ramDetail = PersianFormat.usedOfTotalCompact(server.ramUsedKb, server.ramTotalKb),
+        ramDetail = PersianFormat.usedOfTotal(server.ramUsedKb, server.ramTotalKb),
         diskPercent = server.diskPercent,
-        diskDetail = PersianFormat.usedOfTotalCompact(server.diskUsedKb, server.diskTotalKb)
+        diskDetail = PersianFormat.usedOfTotal(server.diskUsedKb, server.diskTotalKb)
     )
 }
 

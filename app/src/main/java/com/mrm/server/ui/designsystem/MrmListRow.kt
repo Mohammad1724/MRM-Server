@@ -217,9 +217,10 @@ fun MrmListRow(
                 fontSize = if (compact) 12.sp else 13.sp,
                 lineHeight = if (compact) 15.sp else 20.sp,
                 softWrap = true,
-                // Compact rows stay one line visually; the full
-                // status remains in the row's semantics above.
-                maxLines = if (compact) 1 else Int.MAX_VALUE,
+                // Compact subtitle may wrap to two lines so a long
+                // real status (health) is never clipped; the row
+                // grows past its 48dp minimum instead.
+                maxLines = if (compact) 2 else Int.MAX_VALUE,
                 overflow = TextOverflow.Ellipsis
             )
         }
@@ -229,10 +230,9 @@ fun MrmListRow(
             Icon(
                 Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                 contentDescription = null,
-                tint = MrmColors.SecondaryText,
+                tint = MrmColors.PrimaryText.copy(alpha = 0.78f),
                 modifier = Modifier.size(
-                    if (compact) MrmRowStyles.CompactIconSize
-                    else MrmRowStyles.IconSize
+                    if (compact) 20.dp else MrmRowStyles.IconSize
                 )
             )
         }

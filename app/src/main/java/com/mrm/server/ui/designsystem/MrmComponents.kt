@@ -65,7 +65,7 @@ fun PremiumCard(
         shape = MrmCardStyles.Shape,
         color = if (elevated) MrmColors.ElevatedSurface else MrmColors.Surface,
         contentColor = MrmColors.PrimaryText,
-        border = BorderStroke(MrmCardStyles.BorderWidth, MrmColors.BorderSoft),
+        border = BorderStroke(MrmCardStyles.BorderWidth, MrmColors.Border),
         shadowElevation = MrmCardStyles.Elevation
     ) {
         Box(Modifier.padding(contentPadding)) { content() }

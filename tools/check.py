@@ -227,7 +227,7 @@ for banned in ("0xFF7C3AED", "0xFFA78BFA", "0xFF38BDF8", "GlassCard",
                "CosmicBackground", "DeepPurple", "Violet"):
     if banned in main:
         errors.append(f"pre-redesign purple/glass element returned: {banned}")
-for required in ("Color(0xFF060B18)", "Color(0xFF0D1730)", "Color(0xFF22335A)",
+for required in ("Color(0xFF060B18)", "Color(0xFF0D1730)", "Color(0xFF2E4470)",
                  "Color(0xFFFF9A3C)", "AccentInk", "SurfaceCard", "chipColors()"):
     if required not in main:
         errors.append(f"redesign token/component missing: {required}")
@@ -513,15 +513,49 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=61" not in gradle or 'versionName="1.4.30"' not in gradle:
-    errors.append("1.4.30 version (versionCode 61, versionName 1.4.30) missing")
+if "versionCode=62" not in gradle or 'versionName="1.4.31"' not in gradle:
+    errors.append("1.4.31 version (versionCode 62, versionName 1.4.31) missing")
+# 1.4.31: all three screenshot-review rounds fixed stage by stage:
+# duplicate CPU percent gone, quiet aligned resources header, bars
+# narrower/shorter with aligned columns, health subtitle wraps,
+# calmer kernel line, hero stats hierarchy + full-height dividers,
+# uniform 8dp sections, header one group same-direction address,
+# ram/disk label-first order, softer tool icons, readable arrow,
+# dock radius/active harmonised, firewall subtitle de-duplicated,
+# backup not-found non-warning, readable subtitles, clearer card
+# border, better online-badge contrast. Navy/orange kept.
+for required in ('"مصرف لحظه‌ای منابع"', "height(92.dp)", "width(28.dp)",
+                 "IntrinsicSize.Min", "fillMaxHeight().padding(vertical = 3.dp)",
+                 "copy(alpha = 0.72f)", "PersianFormat.isolate(hostLabel)",
+                 "PersianFormat.mixed(detail)", "heightIn(min = 30.dp)"):
+    if required not in dash_src:
+        errors.append(f"1.4.31 dashboard element missing: {required}")
+if dash_src.count("PersianFormat.percent(cpuPercent)") != 0:
+    errors.append("1.4.31 duplicate CPU percent back in resources header")
+row_src_1431 = (root/"app/src/main/java/com/mrm/server/ui/designsystem"
+                /"MrmListRow.kt").read_text()
+for required in ("maxLines = if (compact) 2 else Int.MAX_VALUE",
+                 "PrimaryText.copy(alpha = 0.78f)"):
+    if required not in row_src_1431:
+        errors.append(f"1.4.31 row element missing: {required}")
+for required in ('"بکاپی پیدا نشد" to Muted', "نصب است، خاموش",
+                 "usedOfTotal(server.ramUsedKb",
+                 "usedOfTotal(server.diskUsedKb",
+                 "RoundedCornerShape(14.dp))",
+                 "enabled -> Color(0xFF14213F)"):
+    if required not in main:
+        errors.append(f"1.4.31 main element missing: {required}")
+tokens_1431 = (root/"app/src/main/java/com/mrm/server/ui/designsystem"
+               /"MrmTokens.kt").read_text()
+for required in ("0xFF2E4470", "0xFFB9C6DE", "0xFF241503"):
+    if required not in tokens_1431:
+        errors.append(f"1.4.31 token missing: {required}")
 # 1.4.30: circled areas shrunk again (online badge, hero stats +
 # kernel line, resources top row, whole tools section); text already
 # at the 12sp floor got tighter line height / lighter weight and a
 # smaller badge/row instead of going under 12sp.
-for required in ('"پردازنده · مصرف لحظه‌ای"', "fontSize = 16.sp",
-                 "lineHeight = 20.sp", '"ابزارها"',
-                 "lineHeight = 15.sp", "height(20.dp)"):
+for required in ('"مصرف لحظه‌ای منابع"', "fontSize = 16.sp",
+                 '"ابزارها"', "lineHeight = 15.sp"):
     if required not in dash_src:
         errors.append(f"1.4.30 circled-area element missing: {required}")
 for banned in ("fontSize = 22.sp", "fontSize = 15.sp"):
@@ -553,7 +587,7 @@ for required in ("compact: Boolean = false",
 # چیز بزرگه»): smaller header/hero/resources/tools/dock, readable
 # fonts (nothing under 12sp), touch targets stay at least 48dp,
 # navy + neon orange kept, operations/SSH untouched.
-for required in ("height(104.dp)",
+for required in ("height(92.dp)",
                  "compact = true",
                  "maxLines = 1"):
     if required not in dash_src:
@@ -588,7 +622,7 @@ for required in ("heightIn(min = 48.dp)", "Modifier.size(20.dp)"):
 tokens_src = (root/"app/src/main/java/com/mrm/server/ui/designsystem"
               /"MrmTokens.kt").read_text()
 for required in ("0xFF060B18", "0xFF0D1730", "0xFF14213F", "0xFFFF9A3C",
-                 "0xFF22335A", "0xFFA8B6D1"):
+                 "0xFF2E4470", "0xFFB9C6DE"):
     if required not in tokens_src:
         errors.append(f"1.4.27 navy/orange token missing: {required}")
 for banned in ("0xFF20B982", "0xFF28C98B", "0xFF0E2E21", "0xFF0B0D0F",
@@ -839,7 +873,7 @@ for ds_file in sorted(ds_dir.glob("*.kt")):
     ds_src += ds_file.read_text()
 for required in ("0xFF060B18", "0xFF0D1730", "0xFF14213F", "0xFFFF9A3C",
                  "0xFFFFC65C", "0xFFE45D66", "0xFFF4F5F6",
-                 "0xFFA8B6D1", "object MrmColors", "object MrmSpacing",
+                 "0xFFB9C6DE", "object MrmColors", "object MrmSpacing",
                  "object MrmShapes", "object MrmElevation",
                  "object MrmIconSizes", "object MrmButtonStyles",
                  "object MrmCardStyles", "object MrmInputStyles",
@@ -861,7 +895,7 @@ for banned in ("Brush.verticalGradient", "Brush.radialGradient", "Glass"):
 # a warning, upgrade is the primary action, warning triangle icons,
 # elapsed/progress labelled, one labelled back path, panel chip is
 # status text, proportional ring arc, cores folded into the label.
-for required in ("usedOfTotalCompact", "latinPhrase", "نصب است",
+for required in ("usedOfTotal", "latinPhrase", "نصب است",
                  "در حال بررسی وضعیت…", "قبل از شروع بدان",
                  "تلاش دوباره", "علت: $status", "پیشرفت تقریبی",
                  "زمان سپری‌شده", "مدت اجرا", "Icons.Default.Warning",
@@ -885,7 +919,7 @@ for required in (".navigationBarsPadding()",
                  "overview.kind != UpdateOverviewKind.UP_TO_DATE",
                  "latinPhrase",
                  "contentDescription = buildString",
-                 "Color(0xFFB4C2DC)", "Color(0xFFA8B6D1)"):
+                 "Color(0xFFB4C2DC)", "Color(0xFFB9C6DE)"):
     if required not in main and required not in dash_src:
         errors.append(f"1.4.13 UX element missing: {required}")
 # 1.4.12: back to the standard Material3 ModalBottomSheet. The
@@ -1363,7 +1397,7 @@ manual_sizes = {int(size) for size in re.findall(r'fontSize\s*=\s*(\d+)\.sp', ma
 allowed_sizes = {11, 12, 13, 14, 15, 16, 18, 20, 24, 28, 32}
 if not manual_sizes <= allowed_sizes:
     errors.append(f"text sizes outside the shared scale: {sorted(manual_sizes - allowed_sizes)}")
-for required in ("fun DashboardResourceBar", "Modifier.heightIn(min = 18.dp)",
+for required in ("fun DashboardResourceBar", "Modifier.heightIn(min = 30.dp)",
                  "softWrap = true", "contentDescription = buildString"):
     if required not in dash_src:
         errors.append(f"resource detail typography missing: {required}")
@@ -1407,7 +1441,7 @@ if re.search(r'\bshape\s*=\s*RoundedCornerShape\(\s*(?:15|999)\.dp\s*\)', main):
 # Bottom dock: disabled tabs stay legible but clearly differ from enabled tabs.
 dock = ui_function("HorizontalDock")
 for required in ("!enabled -> if (active) LivingMuted else Faint", "active -> LivingBright",
-                 "else -> LivingMuted", "!active -> Color.Transparent", "enabled -> AccentSoft",
+                 "else -> LivingMuted", "!active -> Color.Transparent", "enabled -> Color(0xFF14213F)",
                  "else -> LivingRaised", "selected = active", "if (!enabled) disabled()",
                  "enabled = enabled", "role = Role.Tab", "onSelect(screen)",
                  "tint = itemColor", "color = itemColor", "icon, null"):

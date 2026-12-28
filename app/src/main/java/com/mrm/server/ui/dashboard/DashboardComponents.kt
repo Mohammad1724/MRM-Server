@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -32,14 +33,12 @@ import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -48,7 +47,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mrm.server.model.PersianFormat
@@ -128,21 +126,20 @@ fun DashboardHeader(
                 )
                 StatusBadge(statusLabel, status, compact = true)
             }
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                Text(
-                    hostLabel,
+            Text(
+                PersianFormat.isolate(hostLabel),
                     fontSize = 12.sp,
-                    lineHeight = 16.sp,
-                    fontFamily = FontFamily.Monospace,
-                    color = MrmColors.SecondaryText,
-                    softWrap = true,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.semantics {
-                        contentDescription = "نشانی سرور: $hostLabel"
-                    }
-                )
-            }
+                lineHeight = 16.sp,
+                fontFamily = FontFamily.Monospace,
+                color = MrmColors.SecondaryText,
+                softWrap = true,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Start,
+                modifier = Modifier.semantics {
+                    contentDescription = "نشانی سرور: $hostLabel"
+                }
+            )
         }
         if (refreshing) {
             Box(
@@ -179,7 +176,8 @@ private fun DashboardHeroStat(label: String, value: String, modifier: Modifier =
             label,
             fontSize = 12.sp,
             lineHeight = 15.sp,
-            color = MrmColors.SecondaryText,
+            color = MrmColors.SecondaryText.copy(alpha = 0.82f),
+            fontWeight = FontWeight.Normal,
             softWrap = true,
             textAlign = TextAlign.Center
         )
@@ -238,12 +236,12 @@ fun DashboardHero(
         )
         Spacer(Modifier.height(2.dp))
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
             verticalAlignment = Alignment.CenterVertically
         ) {
             DashboardHeroStat("پنل", panelLabel, Modifier.weight(0.9f))
             Box(
-                Modifier.width(1.dp).height(20.dp)
+                Modifier.width(1.dp).fillMaxHeight().padding(vertical = 3.dp)
                     .background(MrmColors.Border)
             )
             DashboardHeroStat(
@@ -253,7 +251,7 @@ fun DashboardHero(
                 valueMaxLines = 2
             )
             Box(
-                Modifier.width(1.dp).height(20.dp)
+                Modifier.width(1.dp).fillMaxHeight().padding(vertical = 3.dp)
                     .background(MrmColors.Border)
             )
             DashboardHeroStat("آخرین بررسی", lastCheckedLabel, Modifier.weight(0.85f))
@@ -267,11 +265,12 @@ fun DashboardHero(
                 PersianFormat.mixed(detail),
                 fontSize = 12.sp,
                 lineHeight = 15.sp,
-                color = MrmColors.SecondaryText,
+                color = MrmColors.SecondaryText.copy(alpha = 0.72f),
                 softWrap = true,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(top = 2.dp)
             )
         }
     }
@@ -326,8 +325,8 @@ fun DashboardResourceBar(
             softWrap = false
         )
         Box(
-            Modifier.weight(1f).width(36.dp)
-                .clip(RoundedCornerShape(8.dp))
+            Modifier.weight(1f).width(28.dp)
+                .clip(RoundedCornerShape(7.dp))
                 .background(MrmColors.ElevatedSurface)
         ) {
             if (animated > 0f) {
@@ -345,27 +344,28 @@ fun DashboardResourceBar(
             label,
             fontSize = 12.sp,
             lineHeight = 15.sp,
-            color = MrmColors.SecondaryText,
+            color = MrmColors.PrimaryText.copy(alpha = 0.88f),
+            fontWeight = FontWeight.SemiBold,
             softWrap = true,
             textAlign = TextAlign.Center
         )
         Text(
-            detail,
+            PersianFormat.mixed(detail),
             fontSize = 12.sp,
             lineHeight = 15.sp,
             color = MrmColors.SecondaryText,
-            modifier = Modifier.heightIn(min = 18.dp).padding(horizontal = 1.dp),
+            modifier = Modifier.heightIn(min = 30.dp).padding(horizontal = 1.dp),
             textAlign = TextAlign.Center,
             softWrap = true,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
     }
 }
 
 /**
- * Resources card from the mockup: CPU percent as the big number,
- * cores/load beside it, then the snapshot bar chart of CPU / RAM /
+ * Resources card: quiet header (title + cores/load, CPU percent
+ * shown once on its bar), then the snapshot bar chart of CPU / RAM /
  * disk. No network card exists because the probe reports no
  * traffic counters, and no history line is drawn because the app
  * stores no CPU history.
@@ -390,7 +390,7 @@ fun DashboardResourcesCard(
                 horizontalArrangement = Arrangement.spacedBy(MrmSpacing.Sm)
             ) {
                 Text(
-                    "پردازنده · مصرف لحظه‌ای",
+                    "مصرف لحظه‌ای منابع",
                     fontSize = 12.sp,
                     lineHeight = 16.sp,
                     fontWeight = FontWeight.Normal,
@@ -399,16 +399,6 @@ fun DashboardResourcesCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
-                )
-                Text(
-                    if (cpuPercent == null) "—"
-                    else PersianFormat.percent(cpuPercent),
-                    fontSize = 16.sp,
-                    lineHeight = 20.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace,
-                    color = MrmColors.PrimaryText,
-                    softWrap = false
                 )
                 Text(
                     PersianFormat.mixed(cpuDetail),
@@ -422,7 +412,7 @@ fun DashboardResourcesCard(
                 )
             }
             Row(
-                modifier = Modifier.fillMaxWidth().height(104.dp),
+                modifier = Modifier.fillMaxWidth().height(92.dp),
                 horizontalArrangement = Arrangement.spacedBy(MrmSpacing.Sm)
             ) {
                 // Cores/load already sit beside the big CPU number.
@@ -437,7 +427,7 @@ fun DashboardResourcesCard(
 /** Grouped tool rows in one parent card; compact 48dp rows (1.4.30). */
 @Composable
 fun DashboardToolsCard(tools: List<DashboardTool>) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
             "ابزارها",
             fontSize = 12.sp,
@@ -455,6 +445,7 @@ fun DashboardToolsCard(tools: List<DashboardTool>) {
                     onClick = tool.onClick,
                     // Subtitle stays secondary; only a real
                     // warning/error status keeps its semantic colour.
+                    iconTint = MrmColors.Primary.copy(alpha = 0.72f),
                     subtitleColor = if (tool.statusColor == MrmColors.Error ||
                         tool.statusColor == MrmColors.Warning
                     ) tool.statusColor else MrmColors.SecondaryText,
@@ -480,7 +471,7 @@ private fun DashboardPreview() {
                 .background(MrmColors.Background)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = MrmSpacing.Sm, vertical = MrmSpacing.Xxs),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             DashboardHeader(
                 serverName = "سرور نمونه",
