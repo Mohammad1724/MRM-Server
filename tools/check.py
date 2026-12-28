@@ -513,8 +513,8 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=70" not in gradle or 'versionName="1.4.39"' not in gradle:
-    errors.append("1.4.39 version (versionCode 70, versionName 1.4.39) missing")
+if "versionCode=71" not in gradle or 'versionName="1.4.40"' not in gradle:
+    errors.append("1.4.40 version (versionCode 71, versionName 1.4.40) missing")
 # 1.4.38: update drawer per phone screenshots — the package
 # list is not shown in the drawer, operations run in workflow
 # order (آپدیت first, then آپگرید), and the difference between
@@ -577,6 +577,24 @@ for required in ("بسته هنوز نصب نشده‌اند",
         errors.append(f"1.4.39 result wording missing: {required}")
 if "آپدیت در فهرست است" in main or "آپدیت هنوز در فهرست است" in main:
     errors.append("1.4.39 confusing list wording back")
+# 1.4.40: raw-log mockup 1 — live terminal over the untouched
+# log: line numbers, live badge, Hit/Get/size syntax colours,
+# important-line highlight, auto-scroll + jump to end, copy and
+# search; no font under 12sp, operations untouched.
+rawlog_src = (root/"app/src/main/java/com/mrm/server/ui/update"
+              /"RawLogTerminal.kt").read_text()
+for required in ("fun RawLogTerminal(", "زنده", "پرش به آخر",
+                 "اسکرول خودکار", "کپی لاگ", "جستجو در لاگ",
+                 "hitPattern", "getPattern", "sizePattern",
+                 "animateScrollToItem", "clipboard.setText(AnnotatedString(log))"):
+    if required not in rawlog_src:
+        errors.append(f"1.4.40 raw-log terminal element missing: {required}")
+rawlog_sizes = {float(x) for x in re.findall(
+    r"fontSize\s*=\s*([0-9]+(?:\.[0-9]+)?)\.sp", rawlog_src)}
+if not rawlog_sizes or min(rawlog_sizes) < 12:
+    errors.append(f"1.4.40 raw-log font under 12sp: {sorted(rawlog_sizes)}")
+if "RawLogTerminal(log = log, command = command" not in main:
+    errors.append("1.4.40 raw-log terminal wiring missing")
 # 1.4.36: update/upgrade drawer in the dashboard language —
 # 12/13/15sp type, compact 48dp rows, compact status card,
 # soft-orange primary action only, no text under 12sp in the

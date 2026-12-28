@@ -123,6 +123,7 @@ import com.mrm.server.ui.files.FileTransferCard
 import com.mrm.server.ui.files.FilesEmptyState
 import com.mrm.server.ui.files.FilesHeader
 import com.mrm.server.ui.files.FilesSectionHeader
+import com.mrm.server.ui.update.RawLogTerminal
 import com.mrm.server.ui.update.UpdateRadarCard
 import com.mrm.server.ui.panels.PanelCard
 import com.mrm.server.ui.panels.PanelFilter
@@ -3450,15 +3451,7 @@ private fun UpdateOperationCard(
                     MaintenanceTask.FULL_UPGRADE -> "apt full-upgrade"
                     else -> null
                 }
-                command?.let { Text(PersianFormat.isolate(it), color = Faint, fontSize = 12.sp, fontFamily = Mono) }
-                val logScroll = rememberScrollState()
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                    Text(log.lineSequence().toList().takeLast(80).joinToString("\n"),
-                        color = TermText, fontSize = 12.sp, lineHeight = 16.sp, fontFamily = Mono,
-                        modifier = Modifier.fillMaxWidth().heightIn(max = 190.dp).verticalScroll(logScroll)
-                            .clip(RoundedCornerShape(12.dp)).background(TermBg)
-                            .border(1.dp, LineSoft, RoundedCornerShape(12.dp)).padding(10.dp))
-                }
+                RawLogTerminal(log = log, command = command, running = running || checking)
             }
         }
     }
