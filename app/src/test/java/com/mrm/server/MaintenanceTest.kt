@@ -5,6 +5,8 @@ import com.mrm.server.model.MaintenanceFocus
 import com.mrm.server.model.MaintenanceProbe
 import com.mrm.server.model.MaintenanceRun
 import com.mrm.server.model.MaintenanceState
+import com.mrm.server.model.OperationHistoryCodec
+import com.mrm.server.model.OperationHistoryRecord
 import com.mrm.server.model.PendingUpdate
 import com.mrm.server.model.UpdateDisposition
 import com.mrm.server.model.UpdateOverview
@@ -1013,5 +1015,32 @@ class MaintenanceTest {
         )
         assertEquals(2, result.remainingPhasedPackages.size)
         assertEquals(2, result.remainingKeptBackPackages.size)
+    }
+
+    @Test
+    fun operationHistoryCodecRoundTripsAndCaps() {
+        val records = listOf(
+            OperationHistoryRecord(MaintenanceTask.PACKAGE_REFRESH, true, 1_700_000_100),
+            OperationHistoryRecord(MaintenanceTask.UPDATE, false, 1_700_000_000),
+            OperationHistoryRecord(MaintenanceTask.FULL_UPGRADE, null, 1_699_999_900)
+        )
+        assertEquals(records, OperationHistoryCodec.decode(
+            OperationHistoryCodec.encode(records)
+        ))
+        assertEquals(emptyList<OperationHistoryRecord>(),
+            OperationHistoryCodec.decode(null))
+        assertEquals(emptyList<OperationHistoryRecord>(),
+            OperationHistoryCodec.decode("garbage|line"))
+        var history = records
+        repeat(12) { index ->
+            history = OperationHistoryCodec.append(
+                history,
+                OperationHistoryRecord(
+                    MaintenanceTask.UPDATE, true, 1_700_001_000L + index
+                )
+            )
+        }
+        assertEquals(OperationHistoryCodec.MAX_RECORDS, history.size)
+        assertEquals(1_700_001_011L, history.first().finishedAtEpochSeconds)
     }
 }

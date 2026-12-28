@@ -513,8 +513,8 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=72" not in gradle or 'versionName="1.4.41"' not in gradle:
-    errors.append("1.4.41 version (versionCode 72, versionName 1.4.41) missing")
+if "versionCode=73" not in gradle or 'versionName="1.4.42"' not in gradle:
+    errors.append("1.4.42 version (versionCode 73, versionName 1.4.42) missing")
 # 1.4.38: update drawer per phone screenshots — the package
 # list is not shown in the drawer, operations run in workflow
 # order (آپدیت first, then آپگرید), and the difference between
@@ -1098,12 +1098,12 @@ for required in (".navigationBarsPadding()",
 # 1.4.41: the drawer is gone. Every dashboard tool opens its
 # own full-screen page with a back step; the dock hides while
 # it is open, back goes task view -> button list -> dashboard,
-# and a running operation cannot be left. Same content and
+# and back returns one step at a time. Same content and
 # wiring as the sheet, no drag/dismiss gestures at all.
 for required in ("onToolPageChange", "toolPageOpen",
                  "LaunchedEffect(sheetVisible) { onToolPageChange(sheetVisible) }",
                  "برگشت به داشبورد",
-                 "if (sheetVisible) toolSheet?.let",
+                 "if (sheetVisible || sheetTask != null || sheetSectionBusy) toolSheet?.let",
                  "BackHandler(enabled = sheetVisible)"):
     if required not in main:
         errors.append(f"1.4.41 full-screen tool page element missing: {required}")
@@ -1114,6 +1114,26 @@ for banned in ("ModalBottomSheet", "rememberModalBottomSheetState",
                "drawerCloseRequest"):
     if banned in main:
         errors.append(f"1.4.41: drawer/sheet API is back: {banned}")
+# 1.4.42: back always works while an operation runs — closing
+# only hides the page, the section stays composed hidden so
+# polling/log/result continue in background, and the dashboard
+# row tracks it. The update page also gained real details,
+# package sources, a read-only recheck and recorded history.
+for required in ("fun closeToolSheet", "clearAndSetSemantics",
+                 "dashboardOpStatus", "در حال انجام: $label… برای دیدن روند بزن",
+                 "UpdateDetailsCard(", "UpdateHistoryCard(",
+                 "جزئیات سرور و بسته‌ها", "منابع بسته‌های منتظر",
+                 "بررسی دوباره", "تاریخچهٔ آخرین عملیات",
+                 "OperationHistoryCodec.append",
+                 "focusVisible = sheetVisible && taskPageVisible"):
+    if required not in main:
+        errors.append(f"1.4.42 back/background or update-page element missing: {required}")
+if "if (sheetOpRunning || sheetSectionBusy || !sheetVisible) return" in main:
+    errors.append("1.4.42: back is blocked again while an operation runs")
+for required in ("data class OperationHistoryRecord",
+                 "object OperationHistoryCodec", "MAX_RECORDS"):
+    if required not in model_src:
+        errors.append(f"1.4.42 operation history model missing: {required}")
 detail = main.split("private fun ServerDetailScreen", 1)[1].split("private fun TerminalScreen", 1)[0]
 for required in ("fetchStats", "تازه‌سازی آمار", "DashboardResourceBar", "panelLabel"):
     if required not in detail and required not in main and required not in dash_src:
@@ -1551,8 +1571,8 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=72" not in gradle or 'versionName="1.4.41"' not in gradle:
-    errors.append("1.4.41 version (versionCode 72, versionName 1.4.41) missing")
+if "versionCode=73" not in gradle or 'versionName="1.4.42"' not in gradle:
+    errors.append("1.4.42 version (versionCode 73, versionName 1.4.42) missing")
 # 1.4.38: update drawer per phone screenshots — the package
 # list is not shown in the drawer, operations run in workflow
 # order (آپدیت first, then آپگرید), and the difference between
@@ -2138,15 +2158,15 @@ detail = main.split("private fun ServerDetailScreen", 1)[1].split(
 if "برگشت به داشبورد" not in detail:
     errors.append("1.4.41: full-screen tool page missing from server tools")
 # All six home tools use the same sheet; sections retain their controls,
-# busy guard and shared status without navigating away from home.
+# hidden background keeper and shared status without navigating away.
 for sheet in ("UPDATE", "OPTIMIZE", "FIREWALL", "SERVICES", "HEALTH", "BACKUP"):
     if not re.search(rf'openToolSheet\(ToolSheet\.{sheet}\)', detail):
         errors.append(f"home tool must open the shared sheet: {sheet}")
 for required in ("ToolSheet.SERVICES, ToolSheet.HEALTH, ToolSheet.BACKUP ->",
-                 "key(sheet)", "ServerToolSection(", "sheetSectionBusy", "sheetOpRunning || sheetSectionBusy",
+                 "key(sheet)", "ServerToolSection(", "sheetSectionBusy", "sheetTask != null || sheetSectionBusy",
                  "if (toolSheet == sheet) sheetSectionBusy = busy", "onReportChange = { latestHealth = it }",
                  "onUpdatesChange = ::recordUpdates", "maintenanceRefreshRequest++",
-                 "if (sheet.isMaintenance) sheetTask?.let", "LaunchedEffect(sheetVisible, toolSheet)"):
+                 "sheetTask?.let { task ->", "LaunchedEffect(sheetVisible, toolSheet)"):
     if required not in detail:
         errors.append(f"shared server tool section behavior missing: {required}")
 if re.search(r'\b(?:serviceStatus|problemStatus|backupStatus)\.first,\s*on(?:Services|Health|Backup)', detail):

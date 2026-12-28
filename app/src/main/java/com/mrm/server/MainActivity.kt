@@ -74,6 +74,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.selected
@@ -470,6 +471,7 @@ fun MrmServerApp(vault: CredentialVault) {
             vault.remove(HealthKeys.latest(profile.id))
             vault.remove(HealthKeys.history(profile.id))
             vault.remove(HealthKeys.alerts(profile.id))
+            vault.remove(OperationHistoryCodec.vaultId(profile.id))
         }
         persist(if (servers.any { it.id == profile.id }) {
             servers.map { if (it.id == profile.id) profile else it }
@@ -542,6 +544,7 @@ fun MrmServerApp(vault: CredentialVault) {
                                 vault.remove(HealthKeys.latest(current.id))
                                 vault.remove(HealthKeys.alerts(current.id))
                                 vault.remove(UpdateCountKeys.vaultId(current.id))
+                                vault.remove(OperationHistoryCodec.vaultId(current.id))
                                 // Panel/tunnel handovers whose ids embed
                                 // a panel/tunnel name must not orphan.
                                 vault.purgeServerSecrets(current.id)
@@ -1720,21 +1723,43 @@ private fun ServerDetailScreen(
     var sheetOpTask by remember(server.id) { mutableStateOf<MaintenanceTask?>(null) }
     var sheetOpRunning by remember(server.id) { mutableStateOf(false) }
     var sheetOpSucceeded by remember(server.id) { mutableStateOf<Boolean?>(null) }
+    var operationHistory by remember(server.id) {
+        mutableStateOf(
+            OperationHistoryCodec.decode(
+                vault.get(OperationHistoryCodec.vaultId(server.id))
+            )
+        )
+    }
     val scope = rememberCoroutineScope()
     // 1.4.41: no drawer. Every dashboard tool opens its own
     // full-screen page (the drawer kept fighting scroll/back
     // gestures on the phone); the dock hides while it is open
-    // and back returns one step at a time. While an operation
-    // runs the page cannot be left, so the live log is never
-    // lost behind a half-closed surface.
+    // and back returns one step at a time.
+    // 1.4.42: back ALWAYS works, even while an operation runs.
+    // The operation itself is detached on the server; leaving
+    // only hides this page while its section stays composed
+    // (1dp, invisible) underneath, so polling, the live log and
+    // the result keep updating and the dashboard row shows
+    // «در حال انجام» until it finishes.
     LaunchedEffect(sheetVisible) { onToolPageChange(sheetVisible) }
+    fun opBelongsTo(sheet: ToolSheet, op: MaintenanceTask?): Boolean =
+        when (sheet) {
+            ToolSheet.UPDATE -> op?.isUpdateTask == true
+            ToolSheet.OPTIMIZE -> op?.isOptimizeTask == true
+            ToolSheet.FIREWALL -> op == MaintenanceTask.FAIL2BAN ||
+                op == MaintenanceTask.UFW
+            else -> false
+        }
     fun closeToolSheet(afterClose: () -> Unit = {}) {
-        if (sheetOpRunning || sheetSectionBusy || !sheetVisible) return
+        if (!sheetVisible) return
         sheetVisible = false
         taskPageVisible = false
-        sheetFocus = sheetFocus.clear()
-        sheetOpTask = null
-        sheetOpSucceeded = null
+        if (!sheetOpRunning) {
+            // Cancel a start that never began; keep a finished
+            // task composed so its result stays one tap away.
+            sheetFocus = sheetFocus.task?.let { sheetFocus.view(it) }
+                ?: sheetFocus.clear()
+        }
         afterClose()
     }
     fun openToolSheet(sheet: ToolSheet) {
@@ -1744,8 +1769,10 @@ private fun ServerDetailScreen(
             sheetOpSucceeded = null
         }
         toolSheet = sheet
-        taskPageVisible = false
-        sheetSectionBusy = false
+        // Reopening the running operation's tool goes straight
+        // to its live progress, not the button list.
+        taskPageVisible = sheetOpRunning && opBelongsTo(sheet, sheetOpTask)
+        if (!sheetSectionBusy) sheetSectionBusy = false
         sheetVisible = true
     }
     // These tools used to navigate away and re-probe on returning home.
@@ -1786,9 +1813,8 @@ private fun ServerDetailScreen(
         sheetVisible = toolSheet != null
     }
     // System back: one press task view -> button list, next press
-    // closes the tool page to the dashboard. While an operation
-    // runs the press is consumed here, so back never falls
-    // through to the page behind.
+    // closes the tool page to the dashboard. It works while an
+    // operation runs too; the operation continues in background.
     BackHandler(enabled = sheetVisible) {
         if (taskPageVisible) backFromTaskPage()
         else closeToolSheet()
@@ -2161,23 +2187,48 @@ private fun ServerDetailScreen(
                 ResourcesSummary(server)
             }
 
+            // 1.4.42: a running/finished operation stays visible
+            // on its dashboard row after backing out of its page;
+            // tapping the row reopens the live progress/result.
+            fun dashboardOpStatus(sheet: ToolSheet): Pair<String, Color>? {
+                val op = sheetOpTask ?: return null
+                if (!opBelongsTo(sheet, op)) return null
+                val label = if (op == MaintenanceTask.BBR) "BBR" else op.label
+                return when {
+                    sheetOpRunning ->
+                        "در حال انجام: $label… برای دیدن روند بزن" to Warn
+                    sheetOpSucceeded == true -> "تمام شد: $label" to Accent
+                    sheetOpSucceeded == false -> "ناموفق: $label" to Danger
+                    else -> null
+                }
+            }
             DashboardToolsCard(
                 listOf(
                     DashboardTool(
                         Icons.Default.SystemUpdate, "آپدیت و آپگرید",
-                        updateStatus.first, dashboardTone(updateStatus.second)
+                        dashboardOpStatus(ToolSheet.UPDATE)?.first
+                            ?: updateStatus.first,
+                        dashboardTone(
+                            dashboardOpStatus(ToolSheet.UPDATE)?.second
+                                ?: updateStatus.second
+                        )
                     ) { openToolSheet(ToolSheet.UPDATE) },
                     DashboardTool(
                         Icons.Default.Speed, "اپتیمایز، BBR و ساعت",
-                        maintenance?.let {
+                        dashboardOpStatus(ToolSheet.OPTIMIZE)?.first
+                            ?: maintenance?.let {
                             "${MaintenanceTask.BBR.stateLabel(it)} · ساعت: " +
                                 MaintenanceTask.TIME_SYNC.stateLabel(it)
                         } ?: checkingStatus("بررسی BBR و ساعت…").first,
-                        dashboardTone(optimizationStatusColor)
+                        dashboardTone(
+                            dashboardOpStatus(ToolSheet.OPTIMIZE)?.second
+                                ?: optimizationStatusColor
+                        )
                     ) { openToolSheet(ToolSheet.OPTIMIZE) },
                     DashboardTool(
                         Icons.Default.Shield, "فایروال و Fail2Ban",
-                        maintenance?.let {
+                        dashboardOpStatus(ToolSheet.FIREWALL)?.first
+                            ?: maintenance?.let {
                             fun short(label: String) = label
                                 .replace("نصب است، خاموش", "خاموش")
                                 .replace("فعال است", "فعال")
@@ -2186,7 +2237,10 @@ private fun ServerDetailScreen(
                                 "فایروال ${short(MaintenanceTask.UFW.stateLabel(it))}"
                         } ?: checkingStatus("بررسی فایروال و Fail2Ban…").first,
                         dashboardTone(
-                            if (maintenance == null) maintenanceUnavailable.second else Muted
+                            dashboardOpStatus(ToolSheet.FIREWALL)?.second
+                                ?: if (maintenance == null) {
+                                    maintenanceUnavailable.second
+                                } else Muted
                         )
                     ) { openToolSheet(ToolSheet.FIREWALL) },
                     DashboardTool(
@@ -2232,13 +2286,21 @@ private fun ServerDetailScreen(
             }
         }
         }
-        if (sheetVisible) toolSheet?.let { sheet ->
+        if (sheetVisible || sheetTask != null || sheetSectionBusy) toolSheet?.let { sheet ->
             // Full-screen tool page (1.4.41): replaces the drawer.
             // Same content and wiring, one independent page per
             // tool with its own back step; the dashboard stays
             // composed underneath so statuses stay live.
+            // 1.4.42: after backing out, the page stays composed
+            // hidden (1dp, invisible, no semantics) while a task
+            // exists, so a running operation keeps polling in
+            // the background and its result is not lost.
             Column(
-                Modifier.fillMaxSize().background(MrmColors.Background)
+                if (sheetVisible) {
+                    Modifier.fillMaxSize().background(MrmColors.Background)
+                } else {
+                    Modifier.size(1.dp).alpha(0f).clearAndSetSemantics {}
+                }
             ) {
                 val sheetScroll = rememberScrollState()
                 LaunchedEffect(taskPageVisible) { sheetScroll.scrollTo(0) }
@@ -2318,14 +2380,7 @@ private fun ServerDetailScreen(
                     // backing out of its page; tapping a button while
                     // it runs reopens the task view instead of starting over.
                     sheetOpTask?.let { op ->
-                        val belongs = when (sheet) {
-                            ToolSheet.UPDATE -> op.isUpdateTask
-                            ToolSheet.OPTIMIZE -> op.isOptimizeTask
-                            ToolSheet.FIREWALL -> op in listOf(
-                                MaintenanceTask.FAIL2BAN, MaintenanceTask.UFW
-                            )
-                            else -> false
-                        }
+                        val belongs = opBelongsTo(sheet, op)
                         if (belongs) Row(
                             Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -2388,6 +2443,11 @@ private fun ServerDetailScreen(
                                 overview = updateOverview,
                                 state = maintenanceState,
                                 enabled = !sheetOpRunning,
+                                serverOsName = server.osName,
+                                kernel = server.kernel,
+                                history = operationHistory,
+                                checking = maintenanceChecking,
+                                onRecheck = { maintenanceRefreshRequest++ },
                                 onRefresh = { openTask(MaintenanceTask.PACKAGE_REFRESH, start = true) },
                                 onUpgrade = { openTask(MaintenanceTask.UPDATE, start = true) },
                                 onCombined = { openTask(MaintenanceTask.UPDATE_AND_UPGRADE, start = true) },
@@ -2484,13 +2544,18 @@ private fun ServerDetailScreen(
                     }
                   }
                   // The section stays composed (hidden) on the
-                  // button list, so polling continues after
-                  // backing out and status stays live here.
-                  if (sheet.isMaintenance) sheetTask?.let { task ->
+                  // button list, on the dashboard after backing
+                  // out, and under other tool pages, so polling
+                  // continues in the background and the live log
+                  // and result stay live (1.4.42).
+                  sheetTask?.let { task ->
+                    val taskShown = sheetVisible && taskPageVisible &&
+                        sheet.isMaintenance
                     Box(
                         Modifier.then(
-                            if (taskPageVisible) Modifier.fillMaxWidth()
+                            if (taskShown) Modifier.fillMaxWidth()
                             else Modifier.size(1.dp).alpha(0f)
+                                .clearAndSetSemantics {}
                         )
                     ) {
                 key(task) { MaintenanceSection(
@@ -2502,13 +2567,34 @@ private fun ServerDetailScreen(
                     focusTask = task,
                     focusRequest = focusRequest,
                     focusStartPending = sheetFocus.startPending,
-                    focusVisible = taskPageVisible,
+                    focusVisible = sheetVisible && taskPageVisible &&
+                        sheet.isMaintenance,
                     onFocusConsumed = { request -> sheetFocus = sheetFocus.consume(request) },
                     onCancelFocus = { backFromTaskPage() },
                     onRefreshTask = { openTask(MaintenanceTask.PACKAGE_REFRESH, start = true) },
                     allowBackWhileBusy = true,
                     onBusyChange = { sheetBusy = it },
                     onOperationChange = { op, running, succeeded ->
+                        // History is the update page's record; only
+                        // update/upgrade operations are recorded,
+                        // once, on the running -> finished edge.
+                        if (sheetOpRunning && !running && op != null &&
+                            op.isUpdateTask
+                        ) {
+                            operationHistory = OperationHistoryCodec.append(
+                                operationHistory,
+                                OperationHistoryRecord(
+                                    task = op,
+                                    succeeded = succeeded,
+                                    finishedAtEpochSeconds =
+                                        System.currentTimeMillis() / 1000
+                                )
+                            )
+                            vault.put(
+                                OperationHistoryCodec.vaultId(server.id),
+                                OperationHistoryCodec.encode(operationHistory)
+                            )
+                        }
                         sheetOpTask = op
                         sheetOpRunning = running
                         sheetOpSucceeded = succeeded
@@ -2786,7 +2872,7 @@ private fun OptimizationOperationCard(
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(PersianFormat.mixed(title), color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                if (running || checking) Text(if (checking) "وضعیت تازه از سرور گرفته می‌شود." else "اگر برگردی، کار روی سرور ادامه دارد؛ نتیجه در همین کشو، بالای فهرست دکمه‌ها دیده می‌شود.",
+                if (running || checking) Text(if (checking) "وضعیت تازه از سرور گرفته می‌شود." else "اگر برگردی، کار روی سرور ادامه دارد؛ از داشبورد و همین صفحه قابل پیگیری است.",
                     color = Muted, fontSize = 11.sp, lineHeight = 17.sp)
             }
             PanelBadge(PersianFormat.mixed("${if (running || checking) "زمان سپری‌شده" else "مدت اجرا"}: ${PersianFormat.digits(MaintenanceFeedback.elapsedLabel(elapsed))}"), Muted)
@@ -2868,6 +2954,11 @@ private fun UpdateActions(
     overview: UpdateOverview,
     state: MaintenanceState?,
     enabled: Boolean,
+    serverOsName: String? = null,
+    kernel: String? = null,
+    history: List<OperationHistoryRecord> = emptyList(),
+    checking: Boolean = false,
+    onRecheck: () -> Unit = {},
     onRefresh: () -> Unit,
     onUpgrade: () -> Unit,
     onCombined: () -> Unit,
@@ -2931,6 +3022,222 @@ private fun UpdateActions(
                 enabled = enabled,
                 onClick = onFull
             )
+        }
+        // 1.4.42: the page no longer ends at the buttons. Real
+        // server/package details, package sources, a read-only
+        // recheck and the recorded operation history fill it
+        // without invented numbers or clutter.
+        UpdateDetailsCard(
+            state = state,
+            serverOsName = serverOsName,
+            kernel = kernel,
+            checking = checking,
+            enabled = enabled,
+            onRecheck = onRecheck
+        )
+        UpdateHistoryCard(history)
+    }
+}
+
+@Composable
+private fun UpdateDetailRow(label: String, value: String, tone: Color = TextPrimary) {
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, color = Muted, fontSize = 12.sp)
+        Text(
+            PersianFormat.mixed(value), color = tone, fontSize = 12.sp,
+            fontWeight = FontWeight.Medium, lineHeight = 17.sp
+        )
+    }
+}
+
+@Composable
+private fun UpdateDetailsCard(
+    state: MaintenanceState?,
+    serverOsName: String?,
+    kernel: String?,
+    checking: Boolean,
+    enabled: Boolean,
+    onRecheck: () -> Unit
+) {
+    Column(
+        Modifier.fillMaxWidth().clip(MrmShapes.Card)
+            .background(LivingRaised).border(1.dp, LivingLine, MrmShapes.Card)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            "جزئیات سرور و بسته‌ها", color = TextPrimary, fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        val osName = state?.osName ?: serverOsName
+        if (osName != null) UpdateDetailRow("سیستم‌عامل", osName)
+        if (kernel != null) UpdateDetailRow("کرنل", kernel)
+        state?.packageManager?.let { UpdateDetailRow("مدیر بسته", it) }
+        state?.updateCacheEpochSeconds?.let { epoch ->
+            PersianFormat.checkedAtEpoch(epoch)
+                ?.removePrefix("آخرین بررسی: ")?.let { whenLabel ->
+                    UpdateDetailRow("آخرین تازه‌سازی فهرست", whenLabel)
+                }
+        }
+        when (state?.rebootRequired) {
+            true -> UpdateDetailRow(
+                "نیاز به ری‌استارت", "بله؛ برای فعال شدن بعضی آپدیت‌ها", Warn
+            )
+            false -> UpdateDetailRow("نیاز به ری‌استارت", "نه", Accent)
+            null -> Unit
+        }
+        when (state?.unattendedActive) {
+            true -> UpdateDetailRow("آپدیت خودکار امنیتی", "فعال است", Accent)
+            false -> UpdateDetailRow("آپدیت خودکار امنیتی", "فعال نیست", Warn)
+            null -> Unit
+        }
+        state?.diskFreeKb?.let {
+            UpdateDetailRow("فضای خالی دیسک", PersianFormat.gib(it))
+        }
+        if ((state?.phasedUpdates ?: 0) > 0) UpdateDetailRow(
+            "بسته‌های مرحله‌ای",
+            "${PersianFormat.digits(state?.phasedUpdates ?: 0)} بسته؛ فعلاً نصب نمی‌شوند",
+            Warn
+        )
+        if ((state?.keptBackUpdates ?: 0) > 0) UpdateDetailRow(
+            "بسته‌های نگه‌داشته‌شده",
+            "${PersianFormat.digits(state?.keptBackUpdates ?: 0)} بسته؛ وابستگی تازه می‌خواهند",
+            Warn
+        )
+        // Package sources: aggregate counts per suite from the
+        // real pending list; the package list itself stays hidden.
+        val sources = state?.updatePackages
+            ?.mapNotNull { it.suite?.takeIf { suite -> suite.isNotBlank() } }
+            ?.groupingBy { it }?.eachCount()
+            ?.entries?.sortedByDescending { it.value }
+            .orEmpty()
+        if (sources.isNotEmpty()) {
+            Text(
+                "منابع بسته‌های منتظر", color = Muted, fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            sources.take(4).forEach { (suite, count) ->
+                UpdateDetailRow(
+                    suite,
+                    "${PersianFormat.digits(count)} بسته"
+                )
+            }
+            if (sources.size > 4) Text(
+                PersianFormat.mixed(
+                    "و ${PersianFormat.digits(sources.size - 4)} منبع دیگر"
+                ),
+                color = Faint, fontSize = 12.sp
+            )
+        }
+        if (state == null && osName == null && kernel == null) Text(
+            "جزئیات هنوز بررسی نشده؛ «بررسی دوباره» وضعیت واقعی را از سرور می‌گیرد.",
+            color = Muted, fontSize = 12.sp, lineHeight = 17.sp
+        )
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                .clip(MrmShapes.Card).background(Raised)
+                .border(1.dp, LineSoft, MrmShapes.Card)
+                .clickable(
+                    enabled = enabled && !checking,
+                    onClickLabel = "بررسی دوباره وضعیت بسته‌ها",
+                    role = Role.Button
+                ) { onRecheck() }
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            if (checking) {
+                CircularProgressIndicator(
+                    Modifier.size(18.dp), color = Accent, strokeWidth = 2.dp
+                )
+            } else {
+                Icon(
+                    Icons.Default.Refresh, null,
+                    tint = if (enabled) Accent.copy(alpha = 0.82f) else Faint,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    "بررسی دوباره", fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                    color = if (enabled && !checking) TextPrimary else Faint
+                )
+                Text(
+                    if (checking) "در حال بررسی وضعیت سرور…"
+                    else "فقط وضعیت خوانده می‌شود؛ فهرست تازه نمی‌شود و چیزی نصب نمی‌شود",
+                    color = Muted, fontSize = 12.sp, lineHeight = 17.sp
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun UpdateHistoryCard(history: List<OperationHistoryRecord>) {
+    Column(
+        Modifier.fillMaxWidth().clip(MrmShapes.Card)
+            .background(LivingRaised).border(1.dp, LivingLine, MrmShapes.Card)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            "تاریخچهٔ آخرین عملیات", color = TextPrimary, fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        if (history.isEmpty()) {
+            Text(
+                "هنوز عملیاتی از این صفحه ثبت نشده؛ بعد از اولین آپدیت یا آپگرید، نتیجه‌اش اینجا دیده می‌شود.",
+                color = Muted, fontSize = 12.sp, lineHeight = 17.sp
+            )
+        } else {
+            history.take(5).forEach { record ->
+                val (outcome, tone) = when (record.succeeded) {
+                    true -> "تمام شد" to Accent
+                    false -> "ناموفق" to Danger
+                    null -> "نتیجه نامعلوم" to Warn
+                }
+                val whenLabel = PersianFormat.checkedAtEpoch(
+                    record.finishedAtEpochSeconds
+                )?.removePrefix("آخرین بررسی: ")
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        when (record.succeeded) {
+                            true -> Icons.Default.CheckCircle
+                            false -> Icons.Default.Warning
+                            null -> Icons.Default.Info
+                        },
+                        null, tint = tone, modifier = Modifier.size(18.dp)
+                    )
+                    Column(
+                        Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            PersianFormat.mixed(
+                                if (record.task == MaintenanceTask.BBR) "BBR"
+                                else record.task.label
+                            ),
+                            color = TextPrimary, fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        if (whenLabel != null) Text(
+                            whenLabel, color = Faint, fontSize = 12.sp
+                        )
+                    }
+                    Text(
+                        outcome, color = tone, fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
         }
     }
 }

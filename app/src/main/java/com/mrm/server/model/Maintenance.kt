@@ -359,6 +359,61 @@ data class MaintenanceFocus(
     fun clear() = copy(task = null, startPending = false)
 }
 
+/**
+ * One finished maintenance operation, recorded on the phone when it
+ * ends (1.4.42) so the update page can show real history instead of
+ * an empty page. Only operations this app ran and observed finishing
+ * are recorded; nothing is inferred from the server.
+ */
+data class OperationHistoryRecord(
+    val task: MaintenanceTask,
+    val succeeded: Boolean?,
+    val finishedAtEpochSeconds: Long
+)
+
+object OperationHistoryCodec {
+    const val MAX_RECORDS = 10
+
+    fun vaultId(serverId: String) = "operation_history_$serverId"
+
+    fun append(
+        existing: List<OperationHistoryRecord>,
+        record: OperationHistoryRecord
+    ): List<OperationHistoryRecord> =
+        (listOf(record) + existing).take(MAX_RECORDS)
+
+    fun encode(records: List<OperationHistoryRecord>): String =
+        records.joinToString("\n") { record ->
+            val outcome = when (record.succeeded) {
+                true -> "1"
+                false -> "0"
+                null -> "-"
+            }
+            "${record.task.name}|$outcome|${record.finishedAtEpochSeconds}"
+        }
+
+    fun decode(text: String?): List<OperationHistoryRecord> {
+        if (text.isNullOrBlank()) return emptyList()
+        return text.lineSequence().mapNotNull { line ->
+            val parts = line.trim().split("|")
+            if (parts.size != 3) return@mapNotNull null
+            val task = runCatching { MaintenanceTask.valueOf(parts[0]) }
+                .getOrNull() ?: return@mapNotNull null
+            val finishedAt = parts[2].toLongOrNull()
+                ?.takeIf { it > 0 } ?: return@mapNotNull null
+            OperationHistoryRecord(
+                task = task,
+                succeeded = when (parts[1]) {
+                    "1" -> true
+                    "0" -> false
+                    else -> null
+                },
+                finishedAtEpochSeconds = finishedAt
+            )
+        }.take(MAX_RECORDS).toList()
+    }
+}
+
 val MaintenanceTask.isUpdateTask: Boolean
     get() = this == MaintenanceTask.PACKAGE_REFRESH || this == MaintenanceTask.UPDATE ||
         this == MaintenanceTask.UPDATE_AND_UPGRADE || this == MaintenanceTask.FULL_UPGRADE
