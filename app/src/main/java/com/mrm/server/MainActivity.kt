@@ -2363,61 +2363,6 @@ private fun ResourcesSummary(server: ServerProfile) {
     )
 }
 
-/** Animated circular resource gauge; unknown values stay unknown. */
-@Composable
-private fun ResourceRing(
-    label: String, percent: Int?, detail: String?,
-    modifier: Modifier = Modifier
-) {
-    val fraction = (percent ?: 0).coerceIn(0, 100) / 100f
-    val animated by animateFloatAsState(
-        targetValue = fraction,
-        animationSpec = tween(durationMillis = 900),
-        label = "resourceRing"
-    )
-    val ringColor = when {
-        percent == null -> Muted
-        percent >= 85 -> Danger
-        percent >= 70 -> Warn
-        else -> Accent
-    }
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(76.dp), contentAlignment = Alignment.Center) {
-            Canvas(Modifier.fillMaxSize()) {
-                val stroke = 9.dp.toPx()
-                drawArc(
-                    color = Color(0xFF24262E),
-                    startAngle = -90f, sweepAngle = 360f, useCenter = false,
-                    style = Stroke(width = stroke, cap = StrokeCap.Round)
-                )
-                if (animated > 0f) {
-                    drawArc(
-                        color = ringColor,
-                        startAngle = -90f, sweepAngle = 360f * animated,
-                        useCenter = false,
-                        style = Stroke(width = stroke, cap = StrokeCap.Round)
-                    )
-                }
-            }
-            Text(
-                if (percent == null) "—" else PersianFormat.percent(percent),
-                color = TextPrimary, fontSize = 16.sp,
-                fontWeight = FontWeight.Bold, fontFamily = Mono
-            )
-        }
-        Spacer(Modifier.height(6.dp))
-        Text(label, color = Muted, fontSize = 12.sp)
-        if (detail != null) {
-            Text(
-                PersianFormat.mixed(detail), color = Faint, fontSize = 10.sp,
-                modifier = Modifier.height(28.dp),
-                lineHeight = 14.sp, textAlign = TextAlign.Center,
-                maxLines = 2, overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
 /**
  * Update / optimize stage: read-only precheck first, then per-task
  * confirmation naming the risk, detached background run with live log,

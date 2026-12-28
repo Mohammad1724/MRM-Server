@@ -612,7 +612,7 @@ for required in ("fun parseServices", "fun actionCommand", "fun logCommand",
                  "isHardBlocked", "ssh.service", "list-units", "journalctl -u"):
     if required not in graphical:
         errors.append(f"graphical actions model missing: {required}")
-for required in ("fun ResourceRing", "fun ToolGroupRow", "fun ServicesLogsSection",
+for required in ("fun ToolGroupRow", "fun ServicesLogsSection",
                  "آپدیت و آپگرید با هم", "سرویس‌ها و لاگ‌ها",
                  "کارهای گرافیکی سرور", "ترمینال پیشرفته",
                  "زمان روشن بودن", "فضای دیسک", "وضعیت رم"):
@@ -629,7 +629,7 @@ if 'listOf("uptime", "df -h /", "free -h"' in main:
 # Graphical file manager: full file operations, SFTP streaming with
 # progress/cancel and sudo chunk fallback for system files. (The 1.2.0
 # living-core home was replaced by the action-first home in 1.3.0.)
-for required in ("fun ResourceRing", "fun ToolGroupRow", "fun MoreScreen", "fun ResourcesSummary",
+for required in ("fun ToolGroupRow", "fun MoreScreen", "fun ResourcesSummary",
                  "updatesAvailable", "بسته آماده است",
                  "fun FileManagerScreen", "فایل‌های سرور", "فضای ذخیره‌سازی",
                  "چسباندن", "پوشهٔ تازه", "مخفی‌ها",
@@ -814,8 +814,7 @@ for banned in ("apt-get update", "apt-get install", "apt-get -y"):
 for banned in ("الان این کار رو بکن", "fun HomeActionCard"):
     if banned in main:
         errors.append(f"removed action card must stay removed: {banned}")
-for required in ("fun ResourceRing", "animateFloatAsState", "drawArc",
-                 "fun SheetTaskButton", "apt update", "apt upgrade",
+for required in ("fun SheetTaskButton", "apt update", "apt upgrade",
                  "آپدیت و آپگرید با هم", "focusTask",
                  "enum class ToolSheet", "ToolSheet.OPTIMIZE",
                  "ToolSheet.FIREWALL", "MaintenanceTask.BBR",
@@ -823,6 +822,9 @@ for required in ("fun ResourceRing", "animateFloatAsState", "drawArc",
                  "MaintenanceTask.UFW", "وضعیت بررسی نشده"):
     if required not in main:
         errors.append(f"stage-1 follow-up UI missing: {required}")
+for required in ("fun DashboardResourceRing", "animateFloatAsState", "drawArc"):
+    if required not in dash_src:
+        errors.append(f"stage-1 resource ring missing: {required}")
 maint_new = (root/"app/src/main/java/com/mrm/server/model/Maintenance.kt").read_text()
 if "UPDATE_AND_UPGRADE" not in maint_new:
     errors.append("combined update+upgrade task missing")
