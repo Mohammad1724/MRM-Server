@@ -117,156 +117,110 @@ import com.mrm.server.ui.designsystem.IconButton as MrmIconButton
  * known from the listing probe, so it is never shown.
  */
 
+/**
+ * Compact top of the files page (1.4.24, user-approved mockup): one
+ * header row carries the title, the server name and its IP/address
+ * (explicitly requested) plus the honest connection badge, so the
+ * server name is said once and the listing starts higher. The status
+ * comes from the saved profile's last real check.
+ */
 @Composable
-fun FilesHeader(entryCount: Int?, serverName: String) {
+fun FilesHeader(
+    serverName: String,
+    hostLabel: String,
+    statusLabel: String,
+    status: MrmStatus
+) {
     Row(
         Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(MrmSpacing.Sm)
     ) {
         Box(
-            Modifier.size(52.dp).clip(RoundedCornerShape(14.dp))
+            Modifier.size(48.dp).clip(RoundedCornerShape(14.dp))
                 .background(MrmColors.Primary),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 Icons.Default.Folder, contentDescription = null,
-                tint = MrmColors.OnPrimary, modifier = Modifier.size(30.dp)
+                tint = MrmColors.OnPrimary, modifier = Modifier.size(28.dp)
             )
         }
-        Column(Modifier.weight(1f)) {
+        Column(
+            Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(MrmSpacing.Xxs)
+        ) {
             Text(
                 "مدیریت فایل‌ها",
-                style = MaterialTheme.typography.headlineSmall,
+                style = MaterialTheme.typography.titleLarge,
                 color = MrmColors.PrimaryText, softWrap = true
             )
             Text(
                 PersianFormat.mixed(
-                    if (entryCount != null) {
-                        "$serverName · ${PersianFormat.digits(entryCount)} مورد در این پوشه"
-                    } else {
-                        serverName
-                    }
+                    serverName + " · " + PersianFormat.isolate(hostLabel)
                 ),
                 style = MaterialTheme.typography.bodySmall,
-                color = MrmColors.SecondaryText, softWrap = true
+                color = MrmColors.SecondaryText,
+                fontFamily = FontFamily.Monospace, softWrap = true
             )
         }
+        StatusBadge(statusLabel, status)
     }
 }
 
 /**
- * Destination server + honest connection state. The status comes from
- * the saved server profile's last real check; disk figures come from
- * the current listing probe and are omitted when not reported.
+ * Thin disk strip under the header (1.4.24): real percent + free
+ * space from the listing probe in one row over a slim bar; omitted
+ * entirely when the probe reported no disk figures. The current
+ * path lives only in the breadcrumb below, never repeated here.
  */
 @Composable
-fun FileServerCard(
-    serverName: String,
-    hostLabel: String,
-    statusLabel: String,
-    status: MrmStatus,
-    diskPercent: Int?,
-    diskLabel: String?,
-    pathLabel: String?
-) {
-    PremiumCard(Modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(MrmSpacing.Sm)) {
+fun FileDiskBar(diskPercent: Int?, diskLabel: String?) {
+    if (diskPercent == null && diskLabel == null) return
+    PremiumCard(
+        Modifier.fillMaxWidth(),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(
+            horizontal = MrmSpacing.Sm, vertical = MrmSpacing.Xs
+        )
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(MrmSpacing.Xs)) {
             Row(
                 Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(MrmSpacing.Sm)
+                horizontalArrangement = Arrangement.spacedBy(MrmSpacing.Xs)
             ) {
-                Box(
-                    Modifier.size(48.dp).clip(RoundedCornerShape(12.dp))
-                        .background(MrmColors.ElevatedSurface),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        Icons.Default.Storage, contentDescription = null,
-                        tint = MrmColors.Primary,
-                        modifier = Modifier.size(MrmIconSizes.Large)
-                    )
-                }
-                Column(
-                    Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(MrmSpacing.Xxs)
-                ) {
+                Text(
+                    diskPercent?.let {
+                        "دیسک ${PersianFormat.percent(it)} پر است"
+                    } ?: "فضای دیسک بررسی نشده",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MrmColors.PrimaryText, softWrap = true,
+                    modifier = Modifier.weight(1f)
+                )
+                if (diskLabel != null) {
                     Text(
-                        PersianFormat.mixed(serverName),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MrmColors.PrimaryText, softWrap = true
-                    )
-                    Text(
-                        PersianFormat.mixed("سرور مقصد · " +
-                            PersianFormat.isolate(hostLabel)),
+                        diskLabel,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MrmColors.SecondaryText,
-                        fontFamily = FontFamily.Monospace, softWrap = true
+                        color = MrmColors.SecondaryText, softWrap = true
                     )
-                }
-                StatusBadge(statusLabel, status)
-            }
-            if (diskPercent != null || diskLabel != null) {
-                Column(verticalArrangement = Arrangement.spacedBy(MrmSpacing.Xs)) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(MrmSpacing.Xs)
-                    ) {
-                        Text(
-                            diskPercent?.let {
-                                "دیسک ${PersianFormat.percent(it)} پر است"
-                            } ?: "فضای دیسک بررسی نشده",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MrmColors.PrimaryText, softWrap = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                        if (diskLabel != null) {
-                            Text(
-                                diskLabel,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MrmColors.SecondaryText, softWrap = true
-                            )
-                        }
-                    }
-                    if (diskPercent != null) {
-                        LinearProgressIndicator(
-                            progress = { diskPercent.coerceIn(0, 100) / 100f },
-                            modifier = Modifier.fillMaxWidth().height(8.dp)
-                                .clip(RoundedCornerShape(999.dp))
-                                .semantics {
-                                    contentDescription =
-                                        "دیسک ${PersianFormat.percent(diskPercent)} پر است"
-                                },
-                            color = if (diskPercent >= 90) {
-                                MrmColors.Warning
-                            } else {
-                                MrmColors.Primary
-                            },
-                            trackColor = MrmColors.ElevatedSurface
-                        )
-                    }
                 }
             }
-            if (pathLabel != null) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(MrmSpacing.Xs)
-                ) {
-                    Icon(
-                        Icons.Default.FolderOpen, contentDescription = null,
-                        tint = MrmColors.SecondaryText,
-                        modifier = Modifier.size(MrmIconSizes.Small)
-                    )
-                    Text(
-                        "مسیر فعلی: " + PersianFormat.isolate(pathLabel),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MrmColors.SecondaryText,
-                        fontFamily = FontFamily.Monospace,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis
-                    )
-                }
+            if (diskPercent != null) {
+                LinearProgressIndicator(
+                    progress = { diskPercent.coerceIn(0, 100) / 100f },
+                    modifier = Modifier.fillMaxWidth().height(6.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .semantics {
+                            contentDescription =
+                                "دیسک ${PersianFormat.percent(diskPercent)} پر است"
+                        },
+                    color = if (diskPercent >= 90) {
+                        MrmColors.Warning
+                    } else {
+                        MrmColors.Primary
+                    },
+                    trackColor = MrmColors.ElevatedSurface
+                )
             }
         }
     }
@@ -305,7 +259,7 @@ fun FileSearchBar(value: String, onValueChange: (String) -> Unit, enabled: Boole
             focusedTextColor = MrmColors.PrimaryText,
             unfocusedTextColor = MrmColors.PrimaryText
         ),
-        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
     )
 }
 
@@ -388,6 +342,7 @@ private fun fileChipColors() = FilterChipDefaults.filterChipColors(
  */
 @Composable
 fun FileBreadcrumb(
+    countLabel: String?,
     crumbs: List<Pair<String, String>>,
     showRoot: Boolean,
     canGoBack: Boolean,
@@ -506,6 +461,13 @@ fun FileBreadcrumb(
                         }
                     }
                 }
+            }
+            if (countLabel != null) {
+                Text(
+                    countLabel,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MrmColors.SecondaryText, softWrap = true
+                )
             }
         }
     }
@@ -927,29 +889,13 @@ fun FileTransferCard(
 }
 
 @Composable
-fun FilesSectionHeader(title: String, count: Int) {
-    Row(
-        Modifier.fillMaxWidth().padding(top = MrmSpacing.Xs),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(MrmSpacing.Xs)
-    ) {
-        Text(
-            title,
-            style = MaterialTheme.typography.titleSmall,
-            color = MrmColors.PrimaryText, softWrap = true
-        )
-        Box(
-            Modifier.clip(RoundedCornerShape(999.dp))
-                .background(MrmColors.ElevatedSurface)
-                .padding(horizontal = MrmSpacing.Xs, vertical = MrmSpacing.Xxs)
-        ) {
-            Text(
-                "${PersianFormat.digits(count)} مورد",
-                style = MaterialTheme.typography.labelMedium,
-                color = MrmColors.SecondaryText
-            )
-        }
-    }
+fun FilesSectionHeader(title: String) {
+    Text(
+        title,
+        style = MaterialTheme.typography.titleSmall,
+        color = MrmColors.PrimaryText, softWrap = true,
+        modifier = Modifier.fillMaxWidth().padding(top = MrmSpacing.Xxs)
+    )
 }
 
 @Composable
@@ -983,15 +929,15 @@ private fun FilesPreview() {
                     .padding(MrmSpacing.Md),
                 verticalArrangement = Arrangement.spacedBy(MrmSpacing.Sm)
             ) {
-                FilesHeader(entryCount = 6, serverName = "سرور نمونه")
-                FileServerCard(
+                FilesHeader(
                     serverName = "سرور نمونه",
                     hostLabel = "example.com:22",
                     statusLabel = "آنلاین",
-                    status = MrmStatus.Success,
+                    status = MrmStatus.Success
+                )
+                FileDiskBar(
                     diskPercent = 30,
-                    diskLabel = "آزاد: ۵۰ گیگابایت از ۷۶ گیگابایت",
-                    pathLabel = "/root"
+                    diskLabel = "فضای آزاد: ۵۰ گیگابایت"
                 )
                 FileSearchBar(value = "", onValueChange = {}, enabled = true)
                 FileSortRow(
@@ -999,6 +945,7 @@ private fun FilesPreview() {
                     showHidden = true, onToggleHidden = {}, enabled = true
                 )
                 FileBreadcrumb(
+                    countLabel = "۱ پوشه · ۳ فایل",
                     crumbs = listOf("خانه" to "~", "root" to "/root"),
                     showRoot = false, canGoBack = true, enabled = true,
                     onCrumb = {}, onRoot = {}, onBack = {}

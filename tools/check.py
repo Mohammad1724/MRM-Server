@@ -513,8 +513,12 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=54" not in gradle or 'versionName="1.4.23"' not in gradle:
-    errors.append("1.4.23 version (versionCode 54, versionName 1.4.23) missing")
+if "versionCode=55" not in gradle or 'versionName="1.4.24"' not in gradle:
+    errors.append("1.4.24 version (versionCode 55, versionName 1.4.24) missing")
+# 1.4.24 compact files top (user-approved mockup): header+server
+# card merged into one row (name once, IP/address shown per explicit
+# user request, status badge), thin disk strip, path only in the
+# breadcrumb, counts once as folders/files in the breadcrumb row.
 # 1.4.23 premium files polish on the 1.4.22 phase-5 page:
 # compact cards, bright type tiles, neutral sort chips (emerald only
 # for the primary action), LTR breadcrumb order, hidden-name bidi.
@@ -527,20 +531,20 @@ files_ui_dir = root/"app/src/main/java/com/mrm/server/ui/files"
 files_ui_src = ""
 for files_file in sorted(files_ui_dir.glob("*.kt")):
     files_ui_src += files_file.read_text()
-for required in ("fun FilesHeader", "fun FileServerCard", "fun FileSearchBar",
+for required in ("fun FilesHeader", "fun FileDiskBar", "fun FileSearchBar",
                  "fun FileSortRow", "fun FileBreadcrumb", "fun FileEntryCard",
                  "fun FileActionBar", "fun FileClipboardBar",
                  "fun FileTransferCard", "fun FilesEmptyState", "@Preview",
                  "PremiumCard", "PrimaryButton", "StatusBadge",
                  "SectionHeader", "EmptyState", "ProgressIndicator",
                  "MrmColors.Background", "MinTouchTarget",
-                 "مدیریت فایل‌ها", "سرور مقصد", "ایجاد جدید", "مخفی‌ها",
+                 "مدیریت فایل‌ها", "ایجاد جدید", "مخفی‌ها", "فضای آزاد",
                  "PersianFormat.mixed(entry.name)",
                  "PersianFormat.fileListMeta(entry.modifiedEpochSeconds)",
                  "fileEntryIcon(entry), contentDescription = null"):
     if required not in files_ui_src:
         errors.append(f"1.4.22 files element missing: {required}")
-for required in ("FilesHeader(", "FileServerCard(", "FileSearchBar(",
+for required in ("FilesHeader(", "FileDiskBar(", "FileSearchBar(",
                  "FileSortRow(", "FileBreadcrumb(", "FileEntryCard(",
                  "FileActionBar(", "FileClipboardBar(", "FileTransferCard(",
                  "FilesEmptyState(", "LoadingState(", "ErrorState(",
@@ -551,9 +555,15 @@ for required in ("FilesHeader(", "FileServerCard(", "FileSearchBar(",
         errors.append(f"1.4.22 files wiring missing: {required}")
 for banned in ("Brush.verticalGradient", "Brush.radialGradient", "Glass",
                "203.0.113", "198.51.100", "192.0.2", "192.168.1.100",
-               "مورد در پوشه"):
+               "مورد در پوشه", "مسیر فعلی", "سرور مقصد",
+               "مورد در این پوشه"):
     if banned in files_ui_src:
         errors.append(f"1.4.22 files must stay flat/honest, found: {banned}")
+for required in ("hostLabel = \"${server.host}:${server.port}\"",
+                 "countLabel = currentListing?.let",
+                 "پوشه · ", "FileDiskBar("):
+    if required not in main:
+        errors.append(f"1.4.24 compact files top wiring missing: {required}")
 # 1.4.21: tunnels installed outside MRM (BackPack's own units) are
 # detected from the real unit list; manage actions use that unit.
 for required in ("fun detectedUnits", "fun isInstalled", "fun primaryUnit",
@@ -1415,7 +1425,7 @@ for required in ("trailingIcon = if (value.isNotEmpty())", "پاک کردن جس
                  "پوشهٔ فعلی: $label", "PersianFormat.mixed(label)",
                  "PersianFormat.mixed(entry.name)",
                  "fileEntryIcon(entry), contentDescription = null",
-                 "PersianFormat.isolate(pathLabel)"):
+                 "PersianFormat.isolate(hostLabel)"):
     if required not in files_ui_src:
         errors.append(f"file manager presentation missing: {required}")
 if "fileEntryIcon(entry), entry.name" in files_ui_src:

@@ -115,7 +115,7 @@ import com.mrm.server.ui.files.FileBreadcrumb
 import com.mrm.server.ui.files.FileClipboardBar
 import com.mrm.server.ui.files.FileEntryCard
 import com.mrm.server.ui.files.FileSearchBar
-import com.mrm.server.ui.files.FileServerCard
+import com.mrm.server.ui.files.FileDiskBar
 import com.mrm.server.ui.files.FileSortRow
 import com.mrm.server.ui.files.FileTransferCard
 import com.mrm.server.ui.files.FilesEmptyState
@@ -6656,11 +6656,6 @@ private fun FileManagerScreen(
             verticalArrangement = Arrangement.spacedBy(MrmSpacing.Xs)
         ) {
             FilesHeader(
-                entryCount = currentListing?.entries?.size,
-                serverName = server.name
-            )
-
-            FileServerCard(
                 serverName = server.name,
                 hostLabel = "${server.host}:${server.port}",
                 statusLabel = when (server.status) {
@@ -6674,19 +6669,19 @@ private fun FileManagerScreen(
                     ServerStatus.WARNING -> MrmStatus.Warning
                     ServerStatus.OFFLINE -> MrmStatus.Error
                     ServerStatus.UNKNOWN -> MrmStatus.Neutral
-                },
+                }
+            )
+
+            FileDiskBar(
                 diskPercent = currentListing?.diskPercent,
                 diskLabel = currentListing?.let { current ->
-                    if (current.diskAvailableKb != null &&
-                        current.diskTotalKb != null
-                    ) {
-                        "آزاد: ${PersianFormat.kibibytes(current.diskAvailableKb)}" +
-                            " از ${PersianFormat.kibibytes(current.diskTotalKb)}"
+                    if (current.diskAvailableKb != null) {
+                        "فضای آزاد: " +
+                            PersianFormat.kibibytes(current.diskAvailableKb)
                     } else {
                         null
                     }
-                },
-                pathLabel = currentListing?.path
+                }
             )
 
             FileSearchBar(
@@ -6707,6 +6702,14 @@ private fun FileManagerScreen(
                 currentListing?.homePath ?: "~"
             )
             FileBreadcrumb(
+                countLabel = currentListing?.let {
+                    val folderCount = visibleEntries.count { entry ->
+                        entry.isDirectory
+                    }
+                    val fileCount = visibleEntries.size - folderCount
+                    "${PersianFormat.digits(folderCount)} پوشه · " +
+                        "${PersianFormat.digits(fileCount)} فایل"
+                },
                 crumbs = crumbs,
                 showRoot = crumbs.none { it.second == "/" },
                 canGoBack = parentForBack != null,
@@ -6843,7 +6846,7 @@ private fun FileManagerScreen(
                 }
                 else -> {
                     if (folders.isNotEmpty()) {
-                        FilesSectionHeader("پوشه‌ها", folders.size)
+                        FilesSectionHeader("پوشه‌ها")
                         folders.forEach { entry ->
                             FileEntryCard(
                                 entry = entry,
@@ -6857,7 +6860,7 @@ private fun FileManagerScreen(
                         }
                     }
                     if (files.isNotEmpty()) {
-                        FilesSectionHeader("فایل‌ها", files.size)
+                        FilesSectionHeader("فایل‌ها")
                         files.forEach { entry ->
                             FileEntryCard(
                                 entry = entry,
