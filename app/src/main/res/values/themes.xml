@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Dark from the first frame: no white flash before Compose draws,
-         and system bars match the app background. -->
+    <!-- Dark green from the first frame: the top and bottom match the
+         shared Compose background gradient, without a white flash. -->
     <style name="Theme.MrmServer" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#0E0F12</item>
-        <item name="android:statusBarColor">#0E0F12</item>
-        <item name="android:navigationBarColor">#0E0F12</item>
+        <item name="android:windowBackground">#0B120E</item>
+        <item name="android:statusBarColor">#0B120E</item>
+        <item name="android:navigationBarColor">#060A08</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
     </style>

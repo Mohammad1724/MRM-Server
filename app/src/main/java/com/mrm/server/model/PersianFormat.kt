@@ -15,6 +15,7 @@ object PersianFormat {
     private const val LRI = "\u2066"
     private const val PDI = "\u2069"
     private const val RLM = "\u200F"
+    private const val LRM = "\u200E"
 
     /** Wrap a numeric token in an LTR isolate so bidi cannot reorder it. */
     fun isolate(token: String): String = "$LRI$token$PDI"
@@ -24,15 +25,35 @@ object PersianFormat {
     // numbers and the Ubuntu version range reversed, because bare
     // Persian digits are weak (AN) and separators are neutral. Isolate
     // every such token; the Persian words around them keep RTL order.
+    // Latin tokens may contain digits and separators (Fail2Ban,
+    // AES-256, Etc/UTC, 3x-ui) and paths may have several segments
+    // (/var/mrmbackups/); splitting them into pieces let RTL order
+    // flip them on the phone.
     private val mixedToken = Regex(
-        "(?:/[A-Za-z0-9._-]+/?)" +
-            "|(?:[A-Za-z]+(?:[-._][A-Za-z0-9]+)*)" +
+        "(?:/[A-Za-z0-9._-]+)+/?" +
+            "|(?:\\.?[A-Za-z][A-Za-z0-9_]*(?:[-._/][A-Za-z0-9_]+)*)" +
             "|(?:[۰-۹0-9]+(?:[\u066B·.:/-][۰-۹0-9]+)*)"
     )
 
-    /** Isolate Latin/digit tokens inside mixed Persian text. */
-    fun mixed(text: String): String =
-        mixedToken.replace(text) { isolate(it.value) }
+    /** Isolate Latin/digit tokens inside mixed Persian text.
+     *  Already-isolated spans pass through untouched, so applying
+     *  mixed() to a pre-formatted phrase cannot nest isolates and
+     *  reorder it (ring detail «۷·۳ از ۷۶·۴ گیگ»). */
+    fun mixed(text: String): String {
+        val out = StringBuilder()
+        var rest = text
+        while (true) {
+            val start = rest.indexOf(LRI)
+            if (start < 0) break
+            val end = rest.indexOf(PDI, start)
+            if (end < 0) break
+            out.append(mixedToken.replace(rest.substring(0, start)) { isolate(it.value) })
+            out.append(rest.substring(start, end + 1))
+            rest = rest.substring(end + 1)
+        }
+        out.append(mixedToken.replace(rest) { isolate(it.value) })
+        return out.toString()
+    }
 
     /**
      * Loading/status line («در حال گرفتن لاگ…»). On the phone the
@@ -57,14 +78,25 @@ object PersianFormat {
     /** Terminal exit line, rendered in its own RTL paragraph (never inside the LTR output). No brackets: neutral brackets flip sides in RTL. */
     fun exitCode(value: Int): String = "کد خروج: ${isolate(digits(value))}"
 
-    // Persian percent sign belongs before the number visually
-    // («٪۴۱»); the old number-first token rendered as «۴۱٪» flipped
-    // beside the digits on the phone. RLM + isolate keep it stable.
+    // User-approved reading order «۳۰٪»: digits first, percent sign
+    // after them. RLM + isolate keep the token stable in RTL text.
     fun percent(value: Int?): String =
-        value?.let { "$RLM${isolate("٪${digits(it.coerceIn(0, 100))}")}" } ?: "—"
+        value?.let { "$RLM${isolate("${digits(it.coerceIn(0, 100))}$LRM٪")}" } ?: "—"
 
-    fun latency(valueMs: Int?): String =
-        valueMs?.let { "$RLM${isolate(digits(it.coerceAtLeast(0)))} میلی‌ثانیه" } ?: "بررسی نشده"
+    /** Whole Latin phrase (OS name) as one LTR isolate, so its word
+     *  order cannot flip inside the RTL header («Ubuntu 24.04.5 LTS»,
+     *  never «LTS 24.04.5 Ubuntu»). */
+    fun latinPhrase(text: String): String =
+        isolate(text.trim().replace(' ', '\u00A0'))
+
+    /** Raw milliseconds read as a meaningless big number on the
+     *  phone («۲۸۲۰ میلی‌ثانیه»); a second or more reads in seconds. */
+    fun latency(valueMs: Int?): String {
+        val ms = valueMs?.coerceAtLeast(0) ?: return "بررسی نشده"
+        if (ms < 1000) return "$RLM${isolate(digits(ms))} میلی‌ثانیه"
+        val tenths = (ms + 50) / 100
+        return "$RLM${isolate("${digits(tenths / 10)}·${digits(tenths % 10)}")} ثانیه"
+    }
 
     /** Bare latency number for the big tile, isolated like every token. */
     fun latencyNumber(valueMs: Int?): String =
@@ -78,6 +110,24 @@ object PersianFormat {
         val hh = digits(hour.coerceIn(0, 23).toString().padStart(2, '0'))
         val mm = digits(minute.coerceIn(0, 59).toString().padStart(2, '0'))
         return "آخرین بررسی ${isolate("$hh:$mm")}"
+    }
+
+    /** Timestamp in the phone's timezone; older checks include a date. */
+    fun checkedAtEpoch(epochSeconds: Long?): String? {
+        if (epochSeconds == null || epochSeconds <= 0) return null
+        val zone = java.time.ZoneId.systemDefault()
+        val date = runCatching { java.time.Instant.ofEpochSecond(epochSeconds).atZone(zone) }
+            .getOrNull() ?: return null
+        val today = java.time.LocalDate.now(zone)
+        val day = when (date.toLocalDate()) {
+            today -> "امروز"
+            today.minusDays(1) -> "دیروز"
+            else -> isolate(digits(java.time.format.DateTimeFormatter
+                .ofPattern("yyyy/MM/dd", java.util.Locale.US).format(date)))
+        }
+        val hh = digits(date.hour.toString().padStart(2, '0'))
+        val mm = digits(date.minute.toString().padStart(2, '0'))
+        return "آخرین بررسی: $day، ${isolate("$hh:$mm")}"
     }
 
     /** «۱۶ روز و ۱۵ ساعت» / «۵ ساعت و ۱۲ دقیقه» / «۴۰ دقیقه» */
@@ -112,6 +162,17 @@ object PersianFormat {
     fun usedOfTotalLines(usedKb: Long?, totalKb: Long?): String =
         if (usedKb == null || totalKb == null) "بررسی نشده"
         else "${gib(usedKb)}\nاز ${gib(totalKb)}"
+
+    private fun gibNumber(kb: Long): String {
+        val tenths = (kb / 1_048_576) * 10 +
+            ((kb % 1_048_576) * 10 + 524_288) / 1_048_576
+        return "$RLM${isolate("${digits(tenths / 10)}·${digits((tenths % 10).toInt())}")}"
+    }
+
+    /** One compact line under a ring: «۱·۲ از ۷·۷ گیگ». */
+    fun usedOfTotalCompact(usedKb: Long?, totalKb: Long?): String =
+        if (usedKb == null || totalKb == null || usedKb < 0 || totalKb < 0) "بررسی نشده"
+        else "${gibNumber(usedKb)} از ${gib(totalKb)}"
 
     /** Living-core orb text: big primary duration + smaller remainder. */
     fun uptimeParts(totalSeconds: Long?): Pair<String, String> {

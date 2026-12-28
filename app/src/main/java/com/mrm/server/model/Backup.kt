@@ -412,13 +412,14 @@ object BackupRun {
     }
 
     /**
-     * Destructive restore body. Validates the checksum sidecar when
-     * present, decrypts when needed, rejects any archive entry outside
+     * Destructive restore body. Requires and validates the checksum sidecar,
+     * decrypts when needed, rejects any archive entry outside
      * the allowed path list, takes an automatic pre-restore safety
      * backup of the current state, extracts over /, then best-effort
      * restarts known services and docker compose stacks.
      */
     fun restoreBody(file: BackupFile): String {
+        require(BackupNames.isValid(file.name)) { "invalid backup name" }
         val allowedPatterns = BackupCatalog.allowedPaths
             .joinToString("|") { "$it|$it/*" } +
             "|etc/systemd/system/mrm-tunnel-*.service" +
@@ -431,13 +432,16 @@ object BackupRun {
             BDIR=$BACKUP_DIR
             NAME='${file.name}'
             SRC="${'$'}BDIR/${'$'}NAME"
-            [ -f "${'$'}SRC" ] || { echo "[mrm] backup file not found"; exit 11; }
+            [ ! -L "${'$'}SRC" ] && [ -f "${'$'}SRC" ] || { echo "[mrm] backup file missing or symlink, refusing restore"; exit 11; }
             [ -s "${'$'}SRC" ] || { echo "[mrm] backup file is empty, refusing restore"; exit 11; }
-            if [ -f "${'$'}SRC.sha256" ]; then
-              (cd "${'$'}BDIR" && sha256sum -c "${'$'}NAME.sha256") || { echo "[mrm] checksum mismatch, refusing restore"; exit 12; }
-            else
-              echo "[mrm] warning: no checksum sidecar for this archive"
-            fi
+            [ ! -L "${'$'}SRC.sha256" ] && [ -f "${'$'}SRC.sha256" ] || { echo "[mrm] checksum sidecar missing or symlink; re-upload through MRM"; exit 12; }
+            checksum=${'$'}(sed -n '1p' "${'$'}SRC.sha256")
+            case "${'$'}checksum" in *"  ${'$'}NAME") hash=${'$'}{checksum%% *} ;; *) echo "[mrm] invalid checksum sidecar"; exit 12 ;; esac
+            [ "${'$'}{#hash}" -eq 64 ] || { echo "[mrm] invalid checksum sidecar"; exit 12; }
+            case "${'$'}hash" in *[!0-9a-f]*) echo "[mrm] invalid checksum sidecar"; exit 12 ;; esac
+            actual=${'$'}(sha256sum < "${'$'}SRC") || exit 12
+            [ "${'$'}{actual%% *}" = "${'$'}hash" ] || { echo "[mrm] checksum mismatch, refusing restore"; exit 12; }
+            (cd "${'$'}BDIR" && sha256sum -c "${'$'}NAME.sha256") || { echo "[mrm] checksum mismatch, refusing restore"; exit 12; }
             TMP=${'$'}(mktemp -d /tmp/.mrm-restore.XXXXXX) || exit 13
             trap 'rm -rf "${'$'}TMP"' EXIT
             ${if (file.encrypted) """
@@ -458,6 +462,11 @@ object BackupRun {
                 $allowedPatterns) ;;
                 *) echo "[mrm] entry outside allowed paths: ${'$'}entry"; exit 18;;
               esac
+              parent="${'$'}entry"
+              while [ -n "${'$'}parent" ]; do
+                [ ! -L "/${'$'}parent" ] || { echo "[mrm] unsafe symlink target: ${'$'}parent"; exit 18; }
+                case "${'$'}parent" in */*) parent=${'$'}{parent%/*} ;; *) parent= ;; esac
+              done
             done < "${'$'}TMP/list.txt"
             # Entry types: only regular files and directories. Symlinks,
             # hardlinks, devices, fifos and setuid/setgid files are
@@ -480,8 +489,8 @@ object BackupRun {
               if [ "${'$'}pre_code" -gt 1 ]; then rm -f "${'$'}BDIR/.${'$'}PRE.part"; echo "[mrm] pre-restore safety backup failed"; exit 19; fi
               chmod 600 "${'$'}BDIR/.${'$'}PRE.part"
               mv "${'$'}BDIR/.${'$'}PRE.part" "${'$'}BDIR/${'$'}PRE" || exit 19
-              (cd "${'$'}BDIR" && sha256sum "${'$'}PRE" > "${'$'}PRE.sha256") || true
-              chmod 600 "${'$'}BDIR/${'$'}PRE.sha256" 2>/dev/null || true
+              (cd "${'$'}BDIR" && sha256sum "${'$'}PRE" > ".${'$'}PRE.sha256.part" && mv ".${'$'}PRE.sha256.part" "${'$'}PRE.sha256") || { echo "[mrm] safety backup checksum failed"; exit 19; }
+              chmod 600 "${'$'}BDIR/${'$'}PRE.sha256" || exit 19
               echo "[mrm] safety backup: ${'$'}PRE"
             fi
             for unit in /etc/systemd/system/mrm-tunnel-*.service; do
@@ -679,10 +688,14 @@ object BackupRun {
         require(BackupNames.isValid(name)) { "invalid backup name" }
         return "if [ -L /tmp/$name.part ]; then echo symlink; exit 12; fi; " +
             "if [ ! -s /tmp/$name.part ]; then echo empty; exit 11; fi; " +
+            "if [ -e $BACKUP_DIR/$name ] || [ -L $BACKUP_DIR/$name ] || [ -e $BACKUP_DIR/$name.sha256 ] || [ -L $BACKUP_DIR/$name.sha256 ] || sudo -n test -e $BACKUP_DIR/$name 2>/dev/null || sudo -n test -L $BACKUP_DIR/$name 2>/dev/null || sudo -n test -e $BACKUP_DIR/$name.sha256 2>/dev/null || sudo -n test -L $BACKUP_DIR/$name.sha256 2>/dev/null; then echo exists; exit 12; fi; " +
             "mkdir -p $BACKUP_DIR 2>/dev/null; " +
-            "if install -m 600 /tmp/$name.part $BACKUP_DIR/$name 2>/dev/null; then rm -f /tmp/$name.part; echo done;" +
+            "if install -m 600 /tmp/$name.part $BACKUP_DIR/$name 2>/dev/null; then " +
+            "(cd $BACKUP_DIR && sha256sum $name > .$name.sha256.part && mv .$name.sha256.part $name.sha256) || exit 13; " +
+            "chmod 600 $BACKUP_DIR/$name.sha256 && rm -f /tmp/$name.part && echo done;" +
             " else sudo -n mkdir -p $BACKUP_DIR && sudo -n chmod 700 $BACKUP_DIR" +
             " && sudo -n install -m 600 /tmp/$name.part $BACKUP_DIR/$name" +
+            " && sudo -n sh -c 'cd \"$1\" && sha256sum \"$2\" > \".$2.sha256.part\" && mv \".$2.sha256.part\" \"$2.sha256\" && chmod 600 \"$2.sha256\"' _ $BACKUP_DIR $name" +
             " && rm -f /tmp/$name.part && echo done; fi"
     }
 }

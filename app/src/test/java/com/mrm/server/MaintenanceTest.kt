@@ -1,12 +1,28 @@
 package com.mrm.server
 
 import com.mrm.server.model.MaintenanceFeedback
+import com.mrm.server.model.MaintenanceFocus
 import com.mrm.server.model.MaintenanceProbe
 import com.mrm.server.model.MaintenanceRun
 import com.mrm.server.model.MaintenanceState
 import com.mrm.server.model.PendingUpdate
 import com.mrm.server.model.UpdateDisposition
+import com.mrm.server.model.UpdateOverview
+import com.mrm.server.model.UpdateOverviewKind
+import com.mrm.server.model.UpdateTaskHint
+import com.mrm.server.model.updateHint
+import com.mrm.server.model.UpdateCountSnapshot
 import com.mrm.server.model.MaintenanceTask
+import com.mrm.server.model.OptimizationHint
+import com.mrm.server.model.OptimizationOutcome
+import com.mrm.server.model.isOptimizeTask
+import com.mrm.server.model.needsOptimizeConfirmation
+import com.mrm.server.model.optimizationHint
+import com.mrm.server.model.isUpdateTask
+import com.mrm.server.model.needsUpdateConfirmation
+import java.io.File
+import java.nio.file.Files
+import org.junit.Assume.assumeTrue
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -24,7 +40,11 @@ class MaintenanceTest {
         updatesAvailable = 12,
         rebootRequired = true,
         congestionControl = "cubic",
+        defaultQdisc = "fq_codel",
+        bbrAvailable = true,
         mrmBbrApplied = false,
+        bbrBackupPresent = false,
+        bbrConfigUnsafe = false,
         swapTotalKb = 0,
         diskFreeKb = 50L * 1024 * 1024,
         fail2banInstalled = false,
@@ -34,6 +54,9 @@ class MaintenanceTest {
         mrmSshHardening = false,
         unattendedActive = false,
         timeSyncActive = false,
+        ntpEnabled = false,
+        timeSyncAvailable = true,
+        timezone = "Europe/Berlin",
         journalUsage = "1.2G",
         mrmJournalLimit = false,
         dockerVersion = "Docker version 27.0.0",
@@ -48,6 +71,103 @@ class MaintenanceTest {
             assertTrue(task.risk.isNotBlank())
             assertTrue(task.reversible.isNotBlank())
         }
+    }
+
+    @Test
+    fun focusDistinguishesExplicitStartFromViewingAndReopening() {
+        val initial = MaintenanceFocus()
+        assertNull(initial.task)
+        assertFalse(initial.startPending)
+        val start = initial.start(MaintenanceTask.UPDATE)
+        assertEquals(MaintenanceTask.UPDATE, start.task)
+        assertEquals(1, start.request)
+        assertTrue(start.startPending)
+        val consumed = start.consume(start.request)
+        assertFalse(consumed.startPending)
+        assertEquals(start.request, consumed.request)
+        assertEquals(consumed, consumed.consume(start.request - 1))
+        val view = consumed.view(MaintenanceTask.UPDATE)
+        assertFalse(view.startPending)
+        assertEquals(start.request, view.request)
+        val sameTaskRetry = view.start(MaintenanceTask.UPDATE)
+        assertEquals(start.request + 1, sameTaskRetry.request)
+        assertTrue(sameTaskRetry.startPending)
+        val reopened = view.clear()
+        assertNull(reopened.task)
+        assertFalse(reopened.startPending)
+        val retry = reopened.start(MaintenanceTask.UPDATE)
+        assertEquals(start.request + 1, retry.request)
+        assertTrue(retry.startPending)
+    }
+
+    @Test
+    fun packageRefreshIsDirectButEveryInstallRequiresConfirmation() {
+        assertTrue(MaintenanceTask.PACKAGE_REFRESH.isUpdateTask)
+        assertFalse(MaintenanceTask.PACKAGE_REFRESH.needsUpdateConfirmation)
+        for (task in listOf(MaintenanceTask.UPDATE, MaintenanceTask.UPDATE_AND_UPGRADE, MaintenanceTask.FULL_UPGRADE)) {
+            assertTrue(task.isUpdateTask)
+            assertTrue(task.needsUpdateConfirmation)
+        }
+        assertFalse(MaintenanceTask.BBR.isUpdateTask)
+        assertFalse(MaintenanceTask.BBR.needsUpdateConfirmation)
+    }
+
+    @Test
+    fun updateOverviewSeparatesFreshCachedUnknownAndDeferredCounts() {
+        val cached = UpdateCountSnapshot(23, 1_700_000_000L)
+        val state = rootState().copy(updatesAvailable = 6, updateSimulationKnown = true,
+            installableUpdates = 0, phasedUpdates = 4, keptBackUpdates = 2,
+            securityUpdates = 1, updateDownloadBytes = 1234)
+        val fresh = UpdateOverview.from(state, UpdateCountSnapshot(6, 1_700_000_001L), false, false, false)
+        assertEquals(UpdateOverviewKind.AVAILABLE, fresh.kind)
+        assertEquals(6, fresh.count)
+        assertEquals(0, fresh.installable)
+        assertEquals(6, fresh.deferred)
+        assertEquals(1, fresh.security)
+        assertEquals(1234L, fresh.downloadBytes)
+        assertEquals(true, fresh.rebootRequired)
+        assertEquals(1_700_000_001L, fresh.checkedAt)
+        assertFalse(fresh.canUpgrade)
+        val unknownInstallable = UpdateOverview.from(state.copy(updateSimulationKnown = false, installableUpdates = null), null, false, false, false)
+        assertFalse(unknownInstallable.canUpgrade)
+        val stale = UpdateOverview.from(state, cached, false, true, true)
+        assertEquals(UpdateOverviewKind.STALE, stale.kind)
+        assertEquals(23, stale.count)
+        assertNull(stale.installable)
+        assertNull(stale.security)
+        assertNull(stale.downloadBytes)
+        assertEquals(UpdateOverviewKind.FAILED, UpdateOverview.from(null, null, false, true, false).kind)
+        assertEquals(UpdateOverviewKind.UNKNOWN, UpdateOverview.from(null, null, false, false, false).kind)
+        val checking = UpdateOverview.from(null, cached, true, false, true)
+        assertEquals(UpdateOverviewKind.CHECKING, checking.kind)
+        assertEquals(23, checking.count)
+        val upToDate = UpdateOverview.from(state.copy(updatesAvailable = 0, installableUpdates = null), null, false, false, false)
+        assertEquals(UpdateOverviewKind.UP_TO_DATE, upToDate.kind)
+        assertEquals(0, upToDate.installable)
+        assertFalse(upToDate.canUpgrade)
+    }
+
+    @Test
+    fun updateResultsDistinguishRefreshNoOpSuccessAndUnknown() {
+        val before = rootState().copy(updatesAvailable = 3)
+        val after = rootState().copy(updatesAvailable = 0)
+        val refresh = MaintenanceFeedback.result(MaintenanceTask.PACKAGE_REFRESH, true, before, after, 11)
+        assertEquals("آپدیت انجام شد", MaintenanceFeedback.updateResultTitle(MaintenanceTask.PACKAGE_REFRESH, refresh, ""))
+        assertEquals("در حال آپدیت؛ بدون نصب یا آپگرید", MaintenanceFeedback.phase(MaintenanceTask.PACKAGE_REFRESH, ""))
+        assertEquals("آپدیت انجام شد؛ چیزی نصب نشد", MaintenanceFeedback.phase(MaintenanceTask.PACKAGE_REFRESH, "[mrm] package lists refreshed; nothing installed"))
+        val upgraded = MaintenanceFeedback.result(MaintenanceTask.UPDATE, true, before, after, 11)
+        assertEquals("سرور به‌روز است", MaintenanceFeedback.updateResultTitle(MaintenanceTask.UPDATE, upgraded, "0 upgraded"))
+        val noOp = MaintenanceFeedback.result(MaintenanceTask.UPDATE, true, before, before, 11)
+        assertEquals("بسته‌ای برای نصب نبود", MaintenanceFeedback.updateResultTitle(MaintenanceTask.UPDATE, noOp, "0 upgraded, 0 newly installed"))
+        val changedButNoInstall = MaintenanceFeedback.result(MaintenanceTask.UPDATE, true,
+            before.copy(updatePackages = listOf(PendingUpdate("old")), updatesAvailable = 1),
+            before.copy(updatePackages = listOf(PendingUpdate("new")), updatesAvailable = 1), 11)
+        assertEquals("بسته‌ای برای نصب نبود", MaintenanceFeedback.updateResultTitle(MaintenanceTask.UPDATE, changedButNoInstall, "0 upgraded, 0 newly installed"))
+        val unknown = MaintenanceFeedback.result(MaintenanceTask.UPDATE, false, before, null, 11, unknown = true)
+        assertTrue(unknown.unknown)
+        assertEquals("نتیجه هنوز معلوم نیست", MaintenanceFeedback.updateResultTitle(MaintenanceTask.UPDATE, unknown, ""))
+        val failed = MaintenanceFeedback.result(MaintenanceTask.UPDATE, false, before, null, 11, 100)
+        assertEquals("عملیات ناموفق بود", MaintenanceFeedback.updateResultTitle(MaintenanceTask.UPDATE, failed, ""))
     }
 
     @Test
@@ -71,7 +191,11 @@ class MaintenanceTest {
             backup_checked=1
             reboot=1
             cc=cubic
+            qdisc=fq_codel
+            bbr_available=1
             mrm_bbr=0
+            mrm_bbr_backup=0
+            mrm_bbr_unsafe=0
             swap_kb=0
             disk_free_kb=52428800
             f2b_installed=0
@@ -81,6 +205,8 @@ class MaintenanceTest {
             mrm_ssh=0
             unattended=0
             ntp=no
+            ntp_enabled=0
+            time_available=1
             tz=Europe/Berlin
             journal=1.2G
             mrm_journal=0
@@ -106,7 +232,14 @@ class MaintenanceTest {
         assertTrue(state.backupChecked)
         assertEquals(true, state.rebootRequired)
         assertEquals("cubic", state.congestionControl)
+        assertEquals("fq_codel", state.defaultQdisc)
+        assertEquals(true, state.bbrAvailable)
+        assertEquals(false, state.bbrBackupPresent)
+        assertEquals(false, state.bbrConfigUnsafe)
         assertEquals(false, state.timeSyncActive)
+        assertEquals(false, state.ntpEnabled)
+        assertEquals(true, state.timeSyncAvailable)
+        assertEquals("Europe/Berlin", state.timezone)
         assertEquals(setOf(22, 8000, 2097), state.listeningTcpPorts)
     }
 
@@ -141,6 +274,155 @@ class MaintenanceTest {
     }
 
     @Test
+    fun updateHintsSeparateKnownNoOpsFromUnknownStateAndCombinedRefresh() {
+        val empty = rootState().copy(updatesAvailable = 0, installableUpdates = 0, keptBackUpdates = 0, phasedUpdates = 0)
+        assertEquals(UpdateTaskHint.NO_PACKAGES, MaintenanceTask.UPDATE.updateHint(empty))
+        assertNotNull(MaintenanceTask.UPDATE.blocker(empty))
+        assertEquals(UpdateTaskHint.NONE, MaintenanceTask.UPDATE.updateHint(rootState()))
+        assertEquals(UpdateTaskHint.NONE, MaintenanceTask.UPDATE.updateHint(null))
+        val unknown = rootState().copy(updatesAvailable = null)
+        assertEquals(UpdateTaskHint.NONE, MaintenanceTask.UPDATE.updateHint(unknown))
+        assertTrue(MaintenanceTask.UPDATE.blocker(unknown)?.contains("معلوم نیست") == true)
+        assertNull(MaintenanceTask.UPDATE_AND_UPGRADE.blocker(unknown))
+        assertEquals(UpdateTaskHint.NONE, MaintenanceTask.UPDATE.updateHint(empty.copy(packageManager = null)))
+        assertEquals(UpdateTaskHint.NONE, MaintenanceTask.UPDATE.updateHint(empty.copy(isRoot = false, passwordlessSudo = false)))
+        assertEquals(UpdateTaskHint.NONE, MaintenanceTask.UPDATE_AND_UPGRADE.updateHint(empty))
+        assertNull(MaintenanceTask.UPDATE_AND_UPGRADE.blocker(empty))
+        assertEquals(UpdateTaskHint.FULL_NOT_NEEDED, MaintenanceTask.FULL_UPGRADE.updateHint(empty))
+        assertEquals(UpdateTaskHint.FULL_NOT_NEEDED, MaintenanceTask.FULL_UPGRADE.updateHint(empty.copy(keptBackUpdates = null)))
+        assertEquals(UpdateTaskHint.NONE, MaintenanceTask.FULL_UPGRADE.updateHint(rootState()))
+        assertEquals("نامعلوم", MaintenanceTask.FULL_UPGRADE.stateLabel(rootState()))
+        assertTrue(MaintenanceTask.FULL_UPGRADE.blocker(rootState())?.contains("معلوم نیست") == true)
+        assertEquals(UpdateTaskHint.NONE, MaintenanceTask.FULL_UPGRADE.updateHint(empty.copy(updatesAvailable = 2, keptBackUpdates = null, phasedUpdates = 2)))
+        assertEquals(UpdateTaskHint.NONE, MaintenanceTask.FULL_UPGRADE.updateHint(empty.copy(keptBackUpdates = 2)))
+        assertEquals(UpdateTaskHint.NONE, MaintenanceTask.FULL_UPGRADE.updateHint(empty.copy(packageManager = "dnf")))
+        assertEquals(UpdateTaskHint.NONE, MaintenanceTask.FULL_UPGRADE.updateHint(empty.copy(packageManager = null)))
+        assertEquals("نامعلوم", MaintenanceTask.FULL_UPGRADE.stateLabel(empty.copy(packageManager = null)))
+        assertEquals(UpdateTaskHint.NONE, MaintenanceTask.FULL_UPGRADE.updateHint(empty.copy(isRoot = false, passwordlessSudo = false)))
+        val deferred = rootState().copy(updateSimulationKnown = true, installableUpdates = 0, phasedUpdates = 2, keptBackUpdates = 0)
+        assertEquals(UpdateTaskHint.DEFERRED_ONLY, MaintenanceTask.UPDATE.updateHint(deferred))
+        assertNotNull(MaintenanceTask.UPDATE.blocker(deferred))
+        assertEquals(UpdateTaskHint.NONE, MaintenanceTask.UPDATE_AND_UPGRADE.updateHint(deferred))
+        assertNull(MaintenanceTask.UPDATE_AND_UPGRADE.blocker(deferred))
+        assertEquals(UpdateTaskHint.FULL_PHASED, MaintenanceTask.FULL_UPGRADE.updateHint(deferred))
+        assertNotNull(MaintenanceTask.FULL_UPGRADE.blocker(deferred))
+    }
+
+    @Test
+    fun optimizationTasksRequireConfirmationAndDoNotOverwriteExternalBbr() {
+        assertTrue(MaintenanceTask.BBR.isOptimizeTask)
+        assertTrue(MaintenanceTask.TIME_SYNC.isOptimizeTask)
+        assertTrue(MaintenanceTask.BBR.needsOptimizeConfirmation)
+        assertTrue(MaintenanceTask.TIME_SYNC.needsOptimizeConfirmation)
+        assertFalse(MaintenanceTask.UPDATE.needsOptimizeConfirmation)
+        val state = rootState()
+        assertEquals(OptimizationHint.NONE, MaintenanceTask.BBR.optimizationHint(state))
+        assertNull(MaintenanceTask.BBR.blocker(state))
+        val external = state.copy(congestionControl = "bbr", mrmBbrApplied = false)
+        assertEquals(OptimizationHint.BBR_EXTERNAL, MaintenanceTask.BBR.optimizationHint(external))
+        assertEquals("وضعیت BBR", MaintenanceTask.BBR.actionLabel(external))
+        assertTrue(MaintenanceTask.BBR.blocker(external)?.contains("تنظیمش مال این اپ نیست") == true)
+        val owned = external.copy(mrmBbrApplied = true)
+        assertEquals(OptimizationHint.NONE, MaintenanceTask.BBR.optimizationHint(owned))
+        assertNull(MaintenanceTask.BBR.blocker(owned))
+        assertEquals("خاموش کردن BBR", MaintenanceTask.BBR.actionLabel(owned))
+        assertEquals("حذف تنظیم BBR", MaintenanceTask.BBR.actionLabel(owned.copy(congestionControl = "cubic")))
+        assertEquals("تنظیم اپ هست؛ وضعیت فعال بودن نامعلوم", MaintenanceTask.BBR.stateLabel(owned.copy(congestionControl = null)))
+        val unsupported = state.copy(bbrAvailable = false)
+        assertEquals(OptimizationHint.BBR_UNSUPPORTED, MaintenanceTask.BBR.optimizationHint(unsupported))
+        assertNotNull(MaintenanceTask.BBR.blocker(unsupported))
+        val unsafe = owned.copy(bbrConfigUnsafe = true)
+        assertEquals(OptimizationHint.BBR_UNSAFE, MaintenanceTask.BBR.optimizationHint(unsafe))
+        assertNotNull(MaintenanceTask.BBR.blocker(unsafe))
+        assertEquals(OptimizationHint.NONE, MaintenanceTask.BBR.optimizationHint(state.copy(bbrAvailable = null, congestionControl = null)))
+        assertNull(MaintenanceTask.BBR.blocker(state.copy(bbrAvailable = null)))
+        assertEquals(OptimizationHint.NONE, MaintenanceTask.BBR.optimizationHint(state.copy(isRoot = false, passwordlessSudo = false)))
+    }
+
+    @Test
+    fun timeSyncSeparatesEnabledSynchronizedUnsupportedAndUnknown() {
+        val state = rootState()
+        assertEquals("NTP خاموش است", MaintenanceTask.TIME_SYNC.stateLabel(state))
+        assertEquals(OptimizationHint.NONE, MaintenanceTask.TIME_SYNC.optimizationHint(state))
+        assertNull(MaintenanceTask.TIME_SYNC.blocker(state))
+        val enabled = state.copy(ntpEnabled = true)
+        assertEquals("NTP روشن است؛ هنوز همگام نیست", MaintenanceTask.TIME_SYNC.stateLabel(enabled))
+        assertNull(MaintenanceTask.TIME_SYNC.blocker(enabled))
+        val synced = enabled.copy(timeSyncActive = true)
+        assertEquals(OptimizationHint.TIME_SYNCED, MaintenanceTask.TIME_SYNC.optimizationHint(synced))
+        assertNotNull(MaintenanceTask.TIME_SYNC.blocker(synced))
+        assertEquals("همگام است", MaintenanceTask.TIME_SYNC.stateLabel(synced))
+        val syncedButDisabled = state.copy(timeSyncActive = true, ntpEnabled = false)
+        assertEquals(OptimizationHint.NONE, MaintenanceTask.TIME_SYNC.optimizationHint(syncedButDisabled))
+        assertNull(MaintenanceTask.TIME_SYNC.blocker(syncedButDisabled))
+        assertEquals("همگام است؛ NTP خاموش است", MaintenanceTask.TIME_SYNC.stateLabel(syncedButDisabled))
+        assertEquals(OptimizationOutcome.UNCHANGED, MaintenanceFeedback.result(MaintenanceTask.TIME_SYNC, true, state, syncedButDisabled, 8).optimizationOutcome)
+        val unsupported = state.copy(timeSyncAvailable = false)
+        assertEquals(OptimizationHint.TIME_UNSUPPORTED, MaintenanceTask.TIME_SYNC.optimizationHint(unsupported))
+        assertNotNull(MaintenanceTask.TIME_SYNC.blocker(unsupported))
+        assertEquals("ابزار همگام‌سازی پیدا نشد", MaintenanceTask.TIME_SYNC.stateLabel(unsupported))
+        assertEquals(OptimizationHint.NONE, MaintenanceTask.TIME_SYNC.optimizationHint(state.copy(ntpEnabled = null, timeSyncActive = null, timeSyncAvailable = null)))
+        assertEquals("نامعلوم", MaintenanceTask.TIME_SYNC.stateLabel(state.copy(ntpEnabled = null, timeSyncActive = null, timeSyncAvailable = null)))
+        assertTrue(MaintenanceTask.TIME_SYNC.confirmationDetails(enabled)?.contains("Europe/Berlin") == true)
+        assertTrue(MaintenanceTask.TIME_SYNC.risk.contains("منطقهٔ زمانی عوض نمی‌شود"))
+        val parsed = MaintenanceProbe.parse("cc=not valid!\nqdisc=bad value\nntp=true\nntp_enabled=1\ntime_available=0")
+        assertNull(parsed.congestionControl)
+        assertNull(parsed.defaultQdisc)
+        assertEquals(true, parsed.timeSyncActive)
+        assertEquals(true, parsed.ntpEnabled)
+        assertEquals(false, parsed.timeSyncAvailable)
+    }
+
+    @Test
+    fun optimizationProbeAndScriptsHaveValidBashSyntax() {
+        assumeTrue(File("/bin/bash").exists())
+        for (script in listOf(MaintenanceProbe.command,
+            MaintenanceRun.script(MaintenanceTask.BBR, rootState(), 22),
+            MaintenanceRun.script(MaintenanceTask.BBR, rootState().copy(mrmBbrApplied = true), 22),
+            MaintenanceRun.script(MaintenanceTask.TIME_SYNC, rootState(), 22))) {
+            val process = ProcessBuilder("bash", "-n").redirectErrorStream(true).start()
+            process.outputStream.bufferedWriter().use { it.write(script) }
+            val output = process.inputStream.bufferedReader().readText()
+            assertEquals(output, 0, process.waitFor())
+        }
+    }
+
+    @Test
+    fun optimizationFeedbackDoesNotCallEnabledSynchronizedOrLegacyUndoComplete() {
+        val state = rootState()
+        val applied = state.copy(congestionControl = "bbr", mrmBbrApplied = true, bbrBackupPresent = true)
+        val verified = MaintenanceFeedback.result(MaintenanceTask.BBR, true, state, applied, 8)
+        assertEquals(OptimizationOutcome.VERIFIED, verified.optimizationOutcome)
+        assertEquals("BBR فعال شد", MaintenanceFeedback.optimizationTitle(MaintenanceTask.BBR, verified, state))
+        val restored = MaintenanceFeedback.result(MaintenanceTask.BBR, true, applied, state, 8)
+        assertEquals(OptimizationOutcome.VERIFIED, restored.optimizationOutcome)
+        assertEquals("BBR خاموش شد", MaintenanceFeedback.optimizationTitle(MaintenanceTask.BBR, restored, applied))
+        val legacy = MaintenanceFeedback.result(MaintenanceTask.BBR, true, applied, state.copy(congestionControl = "bbr"), 8)
+        assertEquals(OptimizationOutcome.PENDING, legacy.optimizationOutcome)
+        assertEquals("تنظیم حذف شد؛ BBR هنوز فعال است", MaintenanceFeedback.optimizationTitle(MaintenanceTask.BBR, legacy, applied))
+        val bbrUnchanged = MaintenanceFeedback.result(MaintenanceTask.BBR, true, state, state, 8)
+        assertEquals(OptimizationOutcome.UNCHANGED, bbrUnchanged.optimizationOutcome)
+        val noProbe = MaintenanceFeedback.result(MaintenanceTask.BBR, true, state, null, 8)
+        assertEquals(OptimizationOutcome.UNVERIFIED, noProbe.optimizationOutcome)
+        val timeout = MaintenanceFeedback.result(MaintenanceTask.TIME_SYNC, false, state, null, 8, unknown = true)
+        assertEquals(OptimizationOutcome.UNVERIFIED, timeout.optimizationOutcome)
+        assertEquals("نتیجه هنوز معلوم نیست", MaintenanceFeedback.optimizationTitle(MaintenanceTask.TIME_SYNC, timeout, state))
+        val failed = MaintenanceFeedback.result(MaintenanceTask.TIME_SYNC, false, state, state, 8, 11)
+        assertEquals(OptimizationOutcome.FAILED, failed.optimizationOutcome)
+        val pending = MaintenanceFeedback.result(MaintenanceTask.TIME_SYNC, true, state, state.copy(ntpEnabled = true), 8)
+        assertEquals(OptimizationOutcome.PENDING, pending.optimizationOutcome)
+        assertEquals("NTP روشن شد؛ هنوز همگام نیست", MaintenanceFeedback.optimizationTitle(MaintenanceTask.TIME_SYNC, pending, state))
+        val synced = MaintenanceFeedback.result(MaintenanceTask.TIME_SYNC, true, state, state.copy(ntpEnabled = true, timeSyncActive = true), 8)
+        assertEquals(OptimizationOutcome.VERIFIED, synced.optimizationOutcome)
+        assertEquals("ساعت همگام شد", MaintenanceFeedback.optimizationTitle(MaintenanceTask.TIME_SYNC, synced, state))
+        assertEquals(OptimizationOutcome.UNCHANGED, MaintenanceFeedback.result(MaintenanceTask.TIME_SYNC, true, state, state, 8).optimizationOutcome)
+        assertEquals("NTP روشن شد؛ در انتظار همگام شدن ساعت", MaintenanceFeedback.phase(MaintenanceTask.TIME_SYNC, "[mrm] NTP enabled; waiting for synchronization"))
+        assertEquals("ساعت با NTP همگام شد", MaintenanceFeedback.phase(MaintenanceTask.TIME_SYNC, "[mrm] clock synchronized"))
+        assertEquals(0.65f, MaintenanceFeedback.progress(MaintenanceTask.TIME_SYNC, "[mrm] NTP enabled; waiting for synchronization"))
+        assertEquals("BBR فعال و تأیید شد", MaintenanceFeedback.phase(MaintenanceTask.BBR, "[mrm] BBR enabled and verified\nbbr"))
+    }
+
+    @Test
     fun blockersAreHonest() {
         val noAccess = rootState().copy(isRoot = false, passwordlessSudo = false)
         for (task in MaintenanceTask.entries) {
@@ -159,11 +441,29 @@ class MaintenanceTest {
             MaintenanceTask.SWAP.blocker(state.copy(diskFreeKb = 1024))
         )
         assertNotNull(
-            MaintenanceTask.TIME_SYNC.blocker(state.copy(timeSyncActive = true))
+            MaintenanceTask.TIME_SYNC.blocker(state.copy(timeSyncActive = true, ntpEnabled = true))
         )
         assertNotNull(
             MaintenanceTask.UPDATE.blocker(state.copy(packageManager = null))
         )
+    }
+
+    @Test
+    fun timeScriptChecksRealSyncAndUsesOnlyAvailableServices() {
+        val script = MaintenanceRun.script(MaintenanceTask.TIME_SYNC, rootState(), 22)
+        assertTrue(script.contains("timedatectl set-ntp true"))
+        assertTrue(script.contains("chronyd.service chrony.service systemd-timesyncd.service ntp.service ntpd.service openntpd.service"))
+        assertTrue(script.contains("systemctl cat"))
+        assertTrue(script.contains("systemctl enable --now"))
+        assertTrue(script.contains("NTPSynchronized"))
+        assertTrue(script.contains("NTP enabled but clock not synchronized yet"))
+        assertTrue(script.contains("clock synchronized"))
+        assertFalse(script.contains("timedatectl set-timezone"))
+        assertFalse(script.contains("apt-get install"))
+        assertTrue(MaintenanceProbe.command.contains("ntp_enabled="))
+        assertTrue(MaintenanceProbe.command.contains("time_available="))
+        assertTrue(MaintenanceProbe.command.contains("System clock synchronized"))
+        assertTrue(MaintenanceProbe.command.contains("|| [ \"${'$'}ntp_sync\" = no ]"))
     }
 
     @Test
@@ -226,14 +526,18 @@ class MaintenanceTest {
             mrmBbrApplied = true, congestionControl = "bbr",
             mrmSshHardening = true, mrmJournalLimit = true
         )
-        assertTrue(
-            MaintenanceRun.script(MaintenanceTask.BBR, applied, 22)
-                .contains("rm -f /etc/sysctl.d/99-mrm-bbr.conf")
-        )
-        assertTrue(
-            MaintenanceRun.script(MaintenanceTask.BBR, rootState(), 22)
-                .contains("tcp_available_congestion_control")
-        )
+        val undo = MaintenanceRun.script(MaintenanceTask.BBR, applied, 22)
+        assertTrue(undo.contains("rm -f /etc/sysctl.d/99-mrm-bbr.conf"))
+        assertTrue(undo.contains("net.ipv4.tcp_congestion_control=${'$'}old_cc"))
+        assertTrue(undo.contains("previous network values unknown; no live value changed"))
+        assertFalse(undo.contains("net.ipv4.tcp_congestion_control=cubic"))
+        assertFalse(undo.contains("net.core.default_qdisc=fq_codel"))
+        val apply = MaintenanceRun.script(MaintenanceTask.BBR, rootState(), 22)
+        assertTrue(apply.contains("tcp_available_congestion_control"))
+        assertTrue(apply.contains("99-mrm-bbr.conf.mrm-backup"))
+        assertTrue(apply.contains("BBR already active outside our config; nothing changed"))
+        assertTrue(apply.contains("rolled back"))
+        assertTrue(apply.contains("[ -L /etc/sysctl.d ]"))
         assertTrue(
             MaintenanceRun.script(MaintenanceTask.JOURNAL, applied, 22)
                 .contains("rm -f /etc/systemd/journald.conf.d/99-mrm.conf")
@@ -296,6 +600,146 @@ class MaintenanceTest {
         assertFalse(f2b.contains("> /etc/fail2ban/jail.local"))
         assertTrue(swap.contains("[ -L /swapfile ]"))
         assertTrue(swap.contains("not a swap file"))
+    }
+
+    private fun shellBody(task: MaintenanceTask, state: MaintenanceState): String {
+        val lines = MaintenanceRun.script(task, state, 22).lines()
+        val start = lines.indexOfFirst { it.trim() == "(" }
+        val end = if (start >= 0) lines.drop(start + 1).indexOfFirst { it.trim() == ")" } + start + 1 else -1
+        assertTrue("generated shell body missing for $task", start >= 0 && end > start)
+        return lines.subList(start + 1, end).joinToString("\n")
+    }
+
+    private fun mockCommand(dir: File, name: String, body: String) {
+        File(dir, name).apply {
+            writeText("#!/bin/bash\n$body\n")
+            assertTrue(setExecutable(true))
+        }
+    }
+
+    private fun runShell(body: String, bin: File, env: Map<String, String> = emptyMap()): Pair<Int, String> {
+        val process = ProcessBuilder("bash", "-c", body).redirectErrorStream(true)
+        process.environment()["PATH"] = "${bin.absolutePath}:${System.getenv("PATH")}"
+        process.environment().putAll(env)
+        val started = process.start()
+        val output = started.inputStream.bufferedReader().readText()
+        return started.waitFor() to output
+    }
+
+    @Test
+    fun bbrShellRestoresActualPreviousValuesAndLeavesLegacyValueAlone() {
+        assumeTrue(File("/bin/bash").exists())
+        val dir = Files.createTempDirectory("mrm-bbr-test").toFile()
+        try {
+            val bin = File(dir, "bin").apply { mkdirs() }
+            val configDir = File(dir, "sysctl.d").apply { mkdirs() }
+            val config = File(configDir, "99-mrm-bbr.conf")
+            val backup = File(configDir, "99-mrm-bbr.conf.mrm-backup")
+            val cc = File(dir, "cc").apply { writeText("reno") }
+            val qdisc = File(dir, "qdisc").apply { writeText("cake") }
+            mockCommand(bin, "modprobe", "exit 0")
+            mockCommand(bin, "sysctl", """
+                case "${'$'}1" in
+                  -n) case "${'$'}2" in
+                    net.ipv4.tcp_congestion_control) cat "${'$'}MRM_TEST_DIR/cc";;
+                    net.core.default_qdisc) cat "${'$'}MRM_TEST_DIR/qdisc";;
+                    net.ipv4.tcp_available_congestion_control) printf 'reno cubic bbr\n';;
+                  esac;;
+                  -w) key=${'$'}{2%%=*}; value=${'$'}{2#*=}; case "${'$'}key" in
+                    net.ipv4.tcp_congestion_control) printf '%s' "${'$'}value" > "${'$'}MRM_TEST_DIR/cc";;
+                    net.core.default_qdisc) if [ "${'$'}value" = fq ] && [ "${'$'}MRM_FAIL_QDISC" = 1 ]; then exit 1; fi; printf '%s' "${'$'}value" > "${'$'}MRM_TEST_DIR/qdisc";;
+                  esac;;
+                  -p) while IFS='=' read -r key value; do [ -z "${'$'}key" ] || "${'$'}0" -w "${'$'}key=${'$'}value" || exit 1; done < "${'$'}2";;
+                esac
+            """.trimIndent())
+            fun body(state: MaintenanceState) = shellBody(MaintenanceTask.BBR, state)
+                .replace("/etc/sysctl.d/99-mrm-bbr.conf", config.absolutePath)
+                .replace("/etc/sysctl.d", configDir.absolutePath)
+            val env = mapOf("MRM_TEST_DIR" to dir.absolutePath)
+            val applied = runShell(body(rootState()), bin, env)
+            assertEquals(applied.second, 0, applied.first)
+            assertEquals("bbr", cc.readText())
+            assertEquals("fq", qdisc.readText())
+            assertTrue(config.exists())
+            assertTrue(backup.readText().contains("net.ipv4.tcp_congestion_control=reno"))
+            assertTrue(backup.readText().contains("net.core.default_qdisc=cake"))
+            val undone = runShell(body(rootState().copy(mrmBbrApplied = true)), bin, env)
+            assertEquals(undone.second, 0, undone.first)
+            assertEquals("reno", cc.readText())
+            assertEquals("cake", qdisc.readText())
+            assertFalse(config.exists())
+            assertFalse(backup.exists())
+            config.writeText("net.ipv4.tcp_congestion_control=bbr\n")
+            cc.writeText("bbr")
+            qdisc.writeText("fq")
+            val legacy = runShell(body(rootState().copy(mrmBbrApplied = true)), bin, env)
+            assertEquals(legacy.second, 0, legacy.first)
+            assertTrue(legacy.second.contains("previous network values unknown"))
+            assertEquals("bbr", cc.readText())
+            assertEquals("fq", qdisc.readText())
+            assertFalse(config.exists())
+            val external = runShell(body(rootState()), bin, env)
+            assertEquals(external.second, 15, external.first)
+            assertTrue(external.second.contains("already active outside"))
+            assertFalse(config.exists())
+            assertFalse(backup.exists())
+            cc.writeText("reno")
+            qdisc.writeText("cake")
+            val failed = runShell(body(rootState()), bin, env + ("MRM_FAIL_QDISC" to "1"))
+            assertEquals(failed.second, 12, failed.first)
+            assertEquals("reno", cc.readText())
+            assertEquals("cake", qdisc.readText())
+            assertFalse(config.exists())
+            assertFalse(backup.exists())
+            val target = File(dir, "external.conf").apply { writeText("external") }
+            Files.createSymbolicLink(config.toPath(), target.toPath())
+            val unsafe = runShell(body(rootState()), bin, env)
+            assertEquals(unsafe.second, 14, unsafe.first)
+            assertEquals("external", target.readText())
+            assertFalse(backup.exists())
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test
+    fun timeShellDistinguishesPendingFromActualSyncAndFallsBackToChrony() {
+        assumeTrue(File("/bin/bash").exists())
+        val dir = Files.createTempDirectory("mrm-time-test").toFile()
+        try {
+            val bin = File(dir, "bin").apply { mkdirs() }
+            mockCommand(bin, "sleep", "exit 0")
+            mockCommand(bin, "chronyc", "exit 1")
+            mockCommand(bin, "timedatectl", """
+                case "${'$'}1" in
+                  set-ntp) if [ "${'$'}MRM_TIME_FAIL" = 1 ]; then exit 1; fi; printf yes > "${'$'}MRM_TEST_DIR/enabled";;
+                  show) if [ "${'$'}2" = -p ] && [ "${'$'}3" = NTP ]; then cat "${'$'}MRM_TEST_DIR/enabled" 2>/dev/null; elif [ "${'$'}3" = NTPSynchronized ]; then
+                    n=${'$'}(cat "${'$'}MRM_TEST_DIR/attempt" 2>/dev/null); n=${'$'}{n:-0}; n=${'$'}((n+1)); printf '%s' "${'$'}n" > "${'$'}MRM_TEST_DIR/attempt";
+                    if [ "${'$'}MRM_SYNC_AFTER" -gt 0 ] && [ "${'$'}n" -ge "${'$'}MRM_SYNC_AFTER" ]; then printf yes; else printf no; fi
+                  fi;;
+                  status) exit 1;;
+                esac
+            """.trimIndent())
+            mockCommand(bin, "systemctl", """
+                case "${'$'}1" in
+                  cat) [ "${'$'}2" = chrony.service ];;
+                  enable) printf '%s' "${'$'}3" > "${'$'}MRM_TEST_DIR/unit"; printf yes > "${'$'}MRM_TEST_DIR/enabled";;
+                esac
+            """.trimIndent())
+            val body = shellBody(MaintenanceTask.TIME_SYNC, rootState())
+            val env = mapOf("MRM_TEST_DIR" to dir.absolutePath, "MRM_SYNC_AFTER" to "2", "MRM_TIME_FAIL" to "0")
+            val synced = runShell(body, bin, env)
+            assertEquals(synced.second, 0, synced.first)
+            assertTrue(synced.second.contains("clock synchronized"))
+            File(dir, "attempt").delete()
+            val pending = runShell(body, bin, env + ("MRM_SYNC_AFTER" to "0"))
+            assertEquals(pending.second, 0, pending.first)
+            assertTrue(pending.second.contains("not synchronized yet"))
+            assertFalse(pending.second.contains("[mrm] clock synchronized"))
+            File(dir, "attempt").delete()
+            val fallback = runShell(body, bin, env + ("MRM_TIME_FAIL" to "1") + ("MRM_SYNC_AFTER" to "0"))
+            assertEquals(fallback.second, 0, fallback.first)
+            assertEquals("chrony.service", File(dir, "unit").readText())
+            assertTrue(fallback.second.contains("not synchronized yet"))
+        } finally { dir.deleteRecursively() }
     }
 
     @Test
