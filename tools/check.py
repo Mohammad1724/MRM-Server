@@ -524,10 +524,10 @@ if "versionCode=62" not in gradle or 'versionName="1.4.31"' not in gradle:
 # dock radius/active harmonised, firewall subtitle de-duplicated,
 # backup not-found non-warning, readable subtitles, clearer card
 # border, better online-badge contrast. Navy/orange kept.
-for required in ('"مصرف لحظه‌ای منابع"', "height(92.dp)", "width(28.dp)",
+for required in ('"مصرف لحظه‌ای منابع"', "height(128.dp)", "width(28.dp)",
                  "IntrinsicSize.Min", "fillMaxHeight().padding(vertical = 3.dp)",
                  "copy(alpha = 0.72f)", "PersianFormat.isolate(hostLabel)",
-                 "PersianFormat.mixed(detail)", "heightIn(min = 30.dp)"):
+                 "PersianFormat.mixed(detail)", "heightIn(min = 18.dp)"):
     if required not in dash_src:
         errors.append(f"1.4.31 dashboard element missing: {required}")
 if dash_src.count("PersianFormat.percent(cpuPercent)") != 0:
@@ -539,8 +539,8 @@ for required in ("maxLines = if (compact) 2 else Int.MAX_VALUE",
     if required not in row_src_1431:
         errors.append(f"1.4.31 row element missing: {required}")
 for required in ('"بکاپی پیدا نشد" to Muted', "نصب است، خاموش",
-                 "usedOfTotal(server.ramUsedKb",
-                 "usedOfTotal(server.diskUsedKb",
+                 "usedOfTotalCompact(server.ramUsedKb",
+                 "usedOfTotalCompact(server.diskUsedKb",
                  "RoundedCornerShape(14.dp))",
                  "enabled -> Color(0xFF14213F)"):
     if required not in main:
@@ -587,7 +587,7 @@ for required in ("compact: Boolean = false",
 # چیز بزرگه»): smaller header/hero/resources/tools/dock, readable
 # fonts (nothing under 12sp), touch targets stay at least 48dp,
 # navy + neon orange kept, operations/SSH untouched.
-for required in ("height(92.dp)",
+for required in ("height(128.dp)",
                  "compact = true",
                  "maxLines = 1"):
     if required not in dash_src:
@@ -831,7 +831,7 @@ for required in ("بررسی قدیمی است", "nothingToInstall",
 # (not ping), CPU percent vs 1-minute load distinguished, health row
 # with real severity counts/check time/coverage, update vs upgrade
 # wording explicit, Fail2Ban spelling locked everywhere.
-for required in ("زمان پاسخ SSH (تقریبی)", "بار ۱دقیقه‌ای",
+for required in ("زمان پاسخ SSH (تقریبی)", "بار ۱ دقیقه‌ای",
                  "مشکل جدی", "پوشش بررسی",
                  "آپدیت یعنی تازه‌کردن فهرست بسته‌ها",
                  "این آپگرید است، نه آپدیت"):
@@ -1397,7 +1397,7 @@ manual_sizes = {int(size) for size in re.findall(r'fontSize\s*=\s*(\d+)\.sp', ma
 allowed_sizes = {11, 12, 13, 14, 15, 16, 18, 20, 24, 28, 32}
 if not manual_sizes <= allowed_sizes:
     errors.append(f"text sizes outside the shared scale: {sorted(manual_sizes - allowed_sizes)}")
-for required in ("fun DashboardResourceBar", "Modifier.heightIn(min = 30.dp)",
+for required in ("fun DashboardResourceBar", "Modifier.heightIn(min = 18.dp)",
                  "softWrap = true", "contentDescription = buildString"):
     if required not in dash_src:
         errors.append(f"resource detail typography missing: {required}")

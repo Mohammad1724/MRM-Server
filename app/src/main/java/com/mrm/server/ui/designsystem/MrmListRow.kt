@@ -60,8 +60,8 @@ object MrmRowStyles {
     // Compact dashboard-tool row (1.4.28, tightened 1.4.30): at the 48dp
     // touch minimum, one-line subtitle; panels/tunnels keep 56dp.
     val CompactHeight = 48.dp
-    val CompactHorizontalPadding = 12.dp
-    val CompactVerticalPadding = 3.dp
+    val CompactHorizontalPadding = 14.dp
+    val CompactVerticalPadding = 6.dp
     val CompactIconSize = 18.dp
 }
 
