@@ -4,7 +4,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,7 +21,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Backup
-import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
@@ -30,7 +28,6 @@ import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -38,13 +35,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -55,9 +50,11 @@ import androidx.compose.ui.unit.dp
 import com.mrm.server.model.PersianFormat
 import com.mrm.server.ui.designsystem.ErrorState
 import com.mrm.server.ui.designsystem.LoadingState
+import com.mrm.server.ui.designsystem.MrmListCard
+import com.mrm.server.ui.designsystem.MrmListRow
+import com.mrm.server.ui.designsystem.MrmRowDivider
 import com.mrm.server.ui.designsystem.MrmColors
 import com.mrm.server.ui.designsystem.MrmIconSizes
-import com.mrm.server.ui.designsystem.MrmShapes
 import com.mrm.server.ui.designsystem.MrmSpacing
 import com.mrm.server.ui.designsystem.MrmStatus
 import com.mrm.server.ui.designsystem.MrmTheme
@@ -331,75 +328,25 @@ fun DashboardResourcesCard(
     }
 }
 
-/** Grouped tool rows in one premium card; each row is a 56dp+ target. */
+/** Grouped tool rows in one parent card; unified 56dp rows (1.4.26). */
 @Composable
 fun DashboardToolsCard(tools: List<DashboardTool>) {
     Column(verticalArrangement = Arrangement.spacedBy(MrmSpacing.Sm)) {
         SectionHeader(title = "ابزارها")
-        PremiumCard(
-            modifier = Modifier.fillMaxWidth(),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)
-        ) {
-            Column {
-                tools.forEachIndexed { index, tool ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth()
-                            .clickable(onClickLabel = tool.title, role = Role.Button) {
-                                tool.onClick()
-                            }
-                            .heightIn(min = 56.dp)
-                            .padding(
-                                horizontal = MrmSpacing.Md,
-                                vertical = MrmSpacing.Sm
-                            ),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(MrmSpacing.Sm)
-                    ) {
-                        Box(
-                            Modifier.size(40.dp).clip(MrmShapes.Control)
-                                .background(MrmColors.ElevatedSurface),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                tool.icon,
-                                contentDescription = null,
-                                tint = MrmColors.Primary,
-                                modifier = Modifier.size(MrmIconSizes.Medium)
-                            )
-                        }
-                        Column(
-                            Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                tool.title,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MrmColors.PrimaryText,
-                                softWrap = true
-                            )
-                            Text(
-                                PersianFormat.mixed(tool.status),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = tool.statusColor,
-                                softWrap = true
-                            )
-                        }
-                        Icon(
-                            Icons.Default.ChevronLeft,
-                            contentDescription = null,
-                            tint = MrmColors.SecondaryText,
-                            modifier = Modifier.size(MrmIconSizes.Small)
-                        )
-                    }
-                    if (index != tools.lastIndex) {
-                        Box(
-                            Modifier.fillMaxWidth()
-                                .padding(horizontal = MrmSpacing.Md)
-                                .height(1.dp)
-                                .background(MrmColors.BorderSoft)
-                        )
-                    }
-                }
+        MrmListCard {
+            tools.forEachIndexed { index, tool ->
+                MrmListRow(
+                    icon = tool.icon,
+                    title = tool.title,
+                    subtitle = tool.status,
+                    onClick = tool.onClick,
+                    // Subtitle stays #A5ABB2; only a real warning/error
+                    // status keeps its semantic colour.
+                    subtitleColor = if (tool.statusColor == MrmColors.Error ||
+                        tool.statusColor == MrmColors.Warning
+                    ) tool.statusColor else MrmColors.SecondaryText
+                )
+                if (index != tools.lastIndex) MrmRowDivider()
             }
         }
     }

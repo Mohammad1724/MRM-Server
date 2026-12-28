@@ -513,8 +513,47 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=56" not in gradle or 'versionName="1.4.25"' not in gradle:
-    errors.append("1.4.25 version (versionCode 56, versionName 1.4.25) missing")
+if "versionCode=57" not in gradle or 'versionName="1.4.26"' not in gradle:
+    errors.append("1.4.26 version (versionCode 57, versionName 1.4.26) missing")
+# 1.4.26: unified list rows for panels, tunnels and dashboard tools
+# via shared MrmListRow/MrmListCard/MrmRowDivider/InstallBadge:
+# 56dp row, 16dp padding, 22dp icon, 15sp bold title, 13sp subtitle,
+# zero gap + 1dp #262C31 divider, parent card 14dp #14171A, uniform
+# install badge, and no font under 12sp in the three sections.
+row_src = (root/"app/src/main/java/com/mrm/server/ui/designsystem"
+           /"MrmListRow.kt").read_text()
+for required in ("fun MrmListRow", "fun MrmListCard", "fun MrmRowDivider",
+                 "fun InstallBadge", "val Height = 56.dp",
+                 "val HorizontalPadding = 16.dp", "val IconSize = 22.dp",
+                 "val DividerThickness = 1.dp", "MrmColors.Border",
+                 "MrmColors.PrimaryContainer", "MrmColors.Primary",
+                 "MrmColors.ElevatedSurface", "MrmColors.SecondaryText",
+                 "fontSize = 15.sp", "fontSize = 13.sp", "fontSize = 12.sp",
+                 "FontWeight.Bold", "heightIn(min = MrmRowStyles.Height)"):
+    if required not in row_src:
+        errors.append(f"1.4.26 shared row element missing: {required}")
+for section_dir in ("panels", "tunnels", "dashboard"):
+    section_src = ""
+    for section_file in sorted(
+            (root/"app/src/main/java/com/mrm/server/ui"/section_dir).glob("*.kt")):
+        section_src += section_file.read_text()
+    for required in ("MrmListRow(", "MrmListCard", "MrmRowDivider"):
+        if required not in section_src:
+            errors.append(
+                f"1.4.26 {section_dir} must use shared row: {required}")
+    for small in re.findall(r"fontSize\s*=\s*([0-9]+(?:\.[0-9]+)?)\.sp",
+                            section_src):
+        if float(small) < 12:
+            errors.append(
+                f"1.4.26 {section_dir} font under 12sp: {small}sp")
+for small in re.findall(r"fontSize\s*=\s*([0-9]+(?:\.[0-9]+)?)\.sp", row_src):
+    if float(small) < 12:
+        errors.append(f"1.4.26 shared row font under 12sp: {small}sp")
+for required in ("showDivider = panelIndex != visiblePanels.lastIndex",
+                 "showDivider = tunnelIndex != visibleTunnels.lastIndex",
+                 "MrmListCard {"):
+    if required not in main:
+        errors.append(f"1.4.26 row wiring missing: {required}")
 # 1.4.25: «بیشتر» rebuilt on the user's design system in ui/more:
 # three flat 14dp group cards 24dp apart, 56dp rows, 22dp icons,
 # 15sp bold title / 13sp secondary subtitle, #262C31 border,
@@ -609,7 +648,7 @@ for required in ("enum class TunnelFilter", "fun TunnelsHeader",
                  "fun TunnelServerCard", "fun TunnelFilterRow",
                  "fun TunnelCard", "fun TunnelMetaLine",
                  "fun TunnelsEmptyState", "@Preview", "PremiumCard",
-                 "StatusBadge", "SectionHeader", "EmptyState",
+                 "StatusBadge", "EmptyState",
                  "MrmColors.Background", "MinTouchTarget",
                  "نصب است", "نصب نیست", "بررسی نشده",
                  "بدون پورت ورودی"):
@@ -1498,16 +1537,15 @@ for name in ("PanelsScreen", "TunnelsScreen"):
         catalog += panels_ui_src
     if name == "TunnelsScreen":
         catalog += tunnels_ui_src
-    for required in ('role = Role.Button',
-                     'stateDescription = if (open) "باز است" else "بسته است"'):
+    # 1.4.26: accordion a11y goes through shared MrmListRow
+    # (role + stateDescription there, clickLabel/stateLabel here).
+    for required in ('clickLabel = if (open) "بستن $name" else "باز کردن $name"',
+                     'stateLabel = if (open) "باز است" else "بسته است"'):
         if required not in catalog:
             errors.append(f"{name} accordion accessibility missing: {required}")
-    if name == "TunnelsScreen" and \
-            'onClickLabel = if (open) "بستن $name" else "باز کردن $name"' not in catalog:
-        errors.append(f"{name} accordion accessibility missing: onClickLabel")
-    if name == "PanelsScreen" and \
-            'onClickLabel = if (open) "بستن $name" else "باز کردن $name"' not in catalog:
-        errors.append(f"{name} accordion accessibility missing: onClickLabel")
+    for required in ("role = Role.Button", "stateDescription = stateLabel"):
+        if required not in row_src:
+            errors.append(f"{name} shared-row accessibility missing: {required}")
     if not re.search(r'if \(open\) Icons\.Default\.ExpandLess else Icons\.Default\.ExpandMore,\s*null', catalog) and \
             not re.search(r'if \(open\) Icons\.Default\.ExpandLess else Icons\.Default\.ExpandMore,\s*contentDescription = null', catalog):
         errors.append(f"{name} accordion chevron must not repeat its accessible action")

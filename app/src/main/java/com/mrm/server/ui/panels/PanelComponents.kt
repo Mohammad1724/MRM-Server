@@ -2,19 +2,15 @@ package com.mrm.server.ui.panels
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -33,22 +29,22 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.mrm.server.model.PersianFormat
 import com.mrm.server.ui.designsystem.EmptyState
+import com.mrm.server.ui.designsystem.InstallBadge
+import com.mrm.server.ui.designsystem.MrmListCard
+import com.mrm.server.ui.designsystem.MrmListRow
+import com.mrm.server.ui.designsystem.MrmRowDivider
 import com.mrm.server.ui.designsystem.MrmColors
 import com.mrm.server.ui.designsystem.MrmIconSizes
-import com.mrm.server.ui.designsystem.MrmShapes
 import com.mrm.server.ui.designsystem.MrmSpacing
 import com.mrm.server.ui.designsystem.MrmStatus
 import com.mrm.server.ui.designsystem.MrmTheme
@@ -190,64 +186,26 @@ fun PanelCard(
     installed: Boolean,
     open: Boolean,
     onToggle: () -> Unit,
+    showDivider: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    PremiumCard(
-        Modifier.fillMaxWidth(),
-        elevated = installed
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(MrmSpacing.Sm)) {
+    // Unified 56dp row (1.4.26) inside the parent list card; the
+    // expanded body keeps description/precheck/wizard/manage as-is.
+    Column {
+        MrmListRow(
+            icon = icon,
+            title = name,
+            subtitle = typeLabel,
+            onClick = onToggle,
+            iconTint = if (installed) MrmColors.Primary else MrmColors.SecondaryText,
+            clickLabel = if (open) "بستن $name" else "باز کردن $name",
+            stateLabel = if (open) "باز است" else "بسته است"
+        ) {
             Row(
-                Modifier.fillMaxWidth()
-                    .heightIn(min = MrmSpacing.MinTouchTarget)
-                    .clickable(
-                        onClickLabel = if (open) "بستن $name" else "باز کردن $name",
-                        role = Role.Button
-                    ) { onToggle() }
-                    .semantics {
-                        stateDescription = if (open) "باز است" else "بسته است"
-                        contentDescription = "$name، $badgeText"
-                    },
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(MrmSpacing.Xxs)
             ) {
-                Box(
-                    Modifier.size(44.dp).clip(MrmShapes.Control)
-                        .background(
-                            if (installed) MrmColors.PrimaryContainer
-                            else MrmColors.ElevatedSurface
-                        )
-                        .border(
-                            1.dp,
-                            if (installed) MrmColors.Primary else MrmColors.BorderSoft,
-                            MrmShapes.Control
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        icon,
-                        contentDescription = null,
-                        tint = if (installed) MrmColors.Success
-                        else MrmColors.SecondaryText,
-                        modifier = Modifier.size(MrmIconSizes.Medium)
-                    )
-                }
-                Spacer(Modifier.width(MrmSpacing.Sm))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        PersianFormat.isolate(name),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MrmColors.PrimaryText,
-                        softWrap = true
-                    )
-                    Text(
-                        typeLabel,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MrmColors.SecondaryText,
-                        softWrap = true
-                    )
-                }
-                StatusBadge(badgeText, badgeStatus)
-                Spacer(Modifier.width(MrmSpacing.Xxs))
+                InstallBadge(badgeText, badgeStatus)
                 Icon(
                     if (open) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                     contentDescription = null,
@@ -255,8 +213,19 @@ fun PanelCard(
                     modifier = Modifier.size(MrmIconSizes.Medium)
                 )
             }
-            if (open) content()
         }
+        if (open) {
+            Column(
+                Modifier.fillMaxWidth()
+                    .padding(
+                        start = MrmSpacing.CardPadding,
+                        end = MrmSpacing.CardPadding,
+                        bottom = MrmSpacing.CardPadding
+                    ),
+                verticalArrangement = Arrangement.spacedBy(MrmSpacing.Sm)
+            ) { content() }
+        }
+        if (showDivider) MrmRowDivider()
     }
 }
 
@@ -319,6 +288,7 @@ private fun PanelsPreview() {
                     lastCheckedLabel = "آخرین بررسی: امروز"
                 )
                 PanelFilterRow(PanelFilter.ALL, installedCount = 1) {}
+                MrmListCard {
                 PanelCard(
                     icon = Icons.Default.Dashboard,
                     name = "PasarGuard",
@@ -327,7 +297,8 @@ private fun PanelsPreview() {
                     badgeStatus = MrmStatus.Success,
                     installed = true,
                     open = true,
-                    onToggle = {}
+                    onToggle = {},
+                    showDivider = true
                 ) {
                     PanelMetaLine(panelPort = 8000, minRamGb = 1, minDiskGb = 10)
                     Row(
@@ -356,7 +327,8 @@ private fun PanelsPreview() {
                     badgeStatus = MrmStatus.Neutral,
                     installed = false,
                     open = false,
-                    onToggle = {}
+                    onToggle = {},
+                    showDivider = true
                 ) {}
                 PanelCard(
                     icon = Icons.Default.Hub,
@@ -368,6 +340,7 @@ private fun PanelsPreview() {
                     open = false,
                     onToggle = {}
                 ) {}
+                }
             }
         }
     }

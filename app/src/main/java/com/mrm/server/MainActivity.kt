@@ -103,6 +103,7 @@ import com.mrm.server.ui.designsystem.ConfirmationDialog
 import com.mrm.server.ui.designsystem.ErrorState
 import com.mrm.server.ui.designsystem.LoadingState
 import com.mrm.server.ui.designsystem.MrmColors
+import com.mrm.server.ui.designsystem.MrmListCard
 import com.mrm.server.ui.designsystem.MrmShapes
 import com.mrm.server.ui.designsystem.MrmSpacing
 import com.mrm.server.ui.designsystem.MrmStatus
@@ -7605,7 +7606,8 @@ private fun PanelsScreen(
                 onAction = { filter = PanelFilter.ALL }
             )
         }
-        visiblePanels.forEach { panel ->
+        if (visiblePanels.isNotEmpty()) MrmListCard {
+        visiblePanels.forEachIndexed { panelIndex, panel ->
             val detected = isDetected(panel)
             val open = openPanelId == panel.id
             // Honest install state: detected by the real probe, not
@@ -7640,7 +7642,8 @@ private fun PanelsScreen(
                 badgeStatus = badgeStatus,
                 installed = detected,
                 open = open,
-                onToggle = { openPanelId = if (open) null else panel.id }
+                onToggle = { openPanelId = if (open) null else panel.id },
+                showDivider = panelIndex != visiblePanels.lastIndex
             ) {
                 // Description only when expanded, with Latin/digit
                 // tokens isolated (۸۰۰۰ / ۲۰۹۵ / ۲۲٫۰۴ reversed raw).
@@ -7657,6 +7660,7 @@ private fun PanelsScreen(
                     onStartWizard = { wizardPanelId = panel.id }
                 )
             }
+        }
         }
     }
 }
@@ -9565,7 +9569,8 @@ private fun TunnelsScreen(
                 onAction = { filter = TunnelFilter.ALL }
             )
         }
-        visibleTunnels.forEach { tunnel ->
+        if (visibleTunnels.isNotEmpty()) MrmListCard {
+        visibleTunnels.forEachIndexed { tunnelIndex, tunnel ->
             val installed = isInstalled(tunnel)
             val open = openTunnelId == tunnel.id
             // Honest install state: the probe only reports which MRM
@@ -9596,7 +9601,8 @@ private fun TunnelsScreen(
                 badgeStatus = badgeStatus,
                 installed = installed,
                 open = open,
-                onToggle = { openTunnelId = if (open) null else tunnel.id }
+                onToggle = { openTunnelId = if (open) null else tunnel.id },
+                showDivider = tunnelIndex != visibleTunnels.lastIndex
             ) {
                 Text(
                     PersianFormat.mixed(tunnel.description),
@@ -9640,6 +9646,7 @@ private fun TunnelsScreen(
                     )
                 }
             }
+        }
         }
     }
 }
