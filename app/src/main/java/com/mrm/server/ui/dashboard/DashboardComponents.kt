@@ -295,7 +295,7 @@ fun DashboardHero(
                 Modifier.width(1.dp).fillMaxHeight().padding(vertical = 3.dp)
                     .background(MrmColors.Border)
             )
-            DashboardHeroStat("آخرین بررسی", lastCheckedLabel, Modifier.weight(0.85f))
+            DashboardHeroStat("آخرین آمار", lastCheckedLabel, Modifier.weight(0.85f))
         }
     }
 }
@@ -539,7 +539,7 @@ private fun DashboardPreview() {
             )
             DashboardResourcesCard(
                 cpuPercent = 27,
-                cpuDetail = "۴ هسته · بار ۱دقیقه‌ای ۰·۲۲",
+                cpuDetail = "۴ هسته · بار ۱ دقیقه‌ای ۰·۲۲",
                 ramPercent = 16,
                 ramDetail = "۱·۲ از ۷·۷ گیگ",
                 diskPercent = 10,
@@ -561,7 +561,7 @@ private fun DashboardPreview() {
                     ) {},
                     DashboardTool(
                         Icons.Default.Apps, "سرویس‌ها و لاگ‌ها",
-                        "واحد خرابی نیست", MrmColors.Success
+                        "هیچ سرویسی خراب نیست", MrmColors.Success
                     ) {},
                     DashboardTool(
                         Icons.Default.Favorite, "مشکل‌ها و سلامت",

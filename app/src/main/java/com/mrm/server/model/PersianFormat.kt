@@ -112,7 +112,47 @@ object PersianFormat {
         return "آخرین بررسی ${isolate("$hh:$mm")}"
     }
 
-    /** Timestamp in the phone's timezone; older checks include a date. */
+    /**
+     * Gregorian → Jalali (Solar Hijri) date. Pure arithmetic so it does not
+     * depend on Android's calendar support. Returns (year, month 1..12, day 1..31).
+     */
+    fun jalali(gy: Int, gm: Int, gd: Int): Triple<Int, Int, Int> {
+        val gdm = intArrayOf(0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334)
+        val gy2 = gy - 1600
+        val gm2 = gm - 1
+        val gd2 = gd - 1
+        var g = 365 * gy2 + (gy2 + 3) / 4 - (gy2 + 99) / 100 + (gy2 + 399) / 400 +
+            gdm[gm2] + gd2
+        if (gm2 > 1 && ((gy % 4 == 0 && gy % 100 != 0) || gy % 400 == 0)) g++
+        var j = g - 79
+        val jNp = j / 12053
+        j %= 12053
+        var jy = 979 + 33 * jNp + 4 * (j / 1461)
+        j %= 1461
+        if (j >= 366) {
+            jy += (j - 1) / 365
+            j = (j - 1) % 365
+        }
+        val jm: Int
+        val jd: Int
+        if (j < 186) {
+            jm = 1 + j / 31
+            jd = 1 + j % 31
+        } else {
+            jm = 7 + (j - 186) / 30
+            jd = 1 + (j - 186) % 30
+        }
+        return Triple(jy, jm, jd)
+    }
+
+    /** «۱۴۰۵/۱۰/۰۸» for a Gregorian date in the phone's timezone. */
+    fun jalaliDateLabel(date: java.time.LocalDate): String {
+        val (y, m, d) = jalali(date.year, date.monthValue, date.dayOfMonth)
+        fun two(n: Int) = n.toString().padStart(2, '0')
+        return isolate(digits("$y/${two(m)}/${two(d)}"))
+    }
+
+    /** Timestamp in the phone's timezone; older checks include a Persian (Jalali) date. */
     fun checkedAtEpoch(epochSeconds: Long?): String? {
         if (epochSeconds == null || epochSeconds <= 0) return null
         val zone = java.time.ZoneId.systemDefault()
@@ -122,8 +162,7 @@ object PersianFormat {
         val day = when (date.toLocalDate()) {
             today -> "امروز"
             today.minusDays(1) -> "دیروز"
-            else -> isolate(digits(java.time.format.DateTimeFormatter
-                .ofPattern("yyyy/MM/dd", java.util.Locale.US).format(date)))
+            else -> jalaliDateLabel(date.toLocalDate())
         }
         val hh = digits(date.hour.toString().padStart(2, '0'))
         val mm = digits(date.minute.toString().padStart(2, '0'))

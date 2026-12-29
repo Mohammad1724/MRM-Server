@@ -773,7 +773,7 @@ for required in ("maxLines = if (compact) 2 else Int.MAX_VALUE",
                  "tint = MrmColors.SecondaryText"):
     if required not in row_src_1431:
         errors.append(f"1.4.31 row element missing: {required}")
-for required in ('"بکاپی پیدا نشد" to Muted', "نصب است، خاموش",
+for required in ('"بکاپی پیدا نشد" to Warn', "نصب است، خاموش",
                  "usedOfTotal(server.ramUsedKb",
                  "usedOfTotal(server.diskUsedKb",
                  "RoundedCornerShape(14.dp))",
@@ -1065,7 +1065,7 @@ for required in ("بررسی قدیمی است", "nothingToInstall",
 # (not ping), CPU percent vs 1-minute load distinguished, health row
 # with real severity counts/check time/coverage, update vs upgrade
 # wording explicit, Fail2Ban spelling locked everywhere.
-for required in ("زمان پاسخ SSH (تقریبی)", "بار ۱دقیقه‌ای",
+for required in ("زمان پاسخ SSH (تقریبی)", "بار ۱ دقیقه‌ای",
                  "مشکل جدی", "پوشش بررسی",
                  "آپدیت یعنی تازه‌کردن فهرست بسته‌ها",
                  "این آپگرید است، نه آپدیت"):
@@ -1084,7 +1084,7 @@ for required in ("fun DashboardHeader", "fun DashboardHero",
                  "fun DashboardToolsCard", "data class DashboardTool",
                  "@Preview", "MrmColors.Background", "PremiumCard",
                  "StatusBadge", "LoadingState", "ErrorState",
-                 "زمان روشن بودن سرور", "نشانی سرور", "آخرین بررسی",
+                 "زمان روشن بودن سرور", "نشانی سرور", "آخرین آمار",
                  "مصرف لحظه‌ای"):
     if required not in dash_src:
         errors.append(f"1.4.16 dashboard element missing: {required}")
@@ -1866,7 +1866,7 @@ for required in ("maxLines = if (compact) 2 else Int.MAX_VALUE",
                  "tint = MrmColors.SecondaryText"):
     if required not in row_src_1431:
         errors.append(f"1.4.31 row element missing: {required}")
-for required in ('"بکاپی پیدا نشد" to Muted', "نصب است، خاموش",
+for required in ('"بکاپی پیدا نشد" to Warn', "نصب است، خاموش",
                  "usedOfTotal(server.ramUsedKb",
                  "usedOfTotal(server.diskUsedKb",
                  "RoundedCornerShape(14.dp))",
@@ -2158,7 +2158,7 @@ for required in ("بررسی قدیمی است", "nothingToInstall",
 # (not ping), CPU percent vs 1-minute load distinguished, health row
 # with real severity counts/check time/coverage, update vs upgrade
 # wording explicit, Fail2Ban spelling locked everywhere.
-for required in ("زمان پاسخ SSH (تقریبی)", "بار ۱دقیقه‌ای",
+for required in ("زمان پاسخ SSH (تقریبی)", "بار ۱ دقیقه‌ای",
                  "مشکل جدی", "پوشش بررسی",
                  "آپدیت یعنی تازه‌کردن فهرست بسته‌ها",
                  "این آپگرید است، نه آپدیت"):
@@ -2177,7 +2177,7 @@ for required in ("fun DashboardHeader", "fun DashboardHero",
                  "fun DashboardToolsCard", "data class DashboardTool",
                  "@Preview", "MrmColors.Background", "PremiumCard",
                  "StatusBadge", "LoadingState", "ErrorState",
-                 "زمان روشن بودن سرور", "نشانی سرور", "آخرین بررسی",
+                 "زمان روشن بودن سرور", "نشانی سرور", "آخرین آمار",
                  "مصرف لحظه‌ای"):
     if required not in dash_src:
         errors.append(f"1.4.16 dashboard element missing: {required}")

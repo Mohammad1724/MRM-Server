@@ -1961,11 +1961,12 @@ private fun ServerDetailScreen(
             } else Accent
         }
         !maintenance.backupChecked -> "بررسی کامل نشد" to Warn
-        else -> "بکاپی پیدا نشد" to Muted
+        // No backup at all is a risk on a server where we run destructive tasks.
+        else -> "بکاپی پیدا نشد" to Warn
     }
     val serviceStatus = when (val failed = maintenance?.failedServiceCount) {
         null -> maintenanceUnavailable
-        0 -> "واحد خرابی نیست" to Accent
+        0 -> "هیچ سرویسی خراب نیست" to Accent
         else -> "${PersianFormat.digits(failed)} واحد خراب" to Danger
     }
     // Health row mirrors the stored report exactly: real counts by
@@ -2384,9 +2385,14 @@ private fun ServerDetailScreen(
                         } ?: checkingStatus("بررسی فایروال و Fail2Ban…").first,
                         dashboardTone(
                             firewallOpStatus?.second
-                                ?: if (maintenance == null) {
-                                    maintenanceUnavailable.second
-                                } else Muted
+                                ?: when {
+                                    maintenance == null -> maintenanceUnavailable.second
+                                    // No active firewall is a real exposure, so it
+                                    // must not read as neutral information.
+                                    maintenance.ufwActive == false -> Warn
+                                    maintenance.ufwActive == true -> Accent
+                                    else -> Muted
+                                }
                         ),
                         emphasizeStatus = firewallOpStatus != null
                     ) { openToolSheet(ToolSheet.FIREWALL) },
@@ -4760,7 +4766,7 @@ private fun ResourcesSummary(server: ServerProfile) {
         cpuDetail = listOfNotNull(
             server.cpuCores?.let { "${PersianFormat.digits(it)} هسته" },
             server.loadAverage?.let {
-                "بار ۱دقیقه‌ای ${PersianFormat.isolate(PersianFormat.digits(String.format(java.util.Locale.US, "%.2f", it)))}"
+                "بار ۱ دقیقه‌ای ${PersianFormat.isolate(PersianFormat.digits(String.format(java.util.Locale.US, "%.2f", it)))}"
             }
         ).joinToString(" · ").ifBlank { "بررسی نشده" },
         ramPercent = server.ramPercent,
