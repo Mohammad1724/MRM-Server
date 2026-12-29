@@ -3978,7 +3978,7 @@ private fun OperationCardShell(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("لاگ خام", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Text("خروجی دستور", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 TextButton(
                     onClick = { logExpanded = !logExpanded },
                     modifier = Modifier.heightIn(min = 48.dp),
@@ -4052,7 +4052,7 @@ private fun MirrorOperationCard(
                 log.contains("mirror rollback done") ->
                     "تغییر جواب نداد و منابع قبلی خودکار برگشتند."
                 log.contains("benchmark complete") ->
-                    "هر سه رجیستری PyPI و npm و Gradle تست شدند؛ رتبهٔ میرورها در لاگ خام است."
+                    "هر سه رجیستری PyPI و npm و Gradle تست شدند؛ رتبهٔ میرورها در خروجی دستور است."
                 else -> null
             }
             summary?.let {

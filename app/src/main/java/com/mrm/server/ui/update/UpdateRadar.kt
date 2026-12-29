@@ -185,11 +185,11 @@ private fun RadarDial(radar: MaintenanceFeedback.Radar, running: Boolean, failed
         PersianFormat.percent((animatedProgress * 100).toInt())
     } ?: "—"
     BoxWithConstraints(
-        Modifier.fillMaxWidth().height(216.dp)
+        Modifier.fillMaxWidth().height(176.dp)
             .semantics { contentDescription = "رادار پیشرفت آپدیت، $percentLabel" },
         contentAlignment = Alignment.Center
     ) {
-        val dial = minOf(maxWidth, 216.dp)
+        val dial = minOf(maxWidth, 176.dp)
         Box(Modifier.size(dial), contentAlignment = Alignment.Center) {
             Canvas(Modifier.fillMaxSize()) {
                 val center = Offset(size.width / 2f, size.height / 2f)
@@ -255,19 +255,21 @@ private fun RadarDial(radar: MaintenanceFeedback.Radar, running: Boolean, failed
                 val orbitFraction = 0.62f + (index % 3) * 0.13f
                 var x = (dial.value / 2f) * orbitFraction * cos(angle).toFloat()
                 var y = (dial.value / 2f) * orbitFraction * sin(angle).toFloat()
-                // Keep the label clear of the 76dp center disc (a far
-                // suite label used to hide half behind it): push
-                // anchors that land under the disc radially outward.
+                // Keep the label clear of the 66dp center disc: a far
+                // suite label used to hide half behind it, and long
+                // names reach further inward than their anchor — so
+                // the clear radius grows with the label length.
                 val fromCenter = Math.hypot(x.toDouble(), y.toDouble()).toFloat()
-                if (fromCenter < 54f) {
-                    val scale = 54f / fromCenter.coerceAtLeast(1f)
+                val clearRadius = 39f + suite.length * 3.2f
+                if (fromCenter < clearRadius) {
+                    val scale = clearRadius / fromCenter.coerceAtLeast(1f)
                     x *= scale
                     y *= scale
                 }
                 // Keep the label inside the dial instead of letting
                 // far-side suites spill out of the card.
                 val half = dial.value / 2f
-                val clampedX = (x + 8f).coerceIn(-half + 4f, half - 84f)
+                val clampedX = (x + 8f).coerceIn(-half + 4f, half - 68f)
                 val clampedY = y.coerceIn(-half + 4f, half - 20f)
                 Text(
                     PersianFormat.isolate(suite),
@@ -276,12 +278,12 @@ private fun RadarDial(radar: MaintenanceFeedback.Radar, running: Boolean, failed
                 )
             }
             Column(
-                Modifier.size(76.dp).clip(CircleShape).background(MrmColors.Background)
+                Modifier.size(66.dp).clip(CircleShape).background(MrmColors.Background)
                     .border(1.5.dp, if (failed) MrmColors.Error else MrmColors.Primary, CircleShape),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
-                Text(percentLabel, color = MrmColors.PrimaryText, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text(percentLabel, color = MrmColors.PrimaryText, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 Text("اسکن", color = MrmColors.SecondaryText, fontSize = 12.sp)
             }
         }

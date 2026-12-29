@@ -551,7 +551,7 @@ for required in ("fun radar(task: MaintenanceTask", "sourceCount",
                  "fetchedLabel", "RadarStageState"):
     if required not in model_src:
         errors.append(f"1.4.37 radar parser missing: {required}")
-for required in ("UpdateRadarCard(", 'Text("لاگ خام"'):
+for required in ("UpdateRadarCard(", 'Text("خروجی دستور"'):
     if required not in main:
         errors.append(f"1.4.37 main wiring missing: {required}")
 # 1.4.39: three radar defects from the phone — plain «مرحله‌ها»
@@ -632,6 +632,13 @@ if "PersianFormat.digits(elapsedLabel)" not in radar_text:
     errors.append("radar elapsed stat must use Persian digits")
 if "PersianFormat.percent" not in radar_text:
     errors.append("radar center percent must stay PersianFormat.percent (Persian digits)")
+if "height(176.dp)" not in radar_text or "216.dp" in radar_text:
+    errors.append("radar dial must stay compact (176dp, user feedback)")
+term_text = (root / "app/src/main/java/com/mrm/server/ui/update" / "RawLogTerminal.kt").read_text(encoding="utf-8")
+if "0xFFFF5F57" in term_text or "0xFFFEBC2E" in term_text:
+    errors.append("terminal traffic-light dots must stay removed")
+if "heightIn(min = 48.dp)" in term_text:
+    errors.append("terminal controls must stay compact (44dp, user feedback)")
 update_1445 = main.split("private fun UpdateActions(", 1)[1].split(
     "private fun UpdateUnavailableCard(", 1)[0]
 for required in ("UpdateUnifiedRow(", "heightIn(min = 56.dp)",
@@ -1676,7 +1683,7 @@ for required in ("fun radar(task: MaintenanceTask", "sourceCount",
                  "fetchedLabel", "RadarStageState"):
     if required not in model_src:
         errors.append(f"1.4.37 radar parser missing: {required}")
-for required in ("UpdateRadarCard(", 'Text("لاگ خام"'):
+for required in ("UpdateRadarCard(", 'Text("خروجی دستور"'):
     if required not in main:
         errors.append(f"1.4.37 main wiring missing: {required}")
 # 1.4.39: three radar defects from the phone — plain «مرحله‌ها»
@@ -2812,7 +2819,7 @@ for required in ("mutableStateOf(autoLoad && (focusTask?.needsUpdateConfirmation
 update_operation = ui_function("UpdateOperationCard")
 update_shell = ui_function("OperationCardShell")
 for required in ("var logExpanded by remember(task, startedAt) { mutableStateOf(false) }",
-                 "if (logExpanded)", "لاگ خام", "MaintenanceFeedback.updateResultTitle",
+                 "if (logExpanded)", "خروجی دستور", "MaintenanceFeedback.updateResultTitle",
                  "زمان سپری‌شده", "if (failed && status != null)"):
     if required not in update_shell:
         errors.append(f"update result/log presentation missing: {required}")

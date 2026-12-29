@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -51,6 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -117,18 +119,14 @@ fun RawLogTerminal(log: String, command: String?, running: Boolean) {
             Modifier.fillMaxWidth().clip(MrmShapes.Card).background(TermBg)
                 .border(1.dp, MrmColors.Border, MrmShapes.Card)
         ) {
-            // Window header: traffic dots, the real command, live badge.
+            // Header: the real command and the live badge (no window chrome).
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Row(
                     Modifier.fillMaxWidth().background(MrmColors.Surface)
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Box(Modifier.size(10.dp).clip(CircleShape).background(Color(0xFFFF5F57)))
-                    Box(Modifier.size(10.dp).clip(CircleShape).background(Color(0xFFFEBC2E)))
-                    Box(Modifier.size(10.dp).clip(CircleShape).background(HitMint))
-                    Spacer(Modifier.width(6.dp))
                     Text(
                         command ?: "log", color = MrmColors.SecondaryText,
                         fontSize = 12.sp, fontFamily = FontFamily.Monospace,
@@ -238,7 +236,7 @@ fun RawLogTerminal(log: String, command: String?, running: Boolean) {
             // Footer: auto-scroll switch + jump to end.
             Row(
                 Modifier.fillMaxWidth().background(MrmColors.Surface)
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                    .padding(horizontal = 12.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -249,7 +247,10 @@ fun RawLogTerminal(log: String, command: String?, running: Boolean) {
                         checkedThumbColor = MrmColors.OnPrimary,
                         checkedTrackColor = MrmColors.Primary
                     ),
-                    modifier = Modifier.semantics { contentDescription = "اسکرول خودکار لاگ" }
+                    // A touch smaller than the stock switch; the
+                    // layout box (and its touch area) stays full-size.
+                    modifier = Modifier.graphicsLayer(scaleX = 0.85f, scaleY = 0.85f)
+                        .semantics { contentDescription = "اسکرول خودکار لاگ" }
                 )
                 Spacer(Modifier.weight(1f))
                 Button(
@@ -261,9 +262,10 @@ fun RawLogTerminal(log: String, command: String?, running: Boolean) {
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MrmColors.Primary, contentColor = MrmColors.OnPrimary
                     ),
-                    modifier = Modifier.heightIn(min = 48.dp)
+                    modifier = Modifier.heightIn(min = 44.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
                 ) {
-                    Icon(Icons.Default.KeyboardArrowDown, null, Modifier.size(18.dp))
+                    Icon(Icons.Default.KeyboardArrowDown, null, Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
                     Text("پرش به آخر", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
@@ -283,7 +285,8 @@ fun RawLogTerminal(log: String, command: String?, running: Boolean) {
                         copied = false
                     }
                 },
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                modifier = Modifier.weight(1f).heightIn(min = 44.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
             ) {
                 Icon(
                     if (copied) Icons.Default.Check else Icons.Default.ContentCopy,
@@ -301,7 +304,8 @@ fun RawLogTerminal(log: String, command: String?, running: Boolean) {
                     searchOpen = !searchOpen
                     if (!searchOpen) query = ""
                 },
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                modifier = Modifier.weight(1f).heightIn(min = 44.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
             ) {
                 Icon(
                     if (searchOpen) Icons.Default.Close else Icons.Default.Search,
@@ -315,7 +319,7 @@ fun RawLogTerminal(log: String, command: String?, running: Boolean) {
             }
             Box(
                 Modifier.clip(MrmShapes.Chip).border(1.dp, MrmColors.BorderSoft, MrmShapes.Chip)
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
             ) {
                 Text(
                     PersianFormat.digits(lines.size) + " خط",
