@@ -3286,16 +3286,14 @@ private fun UpdateActions(
             onAyeneh = onAyeneh
         )
         }
-        // 1.4.42: the page no longer ends at the buttons. Real
-        // server/package details (collapsed expander, below
-        // history) and the recorded operation history fill it
-        // without invented numbers or clutter.
-        UpdateHistoryCard(history)
+        // Order: operations, mirror, server/package details, then the
+        // recorded history last. Both reference blocks are collapsed.
         UpdateDetailsCard(
             state = state,
             serverOsName = serverOsName,
             kernel = kernel
         )
+        UpdateHistoryCard(history)
     }
 }
 
@@ -3321,6 +3319,18 @@ private fun UpdateDetailRow(
     }
 }
 
+/**
+ * One expand cue for every expandable block on this page (RTL convention):
+ * closed = ‹ like the other rows, open = ⌄ pointing down.
+ */
+@Composable
+private fun UpdateExpandChevron(expanded: Boolean, tint: Color) {
+    Icon(
+        Icons.Default.ChevronLeft, null, tint = tint,
+        modifier = Modifier.size(20.dp).rotate(if (expanded) -90f else 0f)
+    )
+}
+
 @Composable
 private fun UpdateDetailsCard(
     state: MaintenanceState?,
@@ -3344,10 +3354,7 @@ private fun UpdateDetailsCard(
                 lineHeight = 18.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f)
             )
-            Icon(
-                if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                null, tint = Muted, modifier = Modifier.size(20.dp)
-            )
+            UpdateExpandChevron(expanded, Muted)
         }
         if (expanded) {
         Column(
@@ -3425,15 +3432,30 @@ private fun UpdateDetailsCard(
 
 @Composable
 private fun UpdateHistoryCard(history: List<OperationHistoryRecord>) {
+    // Last on the page and collapsed by default: past results are
+    // reference, not the next action. One tap expands them.
+    var expanded by rememberSaveable { mutableStateOf(false) }
     Column(
         Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text(
-            "تاریخچهٔ آخرین عملیات", color = TextPrimary, fontSize = 13.sp,
-            lineHeight = 18.sp, fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(start = 2.dp, bottom = 2.dp)
-        )
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                .clickable(onClickLabel = "تاریخچهٔ آخرین عملیات", role = Role.Button) {
+                    expanded = !expanded
+                }
+                .padding(horizontal = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                "تاریخچهٔ آخرین عملیات", color = TextPrimary, fontSize = 13.sp,
+                lineHeight = 18.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f)
+            )
+            UpdateExpandChevron(expanded, Muted)
+        }
+        if (expanded) {
         if (history.isEmpty()) {
             Text(
                 "هنوز عملیاتی از این صفحه ثبت نشده؛ بعد از اولین آپدیت، آپگرید یا تعویض میرور، نتیجه‌اش اینجا دیده می‌شود.",
@@ -3485,6 +3507,7 @@ private fun UpdateHistoryCard(history: List<OperationHistoryRecord>) {
                     )
                 }
             }
+        }
         }
     }
 }
@@ -3545,19 +3568,12 @@ private fun UpdateUnifiedRow(
                 fontSize = 12.sp, lineHeight = 16.sp
             )
         }
-        // Same ‹ glyph as every other row. Closed points down, open points
-        // up (a left-pointing chevron turned clockwise points up).
+        // Same ‹ glyph as every other row; open turns it to point down.
         Icon(
             Icons.Default.ChevronLeft,
             null,
             tint = if (faded) Faint else Muted,
-            modifier = Modifier.size(20.dp).rotate(
-                when (expanded) {
-                    true -> 90f
-                    false -> -90f
-                    null -> 0f
-                }
-            )
+            modifier = Modifier.size(20.dp).rotate(if (expanded == true) -90f else 0f)
         )
     }
 }
@@ -3612,9 +3628,7 @@ private fun MirrorMenu(
             // inset; action rows stay full-width like the header row, so
             // their chevrons line up with the rest of the list.
             Column(
-                Modifier.fillMaxWidth()
-                    .background(Surface)
-                    .padding(vertical = 10.dp),
+                Modifier.fillMaxWidth().padding(bottom = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Column(
