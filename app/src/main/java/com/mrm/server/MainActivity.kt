@@ -4479,8 +4479,8 @@ private fun UpdateConfirmation(
     }
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(LivingRaised)
-            .border(1.dp, LivingLine, RoundedCornerShape(14.dp)).padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .border(1.dp, Color(0xFF8A6220), RoundedCornerShape(14.dp)).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Default.Warning, "هشدار",
@@ -4523,16 +4523,17 @@ private fun UpdateConfirmation(
             }
         }
         if (!probing && !failed && blocker != null) UpdateNotice("الان قابل اجرا نیست", blocker)
-        if (task != MaintenanceTask.FULL_UPGRADE) {
-            UpdateNotice("خطر و برگشت", task.risk)
-            Text(task.reversible, color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
-        } else {
-            Text(task.risk, color = Warn, fontSize = 12.sp, lineHeight = 19.sp)
-            Text(task.reversible, color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
+            Icon(Icons.Default.Warning, null, tint = Warn, modifier = Modifier.size(20.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("خطر و برگشت", color = Warn, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text(task.risk, color = TextPrimary, fontSize = 12.sp, lineHeight = 18.sp)
+            }
         }
+        Text(task.reversible, color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
         Button(
             onClick = onConfirm, enabled = state != null && blocker == null && !probing && !failed,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             colors = ButtonDefaults.buttonColors(containerColor = if (task == MaintenanceTask.FULL_UPGRADE) Warn else AccentButton,
                 contentColor = AccentInk, disabledContainerColor = Raised, disabledContentColor = Faint)
         ) {
@@ -4545,7 +4546,7 @@ private fun UpdateConfirmation(
                 fontSize = 15.sp, fontWeight = FontWeight.Bold
             )
         }
-        OutlinedButton(onClick = onCancel, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+        OutlinedButton(onClick = onCancel, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
             Text("لغو", color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
         }
     }

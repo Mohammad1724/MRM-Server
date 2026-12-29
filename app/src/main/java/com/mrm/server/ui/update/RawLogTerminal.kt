@@ -6,6 +6,8 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -149,6 +151,14 @@ fun RawLogTerminal(log: String, command: String?, running: Boolean) {
             listState.animateScrollToItem(visible.lastIndex)
         }
     }
+    // A manual drag takes over from auto-scroll: while running,
+    // streaming lines would otherwise snap the log back to the
+    // bottom under the user's finger.
+    LaunchedEffect(listState) {
+        listState.interactionSource.interactions.collect { interaction ->
+            if (interaction is DragInteraction.Start) autoScroll = false
+        }
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Column(
@@ -216,6 +226,22 @@ fun RawLogTerminal(log: String, command: String?, running: Boolean) {
                         textAlign = TextAlign.Center
                     )
                 } else {
+                    // Edge ownership at the pointer level, on an
+                    // ancestor of the list: the list's own detector
+                    // runs first and consumes what it can; leftover
+                    // moves at the edges arrive here and are eaten
+                    // before the page scroller above can take them.
+                    // Fling momentum is handled by the nested
+                    // blocker on the list itself.
+                    Box(
+                        Modifier.pointerInput(listState) {
+                            detectDragGestures { change, dragAmount ->
+                                val blocked = if (dragAmount.y > 0f) !listState.canScrollBackward
+                                else !listState.canScrollForward
+                                if (blocked) change.consume()
+                            }
+                        }
+                    ) {
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxWidth().nestedScroll(logNestedBlocker)
@@ -267,6 +293,7 @@ fun RawLogTerminal(log: String, command: String?, running: Boolean) {
                             )
                         }
                     }
+                    }
                 }
             }
             // Footer: auto-scroll switch + jump to end.
@@ -291,6 +318,7 @@ fun RawLogTerminal(log: String, command: String?, running: Boolean) {
                 Spacer(Modifier.weight(1f))
                 Button(
                     onClick = {
+                        autoScroll = true
                         scope.launch {
                             if (visible.isNotEmpty()) listState.animateScrollToItem(visible.lastIndex)
                         }
