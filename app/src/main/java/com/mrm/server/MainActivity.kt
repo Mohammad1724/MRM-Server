@@ -81,6 +81,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -12162,7 +12163,7 @@ private fun CorruptSecurityLockScreen() {
             onClick = { openAppSettings() },
             modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth().heightIn(min = 48.dp),
             shape = AppControlShape,
-            colors = OutlinedButtonDefaults.outlinedButtonColors(contentColor = TextPrimary)
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = TextPrimary)
         ) {
             Icon(Icons.Default.Settings, null, tint = TextPrimary,
                 modifier = Modifier.size(18.dp))
@@ -12390,7 +12391,7 @@ private fun LockScreen(
                 enabled = !lockedOut,
                 modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth().heightIn(min = 48.dp),
                 shape = AppControlShape,
-                colors = OutlinedButtonDefaults.outlinedButtonColors(
+                colors = ButtonDefaults.outlinedButtonColors(
                     contentColor = TextPrimary, disabledContentColor = Faint
                 )
             ) {
