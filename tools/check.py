@@ -600,12 +600,30 @@ if "command = logCommand" not in main:
 # radius), the running operation inside the status card, and
 # apt mirror + Ayeneh as one «میرور» menu with two sections.
 # No text under 12sp anywhere on the page.
+# Concept-1 redesign (2026-12-29): «آپدیت و آپگرید» operations are
+# flat dashboard-style rows (bare icon, hairline dividers) under a
+# slim radius-14 status strip — big 18dp/72dp/44dp cards must not return.
+upd_row_seg = main.split("private fun UpdateUnifiedRow(", 1)[1].split(
+    "private fun MirrorSectionHeader(", 1)[0]
+if "heightIn(min = 56.dp)" not in upd_row_seg or "Modifier.size(22.dp)" not in upd_row_seg:
+    errors.append("update row must stay a flat 56dp row with a bare 22dp icon")
+if "RoundedCornerShape(18.dp)" in upd_row_seg or "Modifier.size(44.dp)" in upd_row_seg or "containerColor" in upd_row_seg:
+    errors.append("update row must not regress to a big card (18dp radius / 44dp tile)")
+upd_overview_seg = main.split("private fun UpdateOverviewCard(", 1)[1].split(
+    "private fun UpdateRunningBar(", 1)[0]
+if "RoundedCornerShape(14.dp)" not in upd_overview_seg or "fontSize = 20.sp" in upd_overview_seg:
+    errors.append("update overview must stay a slim radius-14 strip (dashboard scale)")
+if "chipCount" not in upd_overview_seg:
+    errors.append("update overview count chip missing (Concept-1 status strip)")
+upd_details_seg = main.split("private fun UpdateDetailsCard(", 1)[1].split(
+    "private fun UpdateHistoryCard(", 1)[0]
+if "RoundedCornerShape(18.dp)" in upd_details_seg:
+    errors.append("update details must stay flat (no 18dp card chrome)")
 update_1445 = main.split("private fun UpdateActions(", 1)[1].split(
     "private fun UpdateUnavailableCard(", 1)[0]
-for required in ("UpdateUnifiedRow(", "heightIn(min = 72.dp)",
-                 "Modifier.size(44.dp)", "RoundedCornerShape(18.dp)",
-                 "fontSize = 20.sp", "fontSize = 13.sp",
-                 'Text(\n            "عملیات", color = TextPrimary, fontSize = 13.sp',
+for required in ("UpdateUnifiedRow(", "heightIn(min = 56.dp)",
+                 "RoundedCornerShape(14.dp)", "fontSize = 13.sp",
+                 'Text(\n                "عملیات", color = TextPrimary, fontSize = 13.sp',
                  "MirrorMenu(", 'title = "میرور"', "expanded = expanded",
                  "تعویض میرور apt", "آینه برای pip و npm و Gradle و Maven",
                  "operationTask = operationTask",
@@ -1696,10 +1714,9 @@ if "command = logCommand" not in main:
 # No text under 12sp anywhere on the page.
 update_1445 = main.split("private fun UpdateActions(", 1)[1].split(
     "private fun UpdateUnavailableCard(", 1)[0]
-for required in ("UpdateUnifiedRow(", "heightIn(min = 72.dp)",
-                 "Modifier.size(44.dp)", "RoundedCornerShape(18.dp)",
-                 "fontSize = 20.sp", "fontSize = 13.sp",
-                 'Text(\n            "عملیات", color = TextPrimary, fontSize = 13.sp',
+for required in ("UpdateUnifiedRow(", "heightIn(min = 56.dp)",
+                 "RoundedCornerShape(14.dp)", "fontSize = 13.sp",
+                 'Text(\n                "عملیات", color = TextPrimary, fontSize = 13.sp',
                  "MirrorMenu(", 'title = "میرور"', "expanded = expanded",
                  "تعویض میرور apt", "آینه برای pip و npm و Gradle و Maven",
                  "operationTask = operationTask",

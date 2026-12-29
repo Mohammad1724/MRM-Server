@@ -3188,7 +3188,7 @@ private fun UpdateActions(
     onMirrorRestore: () -> Unit = {},
     onAyeneh: () -> Unit = {}
 ) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         UpdateOverviewCard(
             overview,
             operationTask = operationTask,
@@ -3202,11 +3202,12 @@ private fun UpdateActions(
                 "برای فعال شدن بعضی آپدیت‌ها، سرور باید ری‌استارت شود."
             )
         }
-        Text(
-            "عملیات", color = TextPrimary, fontSize = 13.sp, lineHeight = 18.sp,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(top = 4.dp)
-        )
+        Column(Modifier.fillMaxWidth()) {
+            Text(
+                "عملیات", color = TextPrimary, fontSize = 13.sp, lineHeight = 18.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(start = 2.dp, bottom = 4.dp)
+            )
         val nothingToInstall = overview.count == 0 && state?.updatesAvailable != null
         // Order is the workflow (1.4.38): first آپدیت (refresh the
         // list, installs nothing), then آپگرید (install ready
@@ -3223,6 +3224,7 @@ private fun UpdateActions(
             dimmed = !enabled,
             onClick = onRefresh
         )
+        HorizontalDivider(color = LineSoft)
         UpdateUnifiedRow(
             title = "آپگرید بسته‌ها",
             subtitle = if (nothingToInstall) {
@@ -3233,6 +3235,7 @@ private fun UpdateActions(
             dimmed = !enabled,
             onClick = onUpgrade
         )
+        HorizontalDivider(color = LineSoft)
         UpdateUnifiedRow(
             title = "آپدیت و آپگرید با هم",
             subtitle = "پشت سر هم، با تأیید جدا برای هر قدم",
@@ -3240,6 +3243,7 @@ private fun UpdateActions(
             dimmed = !enabled,
             onClick = onCombined
         )
+        HorizontalDivider(color = LineSoft)
         if (state?.packageManager != "dnf") {
             UpdateUnifiedRow(
                 title = "آپگرید کامل سرور",
@@ -3267,6 +3271,7 @@ private fun UpdateActions(
         // 1.4.45: apt mirror switching and Ayeneh are one «میرور»
         // menu row, not two separate rows; inside it they stay two
         // clearly separate sections (apt vs pip/npm/Gradle/Maven).
+        HorizontalDivider(color = LineSoft)
         MirrorMenu(
             state = state,
             checking = checking,
@@ -3275,6 +3280,7 @@ private fun UpdateActions(
             onMirrorRestore = onMirrorRestore,
             onAyeneh = onAyeneh
         )
+        }
         // 1.4.42: the page no longer ends at the buttons. Real
         // server/package details, package sources, a read-only
         // recheck and the recorded operation history fill it
@@ -3323,15 +3329,13 @@ private fun UpdateDetailsCard(
     onRecheck: () -> Unit
 ) {
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
-            .background(LivingRaised)
-            .border(1.dp, LivingLine, RoundedCornerShape(18.dp))
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Text(
             "جزئیات سرور و بسته‌ها", color = TextPrimary, fontSize = 13.sp,
-            lineHeight = 18.sp, fontWeight = FontWeight.SemiBold
+            lineHeight = 18.sp, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(start = 2.dp, bottom = 2.dp)
         )
         val osName = state?.osName ?: serverOsName
         if (osName != null) UpdateDetailRow("سیستم‌عامل", osName, latinValue = true)
@@ -3397,35 +3401,28 @@ private fun UpdateDetailsCard(
             "جزئیات هنوز بررسی نشده؛ «بررسی دوباره» وضعیت واقعی را از سرور می‌گیرد.",
             color = Muted, fontSize = 12.sp, lineHeight = 17.sp
         )
+        HorizontalDivider(color = LineSoft)
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 72.dp)
-                .clip(RoundedCornerShape(18.dp)).background(Surface)
-                .border(1.dp, LineSoft, RoundedCornerShape(18.dp))
+            Modifier.fillMaxWidth().heightIn(min = 56.dp)
                 .clickable(
                     enabled = enabled && !checking,
                     onClickLabel = "بررسی دوباره وضعیت بسته‌ها",
                     role = Role.Button
                 ) { onRecheck() }
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = 14.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(13.dp)
         ) {
-            Box(
-                Modifier.size(44.dp).clip(RoundedCornerShape(12.dp))
-                    .background(Raised),
-                contentAlignment = Alignment.Center
-            ) {
-                if (checking) {
-                    CircularProgressIndicator(
-                        Modifier.size(22.dp), color = Accent, strokeWidth = 2.dp
-                    )
-                } else {
-                    Icon(
-                        Icons.Default.Refresh, null,
-                        tint = if (enabled) Accent else Faint,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
+            if (checking) {
+                CircularProgressIndicator(
+                    Modifier.size(20.dp), color = Accent, strokeWidth = 2.dp
+                )
+            } else {
+                Icon(
+                    Icons.Default.Refresh, null,
+                    tint = if (enabled) Accent else Faint,
+                    modifier = Modifier.size(22.dp)
+                )
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
@@ -3443,7 +3440,7 @@ private fun UpdateDetailsCard(
             Icon(
                 Icons.Default.ChevronLeft, null,
                 tint = if (enabled && !checking) Muted else Faint,
-                modifier = Modifier.size(22.dp)
+                modifier = Modifier.size(20.dp)
             )
         }
     }
@@ -3452,15 +3449,13 @@ private fun UpdateDetailsCard(
 @Composable
 private fun UpdateHistoryCard(history: List<OperationHistoryRecord>) {
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
-            .background(LivingRaised)
-            .border(1.dp, LivingLine, RoundedCornerShape(18.dp))
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(
             "تاریخچهٔ آخرین عملیات", color = TextPrimary, fontSize = 13.sp,
-            lineHeight = 18.sp, fontWeight = FontWeight.SemiBold
+            lineHeight = 18.sp, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(start = 2.dp, bottom = 2.dp)
         )
         if (history.isEmpty()) {
             Text(
@@ -3478,24 +3473,18 @@ private fun UpdateHistoryCard(history: List<OperationHistoryRecord>) {
                     record.finishedAtEpochSeconds
                 )?.removePrefix("آخرین بررسی: ")
                 Row(
-                    Modifier.fillMaxWidth(),
+                    Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 3.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        Modifier.size(36.dp).clip(RoundedCornerShape(10.dp))
-                            .background(Raised),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            when (record.succeeded) {
-                                true -> Icons.Default.CheckCircle
-                                false -> Icons.Default.Warning
-                                null -> Icons.Default.Info
-                            },
-                            null, tint = tone, modifier = Modifier.size(20.dp)
-                        )
-                    }
+                    Icon(
+                        when (record.succeeded) {
+                            true -> Icons.Default.CheckCircle
+                            false -> Icons.Default.Warning
+                            null -> Icons.Default.Info
+                        },
+                        null, tint = tone, modifier = Modifier.size(20.dp)
+                    )
                     Column(
                         Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -3524,9 +3513,10 @@ private fun UpdateHistoryCard(history: List<OperationHistoryRecord>) {
 }
 
 /**
- * The one row language of the unified update page (1.4.45), exactly
- * as the approved mockup: same minimum height, icon tile, type
- * sizes and chevron for every operation and for the mirror menu.
+ * The one row language of the update page (Concept-1 redesign,
+ * 2026-12-29): flat dashboard-style rows — bare icon, no card;
+ * hairline dividers are drawn by the parent group in
+ * UpdateActions. Clicks/semantics stay exactly as before.
  */
 @Composable
 private fun UpdateUnifiedRow(
@@ -3537,16 +3527,13 @@ private fun UpdateUnifiedRow(
     dimmed: Boolean = false,
     warning: Boolean = false,
     expanded: Boolean? = null,
-    containerColor: Color = LivingRaised,
     onClick: () -> Unit
 ) {
     // Dimmed (an operation is running) fades the row like disabled
     // but taps still redirect to the live operation view.
     val faded = !enabled || dimmed
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 72.dp)
-            .clip(RoundedCornerShape(18.dp)).background(containerColor)
-            .border(1.dp, LivingLine, RoundedCornerShape(18.dp))
+        Modifier.fillMaxWidth().heightIn(min = 56.dp)
             .clickable(enabled = enabled, onClickLabel = title, role = Role.Button) {
                 onClick()
             }
@@ -3555,25 +3542,19 @@ private fun UpdateUnifiedRow(
                     stateDescription = if (expanded) "باز است" else "بسته است"
                 }
             }
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 14.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+        horizontalArrangement = Arrangement.spacedBy(13.dp)
     ) {
-        Box(
-            Modifier.size(44.dp).clip(RoundedCornerShape(12.dp))
-                .background(if (faded) Surface else Raised),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                icon, null,
-                tint = when {
-                    faded -> Faint
-                    warning -> Warn
-                    else -> Accent
-                },
-                modifier = Modifier.size(24.dp)
-            )
-        }
+        Icon(
+            icon, null,
+            tint = when {
+                faded -> Faint
+                warning -> Warn
+                else -> Muted
+            },
+            modifier = Modifier.size(22.dp)
+        )
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 PersianFormat.mixed(title),
@@ -3595,11 +3576,10 @@ private fun UpdateUnifiedRow(
             },
             null,
             tint = if (faded) Faint else Muted,
-            modifier = Modifier.size(22.dp)
+            modifier = Modifier.size(20.dp)
         )
     }
 }
-
 @Composable
 private fun MirrorSectionHeader(title: String, subtitle: String, icon: ImageVector) {
     Row(
@@ -3607,12 +3587,7 @@ private fun MirrorSectionHeader(title: String, subtitle: String, icon: ImageVect
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(Raised),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(icon, null, tint = Accent, modifier = Modifier.size(20.dp))
-        }
+        Icon(icon, null, tint = Accent, modifier = Modifier.size(20.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 PersianFormat.mixed(title), color = TextPrimary, fontSize = 13.sp,
@@ -3642,10 +3617,7 @@ private fun MirrorMenu(
     onAyeneh: () -> Unit
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
-    Column(
-        Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
+    Column(Modifier.fillMaxWidth()) {
         UpdateUnifiedRow(
             title = "میرور",
             subtitle = if (state?.packageManager == "dnf") {
@@ -3657,11 +3629,9 @@ private fun MirrorMenu(
         ) { expanded = !expanded }
         if (expanded) {
             Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
-                    .background(LivingRaised)
-                    .border(1.dp, LivingLine, RoundedCornerShape(18.dp))
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                Modifier.fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 MirrorSectionHeader(
                     title = "تعویض میرور apt",
@@ -3703,7 +3673,6 @@ private fun MirrorMenu(
                         icon = Icons.Default.Speed,
                         enabled = state?.aptMirror != null,
                         dimmed = dimmed,
-                        containerColor = Surface,
                         onClick = onMirror
                     )
                     if (state?.aptMirrorBackup == true) {
@@ -3712,7 +3681,6 @@ private fun MirrorMenu(
                             subtitle = "منابع apt از بکاپ قبلی برمی‌گردند؛ برگشت هم برگشت‌پذیر است",
                             icon = Icons.Default.History,
                             dimmed = dimmed,
-                            containerColor = Surface,
                             onClick = onMirrorRestore
                         )
                     }
@@ -3750,7 +3718,6 @@ private fun MirrorMenu(
                         (state.ayenehInstalled == true ||
                             (state.gitAvailable == true && state.cargoAvailable == true)),
                     dimmed = dimmed,
-                    containerColor = Surface,
                     onClick = onAyeneh
                 )
             }
@@ -3909,15 +3876,15 @@ private fun OperationCardShell(
         else -> task.label
     }
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(LivingRaised)
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(LivingRaised)
             .border(
                 1.dp,
                 if (tone == Danger) DangerLine
                 else if (tone == Warn) Color(0xFF8A6220)
                 else LivingLine,
-                RoundedCornerShape(18.dp)
+                RoundedCornerShape(14.dp)
             )
-            .padding(14.dp),
+            .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(
@@ -4202,58 +4169,65 @@ private fun UpdateOverviewCard(
         )
     }
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
             .background(LivingRaised)
-            .border(1.dp, LivingLine, RoundedCornerShape(18.dp))
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .border(1.dp, LivingLine, RoundedCornerShape(14.dp))
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(
-            Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
+            Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(11.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                Modifier.size(44.dp).clip(RoundedCornerShape(12.dp))
-                    .background(if (color == Accent) AccentSoft else Raised),
-                contentAlignment = Alignment.Center
+            if (operationTask == null &&
+                overview.kind == UpdateOverviewKind.CHECKING
             ) {
-                if (operationTask == null &&
-                    overview.kind == UpdateOverviewKind.CHECKING
-                ) {
-                    CircularProgressIndicator(
-                        Modifier.size(22.dp), color = Accent, strokeWidth = 2.dp
-                    )
-                } else {
-                    Icon(
-                        when {
-                            operationRunning -> Icons.Default.Schedule
-                            operationTask != null && operationSucceeded == true ->
-                                Icons.Default.CheckCircle
-                            operationTask != null && operationSucceeded == false ->
-                                Icons.Default.Warning
-                            operationTask != null -> Icons.Default.Info
-                            color == Accent -> Icons.Default.CheckCircle
-                            overview.kind == UpdateOverviewKind.FAILED ->
-                                Icons.Default.Warning
-                            overview.kind == UpdateOverviewKind.UNKNOWN ->
-                                Icons.Default.Info
-                            else -> Icons.Default.SystemUpdate
-                        },
-                        null, tint = color, modifier = Modifier.size(24.dp)
-                    )
-                }
+                CircularProgressIndicator(
+                    Modifier.size(19.dp), color = Accent, strokeWidth = 2.dp
+                )
+            } else {
+                Icon(
+                    when {
+                        operationRunning -> Icons.Default.Schedule
+                        operationTask != null && operationSucceeded == true ->
+                            Icons.Default.CheckCircle
+                        operationTask != null && operationSucceeded == false ->
+                            Icons.Default.Warning
+                        operationTask != null -> Icons.Default.Info
+                        color == Accent -> Icons.Default.CheckCircle
+                        overview.kind == UpdateOverviewKind.FAILED ->
+                            Icons.Default.Warning
+                        overview.kind == UpdateOverviewKind.UNKNOWN ->
+                            Icons.Default.Info
+                        else -> Icons.Default.SystemUpdate
+                    },
+                    null, tint = color, modifier = Modifier.size(22.dp)
+                )
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     PersianFormat.mixed(title), color = TextPrimary,
-                    fontSize = 20.sp, lineHeight = 28.sp,
-                    fontWeight = FontWeight.Bold
+                    fontSize = 15.sp, lineHeight = 21.sp,
+                    fontWeight = FontWeight.SemiBold
                 )
                 Text(
                     PersianFormat.mixed(detail),
                     color = if (operationRunning) Muted else color,
                     fontSize = 12.sp, lineHeight = 17.sp
                 )
+            }
+            val chipCount = if (operationTask == null) overview.count else null
+            if (chipCount != null && chipCount > 0) {
+                Box(
+                    Modifier.clip(RoundedCornerShape(99.dp)).background(Warn)
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        PersianFormat.digits(chipCount),
+                        color = Color(0xFF171204), fontSize = 12.sp,
+                        lineHeight = 16.sp, fontWeight = FontWeight.Bold
+                    )
+                }
             }
         }
         if (operationRunning) UpdateRunningBar()
@@ -4329,8 +4303,7 @@ private fun UpdateRunningBar() {
 @Composable
 private fun UpdateMetrics(overview: UpdateOverview) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Surface)
-            .padding(vertical = 10.dp),
+        Modifier.fillMaxWidth().padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         UpdateMetric("قابل نصب", overview.installable?.let { PersianFormat.isolate(PersianFormat.digits(it)) } ?: "—")
@@ -4412,22 +4385,17 @@ private fun UpdateActionButton(
 @Composable
 private fun UpdateNotice(title: String, detail: String) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
             .background(Color(0xFF2A2010))
-            .border(1.dp, Color(0xFF8A6220), RoundedCornerShape(18.dp))
-            .padding(16.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+            .border(1.dp, Color(0xFF8A6220), RoundedCornerShape(14.dp))
+            .padding(horizontal = 12.dp, vertical = 11.dp),
+        horizontalArrangement = Arrangement.spacedBy(11.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(Raised),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                Icons.Default.Warning, "هشدار", tint = Warn,
-                modifier = Modifier.size(24.dp)
-            )
-        }
+        Icon(
+            Icons.Default.Warning, "هشدار", tint = Warn,
+            modifier = Modifier.size(22.dp)
+        )
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 PersianFormat.mixed(title), color = Warn, fontSize = 13.sp,
