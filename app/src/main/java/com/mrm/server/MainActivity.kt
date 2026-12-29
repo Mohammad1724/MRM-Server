@@ -2312,45 +2312,100 @@ private fun ServerDetailScreen(
                     Modifier.fillMaxSize()
                         .verticalScroll(sheetScroll)
                         .navigationBarsPadding()
-                        .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                        .padding(
+                            start = if (sheet == ToolSheet.UPDATE && !taskPageVisible) 16.dp else 12.dp,
+                            end = if (sheet == ToolSheet.UPDATE && !taskPageVisible) 16.dp else 12.dp,
+                            top = if (sheet == ToolSheet.UPDATE && !taskPageVisible) 12.dp else 8.dp,
+                            bottom = 24.dp
+                        ),
+                    verticalArrangement = Arrangement.spacedBy(
+                        if (sheet == ToolSheet.UPDATE && !taskPageVisible) 12.dp else 8.dp
+                    )
                 ) {
                   if (!taskPageVisible) {
                     Row(
                         Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        verticalAlignment = if (sheet == ToolSheet.UPDATE) {
+                            Alignment.Top
+                        } else Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(
+                            if (sheet == ToolSheet.UPDATE) 12.dp else 10.dp
+                        )
                     ) {
                         Row(
-                            Modifier.height(48.dp).clip(AppCardShape)
-                                .background(Raised)
-                                .border(1.dp, LineSoft, AppCardShape)
+                            Modifier.height(48.dp)
+                                .then(
+                                    if (sheet == ToolSheet.UPDATE) Modifier.width(48.dp)
+                                    else Modifier
+                                )
+                                .clip(
+                                    if (sheet == ToolSheet.UPDATE) {
+                                        RoundedCornerShape(14.dp)
+                                    } else AppCardShape
+                                )
+                                .background(
+                                    if (sheet == ToolSheet.UPDATE) LivingRaised else Raised
+                                )
+                                .border(
+                                    1.dp,
+                                    if (sheet == ToolSheet.UPDATE) LivingLine else LineSoft,
+                                    if (sheet == ToolSheet.UPDATE) {
+                                        RoundedCornerShape(14.dp)
+                                    } else AppCardShape
+                                )
                                 .clickable(onClickLabel = "برگشت به داشبورد", role = Role.Button) {
                                     closeToolSheet()
                                 }
-                                .padding(horizontal = 12.dp),
+                                .padding(
+                                    horizontal = if (sheet == ToolSheet.UPDATE) 0.dp else 12.dp
+                                ),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = if (sheet == ToolSheet.UPDATE) {
+                                Arrangement.Center
+                            } else Arrangement.spacedBy(6.dp)
                         ) {
-                            Icon(Icons.Default.ArrowForward, null, tint = TextPrimary, modifier = Modifier.size(20.dp))
-                            Text("برگشت", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Icon(
+                                Icons.Default.ArrowForward, null, tint = TextPrimary,
+                                modifier = Modifier.size(
+                                    if (sheet == ToolSheet.UPDATE) 24.dp else 20.dp
+                                )
+                            )
+                            if (sheet != ToolSheet.UPDATE) {
+                                Text(
+                                    "برگشت", color = TextPrimary, fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
-                        Column(Modifier.weight(1f)) {
-                    Text(
-                        when (sheet) {
-                            ToolSheet.UPDATE -> "آپدیت و آپگرید"
-                            ToolSheet.OPTIMIZE -> "اپتیمایز، BBR و ساعت"
-                            ToolSheet.FIREWALL -> "فایروال و Fail2Ban"
-                            ToolSheet.SERVICES -> "سرویس‌ها و لاگ‌ها"
-                            ToolSheet.HEALTH -> "مشکل‌ها و سلامت"
-                            ToolSheet.BACKUP -> "بکاپ و ریستور"
-                        },
-                        color = TextPrimary, fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                        Column(
+                            Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                when (sheet) {
+                                    ToolSheet.UPDATE -> "آپدیت و آپگرید"
+                                    ToolSheet.OPTIMIZE -> "اپتیمایز، BBR و ساعت"
+                                    ToolSheet.FIREWALL -> "فایروال و Fail2Ban"
+                                    ToolSheet.SERVICES -> "سرویس‌ها و لاگ‌ها"
+                                    ToolSheet.HEALTH -> "مشکل‌ها و سلامت"
+                                    ToolSheet.BACKUP -> "بکاپ و ریستور"
+                                },
+                                color = TextPrimary,
+                                fontSize = if (sheet == ToolSheet.UPDATE) 24.sp else 15.sp,
+                                lineHeight = if (sheet == ToolSheet.UPDATE) 34.sp else 22.sp,
+                                fontWeight = if (sheet == ToolSheet.UPDATE) {
+                                    FontWeight.Bold
+                                } else FontWeight.SemiBold
+                            )
+                            if (sheet == ToolSheet.UPDATE) {
+                                Text(
+                                    PersianFormat.mixed(updateSheetStatus),
+                                    color = Muted, fontSize = 13.sp, lineHeight = 20.sp
+                                )
+                            }
                         }
                     }
-                    Text(
+                    if (sheet != ToolSheet.UPDATE) Text(
                         PersianFormat.mixed(
                             when (sheet) {
                                 ToolSheet.UPDATE -> updateSheetStatus
@@ -2379,9 +2434,11 @@ private fun ServerDetailScreen(
                     // Last/current task status stays visible here after
                     // backing out of its page; tapping a button while
                     // it runs reopens the task view instead of starting over.
+                    // On the update page (1.4.45) this lives inside the
+                    // status card instead of floating above it.
                     sheetOpTask?.let { op ->
                         val belongs = opBelongsTo(sheet, op)
-                        if (belongs) Row(
+                        if (belongs && sheet != ToolSheet.UPDATE) Row(
                             Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
@@ -2443,6 +2500,14 @@ private fun ServerDetailScreen(
                                 overview = updateOverview,
                                 state = maintenanceState,
                                 enabled = !sheetOpRunning,
+                                operationTask = sheetOpTask?.takeIf {
+                                    opBelongsTo(sheet, it)
+                                },
+                                operationRunning = sheetOpRunning,
+                                operationSucceeded = sheetOpSucceeded,
+                                onViewOperation = {
+                                    sheetOpTask?.let { openTask(it, start = false) }
+                                },
                                 serverOsName = server.osName,
                                 kernel = server.kernel,
                                 history = operationHistory,
@@ -2959,6 +3024,10 @@ private fun UpdateActions(
     overview: UpdateOverview,
     state: MaintenanceState?,
     enabled: Boolean,
+    operationTask: MaintenanceTask? = null,
+    operationRunning: Boolean = false,
+    operationSucceeded: Boolean? = null,
+    onViewOperation: () -> Unit = {},
     serverOsName: String? = null,
     kernel: String? = null,
     history: List<OperationHistoryRecord> = emptyList(),
@@ -2972,72 +3041,83 @@ private fun UpdateActions(
     onMirrorRestore: () -> Unit = {},
     onAyeneh: () -> Unit = {}
 ) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        UpdateOverviewCard(overview)
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        UpdateOverviewCard(
+            overview,
+            operationTask = operationTask,
+            operationRunning = operationRunning,
+            operationSucceeded = operationSucceeded,
+            onViewOperation = onViewOperation
+        )
         if (state?.rebootRequired == true) {
             UpdateNotice(
                 "ری‌استارت لازم است",
                 "برای فعال شدن بعضی آپدیت‌ها، سرور باید ری‌استارت شود."
             )
         }
-        Text("عملیات", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Text(
+            "عملیات", color = TextPrimary, fontSize = 18.sp, lineHeight = 26.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(top = 4.dp)
+        )
         val nothingToInstall = overview.count == 0 && state?.updatesAvailable != null
         // Order is the workflow (1.4.38): first آپدیت (refresh the
         // list, installs nothing), then آپگرید (install ready
         // packages). Full upgrade below explains its difference.
-        UpdateActionButton(
+        // 1.4.45 unified page: every operation is the same row —
+        // same height, icon tile, type and chevron as the approved
+        // mockup. While an operation runs, openTask redirects a tap
+        // to its live progress instead of starting a second one, so
+        // only a row with nothing to do (no packages) is disabled.
+        UpdateUnifiedRow(
             title = "آپدیت",
-            subtitle = "قدم اول؛ فقط فهرست بسته‌های تازه گرفته می‌شود؛ چیزی نصب نمی‌شود",
+            subtitle = "قدم اول؛ فقط فهرست بسته‌ها تازه می‌شود",
             icon = Icons.Default.Refresh,
-            primary = nothingToInstall,
-            enabled = enabled,
             onClick = onRefresh
         )
-        UpdateActionButton(
+        UpdateUnifiedRow(
             title = "آپگرید بسته‌ها",
             subtitle = if (nothingToInstall) {
                 "الان بسته‌ای برای نصب نیست"
-            } else "قدم دوم؛ نسخه‌های تازهٔ بسته‌های آماده نصب می‌شود؛ وابستگی تازه نمی‌آورد",
-            icon = Icons.Default.SystemUpdate,
-            primary = !nothingToInstall,
-            enabled = enabled,
+            } else "قدم دوم؛ نسخه‌های تازهٔ بسته‌های آماده نصب می‌شود",
+            icon = Icons.Default.Download,
+            enabled = !nothingToInstall,
             onClick = onUpgrade
         )
-        UpdateActionButton(
+        UpdateUnifiedRow(
             title = "آپدیت و آپگرید با هم",
-            subtitle = "آپدیت و بعد آپگرید معمولی، پشت سر هم؛ با تأیید جدا",
-            icon = Icons.Default.Upgrade,
-            tertiary = true,
-            enabled = enabled,
+            subtitle = "پشت سر هم، با تأیید جدا برای هر قدم",
+            icon = Icons.Default.SwapVert,
             onClick = onCombined
         )
         if (state?.packageManager != "dnf") {
-            UpdateActionButton(
+            UpdateUnifiedRow(
                 title = "آپگرید کامل سرور",
                 subtitle = when {
-                    (state?.keptBackUpdates ?: 0) > 0 -> "پیشرفته؛ مثل آپگرید معمولی، ولی وابستگی تازه هم نصب می‌کند"
-                    state != null && (state.phasedUpdates ?: 0) > 0 && (state.updatesAvailable == 0 || state.keptBackUpdates == 0) ->
+                    (state?.keptBackUpdates ?: 0) > 0 ->
+                        "پیشرفته؛ مثل آپگرید معمولی، ولی وابستگی تازه هم نصب می‌کند"
+                    state != null && (state.phasedUpdates ?: 0) > 0 &&
+                        (state.updatesAvailable == 0 || state.keptBackUpdates == 0) ->
                         "پیشرفته؛ وابستگی تازه هم نصب می‌کند، ولی برای بسته‌های مرحله‌ای راه‌حل نیست"
-                    (state?.phasedUpdates ?: 0) > 0 -> "پیشرفته؛ وابستگی تازه هم نصب می‌کند؛ بسته‌های مرحله‌ای نصب نمی‌شوند"
-                    state != null && state.packageManager == "apt" && (state.updatesAvailable == 0 || state.keptBackUpdates == 0) ->
-                        "پیشرفته؛ الان لازم نیست؛ فقط وقتی وابستگی تازه لازم است"
-                    state?.packageManager == "apt" -> "پیشرفته؛ وابستگی تازه هم نصب می‌کند؛ وضعیت نگه‌داشته‌شده‌ها نامعلوم است"
+                    (state?.phasedUpdates ?: 0) > 0 ->
+                        "پیشرفته؛ وابستگی تازه هم نصب می‌کند؛ بسته‌های مرحله‌ای نصب نمی‌شوند"
+                    state != null && state.packageManager == "apt" &&
+                        (state.updatesAvailable == 0 || state.keptBackUpdates == 0) ->
+                        "پیشرفته؛ فقط وقتی وابستگی تازه لازم است"
+                    state?.packageManager == "apt" ->
+                        "پیشرفته؛ وابستگی تازه هم نصب می‌کند؛ وضعیت نگه‌داشته‌شده‌ها نامعلوم است"
                     else -> "پیشرفته؛ وابستگی تازه هم نصب می‌کند؛ فقط apt و با تأیید جدا"
                 },
-                icon = Icons.Default.Settings,
-                tertiary = true,
+                icon = Icons.Default.MyLocation,
                 warning = (state?.keptBackUpdates ?: 0) > 0,
-                enabled = enabled,
                 onClick = onFull
             )
         }
-        // 1.4.43: mirror switching lives on this page, where the
-        // user asked for it: current apt mirror, speed test and
-        // switch with backup/rollback, restore, and Ayeneh for
-        // pip/npm/Gradle/Maven (explicitly not apt).
-        MirrorCard(
+        // 1.4.45: apt mirror switching and Ayeneh are one «میرور»
+        // menu row, not two separate rows; inside it they stay two
+        // clearly separate sections (apt vs pip/npm/Gradle/Maven).
+        MirrorMenu(
             state = state,
-            enabled = enabled,
             checking = checking,
             onMirror = onMirror,
             onMirrorRestore = onMirrorRestore,
@@ -3063,13 +3143,15 @@ private fun UpdateActions(
 private fun UpdateDetailRow(label: String, value: String, tone: Color = TextPrimary) {
     Row(
         Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(label, color = Muted, fontSize = 12.sp)
+        Text(label, color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
         Text(
-            PersianFormat.mixed(value), color = tone, fontSize = 12.sp,
-            fontWeight = FontWeight.Medium, lineHeight = 17.sp
+            PersianFormat.mixed(value), color = tone, fontSize = 13.sp,
+            fontWeight = FontWeight.Medium, lineHeight = 19.sp,
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(1f)
         )
     }
 }
@@ -3084,14 +3166,15 @@ private fun UpdateDetailsCard(
     onRecheck: () -> Unit
 ) {
     Column(
-        Modifier.fillMaxWidth().clip(MrmShapes.Card)
-            .background(LivingRaised).border(1.dp, LivingLine, MrmShapes.Card)
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+            .background(LivingRaised)
+            .border(1.dp, LivingLine, RoundedCornerShape(18.dp))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text(
-            "جزئیات سرور و بسته‌ها", color = TextPrimary, fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold
+            "جزئیات سرور و بسته‌ها", color = TextPrimary, fontSize = 18.sp,
+            lineHeight = 26.sp, fontWeight = FontWeight.SemiBold
         )
         val osName = state?.osName ?: serverOsName
         if (osName != null) UpdateDetailRow("سیستم‌عامل", osName)
@@ -3137,8 +3220,8 @@ private fun UpdateDetailsCard(
             .orEmpty()
         if (sources.isNotEmpty()) {
             Text(
-                "منابع بسته‌های منتظر", color = Muted, fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold
+                "منابع بسته‌های منتظر", color = Muted, fontSize = 13.sp,
+                lineHeight = 19.sp, fontWeight = FontWeight.SemiBold
             )
             sources.take(4).forEach { (suite, count) ->
                 UpdateDetailRow(
@@ -3150,48 +3233,61 @@ private fun UpdateDetailsCard(
                 PersianFormat.mixed(
                     "و ${PersianFormat.digits(sources.size - 4)} منبع دیگر"
                 ),
-                color = Faint, fontSize = 12.sp
+                color = Faint, fontSize = 13.sp, lineHeight = 19.sp
             )
         }
         if (state == null && osName == null && kernel == null) Text(
             "جزئیات هنوز بررسی نشده؛ «بررسی دوباره» وضعیت واقعی را از سرور می‌گیرد.",
-            color = Muted, fontSize = 12.sp, lineHeight = 17.sp
+            color = Muted, fontSize = 13.sp, lineHeight = 19.sp
         )
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                .clip(MrmShapes.Card).background(Raised)
-                .border(1.dp, LineSoft, MrmShapes.Card)
+            Modifier.fillMaxWidth().heightIn(min = 72.dp)
+                .clip(RoundedCornerShape(18.dp)).background(Surface)
+                .border(1.dp, LineSoft, RoundedCornerShape(18.dp))
                 .clickable(
                     enabled = enabled && !checking,
                     onClickLabel = "بررسی دوباره وضعیت بسته‌ها",
                     role = Role.Button
                 ) { onRecheck() }
-                .padding(horizontal = 12.dp, vertical = 6.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            if (checking) {
-                CircularProgressIndicator(
-                    Modifier.size(18.dp), color = Accent, strokeWidth = 2.dp
-                )
-            } else {
-                Icon(
-                    Icons.Default.Refresh, null,
-                    tint = if (enabled) Accent.copy(alpha = 0.82f) else Faint,
-                    modifier = Modifier.size(18.dp)
-                )
+            Box(
+                Modifier.size(44.dp).clip(RoundedCornerShape(12.dp))
+                    .background(Raised),
+                contentAlignment = Alignment.Center
+            ) {
+                if (checking) {
+                    CircularProgressIndicator(
+                        Modifier.size(22.dp), color = Accent, strokeWidth = 2.dp
+                    )
+                } else {
+                    Icon(
+                        Icons.Default.Refresh, null,
+                        tint = if (enabled) Accent else Faint,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    "بررسی دوباره", fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                    "بررسی دوباره", fontSize = 18.sp, lineHeight = 26.sp,
+                    fontWeight = FontWeight.SemiBold,
                     color = if (enabled && !checking) TextPrimary else Faint
                 )
                 Text(
                     if (checking) "در حال بررسی وضعیت سرور…"
                     else "فقط وضعیت خوانده می‌شود؛ فهرست تازه نمی‌شود و چیزی نصب نمی‌شود",
-                    color = Muted, fontSize = 12.sp, lineHeight = 17.sp
+                    color = if (enabled && !checking) Muted else Faint,
+                    fontSize = 13.sp, lineHeight = 19.sp
                 )
             }
+            Icon(
+                Icons.Default.ChevronLeft, null,
+                tint = if (enabled && !checking) Muted else Faint,
+                modifier = Modifier.size(22.dp)
+            )
         }
     }
 }
@@ -3199,19 +3295,20 @@ private fun UpdateDetailsCard(
 @Composable
 private fun UpdateHistoryCard(history: List<OperationHistoryRecord>) {
     Column(
-        Modifier.fillMaxWidth().clip(MrmShapes.Card)
-            .background(LivingRaised).border(1.dp, LivingLine, MrmShapes.Card)
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+            .background(LivingRaised)
+            .border(1.dp, LivingLine, RoundedCornerShape(18.dp))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text(
-            "تاریخچهٔ آخرین عملیات", color = TextPrimary, fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold
+            "تاریخچهٔ آخرین عملیات", color = TextPrimary, fontSize = 18.sp,
+            lineHeight = 26.sp, fontWeight = FontWeight.SemiBold
         )
         if (history.isEmpty()) {
             Text(
                 "هنوز عملیاتی از این صفحه ثبت نشده؛ بعد از اولین آپدیت، آپگرید یا تعویض میرور، نتیجه‌اش اینجا دیده می‌شود.",
-                color = Muted, fontSize = 12.sp, lineHeight = 17.sp
+                color = Muted, fontSize = 13.sp, lineHeight = 19.sp
             )
         } else {
             history.take(5).forEach { record ->
@@ -3225,17 +3322,23 @@ private fun UpdateHistoryCard(history: List<OperationHistoryRecord>) {
                 )?.removePrefix("آخرین بررسی: ")
                 Row(
                     Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        when (record.succeeded) {
-                            true -> Icons.Default.CheckCircle
-                            false -> Icons.Default.Warning
-                            null -> Icons.Default.Info
-                        },
-                        null, tint = tone, modifier = Modifier.size(18.dp)
-                    )
+                    Box(
+                        Modifier.size(36.dp).clip(RoundedCornerShape(10.dp))
+                            .background(Raised),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            when (record.succeeded) {
+                                true -> Icons.Default.CheckCircle
+                                false -> Icons.Default.Warning
+                                null -> Icons.Default.Info
+                            },
+                            null, tint = tone, modifier = Modifier.size(20.dp)
+                        )
+                    }
                     Column(
                         Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -3245,16 +3348,17 @@ private fun UpdateHistoryCard(history: List<OperationHistoryRecord>) {
                                 if (record.task == MaintenanceTask.BBR) "BBR"
                                 else record.task.label
                             ),
-                            color = TextPrimary, fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium
+                            color = TextPrimary, fontSize = 15.sp,
+                            lineHeight = 22.sp, fontWeight = FontWeight.Medium
                         )
                         if (whenLabel != null) Text(
-                            whenLabel, color = Faint, fontSize = 12.sp
+                            whenLabel, color = Faint, fontSize = 12.sp,
+                            lineHeight = 18.sp
                         )
                     }
                     Text(
-                        outcome, color = tone, fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold
+                        outcome, color = tone, fontSize = 13.sp,
+                        lineHeight = 19.sp, fontWeight = FontWeight.SemiBold
                     )
                 }
             }
@@ -3262,101 +3366,229 @@ private fun UpdateHistoryCard(history: List<OperationHistoryRecord>) {
     }
 }
 
+/**
+ * The one row language of the unified update page (1.4.45), exactly
+ * as the approved mockup: same minimum height, icon tile, type
+ * sizes and chevron for every operation and for the mirror menu.
+ */
 @Composable
-private fun MirrorCard(
+private fun UpdateUnifiedRow(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    enabled: Boolean = true,
+    warning: Boolean = false,
+    expanded: Boolean? = null,
+    containerColor: Color = LivingRaised,
+    onClick: () -> Unit
+) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 72.dp)
+            .clip(RoundedCornerShape(18.dp)).background(containerColor)
+            .border(1.dp, LivingLine, RoundedCornerShape(18.dp))
+            .clickable(enabled = enabled, onClickLabel = title, role = Role.Button) {
+                onClick()
+            }
+            .semantics {
+                if (expanded != null) {
+                    stateDescription = if (expanded) "باز است" else "بسته است"
+                }
+            }
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Box(
+            Modifier.size(44.dp).clip(RoundedCornerShape(12.dp))
+                .background(if (enabled) Raised else Surface),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                icon, null,
+                tint = when {
+                    !enabled -> Faint
+                    warning -> Warn
+                    else -> Accent
+                },
+                modifier = Modifier.size(24.dp)
+            )
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                PersianFormat.mixed(title),
+                color = if (enabled) TextPrimary else Faint,
+                fontSize = 18.sp, lineHeight = 26.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                PersianFormat.mixed(subtitle),
+                color = if (enabled) Muted else Faint,
+                fontSize = 13.sp, lineHeight = 19.sp
+            )
+        }
+        Icon(
+            when (expanded) {
+                true -> Icons.Default.ExpandLess
+                false -> Icons.Default.ExpandMore
+                null -> Icons.Default.ChevronLeft
+            },
+            null,
+            tint = if (enabled) Muted else Faint,
+            modifier = Modifier.size(22.dp)
+        )
+    }
+}
+
+@Composable
+private fun MirrorSectionHeader(title: String, subtitle: String, icon: ImageVector) {
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(Raised),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, null, tint = Accent, modifier = Modifier.size(20.dp))
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                PersianFormat.mixed(title), color = TextPrimary, fontSize = 15.sp,
+                lineHeight = 22.sp, fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                PersianFormat.mixed(subtitle), color = Muted, fontSize = 13.sp,
+                lineHeight = 19.sp
+            )
+        }
+    }
+}
+
+/**
+ * One «میرور» menu row (1.4.45). Inside it, apt mirror switching
+ * and Ayeneh stay two separate sections: apt is for the server's
+ * own packages, Ayeneh is for pip/npm/Gradle/Maven and never apt.
+ * Every action keeps its old wiring, confirmation and rollback.
+ */
+@Composable
+private fun MirrorMenu(
     state: MaintenanceState?,
-    enabled: Boolean,
     checking: Boolean,
     onMirror: () -> Unit,
     onMirrorRestore: () -> Unit,
     onAyeneh: () -> Unit
 ) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
     Column(
-        Modifier.fillMaxWidth().clip(MrmShapes.Card)
-            .background(LivingRaised).border(1.dp, LivingLine, MrmShapes.Card)
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text(
-            "تعویض میرور", color = TextPrimary, fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold
-        )
-        when {
-            state?.packageManager == "dnf" -> Text(
-                "این سرور dnf دارد؛ تعویض میرور apt برایش نیست. آینه پایین برای pip و npm و Gradle و Maven است.",
-                color = Muted, fontSize = 12.sp, lineHeight = 17.sp
-            )
-            state?.aptMirror != null -> UpdateDetailRow(
-                "میرور فعلی apt", state.aptMirror
-            )
-            checking -> Text(
-                "در حال خواندن میرور فعلی از سرور…",
-                color = Muted, fontSize = 12.sp, lineHeight = 17.sp
-            )
-            else -> Text(
-                "میرور فعلی هنوز خوانده نشده؛ «بررسی دوباره» در کارت جزئیات وضعیت واقعی را می‌گیرد.",
-                color = Muted, fontSize = 12.sp, lineHeight = 17.sp
-            )
-        }
-        if (state?.aptMirrorBackup == true) {
-            val whenLabel = state.aptMirrorBackupEpochSeconds?.let { epoch ->
-                PersianFormat.checkedAtEpoch(epoch)
-                    ?.removePrefix("آخرین بررسی: ")
-            }
-            UpdateDetailRow(
-                "بکاپ میرور قبلی",
-                if (whenLabel != null) "هست؛ $whenLabel" else "هست",
-                Accent
-            )
-        }
-        if (state?.packageManager != "dnf") {
-            UpdateActionButton(
-                title = "تست سرعت و انتخاب بهترین میرور",
-                subtitle = "میرور فعلی و چند میرور شناخته‌شده تست می‌شوند؛ تعویض با بکاپ و برگشت خودکار اگر آپدیت فهرست خطا بدهد",
-                icon = Icons.Default.Speed,
-                enabled = enabled && state?.aptMirror != null,
-                onClick = onMirror
-            )
-            if (state?.aptMirrorBackup == true) {
-                UpdateActionButton(
-                    title = "برگشت به میرور قبلی",
-                    subtitle = "منابع apt از بکاپ قبلی برمی‌گردند؛ از وضعیت فعلی هم قبلش بکاپ گرفته می‌شود",
-                    icon = Icons.Default.History,
-                    tertiary = true,
-                    enabled = enabled,
-                    onClick = onMirrorRestore
+        UpdateUnifiedRow(
+            title = "میرور",
+            subtitle = if (state?.packageManager == "dnf") {
+                "آینه برای ابزارهای توسعه؛ apt روی این سرور نیست"
+            } else "میرور apt و آینه برای ابزارهای توسعه",
+            icon = Icons.Default.SwapHoriz,
+            expanded = expanded
+        ) { expanded = !expanded }
+        if (expanded) {
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+                    .background(LivingRaised)
+                    .border(1.dp, LivingLine, RoundedCornerShape(18.dp))
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                MirrorSectionHeader(
+                    title = "تعویض میرور apt",
+                    subtitle = "برای آپدیت و آپگرید بسته‌های خود سرور",
+                    icon = Icons.Default.Speed
+                )
+                when {
+                    state?.packageManager == "dnf" -> Text(
+                        "این سرور dnf دارد؛ تعویض میرور apt برایش نیست. آینه در بخش پایین همین منو برای pip و npm و Gradle و Maven است.",
+                        color = Muted, fontSize = 13.sp, lineHeight = 19.sp
+                    )
+                    state?.aptMirror != null -> UpdateDetailRow(
+                        "میرور فعلی apt", state.aptMirror
+                    )
+                    checking -> Text(
+                        "در حال خواندن میرور فعلی از سرور…",
+                        color = Muted, fontSize = 13.sp, lineHeight = 19.sp
+                    )
+                    else -> Text(
+                        "میرور فعلی هنوز خوانده نشده؛ «بررسی دوباره» در کارت جزئیات وضعیت واقعی را می‌گیرد.",
+                        color = Muted, fontSize = 13.sp, lineHeight = 19.sp
+                    )
+                }
+                if (state?.aptMirrorBackup == true) {
+                    val whenLabel = state.aptMirrorBackupEpochSeconds?.let { epoch ->
+                        PersianFormat.checkedAtEpoch(epoch)
+                            ?.removePrefix("آخرین بررسی: ")
+                    }
+                    UpdateDetailRow(
+                        "بکاپ میرور قبلی",
+                        if (whenLabel != null) "هست؛ $whenLabel" else "هست",
+                        Accent
+                    )
+                }
+                if (state?.packageManager != "dnf") {
+                    UpdateUnifiedRow(
+                        title = "تست سرعت و انتخاب بهترین میرور",
+                        subtitle = "سریع‌ترین میرور انتخاب می‌شود؛ تعویض با بکاپ و برگشت خودکار",
+                        icon = Icons.Default.Speed,
+                        enabled = state?.aptMirror != null,
+                        containerColor = Surface,
+                        onClick = onMirror
+                    )
+                    if (state?.aptMirrorBackup == true) {
+                        UpdateUnifiedRow(
+                            title = "برگشت به میرور قبلی",
+                            subtitle = "منابع apt از بکاپ قبلی برمی‌گردند؛ برگشت هم برگشت‌پذیر است",
+                            icon = Icons.Default.History,
+                            containerColor = Surface,
+                            onClick = onMirrorRestore
+                        )
+                    }
+                }
+                HorizontalDivider(color = LineSoft)
+                MirrorSectionHeader(
+                    title = "آینه برای pip و npm و Gradle و Maven",
+                    subtitle = "برای ابزارهای توسعه است، نه apt",
+                    icon = Icons.Default.SwapHoriz
+                )
+                UpdateDetailRow(
+                    "وضعیت آینه",
+                    when (state?.ayenehInstalled) {
+                        true -> "نصب است"
+                        false -> "نصب نیست"
+                        null -> "بررسی نشده"
+                    },
+                    if (state?.ayenehInstalled == true) Accent else Muted
+                )
+                UpdateUnifiedRow(
+                    title = if (state?.ayenehInstalled == true) {
+                        "تست سرعت آینه"
+                    } else "نصب و تست آینه",
+                    subtitle = when {
+                        state?.ayenehInstalled == true ->
+                            "هر سه رجیستری PyPI و npm و Gradle بنچمارک می‌شوند؛ بسته‌ای نصب نمی‌شود"
+                        state?.gitAvailable == true && state.cargoAvailable == true ->
+                            "از سورس پین‌شده ساخته و بعد تست می‌شود؛ برای apt نیست"
+                        state?.ayenehInstalled == false ->
+                            "git یا Cargo نیست؛ باینری بدون چک‌سام نصب نمی‌شود"
+                        else -> "اول وضعیت سرور بررسی می‌شود؛ برای apt نیست"
+                    },
+                    icon = Icons.Default.SwapHoriz,
+                    enabled = state?.ayenehInstalled != null &&
+                        (state.ayenehInstalled == true ||
+                            (state.gitAvailable == true && state.cargoAvailable == true)),
+                    containerColor = Surface,
+                    onClick = onAyeneh
                 )
             }
         }
-        UpdateDetailRow(
-            "آینه برای pip و npm و Gradle و Maven",
-            when (state?.ayenehInstalled) {
-                true -> "نصب است"
-                false -> "نصب نیست"
-                null -> "بررسی نشده"
-            },
-            if (state?.ayenehInstalled == true) Accent else Muted
-        )
-        UpdateActionButton(
-            title = if (state?.ayenehInstalled == true) {
-                "تست سرعت آینه"
-            } else "نصب و تست آینه",
-            subtitle = when {
-                state?.ayenehInstalled == true ->
-                    "هر سه رجیستری PyPI و npm و Gradle بنچمارک می‌شوند؛ بسته‌ای نصب نمی‌شود"
-                state?.gitAvailable == true && state.cargoAvailable == true ->
-                    "از سورس پین‌شده ساخته می‌شود و بعد هر سه رجیستری تست می‌شوند؛ برای apt نیست"
-                state?.ayenehInstalled == false ->
-                    "git یا Cargo نیست؛ باینری بدون چک‌سام نصب نمی‌شود"
-                else -> "اول وضعیت سرور بررسی می‌شود؛ برای apt نیست"
-            },
-            icon = Icons.Default.SwapHoriz,
-            tertiary = true,
-            enabled = enabled && state?.ayenehInstalled != null &&
-                (state.ayenehInstalled == true ||
-                    (state.gitAvailable == true && state.cargoAvailable == true)),
-            onClick = onAyeneh
-        )
     }
 }
 
@@ -3653,9 +3885,15 @@ private fun MirrorOperationCard(
 }
 
 @Composable
-private fun UpdateOverviewCard(overview: UpdateOverview) {
+private fun UpdateOverviewCard(
+    overview: UpdateOverview,
+    operationTask: MaintenanceTask? = null,
+    operationRunning: Boolean = false,
+    operationSucceeded: Boolean? = null,
+    onViewOperation: () -> Unit = {}
+) {
     val installable = overview.installable
-    val (title, detail, color) = when (overview.kind) {
+    val overviewState = when (overview.kind) {
         UpdateOverviewKind.CHECKING -> Triple(
             "در حال بررسی وضعیت…",
             overview.count?.let { "آخرین شمار: ${PersianFormat.digits(it)} آپدیت" }
@@ -3699,51 +3937,185 @@ private fun UpdateOverviewCard(overview: UpdateOverview) {
             )
         }
     }
+    // 1.4.45: a running/finished operation is part of this card,
+    // not floating text above it, so it can never contradict the
+    // package status underneath (the screenshot defect).
+    val operationLabel = when (operationTask) {
+        MaintenanceTask.PACKAGE_REFRESH -> "آپدیت فهرست بسته‌ها"
+        MaintenanceTask.UPDATE -> "آپگرید بسته‌ها"
+        MaintenanceTask.UPDATE_AND_UPGRADE -> "آپدیت و آپگرید با هم"
+        MaintenanceTask.FULL_UPGRADE -> "آپگرید کامل سرور"
+        MaintenanceTask.APT_MIRROR -> "تعویض میرور apt"
+        MaintenanceTask.APT_MIRROR_RESTORE -> "برگشت به میرور قبلی"
+        MaintenanceTask.AYENEH -> "آینه"
+        else -> operationTask?.label
+    }
+    val (title, detail, color) = if (operationTask == null || operationLabel == null) {
+        overviewState
+    } else when {
+        operationRunning -> Triple(
+            "در حال انجام: $operationLabel",
+            when (operationTask) {
+                MaintenanceTask.PACKAGE_REFRESH ->
+                    "مرحلهٔ ۱ از ۱ — فقط فهرست تازه گرفته می‌شود"
+                MaintenanceTask.UPDATE ->
+                    "نسخه‌های تازهٔ بسته‌های آماده نصب می‌شود"
+                MaintenanceTask.UPDATE_AND_UPGRADE ->
+                    "اول فهرست تازه، بعد نصب نسخه‌های آماده"
+                MaintenanceTask.FULL_UPGRADE ->
+                    "نسخه‌های تازه و وابستگی‌های تازه نصب می‌شود"
+                MaintenanceTask.APT_MIRROR ->
+                    "تست سرعت و انتخاب سریع‌ترین میرور apt"
+                MaintenanceTask.APT_MIRROR_RESTORE ->
+                    "منابع apt از بکاپ قبلی برمی‌گردند"
+                MaintenanceTask.AYENEH ->
+                    "تست سرعت میرورهای ابزارهای توسعه"
+                else -> "روند زنده و لاگ عملیات در دسترس است"
+            },
+            Accent
+        )
+        operationSucceeded == true -> Triple(
+            "تمام شد: $operationLabel", overviewState.second, Accent
+        )
+        operationSucceeded == false -> Triple(
+            "ناموفق: $operationLabel",
+            "برای دیدن دلیل و لاگ، نتیجه را باز کن.", Danger
+        )
+        else -> Triple(
+            "نتیجه نامعلوم: $operationLabel",
+            "برای دیدن روند و لاگ، نتیجه را باز کن.", Warn
+        )
+    }
     Column(
-        Modifier.fillMaxWidth().clip(MrmShapes.Card)
-            .background(LivingRaised).border(1.dp, LivingLine, MrmShapes.Card)
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+            .background(LivingRaised)
+            .border(1.dp, LivingLine, RoundedCornerShape(18.dp))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(
-            Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp),
+            Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
-                Modifier.size(36.dp).clip(RoundedCornerShape(10.dp))
+                Modifier.size(44.dp).clip(RoundedCornerShape(12.dp))
                     .background(if (color == Accent) AccentSoft else Raised),
                 contentAlignment = Alignment.Center
             ) {
-                if (overview.kind == UpdateOverviewKind.CHECKING) {
-                    CircularProgressIndicator(Modifier.size(18.dp), color = Accent, strokeWidth = 2.dp)
+                if (operationTask == null &&
+                    overview.kind == UpdateOverviewKind.CHECKING
+                ) {
+                    CircularProgressIndicator(
+                        Modifier.size(22.dp), color = Accent, strokeWidth = 2.dp
+                    )
                 } else {
                     Icon(
-                        if (color == Accent) Icons.Default.CheckCircle else Icons.Default.SystemUpdate,
-                        null, tint = color, modifier = Modifier.size(20.dp)
+                        when {
+                            operationRunning -> Icons.Default.Schedule
+                            operationTask != null && operationSucceeded == true ->
+                                Icons.Default.CheckCircle
+                            operationTask != null && operationSucceeded == false ->
+                                Icons.Default.Warning
+                            operationTask != null -> Icons.Default.Info
+                            color == Accent -> Icons.Default.CheckCircle
+                            overview.kind == UpdateOverviewKind.FAILED ->
+                                Icons.Default.Warning
+                            overview.kind == UpdateOverviewKind.UNKNOWN ->
+                                Icons.Default.Info
+                            else -> Icons.Default.SystemUpdate
+                        },
+                        null, tint = color, modifier = Modifier.size(24.dp)
                     )
                 }
             }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text("وضعیت بسته‌ها", color = Muted, fontSize = 12.sp)
-                Text(PersianFormat.mixed(title), color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                Text(PersianFormat.mixed(detail), color = color, fontSize = 12.sp, lineHeight = 17.sp)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    PersianFormat.mixed(title), color = TextPrimary,
+                    fontSize = 20.sp, lineHeight = 28.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    PersianFormat.mixed(detail),
+                    color = if (operationRunning) Muted else color,
+                    fontSize = 13.sp, lineHeight = 19.sp
+                )
             }
         }
-        if (overview.kind != UpdateOverviewKind.UP_TO_DATE) {
+        if (operationRunning) UpdateRunningBar()
+        if (!operationRunning &&
+            overview.kind != UpdateOverviewKind.UP_TO_DATE
+        ) {
             UpdateMetrics(overview)
-            if (overview.rebootRequired == false) Text("ری‌استارت لازم نیست", color = Muted, fontSize = 12.sp)
+            if (overview.rebootRequired == false) Text(
+                "ری‌استارت لازم نیست", color = Muted, fontSize = 13.sp,
+                lineHeight = 19.sp
+            )
         }
-        PersianFormat.checkedAtEpoch(overview.checkedAt)?.let {
-            Text(it, color = Faint, fontSize = 12.sp)
+        val checkedLabel = PersianFormat.checkedAtEpoch(overview.checkedAt)
+        if (checkedLabel != null || operationTask != null) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (checkedLabel != null) {
+                    Text(
+                        checkedLabel, color = Muted, fontSize = 13.sp,
+                        lineHeight = 19.sp
+                    )
+                } else {
+                    Spacer(Modifier.weight(1f))
+                }
+                if (operationTask != null) {
+                    TextButton(
+                        onClick = onViewOperation,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                    ) {
+                        Text(
+                            if (operationRunning) "دیدن روند" else "دیدن نتیجه",
+                            color = Accent, fontSize = 14.sp, lineHeight = 20.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
         }
+    }
+}
+
+/** Indeterminate running bar: no invented percentage. */
+@Composable
+private fun UpdateRunningBar() {
+    val transition = rememberInfiniteTransition(label = "updateRunning")
+    val slide by transition.animateFloat(
+        initialValue = 0f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            tween(1_100, easing = LinearEasing), RepeatMode.Restart
+        ),
+        label = "updateRunningSlide"
+    )
+    Box(
+        Modifier.fillMaxWidth().height(6.dp)
+            .clip(RoundedCornerShape(99.dp)).background(Raised)
+    ) {
+        Box(
+            Modifier.fillMaxWidth(0.35f).fillMaxHeight()
+                .align(
+                    androidx.compose.ui.BiasAlignment(
+                        horizontalBias = 1f - 2f * slide, verticalBias = 0f
+                    )
+                )
+                .clip(RoundedCornerShape(99.dp)).background(Accent)
+        )
     }
 }
 
 @Composable
 private fun UpdateMetrics(overview: UpdateOverview) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Surface)
-            .padding(vertical = 8.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Surface)
+            .padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         UpdateMetric("قابل نصب", overview.installable?.let { PersianFormat.isolate(PersianFormat.digits(it)) } ?: "—")
@@ -3758,8 +4130,11 @@ private fun androidx.compose.foundation.layout.RowScope.UpdateMetric(label: Stri
         Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
-        Text(value, color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-        Text(label, color = Muted, fontSize = 12.sp, maxLines = 1)
+        Text(
+            value, color = TextPrimary, fontSize = 15.sp, lineHeight = 22.sp,
+            fontWeight = FontWeight.SemiBold, maxLines = 1
+        )
+        Text(label, color = Muted, fontSize = 12.sp, lineHeight = 18.sp, maxLines = 1)
     }
 }
 
@@ -3822,15 +4197,31 @@ private fun UpdateActionButton(
 @Composable
 private fun UpdateNotice(title: String, detail: String) {
     Row(
-        Modifier.fillMaxWidth().clip(AppCardShape).background(Color(0xFF2A2010))
-            .border(1.dp, Color(0xFF8A6220), AppCardShape).padding(12.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+            .background(Color(0xFF2A2010))
+            .border(1.dp, Color(0xFF8A6220), RoundedCornerShape(18.dp))
+            .padding(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(Icons.Default.Warning, "هشدار", tint = Warn, modifier = Modifier.size(19.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(PersianFormat.mixed(title), color = Warn, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            Text(PersianFormat.mixed(detail), color = Color(0xFFEAD9B8), fontSize = 12.sp, lineHeight = 18.sp)
+        Box(
+            Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(Raised),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                Icons.Default.Warning, "هشدار", tint = Warn,
+                modifier = Modifier.size(24.dp)
+            )
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                PersianFormat.mixed(title), color = Warn, fontSize = 15.sp,
+                lineHeight = 22.sp, fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                PersianFormat.mixed(detail), color = Color(0xFFEAD9B8),
+                fontSize = 13.sp, lineHeight = 19.sp
+            )
         }
     }
 }

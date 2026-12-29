@@ -513,8 +513,8 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=75" not in gradle or 'versionName="1.4.44"' not in gradle:
-    errors.append("1.4.44 version (versionCode 75, versionName 1.4.44) missing")
+if "versionCode=76" not in gradle or 'versionName="1.4.45"' not in gradle:
+    errors.append("1.4.45 version (versionCode 76, versionName 1.4.45) missing")
 # 1.4.38: update drawer per phone screenshots — the package
 # list is not shown in the drawer, operations run in workflow
 # order (آپدیت first, then آپگرید), and the difference between
@@ -526,8 +526,8 @@ if "UpdatePackagePreview" in main or "فهرست آپدیت‌ها" in drawer_14
     errors.append("1.4.38 package list must not show in the update drawer")
 if drawer_1438.index('title = "آپدیت"') > drawer_1438.index('title = "آپگرید بسته‌ها"'):
     errors.append("1.4.38 آپدیت must come before آپگرید in the drawer")
-for required in ("قدم اول؛ فقط فهرست بسته‌های تازه گرفته می‌شود",
-                 "قدم دوم؛ نسخه‌های تازهٔ بسته‌های آماده نصب می‌شود؛ وابستگی تازه نمی‌آورد",
+for required in ("قدم اول؛ فقط فهرست بسته‌ها تازه می‌شود",
+                 "قدم دوم؛ نسخه‌های تازهٔ بسته‌های آماده نصب می‌شود",
                  "مثل آپگرید معمولی، ولی وابستگی تازه هم نصب می‌کند",
                  "فرقش با آپگرید معمولی",
                  "آن کار آپگرید کامل است"):
@@ -595,22 +595,30 @@ if not rawlog_sizes or min(rawlog_sizes) < 12:
     errors.append(f"1.4.40 raw-log font under 12sp: {sorted(rawlog_sizes)}")
 if "RawLogTerminal(log = log, command = command" not in main:
     errors.append("1.4.40 raw-log terminal wiring missing")
-# 1.4.36: update/upgrade drawer in the dashboard language —
-# 12/13/15sp type, compact 48dp rows, compact status card,
-# soft-orange primary action only, no text under 12sp in the
-# drawer. Operations and update logic untouched.
-drawer_1436 = main.split("private fun UpdateActions(", 1)[1].split(
+# 1.4.45: unified update page from the approved mockup — one
+# row language (72dp rows, 44dp icon tiles, 18/13sp type, 18dp
+# radius), the running operation inside the status card, and
+# apt mirror + Ayeneh as one «میرور» menu with two sections.
+# No text under 12sp anywhere on the page.
+update_1445 = main.split("private fun UpdateActions(", 1)[1].split(
     "private fun UpdateUnavailableCard(", 1)[0]
-for required in ("heightIn(min = 48.dp)", "background(AccentSoft)",
-                 ".border(1.dp, Accent, MrmShapes.Card)",
-                 "fontSize = 15.sp, fontWeight = FontWeight.SemiBold",
-                 'Text("عملیات", color = TextPrimary, fontSize = 13.sp'):
-    if required not in drawer_1436:
-        errors.append(f"1.4.36 drawer element missing: {required}")
-for banned in ("fontSize = 18.sp", "fontSize = 14.sp", "fontSize = 11.sp",
-               "heightIn(min = 60.dp)", "background(AccentButton)"):
-    if banned in drawer_1436:
-        errors.append(f"1.4.36 oversized drawer element back: {banned}")
+for required in ("UpdateUnifiedRow(", "heightIn(min = 72.dp)",
+                 "Modifier.size(44.dp)", "RoundedCornerShape(18.dp)",
+                 "fontSize = 18.sp", "fontSize = 13.sp",
+                 'Text(\n            "عملیات", color = TextPrimary, fontSize = 18.sp',
+                 "MirrorMenu(", 'title = "میرور"', "expanded = expanded",
+                 "تعویض میرور apt", "آینه برای pip و npm و Gradle و Maven",
+                 "operationTask = operationTask",
+                 "در حال انجام: $operationLabel", "دیدن روند",
+                 "UpdateRunningBar()"):
+    if required not in update_1445:
+        errors.append(f"1.4.45 unified update element missing: {required}")
+if update_1445.count('title = "میرور"') != 1:
+    errors.append("1.4.45: mirror must be exactly one menu row")
+update_sizes_1445 = {float(x) for x in re.findall(
+    r"fontSize\s*=\s*([0-9]+(?:\.[0-9]+)?)\.sp", update_1445)}
+if not update_sizes_1445 or min(update_sizes_1445) < 12:
+    errors.append(f"1.4.45 update page font under 12sp: {sorted(update_sizes_1445)}")
 # 1.4.35: screenshot defects — percent beside its label on the
 # same RTL side the bar fills from, cores/load on the CPU row in
 # the same detail slot as RAM/disk, compact one-line health
@@ -1138,7 +1146,7 @@ for required in ("data class OperationHistoryRecord",
 # mirror from the real sources, speed test, switch with backup
 # and automatic rollback, restore, and Ayeneh for
 # pip/npm/Gradle/Maven built only from the pinned source.
-for required in ("MirrorCard(", "MirrorConfirmation(", "MirrorOperationCard(",
+for required in ("MirrorMenu(", "MirrorConfirmation(", "MirrorOperationCard(",
                  "تعویض میرور", "میرور فعلی apt",
                  "تست سرعت و انتخاب بهترین میرور", "برگشت به میرور قبلی",
                  "آینه برای pip و npm و Gradle و Maven",
@@ -1601,8 +1609,8 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=75" not in gradle or 'versionName="1.4.44"' not in gradle:
-    errors.append("1.4.44 version (versionCode 75, versionName 1.4.44) missing")
+if "versionCode=76" not in gradle or 'versionName="1.4.45"' not in gradle:
+    errors.append("1.4.45 version (versionCode 76, versionName 1.4.45) missing")
 # 1.4.38: update drawer per phone screenshots — the package
 # list is not shown in the drawer, operations run in workflow
 # order (آپدیت first, then آپگرید), and the difference between
@@ -1614,8 +1622,8 @@ if "UpdatePackagePreview" in main or "فهرست آپدیت‌ها" in drawer_14
     errors.append("1.4.38 package list must not show in the update drawer")
 if drawer_1438.index('title = "آپدیت"') > drawer_1438.index('title = "آپگرید بسته‌ها"'):
     errors.append("1.4.38 آپدیت must come before آپگرید in the drawer")
-for required in ("قدم اول؛ فقط فهرست بسته‌های تازه گرفته می‌شود",
-                 "قدم دوم؛ نسخه‌های تازهٔ بسته‌های آماده نصب می‌شود؛ وابستگی تازه نمی‌آورد",
+for required in ("قدم اول؛ فقط فهرست بسته‌ها تازه می‌شود",
+                 "قدم دوم؛ نسخه‌های تازهٔ بسته‌های آماده نصب می‌شود",
                  "مثل آپگرید معمولی، ولی وابستگی تازه هم نصب می‌کند",
                  "فرقش با آپگرید معمولی",
                  "آن کار آپگرید کامل است"):
@@ -1683,22 +1691,30 @@ if not rawlog_sizes or min(rawlog_sizes) < 12:
     errors.append(f"1.4.40 raw-log font under 12sp: {sorted(rawlog_sizes)}")
 if "RawLogTerminal(log = log, command = command" not in main:
     errors.append("1.4.40 raw-log terminal wiring missing")
-# 1.4.36: update/upgrade drawer in the dashboard language —
-# 12/13/15sp type, compact 48dp rows, compact status card,
-# soft-orange primary action only, no text under 12sp in the
-# drawer. Operations and update logic untouched.
-drawer_1436 = main.split("private fun UpdateActions(", 1)[1].split(
+# 1.4.45: unified update page from the approved mockup — one
+# row language (72dp rows, 44dp icon tiles, 18/13sp type, 18dp
+# radius), the running operation inside the status card, and
+# apt mirror + Ayeneh as one «میرور» menu with two sections.
+# No text under 12sp anywhere on the page.
+update_1445 = main.split("private fun UpdateActions(", 1)[1].split(
     "private fun UpdateUnavailableCard(", 1)[0]
-for required in ("heightIn(min = 48.dp)", "background(AccentSoft)",
-                 ".border(1.dp, Accent, MrmShapes.Card)",
-                 "fontSize = 15.sp, fontWeight = FontWeight.SemiBold",
-                 'Text("عملیات", color = TextPrimary, fontSize = 13.sp'):
-    if required not in drawer_1436:
-        errors.append(f"1.4.36 drawer element missing: {required}")
-for banned in ("fontSize = 18.sp", "fontSize = 14.sp", "fontSize = 11.sp",
-               "heightIn(min = 60.dp)", "background(AccentButton)"):
-    if banned in drawer_1436:
-        errors.append(f"1.4.36 oversized drawer element back: {banned}")
+for required in ("UpdateUnifiedRow(", "heightIn(min = 72.dp)",
+                 "Modifier.size(44.dp)", "RoundedCornerShape(18.dp)",
+                 "fontSize = 18.sp", "fontSize = 13.sp",
+                 'Text(\n            "عملیات", color = TextPrimary, fontSize = 18.sp',
+                 "MirrorMenu(", 'title = "میرور"', "expanded = expanded",
+                 "تعویض میرور apt", "آینه برای pip و npm و Gradle و Maven",
+                 "operationTask = operationTask",
+                 "در حال انجام: $operationLabel", "دیدن روند",
+                 "UpdateRunningBar()"):
+    if required not in update_1445:
+        errors.append(f"1.4.45 unified update element missing: {required}")
+if update_1445.count('title = "میرور"') != 1:
+    errors.append("1.4.45: mirror must be exactly one menu row")
+update_sizes_1445 = {float(x) for x in re.findall(
+    r"fontSize\s*=\s*([0-9]+(?:\.[0-9]+)?)\.sp", update_1445)}
+if not update_sizes_1445 or min(update_sizes_1445) < 12:
+    errors.append(f"1.4.45 update page font under 12sp: {sorted(update_sizes_1445)}")
 # 1.4.35: screenshot defects — percent beside its label on the
 # same RTL side the bar fills from, cores/load on the CPU row in
 # the same detail slot as RAM/disk, compact one-line health
@@ -2728,14 +2744,14 @@ for required in ("fun openTask(task: MaintenanceTask, start: Boolean = false)",
                  "focusStartPending = sheetFocus.startPending", "onFocusConsumed",
                  "if (!focusStartPending || focusStarted || running != null)",
                  "if (task.needsUpdateConfirmation || task.needsOptimizeConfirmation || task.needsMirrorConfirmation)", "confirm = task", "UpdateConfirmation(",
-                 "UpdateOperationCard(", "UpdateOverviewCard(overview)"):
+                 "UpdateOperationCard(", "UpdateOverviewCard(\n            overview,"):
     if required not in main:
         errors.append(f"update drawer safe navigation/confirmation missing: {required}")
 if re.search(r'fun openTask\(task: MaintenanceTask, start: Boolean = true\)', main):
     errors.append("viewing an update task must not implicitly execute it")
 update_actions = ui_function("UpdateActions")
 for required in ("UpdateOverviewCard", 'title = "آپدیت"',
-                 "فقط فهرست بسته‌های تازه گرفته می‌شود؛ چیزی نصب نمی‌شود", "آپگرید بسته‌ها", "آپدیت و آپگرید با هم",
+                 "قدم اول؛ فقط فهرست بسته‌ها تازه می‌شود", "آپگرید بسته‌ها", "آپدیت و آپگرید با هم",
                  "آپگرید کامل سرور", "ری‌استارت لازم است"):
     if required not in update_actions:
         errors.append(f"update drawer action/evidence missing: {required}")
@@ -2747,7 +2763,7 @@ if 'MaintenanceTask.PACKAGE_REFRESH -> "آپدیت"' not in home:
     errors.append("the update task header must use the same short label")
 if 'Text("آپدیت", fontWeight = FontWeight.Bold)' not in ui_function("UpdateUnavailableCard"):
     errors.append("the empty-state refresh button must be labelled آپدیت")
-for required in ("الان بسته‌ای برای نصب نیست", "پیشرفته؛ الان لازم نیست", "وضعیت نگه‌داشته‌شده‌ها نامعلوم است"):
+for required in ("الان بسته‌ای برای نصب نیست", "پیشرفته؛ فقط وقتی وابستگی تازه لازم است", "وضعیت نگه‌داشته‌شده‌ها نامعلوم است"):
     if required not in update_actions:
         errors.append(f"update action guidance missing: {required}")
 update_confirmation = ui_function("UpdateConfirmation")
