@@ -1,8 +1,10 @@
 package com.mrm.server.ui.dashboard
 
+import android.provider.Settings
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -23,6 +26,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
@@ -30,16 +34,21 @@ import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -82,12 +91,19 @@ import com.mrm.server.ui.designsystem.IconButton as MrmIconButton
  * no CPU history, so no history line is drawn or implied.
  */
 
-/** One tool row on the dashboard; [status] is real, measured text. */
+/**
+ * One tool row on the dashboard; [status] is real, measured text.
+ * [emphasizeStatus] marks a transient operation result (running,
+ * just finished, just failed) so only that moments-old outcome is
+ * shown in the semantic colour and SemiBold; a steady health
+ * status stays quiet grey even when it is good.
+ */
 data class DashboardTool(
     val icon: ImageVector,
     val title: String,
     val status: String,
     val statusColor: Color,
+    val emphasizeStatus: Boolean = false,
     val onClick: () -> Unit
 )
 
@@ -104,6 +120,7 @@ fun DashboardHeader(
     status: MrmStatus,
     refreshing: Boolean,
     onRefresh: () -> Unit,
+    onServerTap: (() -> Unit)? = null,
     menu: @Composable () -> Unit
 ) {
     Row(
@@ -112,7 +129,17 @@ fun DashboardHeader(
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Column(
-            Modifier.weight(1f),
+            Modifier.weight(1f).heightIn(min = 48.dp)
+                .then(
+                    if (onServerTap != null) {
+                        Modifier.clickable(
+                            onClickLabel = "تغییر سرور",
+                            role = Role.Button
+                        ) { onServerTap.invoke() }
+                    } else {
+                        Modifier
+                    }
+                ),
             verticalArrangement = Arrangement.spacedBy(0.dp)
         ) {
             Row(
@@ -126,10 +153,19 @@ fun DashboardHeader(
                     fontWeight = FontWeight.SemiBold,
                     color = MrmColors.PrimaryText,
                     softWrap = true,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false)
+                        .semantics { heading() }
                 )
+                if (onServerTap != null) {
+                    Icon(
+                        Icons.Default.ExpandMore,
+                        contentDescription = null,
+                        tint = MrmColors.SecondaryText,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
                 StatusBadge(statusLabel, status, compact = true)
             }
             Text(
@@ -151,7 +187,7 @@ fun DashboardHeader(
         if (refreshing) {
             Box(
                 Modifier.size(MrmIconSizes.TouchTarget)
-                    .semantics { contentDescription = "در حال تازه‌سازی آمار" },
+                    .semantics { contentDescription = "در حال تازه‌سازی آمار و وضعیت ابزارها" },
                 contentAlignment = Alignment.Center
             ) {
                 CircularProgressIndicator(
@@ -163,7 +199,7 @@ fun DashboardHeader(
         } else {
             MrmIconButton(
                 icon = Icons.Default.Refresh,
-                contentDescription = "تازه‌سازی آمار",
+                contentDescription = "تازه‌سازی آمار و وضعیت ابزارها",
                 onClick = onRefresh
             )
         }
@@ -175,7 +211,8 @@ fun DashboardHeader(
 @Composable
 private fun DashboardHeroStat(label: String, value: String, modifier: Modifier = Modifier, valueMaxLines: Int = 1) {
     Column(
-        modifier.padding(horizontal = MrmSpacing.Xxs),
+        modifier.padding(horizontal = MrmSpacing.Xxs)
+            .clearAndSetSemantics { contentDescription = "$label: $value" },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(0.dp)
     ) {
@@ -205,19 +242,15 @@ private fun DashboardHeroStat(label: String, value: String, modifier: Modifier =
 /**
  * Hero from the mockup: small «زمان روشن بودن سرور» label, the
  * uptime as one big number, then panel / OS / last check as three
- * stats. Kernel and the approximate SSH response time (measured
- * SSH exec round trip minus the CPU sampling sleep — not a ping)
- * stay visible as one quiet line; nothing measured is dropped and
- * nothing unknown is guessed.
+ * stats. (The kernel/SSH-latency quiet line was removed in the
+ * declutter pass; the kernel still lives in the update page details.)
  */
 @Composable
 fun DashboardHero(
     uptimeLabel: String,
     panelLabel: String,
     osName: String?,
-    lastCheckedLabel: String,
-    latencyLabel: String?,
-    kernel: String?
+    lastCheckedLabel: String
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -264,24 +297,6 @@ fun DashboardHero(
             )
             DashboardHeroStat("آخرین بررسی", lastCheckedLabel, Modifier.weight(0.85f))
         }
-        val detail = listOfNotNull(
-            kernel?.let { "کرنل ${PersianFormat.isolate(it)}" },
-            latencyLabel?.let { "پاسخ SSH (تقریبی) $it" }
-        ).joinToString(" · ")
-        if (detail.isNotBlank()) {
-            Text(
-                PersianFormat.mixed(detail),
-                fontSize = 12.sp,
-                lineHeight = 16.sp,
-                fontWeight = FontWeight.Normal,
-                color = MrmColors.QuietText,
-                softWrap = true,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(top = 2.dp)
-            )
-        }
     }
 }
 
@@ -303,9 +318,17 @@ fun DashboardResourceBar(
     modifier: Modifier = Modifier
 ) {
     val fraction = (percent ?: 0).coerceIn(0, 100) / 100f
+    // Honour the system animator scale: with animations off the
+    // bars snap straight to the measured value instead of tweening.
+    val context = LocalContext.current
+    val animatorScale = remember {
+        Settings.Global.getFloat(
+            context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f
+        )
+    }
     val animated by animateFloatAsState(
         targetValue = fraction,
-        animationSpec = tween(durationMillis = 900),
+        animationSpec = tween(durationMillis = if (animatorScale > 0f) 900 else 0),
         label = "dashboardResourceBar"
     )
     val barColor = when {
@@ -346,12 +369,13 @@ fun DashboardResourceBar(
             // Percent sits beside its label at the RTL start — the
             // same side the bar fills from — instead of across the
             // card at the far end. Detail stays at the end.
+            // Vazirmatn SemiBold, not Monospace: the percent is
+            // Persian digits, which monospace fonts do not carry.
             Text(
                 if (percent == null) "—" else PersianFormat.percent(percent),
                 fontSize = 13.sp,
                 lineHeight = 18.sp,
                 fontWeight = FontWeight.SemiBold,
-                fontFamily = FontFamily.Monospace,
                 color = barColor,
                 softWrap = false
             )
@@ -362,7 +386,7 @@ fun DashboardResourceBar(
                 color = MrmColors.SecondaryText,
                 fontWeight = FontWeight.Normal,
                 softWrap = true,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.End,
                 modifier = Modifier.weight(1f)
@@ -407,7 +431,7 @@ fun DashboardResourcesCard(
 ) {
     PremiumCard(
         modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(MrmSpacing.Sm)
+        contentPadding = PaddingValues(MrmSpacing.Md)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
@@ -420,7 +444,7 @@ fun DashboardResourcesCard(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 DashboardResourceBar("پردازنده", cpuPercent, cpuDetail)
                 DashboardResourceBar("رم", ramPercent, ramDetail)
                 DashboardResourceBar("دیسک", diskPercent, diskDetail)
@@ -449,12 +473,25 @@ fun DashboardToolsCard(tools: List<DashboardTool>) {
                     subtitle = tool.status,
                     onClick = tool.onClick,
                     // Icons carry the moonlight orange softly —
-                    // alive, but quieter than the bar/status orange;
-                    // only a real warning/error subtitle is semantic.
+                    // alive, but quieter than the bar/status orange.
+                    // Warning/error subtitles stay semantic, and a
+                    // transient operation result (emphasizeStatus)
+                    // keeps its Success orange in SemiBold so a
+                    // just-finished job is visible; a steady good
+                    // health status stays quiet grey.
                     iconTint = MrmColors.Primary.copy(alpha = 0.82f),
-                    subtitleColor = if (tool.statusColor == MrmColors.Error ||
-                        tool.statusColor == MrmColors.Warning
-                    ) tool.statusColor else MrmColors.SecondaryText,
+                    subtitleColor = when {
+                        tool.statusColor == MrmColors.Error ||
+                            tool.statusColor == MrmColors.Warning -> tool.statusColor
+                        tool.emphasizeStatus &&
+                            tool.statusColor == MrmColors.Success -> MrmColors.Success
+                        else -> MrmColors.SecondaryText
+                    },
+                    subtitleFontWeight = if (tool.emphasizeStatus) {
+                        FontWeight.SemiBold
+                    } else {
+                        FontWeight.Normal
+                    },
                     compact = true
                 )
                 if (index != tools.lastIndex) MrmRowDivider()
@@ -498,9 +535,7 @@ private fun DashboardPreview() {
                 uptimeLabel = PersianFormat.uptime(3L * 86_400 + 3_600),
                 panelLabel = "PasarGuard",
                 osName = "Ubuntu 24.04.5 LTS",
-                lastCheckedLabel = "۱۱:۳۵",
-                latencyLabel = PersianFormat.latency(1090),
-                kernel = "6.8.0-163-generic"
+                lastCheckedLabel = "۱۱:۳۵"
             )
             DashboardResourcesCard(
                 cpuPercent = 27,

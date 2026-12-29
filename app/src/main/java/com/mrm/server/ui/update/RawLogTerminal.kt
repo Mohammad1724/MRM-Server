@@ -1,10 +1,12 @@
 package com.mrm.server.ui.update
 
+import android.provider.Settings
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -15,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -43,6 +46,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -50,7 +54,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -66,6 +77,7 @@ import androidx.compose.ui.unit.sp
 import com.mrm.server.model.PersianFormat
 import com.mrm.server.ui.designsystem.MrmColors
 import com.mrm.server.ui.designsystem.MrmShapes
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private val TermBg = Color(0xFF04070F)
@@ -92,34 +104,92 @@ fun RawLogTerminal(log: String, command: String?, running: Boolean) {
     val visible = remember(lines, query) {
         lines.withIndex().filter { query.isBlank() || it.value.contains(query, ignoreCase = true) }
     }
+    // Respect the system animator scale for the blinking cursor.
+    val context = LocalContext.current
+    val animatorScale = remember {
+        Settings.Global.getFloat(
+            context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f
+        )
+    }
     val listState = rememberLazyListState()
+    // The log owns every drag that starts on it: the list scrolls
+    // itself first (this connection returns Zero mid-list), and
+    // leftover drag/fling delta at the edges is eaten here so it
+    // can never chain into the page scroller behind the terminal.
+    // Signs: positive y is toward the end (finger up) — round 2
+    // had them inverted. Round 3's Main-pass detector was starved
+    // by the list's own detector and round 4's Initial-pass layer
+    // could starve the list itself, so neither stays.
+    val logNestedBlocker = remember(listState) {
+        object : NestedScrollConnection {
+            private fun blockedByEdge(deltaY: Float): Boolean =
+                (deltaY > 0f && !listState.canScrollForward) ||
+                    (deltaY < 0f && !listState.canScrollBackward)
+
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset =
+                if (blockedByEdge(available.y)) available else Offset.Zero
+
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset = if (blockedByEdge(available.y)) available else Offset.Zero
+
+            override suspend fun onPreFling(available: Velocity): Velocity =
+                if (blockedByEdge(available.y)) available else Velocity.Zero
+
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity =
+                if (blockedByEdge(available.y)) available else Velocity.Zero
+        }
+    }
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
 
     LaunchedEffect(visible.size, autoScroll) {
-        if (autoScroll && visible.isNotEmpty()) {
+        // Follow the tail only while already at the bottom (real
+        // terminal semantics): once the user scrolls up to read,
+        // new lines must never yank the log back down. This guard
+        // alone makes auto-scroll unable to fight a manual drag,
+        // in every state (streaming or finished).
+        if (autoScroll && visible.isNotEmpty() && !listState.canScrollForward) {
             listState.animateScrollToItem(visible.lastIndex)
         }
     }
-    LaunchedEffect(log) { copied = false }
+    // A manual drag takes over from auto-scroll: while running,
+    // streaming lines would otherwise snap the log back to the
+    // bottom under the user's finger.
+    LaunchedEffect(listState) {
+        listState.interactionSource.interactions.collect { interaction ->
+            if (interaction is DragInteraction.Start) autoScroll = false
+        }
+    }
+    // Backup yield, direction-based: if the visible window moves
+    // away from the end while a scroll is in progress, the user
+    // is reading back — stop following the tail. Programmatic
+    // auto-scroll only ever moves toward the end, so it cannot
+    // trigger this.
+    LaunchedEffect(listState) {
+        var lastIndex = -1
+        snapshotFlow { listState.isScrollInProgress to listState.firstVisibleItemIndex }
+            .collect { (inProgress, index) ->
+                if (inProgress && lastIndex >= 0 && index < lastIndex) autoScroll = false
+                lastIndex = index
+            }
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Column(
             Modifier.fillMaxWidth().clip(MrmShapes.Card).background(TermBg)
                 .border(1.dp, MrmColors.Border, MrmShapes.Card)
         ) {
-            // Window header: traffic dots, the real command, live badge.
+            // Header: the real command and the live badge (no window chrome).
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Row(
                     Modifier.fillMaxWidth().background(MrmColors.Surface)
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Box(Modifier.size(10.dp).clip(CircleShape).background(Color(0xFFFF5F57)))
-                    Box(Modifier.size(10.dp).clip(CircleShape).background(Color(0xFFFEBC2E)))
-                    Box(Modifier.size(10.dp).clip(CircleShape).background(HitMint))
-                    Spacer(Modifier.width(6.dp))
                     Text(
                         command ?: "log", color = MrmColors.SecondaryText,
                         fontSize = 12.sp, fontFamily = FontFamily.Monospace,
@@ -173,10 +243,18 @@ fun RawLogTerminal(log: String, command: String?, running: Boolean) {
                         textAlign = TextAlign.Center
                     )
                 } else {
+                    // The nested-scroll blocker sits on this
+                    // ancestor box (not on the list itself) so the
+                    // list's scrollable definitely dispatches
+                    // through it: mid-list it consumes nothing and
+                    // the list scrolls freely; at the edges it eats
+                    // the leftover drag/fling so the page behind
+                    // the terminal never takes over.
+                    Box(Modifier.nestedScroll(logNestedBlocker)) {
                     LazyColumn(
                         state = listState,
-                        modifier = Modifier.fillMaxWidth().height(300.dp)
-                            .padding(vertical = 6.dp)
+                        modifier = Modifier.fillMaxWidth()
+                            .height(300.dp).padding(vertical = 6.dp)
                     ) {
                         items(visible, key = { it.index }) { (index, line) ->
                             val important = isImportantLine(line)
@@ -211,7 +289,8 @@ fun RawLogTerminal(log: String, command: String?, running: Boolean) {
                         if (running) item(key = "cursor") {
                             val transition = rememberInfiniteTransition(label = "logCursor")
                             val blink by transition.animateFloat(
-                                initialValue = 1f, targetValue = 0.15f,
+                                initialValue = 1f,
+                                targetValue = if (animatorScale > 0f) 0.15f else 1f,
                                 animationSpec = infiniteRepeatable(
                                     tween(550), RepeatMode.Reverse
                                 ), label = "logCursorBlink"
@@ -223,12 +302,13 @@ fun RawLogTerminal(log: String, command: String?, running: Boolean) {
                             )
                         }
                     }
+                    }
                 }
             }
             // Footer: auto-scroll switch + jump to end.
             Row(
                 Modifier.fillMaxWidth().background(MrmColors.Surface)
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                    .padding(horizontal = 12.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -239,11 +319,15 @@ fun RawLogTerminal(log: String, command: String?, running: Boolean) {
                         checkedThumbColor = MrmColors.OnPrimary,
                         checkedTrackColor = MrmColors.Primary
                     ),
-                    modifier = Modifier.semantics { contentDescription = "اسکرول خودکار لاگ" }
+                    // A touch smaller than the stock switch; the
+                    // layout box (and its touch area) stays full-size.
+                    modifier = Modifier.graphicsLayer(scaleX = 0.75f, scaleY = 0.75f)
+                        .semantics { contentDescription = "اسکرول خودکار لاگ" }
                 )
                 Spacer(Modifier.weight(1f))
                 Button(
                     onClick = {
+                        autoScroll = true
                         scope.launch {
                             if (visible.isNotEmpty()) listState.animateScrollToItem(visible.lastIndex)
                         }
@@ -251,9 +335,10 @@ fun RawLogTerminal(log: String, command: String?, running: Boolean) {
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MrmColors.Primary, contentColor = MrmColors.OnPrimary
                     ),
-                    modifier = Modifier.heightIn(min = 48.dp)
+                    modifier = Modifier.heightIn(min = 40.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
                 ) {
-                    Icon(Icons.Default.KeyboardArrowDown, null, Modifier.size(18.dp))
+                    Icon(Icons.Default.KeyboardArrowDown, null, Modifier.size(15.dp))
                     Spacer(Modifier.width(4.dp))
                     Text("پرش به آخر", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
@@ -268,8 +353,13 @@ fun RawLogTerminal(log: String, command: String?, running: Boolean) {
                 onClick = {
                     clipboard.setText(AnnotatedString(log))
                     copied = true
+                    scope.launch {
+                        delay(2_000)
+                        copied = false
+                    }
                 },
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                modifier = Modifier.weight(1f).heightIn(min = 40.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
             ) {
                 Icon(
                     if (copied) Icons.Default.Check else Icons.Default.ContentCopy,
@@ -287,7 +377,8 @@ fun RawLogTerminal(log: String, command: String?, running: Boolean) {
                     searchOpen = !searchOpen
                     if (!searchOpen) query = ""
                 },
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                modifier = Modifier.weight(1f).heightIn(min = 40.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
             ) {
                 Icon(
                     if (searchOpen) Icons.Default.Close else Icons.Default.Search,
@@ -301,7 +392,7 @@ fun RawLogTerminal(log: String, command: String?, running: Boolean) {
             }
             Box(
                 Modifier.clip(MrmShapes.Chip).border(1.dp, MrmColors.BorderSoft, MrmShapes.Chip)
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                    .padding(horizontal = 9.dp, vertical = 5.dp)
             ) {
                 Text(
                     PersianFormat.digits(lines.size) + " خط",

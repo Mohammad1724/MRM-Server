@@ -1,5 +1,6 @@
 package com.mrm.server.ui.update
 
+import android.provider.Settings
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.RepeatMode
@@ -18,7 +19,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -38,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -75,11 +76,11 @@ fun UpdateRadarCard(
     Column(
         Modifier.fillMaxWidth().clip(MrmShapes.Card).background(MrmColors.Surface)
             .border(1.dp, MrmColors.BorderSoft, MrmShapes.Card).padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("رادار پیشرفت", color = MrmColors.PrimaryText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text("رادار پیشرفت", color = MrmColors.PrimaryText, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold)
                 Text(PersianFormat.mixed(phaseLabel), color = MrmColors.SecondaryText, fontSize = 12.sp, lineHeight = 17.sp)
             }
             Text(
@@ -119,7 +120,7 @@ fun UpdateRadarCard(
         StagesRow(shownStages)
         Row(
             Modifier.fillMaxWidth().clip(MrmShapes.Card).background(MrmColors.ElevatedSurface)
-                .border(1.dp, MrmColors.BorderSoft, MrmShapes.Card).padding(vertical = 10.dp),
+                .border(1.dp, MrmColors.BorderSoft, MrmShapes.Card).padding(vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             RadarStat(
@@ -132,7 +133,7 @@ fun UpdateRadarCard(
                 Modifier.weight(1f)
             )
             StatDivider()
-            RadarStat(PersianFormat.mixed(elapsedLabel), "زمان", Modifier.weight(1f))
+            RadarStat(PersianFormat.digits(elapsedLabel), "زمان", Modifier.weight(1f))
         }
     }
 }
@@ -148,7 +149,8 @@ private fun RadarStat(value: String, label: String, modifier: Modifier, accent: 
         Text(
             value,
             color = if (accent) MrmColors.Primary else MrmColors.PrimaryText,
-            fontSize = 15.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center
+            fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center
         )
         Text(label, color = MrmColors.SecondaryText, fontSize = 12.sp, textAlign = TextAlign.Center)
     }
@@ -156,7 +158,15 @@ private fun RadarStat(value: String, label: String, modifier: Modifier, accent: 
 
 @Composable
 private fun RadarDial(radar: MaintenanceFeedback.Radar, running: Boolean, failed: Boolean) {
-    val sweep = if (running) {
+    // Respect the system animator scale (reduce-motion): a static
+    // arm and instant progress when animations are off.
+    val context = LocalContext.current
+    val animatorScale = remember {
+        Settings.Global.getFloat(
+            context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f
+        )
+    }
+    val sweep = if (running && animatorScale > 0f) {
         val transition = rememberInfiniteTransition(label = "radarSweep")
         val angle by transition.animateFloat(
             initialValue = 0f, targetValue = 360f,
@@ -167,18 +177,18 @@ private fun RadarDial(radar: MaintenanceFeedback.Radar, running: Boolean, failed
     } else -90f
     val animatedProgress by animateFloatAsState(
         targetValue = radar.progress ?: 0f,
-        animationSpec = tween(600),
+        animationSpec = tween(if (animatorScale > 0f) 600 else 0),
         label = "radarProgress"
     )
     val percentLabel = radar.progress?.let {
         PersianFormat.percent((animatedProgress * 100).toInt())
     } ?: "—"
     BoxWithConstraints(
-        Modifier.fillMaxWidth().height(216.dp)
+        Modifier.fillMaxWidth().height(144.dp)
             .semantics { contentDescription = "رادار پیشرفت آپدیت، $percentLabel" },
         contentAlignment = Alignment.Center
     ) {
-        val dial = minOf(maxWidth, 216.dp)
+        val dial = minOf(maxWidth, 144.dp)
         Box(Modifier.size(dial), contentAlignment = Alignment.Center) {
             Canvas(Modifier.fillMaxSize()) {
                 val center = Offset(size.width / 2f, size.height / 2f)
@@ -238,25 +248,17 @@ private fun RadarDial(radar: MaintenanceFeedback.Radar, running: Boolean, failed
                     drawCircle(MrmColors.Warning, radius = 4.5f, center = dot)
                 }
             }
-            // Suite labels beside their dots (real names only).
-            radar.suites.forEachIndexed { index, suite ->
-                val angle = Math.toRadians(-50.0 + index * 62.0)
-                val orbitFraction = 0.62f + (index % 3) * 0.13f
-                val x = (dial.value / 2f) * orbitFraction * cos(angle).toFloat()
-                val y = (dial.value / 2f) * orbitFraction * sin(angle).toFloat()
-                Text(
-                    PersianFormat.isolate(suite),
-                    color = MrmColors.SecondaryText, fontSize = 12.sp,
-                    modifier = Modifier.offset(x = (x + 8f).dp, y = y.dp)
-                )
-            }
+            // Suite labels removed at the user's request: on the
+            // small dial the names crowded and clipped each other.
+            // The dots above are the real suites; their count is
+            // in the stats row below.
             Column(
-                Modifier.size(76.dp).clip(CircleShape).background(MrmColors.Background)
+                Modifier.size(56.dp).clip(CircleShape).background(MrmColors.Background)
                     .border(1.5.dp, if (failed) MrmColors.Error else MrmColors.Primary, CircleShape),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
-                Text(percentLabel, color = MrmColors.PrimaryText, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text(percentLabel, color = MrmColors.PrimaryText, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 Text("اسکن", color = MrmColors.SecondaryText, fontSize = 12.sp)
             }
         }

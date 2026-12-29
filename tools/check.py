@@ -551,7 +551,7 @@ for required in ("fun radar(task: MaintenanceTask", "sourceCount",
                  "fetchedLabel", "RadarStageState"):
     if required not in model_src:
         errors.append(f"1.4.37 radar parser missing: {required}")
-for required in ("UpdateRadarCard(", 'Text("لاگ خام"'):
+for required in ("UpdateRadarCard(", 'Text("خروجی دستور"'):
     if required not in main:
         errors.append(f"1.4.37 main wiring missing: {required}")
 # 1.4.39: three radar defects from the phone — plain «مرحله‌ها»
@@ -593,19 +593,74 @@ rawlog_sizes = {float(x) for x in re.findall(
     r"fontSize\s*=\s*([0-9]+(?:\.[0-9]+)?)\.sp", rawlog_src)}
 if not rawlog_sizes or min(rawlog_sizes) < 12:
     errors.append(f"1.4.40 raw-log font under 12sp: {sorted(rawlog_sizes)}")
-if "RawLogTerminal(log = log, command = command" not in main:
+if "command = logCommand" not in main:
     errors.append("1.4.40 raw-log terminal wiring missing")
 # 1.4.45: unified update page from the approved mockup — one
-# row language (72dp rows, 44dp icon tiles, 18/13sp type, 18dp
+# row language (72dp rows, 44dp icon tiles, dashboard type scale, 18dp
 # radius), the running operation inside the status card, and
 # apt mirror + Ayeneh as one «میرور» menu with two sections.
 # No text under 12sp anywhere on the page.
+# Concept-1 redesign (2026-12-29): «آپدیت و آپگرید» operations are
+# flat dashboard-style rows (bare icon, hairline dividers) under a
+# slim radius-14 status strip — big 18dp/72dp/44dp cards must not return.
+upd_row_seg = main.split("private fun UpdateUnifiedRow(", 1)[1].split(
+    "private fun MirrorSectionHeader(", 1)[0]
+if "heightIn(min = 56.dp)" not in upd_row_seg or "Modifier.size(22.dp)" not in upd_row_seg:
+    errors.append("update row must stay a flat 56dp row with a bare 22dp icon")
+if "RoundedCornerShape(18.dp)" in upd_row_seg or "Modifier.size(44.dp)" in upd_row_seg or "containerColor" in upd_row_seg:
+    errors.append("update row must not regress to a big card (18dp radius / 44dp tile)")
+upd_overview_seg = main.split("private fun UpdateOverviewCard(", 1)[1].split(
+    "private fun UpdateRunningBar(", 1)[0]
+if "RoundedCornerShape(14.dp)" not in upd_overview_seg or "fontSize = 20.sp" in upd_overview_seg:
+    errors.append("update overview must stay a slim radius-14 strip (dashboard scale)")
+if "chipCount" not in upd_overview_seg:
+    errors.append("update overview count chip missing (Concept-1 status strip)")
+upd_details_seg = main.split("private fun UpdateDetailsCard(", 1)[1].split(
+    "private fun UpdateHistoryCard(", 1)[0]
+if "RoundedCornerShape(18.dp)" in upd_details_seg:
+    errors.append("update details must stay flat (no 18dp card chrome)")
+if "else -> Accent" not in upd_row_seg or "else -> Muted" in upd_row_seg:
+    errors.append("update row icons must use the Accent tint like dashboard tools")
+confirm_seg = main.split("private fun MirrorConfirmation(", 1)[1].split(
+    "private fun UpdateOperationCard(", 1)[0]
+if "RoundedCornerShape(18.dp)" in confirm_seg:
+    errors.append("update confirmation cards must stay radius 14 (no 18dp regression)")
+radar_text = (root / "app/src/main/java/com/mrm/server/ui/update/UpdateRadar.kt").read_text(encoding="utf-8")
+if "PersianFormat.isolate(suite)" in radar_text:
+    errors.append("radar suite labels were removed at user request (crowded the dial)")
+if "PersianFormat.digits(elapsedLabel)" not in radar_text:
+    errors.append("radar elapsed stat must use Persian digits")
+if "PersianFormat.percent" not in radar_text:
+    errors.append("radar center percent must stay PersianFormat.percent (Persian digits)")
+if "height(144.dp)" not in radar_text or "176.dp" in radar_text:
+    errors.append("radar dial must stay compact (144dp, user feedback)")
+term_text = (root / "app/src/main/java/com/mrm/server/ui/update" / "RawLogTerminal.kt").read_text(encoding="utf-8")
+if "0xFFFF5F57" in term_text or "0xFFFEBC2E" in term_text:
+    errors.append("terminal traffic-light dots must stay removed")
+if "heightIn(min = 40.dp)" not in term_text or "heightIn(min = 44.dp)" in term_text or "heightIn(min = 48.dp)" in term_text:
+    errors.append("terminal controls must stay compact (40dp, user feedback)")
+if "NestedScrollConnection" not in term_text or "DragInteraction.Start" not in term_text or "firstVisibleItemIndex" not in term_text or "!listState.canScrollForward" not in term_text or "PointerEventPass.Initial" in term_text:
+    errors.append("log scroll must stay isolated from the page scroller")
+if ".border(1.dp, Color(0xFF8A6220), RoundedCornerShape(14.dp)).padding(12.dp)" not in main:
+    errors.append("update confirmation must match the operation shell chrome")
+if "enabled = !nothingToInstall" in main:
+    errors.append("upgrade row must never dead-tap (no disabled row)")
+if "enabled = state?.aptMirror != null" in main or "enabled = state?.ayenehInstalled != null" in main:
+    errors.append("mirror actions must never dead-tap")
+if "بررسی دوباره وضعیت بسته‌ها" in main:
+    errors.append("recheck row was removed at user request (chevron/noise)")
+if "focusTask != null || confirm != null || operationTask != null" not in main:
+    errors.append("maintenance system-back stepping missing")
+shell_seg = main.split("private fun OperationCardShell(", 1)[1].split("private fun ", 1)[0]
+if ".background(LivingRaised)" not in shell_seg or "Modifier.size(42.dp)" in shell_seg:
+    errors.append("operation shell must keep its card border (no icon tile)")
+if "clip(MrmShapes.Card).background(MrmColors.Surface)" not in radar_text or "clip(MrmShapes.Card).background(MrmColors.ElevatedSurface)" not in radar_text:
+    errors.append("radar card must keep its card border")
 update_1445 = main.split("private fun UpdateActions(", 1)[1].split(
     "private fun UpdateUnavailableCard(", 1)[0]
-for required in ("UpdateUnifiedRow(", "heightIn(min = 72.dp)",
-                 "Modifier.size(44.dp)", "RoundedCornerShape(18.dp)",
-                 "fontSize = 18.sp", "fontSize = 13.sp",
-                 'Text(\n            "عملیات", color = TextPrimary, fontSize = 18.sp',
+for required in ("UpdateUnifiedRow(", "heightIn(min = 56.dp)",
+                 "RoundedCornerShape(14.dp)", "fontSize = 13.sp",
+                 'Text(\n                "عملیات", color = TextPrimary, fontSize = 13.sp',
                  "MirrorMenu(", 'title = "میرور"', "expanded = expanded",
                  "تعویض میرور apt", "آینه برای pip و npm و Gradle و Maven",
                  "operationTask = operationTask",
@@ -626,8 +681,6 @@ if not update_sizes_1445 or min(update_sizes_1445) < 12:
 # instead of five identical ones, quieter kernel line, soft
 # orange tool icons. Navy/orange kept, operations untouched.
 for required in ("DashboardResourceBar(\"پردازنده\", cpuPercent, cpuDetail)",
-                 "MrmColors.QuietText",
-                 "پاسخ SSH (تقریبی)",
                  "iconTint = MrmColors.Primary.copy(alpha = 0.82f)"):
     if required not in dash_src:
         errors.append(f"1.4.35 dashboard element missing: {required}")
@@ -1647,7 +1700,7 @@ for required in ("fun radar(task: MaintenanceTask", "sourceCount",
                  "fetchedLabel", "RadarStageState"):
     if required not in model_src:
         errors.append(f"1.4.37 radar parser missing: {required}")
-for required in ("UpdateRadarCard(", 'Text("لاگ خام"'):
+for required in ("UpdateRadarCard(", 'Text("خروجی دستور"'):
     if required not in main:
         errors.append(f"1.4.37 main wiring missing: {required}")
 # 1.4.39: three radar defects from the phone — plain «مرحله‌ها»
@@ -1689,19 +1742,18 @@ rawlog_sizes = {float(x) for x in re.findall(
     r"fontSize\s*=\s*([0-9]+(?:\.[0-9]+)?)\.sp", rawlog_src)}
 if not rawlog_sizes or min(rawlog_sizes) < 12:
     errors.append(f"1.4.40 raw-log font under 12sp: {sorted(rawlog_sizes)}")
-if "RawLogTerminal(log = log, command = command" not in main:
+if "command = logCommand" not in main:
     errors.append("1.4.40 raw-log terminal wiring missing")
 # 1.4.45: unified update page from the approved mockup — one
-# row language (72dp rows, 44dp icon tiles, 18/13sp type, 18dp
+# row language (72dp rows, 44dp icon tiles, dashboard type scale, 18dp
 # radius), the running operation inside the status card, and
 # apt mirror + Ayeneh as one «میرور» menu with two sections.
 # No text under 12sp anywhere on the page.
 update_1445 = main.split("private fun UpdateActions(", 1)[1].split(
     "private fun UpdateUnavailableCard(", 1)[0]
-for required in ("UpdateUnifiedRow(", "heightIn(min = 72.dp)",
-                 "Modifier.size(44.dp)", "RoundedCornerShape(18.dp)",
-                 "fontSize = 18.sp", "fontSize = 13.sp",
-                 'Text(\n            "عملیات", color = TextPrimary, fontSize = 18.sp',
+for required in ("UpdateUnifiedRow(", "heightIn(min = 56.dp)",
+                 "RoundedCornerShape(14.dp)", "fontSize = 13.sp",
+                 'Text(\n                "عملیات", color = TextPrimary, fontSize = 13.sp',
                  "MirrorMenu(", 'title = "میرور"', "expanded = expanded",
                  "تعویض میرور apt", "آینه برای pip و npm و Gradle و Maven",
                  "operationTask = operationTask",
@@ -1722,8 +1774,6 @@ if not update_sizes_1445 or min(update_sizes_1445) < 12:
 # instead of five identical ones, quieter kernel line, soft
 # orange tool icons. Navy/orange kept, operations untouched.
 for required in ("DashboardResourceBar(\"پردازنده\", cpuPercent, cpuDetail)",
-                 "MrmColors.QuietText",
-                 "پاسخ SSH (تقریبی)",
                  "iconTint = MrmColors.Primary.copy(alpha = 0.82f)"):
     if required not in dash_src:
         errors.append(f"1.4.35 dashboard element missing: {required}")
@@ -2358,7 +2408,8 @@ if "val latestHealth = remember" in main:
 # Home declutter (phone screenshot 2026-12-23): health, services and
 # backup share the tool sheet from home; standalone routes remain for
 # restored screens. One shared pending-update count feeds home/health/
-# maintenance/worker, and delete moved into the overflow menu, muted.
+# maintenance/worker, and delete moved into the overflow menu
+# (muted at first; red-labelled since page-02, 2026-12-29).
 home = main.split("private fun ServerDetailScreen", 1)[1].split(
     "private fun SheetTaskButton", 1)[0]
 for banned in ("HealthSection(", "ServicesLogsSection(",
@@ -2369,7 +2420,7 @@ for banned in ("HealthSection(", "ServicesLogsSection(",
         errors.append(f"home must stay decluttered, found: {banned}")
 for required in ("openToolSheet(ToolSheet.UPDATE)", "DashboardToolsCard(", "ResourcesSummary(server)",
                  "sharedUpdates?.count", "onMaintenance", "DropdownMenu(",
-                 "Icons.Default.MoreVert", 'Text("حذف سرور", color = Muted)'):
+                 "Icons.Default.MoreVert", '"حذف سرور", color = MrmColors.Error'):
     if required not in home:
         errors.append(f"decluttered home missing: {required}")
 for required in ("Screen.HEALTH", "Screen.SERVICES", "Screen.MAINTENANCE",
@@ -2761,7 +2812,7 @@ if 'title = "تازه‌کردن فهرست بسته‌ها"' in main:
     errors.append("the standalone package-list action must be labelled آپدیت")
 if 'MaintenanceTask.PACKAGE_REFRESH -> "آپدیت"' not in home:
     errors.append("the update task header must use the same short label")
-if 'Text("آپدیت", fontWeight = FontWeight.Bold)' not in ui_function("UpdateUnavailableCard"):
+if 'Text("آپدیت", fontSize = 15.sp, fontWeight = FontWeight.Bold)' not in ui_function("UpdateUnavailableCard"):
     errors.append("the empty-state refresh button must be labelled آپدیت")
 for required in ("الان بسته‌ای برای نصب نیست", "پیشرفته؛ فقط وقتی وابستگی تازه لازم است", "وضعیت نگه‌داشته‌شده‌ها نامعلوم است"):
     if required not in update_actions:
@@ -2783,12 +2834,16 @@ for required in ("mutableStateOf(autoLoad && (focusTask?.needsUpdateConfirmation
     if required not in main:
         errors.append(f"update confirmation focus safety missing: {required}")
 update_operation = ui_function("UpdateOperationCard")
+update_shell = ui_function("OperationCardShell")
 for required in ("var logExpanded by remember(task, startedAt) { mutableStateOf(false) }",
-                 "if (logExpanded)", "لاگ خام", "MaintenanceFeedback.updateResultTitle",
-                 "آپدیت در حال انجام", "هیچ بسته‌ای نصب یا آپگرید نشد", "زمان سپری‌شده", "if (failed && status != null)"):
+                 "if (logExpanded)", "خروجی دستور", "MaintenanceFeedback.updateResultTitle",
+                 "زمان سپری‌شده", "if (failed && status != null)"):
+    if required not in update_shell:
+        errors.append(f"update result/log presentation missing: {required}")
+for required in ("آپدیت در حال انجام", "هیچ بسته‌ای نصب یا آپگرید نشد"):
     if required not in update_operation:
         errors.append(f"update result/log presentation missing: {required}")
-if update_operation.count("زمان سپری‌شده") != 1:
+if update_shell.count("زمان سپری‌شده") != 1:
     errors.append("update operation must show elapsed time once")
 for required in ("data class MaintenanceFocus", "val MaintenanceTask.isUpdateTask",
                  "val MaintenanceTask.needsUpdateConfirmation", "enum class UpdateOverviewKind",
@@ -2993,7 +3048,21 @@ for required in ("isError = pinError != null", "supportingText =", "pinError = n
                  "PinLock.verify(pin, security.pinSalt, security.pinHash)"):
     if required not in lock_ui:
         errors.append(f"lock PIN feedback/scroll missing: {required}")
-if "verticalScroll(rememberScrollState())" not in ui_function("CorruptSecurityLockScreen"):
+# Page-01 fixes (2026-12-29): the Done key must not spend a failed attempt
+# below the minimum PIN length; biometrics stay closed during the whole
+# PIN lockout (no auto-prompt, disabled button); the forgotten-PIN recovery
+# guidance stays reachable from the lock screen itself.
+for required in ("pin.length !in PinLock.MIN_LENGTH..PinLock.MAX_LENGTH",
+                 "PIN را فراموش کرده‌ام", "showForgottenPin",
+                 "enabled = !lockedOut", "!lockedOut && security.biometricEnabled"):
+    if required not in lock_ui:
+        errors.append(f"lock page-01 fix missing: {required}")
+corrupt_ui = ui_function("CorruptSecurityLockScreen")
+for required in ("Settings.ACTION_APPLICATION_DETAILS_SETTINGS",
+                 "باز کردن تنظیمات برنامه", "پاک کردن داده"):
+    if required not in corrupt_ui:
+        errors.append(f"corrupt recovery settings action missing: {required}")
+if "verticalScroll(rememberScrollState())" not in corrupt_ui:
     errors.append("corrupt-security recovery screen must stay scrollable")
 security_ui = ui_function("SecuritySection")
 for required in ("dialogErrorField", "clearDialogError()", 'dialogErrorField = "current"',
@@ -3065,6 +3134,92 @@ if "confirmDiscard = false; onBack()" not in add_ui:
 home_ui = ui_function("ServerDetailScreen")
 if not re.search(r'refreshError\?\.let\s*\{.*?TextButton\(onClick = \{ refresh\(\) \}, enabled = !refreshing, modifier = Modifier\.heightIn\(min = 48\.dp\)\).*?تلاش دوباره', home_ui, re.DOTALL):
     errors.append("home refresh failure must offer retry beside the error")
+
+# Page-02 fixes (2026-12-29): manual refresh re-runs stats and the
+# maintenance probe under one header state; a transient operation
+# result is emphasized on its tool row while steady health stays
+# quiet; the percent is Vazirmatn (Persian digits, no Monospace);
+# the refresh-error card uses the dashboard type scale and never
+# shows raw exception text; the server-menu delete item is red and
+# «انتخاب سرور» says what it does («فهرست سرورها»).
+for required in ("onRefresh = { maintenanceRefreshRequest++; refresh() }",
+                 "val dashboardRefreshing = refreshing || maintenanceChecking",
+                 "refreshing = dashboardRefreshing",
+                 "emphasizeStatus = updateOpStatus != null",
+                 "emphasizeStatus = optimizeOpStatus != null",
+                 "emphasizeStatus = firewallOpStatus != null",
+                 "فهرست سرورها",
+                 '"حذف سرور", color = MrmColors.Error',
+                 "val dashboardFontFamily = remember(dashboardContext)"):
+    if required not in home_ui:
+        errors.append(f"dashboard page-02 fix missing: {required}")
+if "جزئیات فنی: " in home_ui:
+    errors.append("dashboard refresh error must not show raw exception text")
+err_card = home_ui.split("آمار تازه گرفته نشد", 1)[1].split("تلاش دوباره", 1)[0] \
+    if "آمار تازه گرفته نشد" in home_ui else ""
+if "MaterialTheme.typography" in err_card:
+    errors.append("dashboard refresh-error card must use the dashboard type scale")
+if dash_src.count("FontFamily.Monospace") != 1:
+    errors.append("dashboard percent must not use Monospace (host label only)")
+if "ANIMATOR_DURATION_SCALE" not in dash_src:
+    errors.append("dashboard resource bars must honour the system animator scale")
+header_src = dash_src.split("fun DashboardHeader", 1)[1]
+if "heading()" not in header_src or "maxLines = 2" not in header_src:
+    errors.append("dashboard header needs a heading and a two-line server name")
+tools_src = dash_src.split("fun DashboardToolsCard", 1)[1].split(
+    "Full dashboard preview", 1)[0]
+for required in ("tool.emphasizeStatus", "subtitleFontWeight"):
+    if required not in tools_src:
+        errors.append(f"dashboard emphasized op status missing: {required}")
+listrow_src = (root/"app/src/main/java/com/mrm/server/ui/designsystem"
+               /"MrmListRow.kt").read_text()
+if "subtitleFontWeight: FontWeight = FontWeight.Normal" not in listrow_src:
+    errors.append("MrmListRow must keep the subtitle weight hook for page-02")
+
+# Page «آپدیت و آپگرید» fixes (2026-12-29): Latin values are whole-phrase
+# isolates (no token reversal), no stale drawer copy, no 11sp text or
+# 72dp confirmation spacers on this page, the reboot «نه» is neutral,
+# the update/mirror operation cards share one shell, radar labels stay
+# inside the dial, and the raw log keeps its copy feedback briefly.
+upd = main.split("private fun UpdateActions", 1)[1].split(
+    "private fun ToolGroupRow", 1)[0]
+for required in ("latinValue = true",
+                 'UpdateDetailRow("نیاز به ری‌استارت", "نه", Muted)',
+                 "private fun OperationCardShell(", "dimmed = !enabled",
+                 "PersianFormat.latinPhrase(suite)"):
+    if required not in upd:
+        errors.append(f"update page fix missing: {required}")
+if "در همین کشو" in upd:
+    errors.append("update running card must not mention the removed drawer")
+if "Spacer(Modifier.height(72.dp))" in upd:
+    errors.append("update confirmation cards must not keep the 72dp spacer")
+if re.search(r"fontSize\s*=\s*11\.sp", upd):
+    errors.append("update page must not use 11sp text")
+if upd.count("private fun UpdateOperationCard(") != 1 or \
+        upd.count("private fun MirrorOperationCard(") != 1:
+    errors.append("update/mirror operation cards must stay single wrappers over the shared shell")
+radar_src = (root/"app/src/main/java/com/mrm/server/ui/update"
+             /"UpdateRadar.kt").read_text()
+if "radius = 4.5f" not in radar_src or "ANIMATOR_DURATION_SCALE" not in radar_src:
+    errors.append("radar labels must stay in the dial and honour reduce-motion")
+terminal_src = (root/"app/src/main/java/com/mrm/server/ui/update"
+                /"RawLogTerminal.kt").read_text()
+if "delay(2_000)" not in terminal_src or \
+        "LaunchedEffect(log) { copied = false }" in terminal_src:
+    errors.append("raw log copy feedback must survive new log lines briefly")
+
+# «ابزار سرور» revisit (2026-12-29): the name/address block is the
+# server switcher; the hero quiet line (kernel/SSH latency) stays
+# removed; the header hides the default :22 port.
+for required in ("onServerTap", "تغییر سرور"):
+    if required not in dash_src:
+        errors.append(f"dashboard switcher missing: {required}")
+for required in ("showServerSwitcher", "onSelectServer = { picked ->",
+                 "if (server.port == 22) server.host"):
+    if required not in main:
+        errors.append(f"dashboard switcher wiring missing: {required}")
+if "پاسخ SSH (تقریبی)" in dash_src:
+    errors.append("dashboard hero quiet line must stay removed (declutter)")
 
 # UX file manager: clear search only after a real folder change and retry the failed target.
 file_ui = ui_function("FileManagerScreen")
