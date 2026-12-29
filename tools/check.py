@@ -619,6 +619,19 @@ upd_details_seg = main.split("private fun UpdateDetailsCard(", 1)[1].split(
     "private fun UpdateHistoryCard(", 1)[0]
 if "RoundedCornerShape(18.dp)" in upd_details_seg:
     errors.append("update details must stay flat (no 18dp card chrome)")
+if "else -> Accent" not in upd_row_seg or "else -> Muted" in upd_row_seg:
+    errors.append("update row icons must use the Accent tint like dashboard tools")
+confirm_seg = main.split("private fun MirrorConfirmation(", 1)[1].split(
+    "private fun UpdateOperationCard(", 1)[0]
+if "RoundedCornerShape(18.dp)" in confirm_seg:
+    errors.append("update confirmation cards must stay radius 14 (no 18dp regression)")
+radar_text = (root / "app/src/main/java/com/mrm/server/ui/update/UpdateRadar.kt").read_text(encoding="utf-8")
+if "Math.hypot" not in radar_text:
+    errors.append("radar suite labels must stay clear of the center disc")
+if "PersianFormat.digits(elapsedLabel)" not in radar_text:
+    errors.append("radar elapsed stat must use Persian digits")
+if "PersianFormat.percent" not in radar_text:
+    errors.append("radar center percent must stay PersianFormat.percent (Persian digits)")
 update_1445 = main.split("private fun UpdateActions(", 1)[1].split(
     "private fun UpdateUnavailableCard(", 1)[0]
 for required in ("UpdateUnifiedRow(", "heightIn(min = 56.dp)",

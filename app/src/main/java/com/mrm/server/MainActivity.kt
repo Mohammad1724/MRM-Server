@@ -3551,7 +3551,7 @@ private fun UpdateUnifiedRow(
             tint = when {
                 faded -> Faint
                 warning -> Warn
-                else -> Muted
+                else -> Accent
             },
             modifier = Modifier.size(22.dp)
         )
@@ -3738,8 +3738,8 @@ private fun MirrorConfirmation(
 ) {
     val blocker = state?.let { task.blocker(it) }
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(LivingRaised)
-            .border(1.dp, LivingLine, RoundedCornerShape(18.dp)).padding(14.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(LivingRaised)
+            .border(1.dp, LivingLine, RoundedCornerShape(14.dp)).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(
@@ -4212,7 +4212,7 @@ private fun UpdateOverviewCard(
                 )
                 Text(
                     PersianFormat.mixed(detail),
-                    color = if (operationRunning) Muted else color,
+                    color = if (color == Danger) Danger else Muted,
                     fontSize = 12.sp, lineHeight = 17.sp
                 )
             }
@@ -4414,8 +4414,8 @@ private fun UpdateUnavailableCard(
     title: String, detail: String, tone: Color, onBack: () -> Unit, onRefresh: (() -> Unit)? = null
 ) {
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(LivingRaised)
-            .border(1.dp, LivingLine, RoundedCornerShape(18.dp)).padding(14.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(LivingRaised)
+            .border(1.dp, LivingLine, RoundedCornerShape(14.dp)).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -4484,8 +4484,8 @@ private fun UpdateConfirmation(
         return
     }
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(LivingRaised)
-            .border(1.dp, LivingLine, RoundedCornerShape(18.dp)).padding(14.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(LivingRaised)
+            .border(1.dp, LivingLine, RoundedCornerShape(14.dp)).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -134,7 +134,7 @@ fun UpdateRadarCard(
                 Modifier.weight(1f)
             )
             StatDivider()
-            RadarStat(PersianFormat.mixed(elapsedLabel), "زمان", Modifier.weight(1f))
+            RadarStat(PersianFormat.digits(elapsedLabel), "زمان", Modifier.weight(1f))
         }
     }
 }
@@ -253,8 +253,17 @@ private fun RadarDial(radar: MaintenanceFeedback.Radar, running: Boolean, failed
             radar.suites.forEachIndexed { index, suite ->
                 val angle = Math.toRadians(-50.0 + index * 62.0)
                 val orbitFraction = 0.62f + (index % 3) * 0.13f
-                val x = (dial.value / 2f) * orbitFraction * cos(angle).toFloat()
-                val y = (dial.value / 2f) * orbitFraction * sin(angle).toFloat()
+                var x = (dial.value / 2f) * orbitFraction * cos(angle).toFloat()
+                var y = (dial.value / 2f) * orbitFraction * sin(angle).toFloat()
+                // Keep the label clear of the 76dp center disc (a far
+                // suite label used to hide half behind it): push
+                // anchors that land under the disc radially outward.
+                val fromCenter = Math.hypot(x.toDouble(), y.toDouble()).toFloat()
+                if (fromCenter < 54f) {
+                    val scale = 54f / fromCenter.coerceAtLeast(1f)
+                    x *= scale
+                    y *= scale
+                }
                 // Keep the label inside the dial instead of letting
                 // far-side suites spill out of the card.
                 val half = dial.value / 2f
