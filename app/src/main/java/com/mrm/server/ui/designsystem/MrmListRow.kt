@@ -155,6 +155,7 @@ fun MrmListRow(
     modifier: Modifier = Modifier,
     iconTint: Color = MrmColors.Primary,
     subtitleColor: Color = MrmColors.SecondaryText,
+    subtitleFontWeight: FontWeight = FontWeight.Normal,
     clickLabel: String = title,
     stateLabel: String? = null,
     compact: Boolean = false,
@@ -216,7 +217,7 @@ fun MrmListRow(
                 color = subtitleColor,
                 fontSize = if (compact) 12.sp else 13.sp,
                 lineHeight = if (compact) 16.sp else 20.sp,
-                fontWeight = FontWeight.Normal,
+                fontWeight = subtitleFontWeight,
                 softWrap = true,
                 // Compact subtitle may wrap to two lines so a long
                 // real status (health) is never clipped; the row

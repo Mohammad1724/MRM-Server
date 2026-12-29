@@ -1,5 +1,6 @@
 package com.mrm.server.ui.dashboard
 
+import android.provider.Settings
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -33,13 +34,16 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -82,12 +86,19 @@ import com.mrm.server.ui.designsystem.IconButton as MrmIconButton
  * no CPU history, so no history line is drawn or implied.
  */
 
-/** One tool row on the dashboard; [status] is real, measured text. */
+/**
+ * One tool row on the dashboard; [status] is real, measured text.
+ * [emphasizeStatus] marks a transient operation result (running,
+ * just finished, just failed) so only that moments-old outcome is
+ * shown in the semantic colour and SemiBold; a steady health
+ * status stays quiet grey even when it is good.
+ */
 data class DashboardTool(
     val icon: ImageVector,
     val title: String,
     val status: String,
     val statusColor: Color,
+    val emphasizeStatus: Boolean = false,
     val onClick: () -> Unit
 )
 
@@ -126,9 +137,10 @@ fun DashboardHeader(
                     fontWeight = FontWeight.SemiBold,
                     color = MrmColors.PrimaryText,
                     softWrap = true,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false)
+                        .semantics { heading() }
                 )
                 StatusBadge(statusLabel, status, compact = true)
             }
@@ -151,7 +163,7 @@ fun DashboardHeader(
         if (refreshing) {
             Box(
                 Modifier.size(MrmIconSizes.TouchTarget)
-                    .semantics { contentDescription = "در حال تازه‌سازی آمار" },
+                    .semantics { contentDescription = "در حال تازه‌سازی آمار و وضعیت ابزارها" },
                 contentAlignment = Alignment.Center
             ) {
                 CircularProgressIndicator(
@@ -163,7 +175,7 @@ fun DashboardHeader(
         } else {
             MrmIconButton(
                 icon = Icons.Default.Refresh,
-                contentDescription = "تازه‌سازی آمار",
+                contentDescription = "تازه‌سازی آمار و وضعیت ابزارها",
                 onClick = onRefresh
             )
         }
@@ -175,7 +187,8 @@ fun DashboardHeader(
 @Composable
 private fun DashboardHeroStat(label: String, value: String, modifier: Modifier = Modifier, valueMaxLines: Int = 1) {
     Column(
-        modifier.padding(horizontal = MrmSpacing.Xxs),
+        modifier.padding(horizontal = MrmSpacing.Xxs)
+            .clearAndSetSemantics { contentDescription = "$label: $value" },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(0.dp)
     ) {
@@ -276,7 +289,7 @@ fun DashboardHero(
                 fontWeight = FontWeight.Normal,
                 color = MrmColors.QuietText,
                 softWrap = true,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(top = 2.dp)
@@ -303,9 +316,17 @@ fun DashboardResourceBar(
     modifier: Modifier = Modifier
 ) {
     val fraction = (percent ?: 0).coerceIn(0, 100) / 100f
+    // Honour the system animator scale: with animations off the
+    // bars snap straight to the measured value instead of tweening.
+    val context = LocalContext.current
+    val animatorScale = remember {
+        Settings.Global.getFloat(
+            context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f
+        )
+    }
     val animated by animateFloatAsState(
         targetValue = fraction,
-        animationSpec = tween(durationMillis = 900),
+        animationSpec = tween(durationMillis = if (animatorScale > 0f) 900 else 0),
         label = "dashboardResourceBar"
     )
     val barColor = when {
@@ -346,12 +367,13 @@ fun DashboardResourceBar(
             // Percent sits beside its label at the RTL start — the
             // same side the bar fills from — instead of across the
             // card at the far end. Detail stays at the end.
+            // Vazirmatn SemiBold, not Monospace: the percent is
+            // Persian digits, which monospace fonts do not carry.
             Text(
                 if (percent == null) "—" else PersianFormat.percent(percent),
                 fontSize = 13.sp,
                 lineHeight = 18.sp,
                 fontWeight = FontWeight.SemiBold,
-                fontFamily = FontFamily.Monospace,
                 color = barColor,
                 softWrap = false
             )
@@ -362,7 +384,7 @@ fun DashboardResourceBar(
                 color = MrmColors.SecondaryText,
                 fontWeight = FontWeight.Normal,
                 softWrap = true,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.End,
                 modifier = Modifier.weight(1f)
@@ -449,12 +471,25 @@ fun DashboardToolsCard(tools: List<DashboardTool>) {
                     subtitle = tool.status,
                     onClick = tool.onClick,
                     // Icons carry the moonlight orange softly —
-                    // alive, but quieter than the bar/status orange;
-                    // only a real warning/error subtitle is semantic.
+                    // alive, but quieter than the bar/status orange.
+                    // Warning/error subtitles stay semantic, and a
+                    // transient operation result (emphasizeStatus)
+                    // keeps its Success orange in SemiBold so a
+                    // just-finished job is visible; a steady good
+                    // health status stays quiet grey.
                     iconTint = MrmColors.Primary.copy(alpha = 0.82f),
-                    subtitleColor = if (tool.statusColor == MrmColors.Error ||
-                        tool.statusColor == MrmColors.Warning
-                    ) tool.statusColor else MrmColors.SecondaryText,
+                    subtitleColor = when {
+                        tool.statusColor == MrmColors.Error ||
+                            tool.statusColor == MrmColors.Warning -> tool.statusColor
+                        tool.emphasizeStatus &&
+                            tool.statusColor == MrmColors.Success -> MrmColors.Success
+                        else -> MrmColors.SecondaryText
+                    },
+                    subtitleFontWeight = if (tool.emphasizeStatus) {
+                        FontWeight.SemiBold
+                    } else {
+                        FontWeight.Normal
+                    },
                     compact = true
                 )
                 if (index != tools.lastIndex) MrmRowDivider()

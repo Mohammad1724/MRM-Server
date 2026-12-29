@@ -117,6 +117,7 @@ import com.mrm.server.ui.designsystem.MrmTheme
 import com.mrm.server.ui.designsystem.PremiumCard
 import com.mrm.server.ui.designsystem.PrimaryButton
 import com.mrm.server.ui.designsystem.SecondaryButton
+import com.mrm.server.ui.designsystem.IconButton as MrmIconButton
 import com.mrm.server.ui.files.FileActionBar
 import com.mrm.server.ui.more.MorePage
 import com.mrm.server.ui.files.FileBreadcrumb
@@ -1844,8 +1845,8 @@ private fun ServerDetailScreen(
             result.fold(
                 { onUpdated(server.withStats(it, checkedNowLabel())) },
                 {
-                    refreshError = "آمار تازه گرفته نشد؛ سرور پاسخ نداد یا ورود رد شد. " +
-                        "جزئیات فنی: " + (it.message ?: it.javaClass.simpleName)
+                    // User-facing only (page-02): no raw exception text.
+                    refreshError = "آمار تازه گرفته نشد؛ سرور پاسخ نداد یا ورود رد شد."
                 }
             )
         }
@@ -2036,8 +2037,12 @@ private fun ServerDetailScreen(
     // (ui/dashboard + ui/designsystem); every value below is the real
     // measured/stored state above and every tap keeps its old wiring —
     // tools still open the same standard sheet, refresh still probes.
+    // One refresh state for the header (page-02): the manual
+    // refresh re-runs stats AND the maintenance probe, so the
+    // spinner/badge cover the whole round trip, not just stats.
+    val dashboardRefreshing = refreshing || maintenanceChecking
     val dashboardStatusLabel = when {
-        refreshing -> PersianFormat.loading("در حال تازه‌سازی…")
+        dashboardRefreshing -> PersianFormat.loading("در حال تازه‌سازی…")
         refreshError != null && server.status != ServerStatus.UNKNOWN ->
             "آخرین وضعیت: ${serverStatusLabel(server.status)}"
         server.status == ServerStatus.ONLINE -> "آنلاین"
@@ -2046,7 +2051,7 @@ private fun ServerDetailScreen(
         else -> "بررسی نشده"
     }
     val dashboardStatus = when {
-        refreshing -> MrmStatus.Running
+        dashboardRefreshing -> MrmStatus.Running
         server.status == ServerStatus.ONLINE && refreshError == null -> MrmStatus.Success
         server.status == ServerStatus.WARNING -> MrmStatus.Warning
         server.status == ServerStatus.OFFLINE -> MrmStatus.Error
@@ -2059,8 +2064,11 @@ private fun ServerDetailScreen(
         Danger -> MrmColors.Error
         else -> MrmColors.SecondaryText
     }
+    // Built once per server, not on every recomposition (page-02).
+    val dashboardContext = LocalContext.current
+    val dashboardFontFamily = remember(dashboardContext) { vazirmatnFamily(dashboardContext) }
     Box(Modifier.fillMaxSize().background(MrmColors.Background)) {
-        MrmTheme(fontFamily = vazirmatnFamily(LocalContext.current)) {
+        MrmTheme(fontFamily = dashboardFontFamily) {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                 .padding(
@@ -2074,49 +2082,71 @@ private fun ServerDetailScreen(
                 hostLabel = "${server.host}:${server.port}",
                 statusLabel = dashboardStatusLabel,
                 status = dashboardStatus,
-                refreshing = refreshing,
-                onRefresh = { refresh() },
+                refreshing = dashboardRefreshing,
+                // Manual refresh re-runs the whole round trip:
+                // stats now, maintenance probe via the effect key.
+                onRefresh = { maintenanceRefreshRequest++; refresh() },
                 menu = {
                     Box {
-                        IconButton(
-                            onClick = { showServerMenu = true },
-                            modifier = Modifier.size(48.dp)
-                        ) {
-                            Icon(
-                                Icons.Default.MoreVert, "گزینه‌های سرور",
-                                tint = MrmColors.PrimaryText
-                            )
-                        }
+                        MrmIconButton(
+                            icon = Icons.Default.MoreVert,
+                            contentDescription = "گزینه‌های سرور",
+                            onClick = { showServerMenu = true }
+                        )
                         DropdownMenu(
                             expanded = showServerMenu,
                             onDismissRequest = { showServerMenu = false },
                             containerColor = MrmColors.ElevatedSurface
                         ) {
                             DropdownMenuItem(
-                                text = { Text("انتخاب سرور", color = MrmColors.PrimaryText) },
+                                text = {
+                                    Text(
+                                        "فهرست سرورها", color = MrmColors.PrimaryText,
+                                        fontSize = 13.sp, lineHeight = 18.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                },
                                 leadingIcon = {
                                     Icon(Icons.Default.Storage, null, tint = MrmColors.SecondaryText)
                                 },
                                 onClick = { showServerMenu = false; onBack() }
                             )
                             DropdownMenuItem(
-                                text = { Text("ویرایش سرور", color = MrmColors.PrimaryText) },
+                                text = {
+                                    Text(
+                                        "ویرایش سرور", color = MrmColors.PrimaryText,
+                                        fontSize = 13.sp, lineHeight = 18.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                },
                                 leadingIcon = {
                                     Icon(Icons.Default.Edit, null, tint = MrmColors.SecondaryText)
                                 },
                                 onClick = { showServerMenu = false; onEdit() }
                             )
                             DropdownMenuItem(
-                                text = { Text("ترمینال پیشرفته", color = MrmColors.PrimaryText) },
+                                text = {
+                                    Text(
+                                        "ترمینال پیشرفته", color = MrmColors.PrimaryText,
+                                        fontSize = 13.sp, lineHeight = 18.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                },
                                 leadingIcon = {
                                     Icon(Icons.Default.Terminal, null, tint = MrmColors.SecondaryText)
                                 },
                                 onClick = { showServerMenu = false; onTerminal() }
                             )
                             DropdownMenuItem(
-                                text = { Text("حذف سرور", color = Muted) },
+                                text = {
+                                    Text(
+                                        "حذف سرور", color = MrmColors.Error,
+                                        fontSize = 13.sp, lineHeight = 18.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                },
                                 leadingIcon = {
-                                    Icon(Icons.Default.Delete, null, tint = MrmColors.SecondaryText)
+                                    Icon(Icons.Default.Delete, null, tint = MrmColors.Error)
                                 },
                                 onClick = {
                                     showServerMenu = false
@@ -2129,7 +2159,12 @@ private fun ServerDetailScreen(
             )
 
             refreshError?.let {
-                PremiumCard(Modifier.fillMaxWidth()) {
+                // Dashboard type scale (page-02), not the DS
+                // typography: title below the server name, body 12sp.
+                PremiumCard(
+                    Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(MrmSpacing.Sm)
+                ) {
                     Column(verticalArrangement = Arrangement.spacedBy(MrmSpacing.Xs)) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -2142,24 +2177,35 @@ private fun ServerDetailScreen(
                             )
                             Text(
                                 "آمار تازه گرفته نشد",
-                                style = MaterialTheme.typography.titleMedium,
+                                fontSize = 13.sp, lineHeight = 18.sp,
+                                fontWeight = FontWeight.SemiBold,
                                 color = MrmColors.PrimaryText, softWrap = true
                             )
                         }
                         Text(
                             PersianFormat.mixed(it),
-                            style = MaterialTheme.typography.bodyMedium,
+                            fontSize = 12.sp, lineHeight = 16.sp,
+                            fontWeight = FontWeight.Normal,
                             color = MrmColors.SecondaryText, softWrap = true
                         )
                         if (server.cpuPercent != null || server.ramPercent != null || server.diskPercent != null) {
                             Text(
                                 "اعداد زیر آخرین نتیجهٔ ذخیره‌شده‌اند.",
-                                style = MaterialTheme.typography.bodySmall,
+                                fontSize = 12.sp, lineHeight = 16.sp,
+                                fontWeight = FontWeight.Normal,
                                 color = MrmColors.Warning, softWrap = true
                             )
                         }
-                        TextButton(onClick = { refresh() }, enabled = !refreshing, modifier = Modifier.heightIn(min = 48.dp)) {
-                            Text("تلاش دوباره", color = MrmColors.Primary)
+                        // Retrying can never succeed while this
+                        // server's password is missing on the phone;
+                        // the message above already says to re-add it.
+                        if (vault.get(server.id) != null) {
+                            TextButton(onClick = { refresh() }, enabled = !refreshing, modifier = Modifier.heightIn(min = 48.dp)) {
+                                Text(
+                                    "تلاش دوباره", color = MrmColors.Primary,
+                                    fontSize = 13.sp, fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
                     }
                 }
@@ -2207,32 +2253,33 @@ private fun ServerDetailScreen(
                     else -> null
                 }
             }
+            // Page-02: a non-null op status is a transient
+            // operation result and is emphasized on its row;
+            // steady probe/health statuses stay quiet.
+            val updateOpStatus = dashboardOpStatus(ToolSheet.UPDATE)
+            val optimizeOpStatus = dashboardOpStatus(ToolSheet.OPTIMIZE)
+            val firewallOpStatus = dashboardOpStatus(ToolSheet.FIREWALL)
             DashboardToolsCard(
                 listOf(
                     DashboardTool(
                         Icons.Default.SystemUpdate, "آپدیت و آپگرید",
-                        dashboardOpStatus(ToolSheet.UPDATE)?.first
-                            ?: updateStatus.first,
-                        dashboardTone(
-                            dashboardOpStatus(ToolSheet.UPDATE)?.second
-                                ?: updateStatus.second
-                        )
+                        updateOpStatus?.first ?: updateStatus.first,
+                        dashboardTone(updateOpStatus?.second ?: updateStatus.second),
+                        emphasizeStatus = updateOpStatus != null
                     ) { openToolSheet(ToolSheet.UPDATE) },
                     DashboardTool(
                         Icons.Default.Speed, "اپتیمایز، BBR و ساعت",
-                        dashboardOpStatus(ToolSheet.OPTIMIZE)?.first
+                        optimizeOpStatus?.first
                             ?: maintenance?.let {
                             "${MaintenanceTask.BBR.stateLabel(it)} · ساعت: " +
                                 MaintenanceTask.TIME_SYNC.stateLabel(it)
                         } ?: checkingStatus("بررسی BBR و ساعت…").first,
-                        dashboardTone(
-                            dashboardOpStatus(ToolSheet.OPTIMIZE)?.second
-                                ?: optimizationStatusColor
-                        )
+                        dashboardTone(optimizeOpStatus?.second ?: optimizationStatusColor),
+                        emphasizeStatus = optimizeOpStatus != null
                     ) { openToolSheet(ToolSheet.OPTIMIZE) },
                     DashboardTool(
                         Icons.Default.Shield, "فایروال و Fail2Ban",
-                        dashboardOpStatus(ToolSheet.FIREWALL)?.first
+                        firewallOpStatus?.first
                             ?: maintenance?.let {
                             fun short(label: String) = label
                                 .replace("نصب است، خاموش", "خاموش")
@@ -2242,11 +2289,12 @@ private fun ServerDetailScreen(
                                 "فایروال ${short(MaintenanceTask.UFW.stateLabel(it))}"
                         } ?: checkingStatus("بررسی فایروال و Fail2Ban…").first,
                         dashboardTone(
-                            dashboardOpStatus(ToolSheet.FIREWALL)?.second
+                            firewallOpStatus?.second
                                 ?: if (maintenance == null) {
                                     maintenanceUnavailable.second
                                 } else Muted
-                        )
+                        ),
+                        emphasizeStatus = firewallOpStatus != null
                     ) { openToolSheet(ToolSheet.FIREWALL) },
                     DashboardTool(
                         Icons.Default.Apps, "سرویس‌ها و لاگ‌ها",

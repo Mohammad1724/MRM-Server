@@ -2358,7 +2358,8 @@ if "val latestHealth = remember" in main:
 # Home declutter (phone screenshot 2026-12-23): health, services and
 # backup share the tool sheet from home; standalone routes remain for
 # restored screens. One shared pending-update count feeds home/health/
-# maintenance/worker, and delete moved into the overflow menu, muted.
+# maintenance/worker, and delete moved into the overflow menu
+# (muted at first; red-labelled since page-02, 2026-12-29).
 home = main.split("private fun ServerDetailScreen", 1)[1].split(
     "private fun SheetTaskButton", 1)[0]
 for banned in ("HealthSection(", "ServicesLogsSection(",
@@ -2369,7 +2370,7 @@ for banned in ("HealthSection(", "ServicesLogsSection(",
         errors.append(f"home must stay decluttered, found: {banned}")
 for required in ("openToolSheet(ToolSheet.UPDATE)", "DashboardToolsCard(", "ResourcesSummary(server)",
                  "sharedUpdates?.count", "onMaintenance", "DropdownMenu(",
-                 "Icons.Default.MoreVert", 'Text("حذف سرور", color = Muted)'):
+                 "Icons.Default.MoreVert", '"حذف سرور", color = MrmColors.Error'):
     if required not in home:
         errors.append(f"decluttered home missing: {required}")
 for required in ("Screen.HEALTH", "Screen.SERVICES", "Screen.MAINTENANCE",
@@ -3079,6 +3080,47 @@ if "confirmDiscard = false; onBack()" not in add_ui:
 home_ui = ui_function("ServerDetailScreen")
 if not re.search(r'refreshError\?\.let\s*\{.*?TextButton\(onClick = \{ refresh\(\) \}, enabled = !refreshing, modifier = Modifier\.heightIn\(min = 48\.dp\)\).*?تلاش دوباره', home_ui, re.DOTALL):
     errors.append("home refresh failure must offer retry beside the error")
+
+# Page-02 fixes (2026-12-29): manual refresh re-runs stats and the
+# maintenance probe under one header state; a transient operation
+# result is emphasized on its tool row while steady health stays
+# quiet; the percent is Vazirmatn (Persian digits, no Monospace);
+# the refresh-error card uses the dashboard type scale and never
+# shows raw exception text; the server-menu delete item is red and
+# «انتخاب سرور» says what it does («فهرست سرورها»).
+for required in ("onRefresh = { maintenanceRefreshRequest++; refresh() }",
+                 "val dashboardRefreshing = refreshing || maintenanceChecking",
+                 "refreshing = dashboardRefreshing",
+                 "emphasizeStatus = updateOpStatus != null",
+                 "emphasizeStatus = optimizeOpStatus != null",
+                 "emphasizeStatus = firewallOpStatus != null",
+                 "فهرست سرورها",
+                 '"حذف سرور", color = MrmColors.Error',
+                 "val dashboardFontFamily = remember(dashboardContext)"):
+    if required not in home_ui:
+        errors.append(f"dashboard page-02 fix missing: {required}")
+if "جزئیات فنی: " in home_ui:
+    errors.append("dashboard refresh error must not show raw exception text")
+err_card = home_ui.split("آمار تازه گرفته نشد", 1)[1].split("تلاش دوباره", 1)[0] \
+    if "آمار تازه گرفته نشد" in home_ui else ""
+if "MaterialTheme.typography" in err_card:
+    errors.append("dashboard refresh-error card must use the dashboard type scale")
+if dash_src.count("FontFamily.Monospace") != 1:
+    errors.append("dashboard percent must not use Monospace (host label only)")
+if "ANIMATOR_DURATION_SCALE" not in dash_src:
+    errors.append("dashboard resource bars must honour the system animator scale")
+header_src = dash_src.split("fun DashboardHeader", 1)[1]
+if "heading()" not in header_src or "maxLines = 2" not in header_src:
+    errors.append("dashboard header needs a heading and a two-line server name")
+tools_src = dash_src.split("fun DashboardToolsCard", 1)[1].split(
+    "Full dashboard preview", 1)[0]
+for required in ("tool.emphasizeStatus", "subtitleFontWeight"):
+    if required not in tools_src:
+        errors.append(f"dashboard emphasized op status missing: {required}")
+listrow_src = (root/"app/src/main/java/com/mrm/server/ui/designsystem"
+               /"MrmListRow.kt").read_text()
+if "subtitleFontWeight: FontWeight = FontWeight.Normal" not in listrow_src:
+    errors.append("MrmListRow must keep the subtitle weight hook for page-02")
 
 # UX file manager: clear search only after a real folder change and retry the failed target.
 file_ui = ui_function("FileManagerScreen")
