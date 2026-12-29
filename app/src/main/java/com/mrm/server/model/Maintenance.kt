@@ -979,9 +979,11 @@ object MaintenanceProbe {
         if command -v apt-get >/dev/null 2>&1; then
           mirror_uris=${'$'}({ grep -hE '^[[:space:]]*deb(-src)?[[:space:]]' /etc/apt/sources.list /etc/apt/sources.list.d/*.list 2>/dev/null | sed -E 's/^[[:space:]]*deb(-src)?[[:space:]]+(\[[^]]*\][[:space:]]+)?([^[:space:]]+).*/\3/'; grep -hiE '^[[:space:]]*URIs:' /etc/apt/sources.list.d/*.sources 2>/dev/null | sed -E 's/^[[:space:]]*[Uu][Rr][Ii]s:[[:space:]]*//' | tr ' ' '\n'; } | grep -E '^(https?|ftp)://' | sed 's:/*${'$'}::' | awk '!seen[${'$'}0]++')
           apt_mirror_count=${'$'}(printf '%s\n' "${'$'}mirror_uris" | grep -c .)
-          apt_mirror=${'$'}(printf '%s\n' "${'$'}mirror_uris" | grep -E '/(ubuntu|debian)(/|${'$'})' | grep -v security | head -n 1)
-          if [ -z "${'$'}apt_mirror" ]; then apt_mirror=${'$'}(printf '%s\n' "${'$'}mirror_uris" | grep -v security | head -n 1); fi
-          if [ -z "${'$'}apt_mirror" ]; then apt_mirror=${'$'}(printf '%s\n' "${'$'}mirror_uris" | head -n 1); fi
+          # Third-party repos (Docker, NodeSource, PPAs, ...) are not the
+          # distro archive; showing them as «میرور فعلی apt» was wrong.
+          archive_uris=${'$'}(printf '%s\n' "${'$'}mirror_uris" | grep -viE '(docker|nodesource|microsoft|launchpad|github|hashicorp|elastic|grafana|mongodb|postgresql|yarnpkg|kubernetes|google|redis|spotify|ppa\.)')
+          apt_mirror=${'$'}(printf '%s\n' "${'$'}archive_uris" | grep -E '/(ubuntu|debian)(/|${'$'})' | grep -v security | head -n 1)
+          if [ -z "${'$'}apt_mirror" ]; then apt_mirror=${'$'}(printf '%s\n' "${'$'}archive_uris" | grep -v security | head -n 1); fi
           if [ -d /var/backups/mrm/apt-mirror-latest ]; then
             apt_mirror_backup=1
             apt_mirror_backup_epoch=${'$'}(stat -c %Y /var/backups/mrm/apt-mirror-latest 2>/dev/null)

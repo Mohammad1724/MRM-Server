@@ -50,6 +50,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Color
@@ -3544,15 +3545,19 @@ private fun UpdateUnifiedRow(
                 fontSize = 12.sp, lineHeight = 16.sp
             )
         }
+        // Same ‹ glyph as every other row. Closed points down, open points
+        // up (a left-pointing chevron turned clockwise points up).
         Icon(
-            when (expanded) {
-                true -> Icons.Default.ExpandLess
-                false -> Icons.Default.ExpandMore
-                null -> Icons.Default.ChevronLeft
-            },
+            Icons.Default.ChevronLeft,
             null,
             tint = if (faded) Faint else Muted,
-            modifier = Modifier.size(20.dp)
+            modifier = Modifier.size(20.dp).rotate(
+                when (expanded) {
+                    true -> 90f
+                    false -> -90f
+                    null -> 0f
+                }
+            )
         )
     }
 }
@@ -3693,7 +3698,7 @@ private fun MirrorMenu(
                         state?.gitAvailable == true && state.cargoAvailable == true ->
                             "از سورس پین‌شده ساخته و بعد تست می‌شود؛ برای apt نیست"
                         state?.ayenehInstalled == false ->
-                            "git یا Cargo نیست؛ باینری بدون چک‌سام نصب نمی‌شود"
+                            "ابزار لازم روی سرور نیست؛ فایل بدون تأیید امضا نصب نمی‌شود"
                         else -> "اول وضعیت سرور بررسی می‌شود؛ برای apt نیست"
                     },
                     icon = Icons.Default.SwapHoriz,
@@ -5348,7 +5353,7 @@ private fun MaintenanceSection(
                             )
                             Text(
                                 if (focusTask != null) {
-                                    "می‌توانی برگردی؛ کار روی سرور ادامه دارد و نتیجه در همین کشو، بالای فهرست دکمه‌ها دیده می‌شود."
+                                    "می‌توانی برگردی؛ کار روی سرور ادامه دارد و نتیجه در همین صفحه، بالای فهرست دکمه‌ها دیده می‌شود."
                                 } else {
                                     "عملیات روی سرور ادامه دارد؛ این صفحه را نبند."
                                 },
