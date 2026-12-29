@@ -247,32 +247,73 @@ private fun RadarDial(radar: MaintenanceFeedback.Radar, running: Boolean, failed
                     drawCircle(MrmColors.Warning, radius = 4.5f, center = dot)
                 }
             }
-            // Suite labels beside their dots (real names only).
+            // Suite labels beside their dots (real names only). The
+            // text is centered on its anchor, so a long name reaches
+            // inward by its projected half-width and outward past
+            // the ring; the old fixed right clamp also yanked
+            // right-side labels into the disc (the clipped "se").
+            // Place each label on the first nearby angle whose
+            // whole rectangle clears both the disc and the dial.
             radar.suites.forEachIndexed { index, suite ->
-                val angle = Math.toRadians(-50.0 + index * 62.0)
-                val orbitFraction = 0.62f + (index % 3) * 0.13f
-                var x = (dial.value / 2f) * orbitFraction * cos(angle).toFloat()
-                var y = (dial.value / 2f) * orbitFraction * sin(angle).toFloat()
-                // Keep the label clear of the 56dp center disc: a far
-                // suite label used to hide half behind it, and long
-                // names reach further inward than their anchor — so
-                // the clear radius grows with the label length.
-                val fromCenter = Math.hypot(x.toDouble(), y.toDouble()).toFloat()
-                val clearRadius = 33f + suite.length * 3.2f
-                if (fromCenter < clearRadius) {
-                    val scale = clearRadius / fromCenter.coerceAtLeast(1f)
-                    x *= scale
-                    y *= scale
-                }
-                // Keep the label inside the dial instead of letting
-                // far-side suites spill out of the card.
+                val baseAngle = Math.toRadians(-50.0 + index * 62.0)
+                val halfW = suite.length * 3.4f
+                val halfH = 6f
                 val half = dial.value / 2f
-                val clampedX = (x + 8f).coerceIn(-half + 4f, half - 56f)
-                val clampedY = y.coerceIn(-half + 4f, half - 20f)
+                fun clearRadiusAt(angleRad: Double): Float =
+                    32f + halfW * kotlin.math.abs(cos(angleRad).toFloat()) +
+                        halfH * kotlin.math.abs(sin(angleRad).toFloat())
+                fun fits(px: Float, py: Float): Boolean {
+                    val cornersInside = listOf(
+                        px - halfW to py - halfH, px + halfW to py - halfH,
+                        px - halfW to py + halfH, px + halfW to py + halfH
+                    ).all { (cx, cy) ->
+                        Math.hypot(cx.toDouble(), cy.toDouble()) <= half - 4.0
+                    }
+                    val closestX = when {
+                        px - halfW > 0f -> px - halfW
+                        px + halfW < 0f -> px + halfW
+                        else -> 0f
+                    }
+                    val closestY = when {
+                        py - halfH > 0f -> py - halfH
+                        py + halfH < 0f -> py + halfH
+                        else -> 0f
+                    }
+                    val discClear =
+                        Math.hypot(closestX.toDouble(), closestY.toDouble()) >= 30.0
+                    return cornersInside && discClear
+                }
+                var placedX = 0f
+                var placedY = 0f
+                var placed = false
+                for (shiftDeg in listOf(
+                    0.0, -8.0, 8.0, -16.0, 16.0, -24.0, 24.0, -32.0, 32.0,
+                    -40.0, 40.0, -48.0, 48.0, -56.0, 56.0
+                )) {
+                    val angle = baseAngle + Math.toRadians(shiftDeg)
+                    val r = clearRadiusAt(angle)
+                    val px = r * cos(angle).toFloat()
+                    val py = r * sin(angle).toFloat()
+                    if (fits(px, py)) {
+                        placedX = px
+                        placedY = py
+                        placed = true
+                        break
+                    }
+                }
+                if (!placed) {
+                    // Fallback: radial push to clear the disc, then
+                    // clamp the whole label inside the dial.
+                    val r = clearRadiusAt(baseAngle)
+                    val maxX = (half - halfW - 2f).coerceAtLeast(0f)
+                    val maxY = (half - halfH - 2f).coerceAtLeast(0f)
+                    placedX = (r * cos(baseAngle).toFloat()).coerceIn(-maxX, maxX)
+                    placedY = (r * sin(baseAngle).toFloat()).coerceIn(-maxY, maxY)
+                }
                 Text(
                     PersianFormat.isolate(suite),
                     color = MrmColors.SecondaryText, fontSize = 12.sp,
-                    modifier = Modifier.offset(x = clampedX.dp, y = clampedY.dp)
+                    modifier = Modifier.offset(x = placedX.dp, y = placedY.dp)
                 )
             }
             Column(

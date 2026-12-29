@@ -53,7 +53,12 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -107,15 +112,58 @@ fun RawLogTerminal(log: String, command: String?, running: Boolean) {
         )
     }
     val listState = rememberLazyListState()
-    // The log owns drags that start on it: once the list reaches
-    // either edge, further drag movement is consumed here so the
-    // page scroller behind the terminal cannot take over (a short
-    // log used to scroll the whole page).
-    val logDragBlocker = Modifier.pointerInput(listState) {
-        detectDragGestures { change, dragAmount ->
-            val canScroll = if (dragAmount.y > 0f) listState.canScrollBackward
-            else listState.canScrollForward
-            if (!canScroll) change.consume()
+    // The log owns every drag that starts on it. Two layers, both
+    // active only at the list edges: (1) pointer moves consumed in
+    // the Initial pass, which runs before the list's own scroll
+    // detector and the page scroller's alike, so the page can
+    // never take over mid-drag (a Main-pass detector is starved by
+    // the LazyColumn's innermost detector — round 3 failed there);
+    // (2) a nested-scroll connection eating leftover drag/fling
+    // delta at the edges so a flick cannot chain into the page
+    // either. Nested-scroll signs: positive y is toward the end
+    // (finger up), the opposite of raw drag amounts — round 2 had
+    // them inverted.
+    val logEdgeBlocker = remember(listState) {
+        Modifier.pointerInput(listState) {
+            awaitPointerEventScope {
+                var lastY = Float.NaN
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    val change = event.changes.firstOrNull() ?: continue
+                    val y = change.position.y
+                    if (change.pressed && !lastY.isNaN()) {
+                        val dy = y - lastY
+                        if (dy != 0f) {
+                            val blocked = if (dy > 0f) !listState.canScrollBackward
+                            else !listState.canScrollForward
+                            if (blocked) change.consume()
+                        }
+                    }
+                    lastY = if (change.pressed) y else Float.NaN
+                }
+            }
+        }
+    }
+    val logNestedBlocker = remember(listState) {
+        object : NestedScrollConnection {
+            private fun blockedByEdge(deltaY: Float): Boolean =
+                (deltaY > 0f && !listState.canScrollForward) ||
+                    (deltaY < 0f && !listState.canScrollBackward)
+
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset =
+                if (blockedByEdge(available.y)) available else Offset.Zero
+
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset = if (blockedByEdge(available.y)) available else Offset.Zero
+
+            override suspend fun onPreFling(available: Velocity): Velocity =
+                if (blockedByEdge(available.y)) available else Velocity.Zero
+
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity =
+                if (blockedByEdge(available.y)) available else Velocity.Zero
         }
     }
     val scope = rememberCoroutineScope()
@@ -195,7 +243,7 @@ fun RawLogTerminal(log: String, command: String?, running: Boolean) {
                 } else {
                     LazyColumn(
                         state = listState,
-                        modifier = Modifier.fillMaxWidth().then(logDragBlocker)
+                        modifier = Modifier.fillMaxWidth().nestedScroll(logNestedBlocker).then(logEdgeBlocker)
                             .height(300.dp).padding(vertical = 6.dp)
                     ) {
                         items(visible, key = { it.index }) { (index, line) ->

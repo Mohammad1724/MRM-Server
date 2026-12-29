@@ -4842,20 +4842,31 @@ private fun MaintenanceSection(
         }
     }
     BackHandler(enabled = !allowBackWhileBusy && (running != null || probing) && confirm == null && operationTask == null) { /* consume while busy at the list */ }
-    // System back steps back through confirm -> operation view ->
-    // button list inside this section, on BOTH hosts (the sheet
-    // host owns back via onCancelFocus; guarded by focusVisible so
-    // the keep-composed-hidden state never swallows list-level
-    // back). While running, backing out keeps the operation going
+    // System back inside the focused task page steps back without
+    // ever finishing the activity: confirm -> operation view ->
+    // host list. Enabled for the whole task page (the sheet host
+    // sets focusTask; the other host enables it only while a
+    // confirm/operation is showing), in every phase — probing,
+    // confirming, running, finished — so no press can fall
+    // through to the default finish. Guarded by focusVisible so
+    // the keep-composed-hidden instance never swallows list-level
+    // back. While running, backing out keeps the operation going
     // on the server; its card returns here when the result lands.
-    BackHandler(enabled = (confirm != null || operationTask != null) && focusVisible) {
-        if (confirm != null) {
-            confirm = null
-        } else if (!allowBackWhileBusy) {
-            operationTask = null
-            operationResult = null
+    BackHandler(enabled = focusVisible && (focusTask != null || confirm != null || operationTask != null)) {
+        when {
+            confirm != null -> {
+                confirm = null
+                onCancelFocus()
+            }
+            operationTask != null -> {
+                if (!allowBackWhileBusy) {
+                    operationTask = null
+                    operationResult = null
+                }
+                onCancelFocus()
+            }
+            else -> onCancelFocus()
         }
-        onCancelFocus()
     }
     LaunchedEffect(probing, running) { onBusyChange(probing || running != null) }
     LaunchedEffect(operationTask, running, checkingResult, operationResult) {

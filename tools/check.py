@@ -639,9 +639,9 @@ if "0xFFFF5F57" in term_text or "0xFFFEBC2E" in term_text:
     errors.append("terminal traffic-light dots must stay removed")
 if "heightIn(min = 40.dp)" not in term_text or "heightIn(min = 44.dp)" in term_text or "heightIn(min = 48.dp)" in term_text:
     errors.append("terminal controls must stay compact (40dp, user feedback)")
-if "detectDragGestures" not in term_text or "change.consume()" not in term_text:
+if "PointerEventPass.Initial" not in term_text or "NestedScrollConnection" not in term_text or "canScrollForward" not in term_text:
     errors.append("log scroll must stay isolated from the page scroller")
-if "BackHandler(enabled = (confirm != null || operationTask != null) && focusVisible)" not in main:
+if "focusTask != null || confirm != null || operationTask != null" not in main:
     errors.append("maintenance system-back stepping missing")
 shell_seg = main.split("private fun OperationCardShell(", 1)[1].split("private fun ", 1)[0]
 if "Modifier.size(42.dp)" in shell_seg or ".background(LivingRaised)" in shell_seg:
@@ -3192,7 +3192,7 @@ if upd.count("private fun UpdateOperationCard(") != 1 or \
     errors.append("update/mirror operation cards must stay single wrappers over the shared shell")
 radar_src = (root/"app/src/main/java/com/mrm/server/ui/update"
              /"UpdateRadar.kt").read_text()
-if "coerceIn(-half" not in radar_src or "ANIMATOR_DURATION_SCALE" not in radar_src:
+if "clearRadiusAt" not in radar_src or "ANIMATOR_DURATION_SCALE" not in radar_src:
     errors.append("radar labels must stay in the dial and honour reduce-motion")
 terminal_src = (root/"app/src/main/java/com/mrm/server/ui/update"
                 /"RawLogTerminal.kt").read_text()
