@@ -3517,11 +3517,14 @@ private fun UpdateUnifiedRow(
     dimmed: Boolean = false,
     warning: Boolean = false,
     expanded: Boolean? = null,
+    // Long explanation hidden behind a «!» badge; opens on tap.
+    info: String? = null,
     onClick: () -> Unit
 ) {
     // Dimmed (an operation is running) fades the row like disabled
     // but taps still redirect to the live operation view.
     val faded = !enabled || dimmed
+    var infoOpen by rememberSaveable { mutableStateOf(false) }
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp)
             .clickable(enabled = enabled, onClickLabel = title, role = Role.Button) {
@@ -3552,11 +3555,22 @@ private fun UpdateUnifiedRow(
                 fontSize = 13.sp, lineHeight = 18.sp,
                 fontWeight = FontWeight.Medium
             )
-            Text(
-                PersianFormat.mixed(subtitle),
-                color = if (faded) Faint else Muted,
-                fontSize = 12.sp, lineHeight = 16.sp
-            )
+            if (info == null) {
+                if (subtitle.isNotEmpty()) Text(
+                    PersianFormat.mixed(subtitle),
+                    color = if (faded) Faint else Muted,
+                    fontSize = 12.sp, lineHeight = 16.sp
+                )
+            } else if (infoOpen) {
+                Text(
+                    PersianFormat.mixed(info),
+                    color = if (faded) Faint else Muted,
+                    fontSize = 12.sp, lineHeight = 16.sp
+                )
+            }
+        }
+        if (info != null) {
+            InfoBadge(open = infoOpen, label = "توضیح $title") { infoOpen = !infoOpen }
         }
         // Same ‹ glyph as every other row; open turns it to point down.
         Icon(
@@ -3569,21 +3583,47 @@ private fun UpdateUnifiedRow(
 }
 @Composable
 private fun MirrorSectionHeader(title: String, subtitle: String) {
-    // Plain group label, deliberately NOT row-shaped: it must not
-    // look like another tappable operation row.
-    Column(
-        Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(2.dp)
-    ) {
-        Text(
-            PersianFormat.mixed(title),
-            color = TextPrimary, fontSize = 13.sp, lineHeight = 18.sp,
-            fontWeight = FontWeight.Medium
-        )
-        Text(
+    // Group label, not row-shaped. The explanation sits behind the «!».
+    var open by rememberSaveable { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                PersianFormat.mixed(title),
+                color = TextPrimary, fontSize = 13.sp, lineHeight = 18.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.weight(1f)
+            )
+            InfoBadge(open = open, label = "توضیح $title") { open = !open }
+        }
+        if (open) Text(
             PersianFormat.mixed(subtitle),
             color = Muted, fontSize = 12.sp, lineHeight = 16.sp
         )
+    }
+}
+
+/** The «!» badge: 48dp touch target around a 22dp ring. */
+@Composable
+private fun InfoBadge(open: Boolean, label: String, onToggle: () -> Unit) {
+    val tone = if (open) Accent else Muted
+    Box(
+        Modifier.size(48.dp)
+            .clickable(onClickLabel = label, role = Role.Button, onClick = onToggle),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            Modifier.size(22.dp).border(1.dp, tone, CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                "!", color = tone, fontSize = 12.sp, lineHeight = 12.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
     }
 }
 
@@ -3628,7 +3668,7 @@ private fun MirrorMenu(
                     )
                     when {
                         state?.packageManager == "dnf" -> Text(
-                            "این سرور dnf دارد؛ تعویض میرور apt برایش نیست. آینه در بخش پایین همین منو برای pip و npm و Gradle و Maven است.",
+                            "این سرور dnf دارد؛ میرور apt برایش نیست.",
                             color = Muted, fontSize = 12.sp, lineHeight = 17.sp
                         )
                         state?.aptMirror != null -> Column(
@@ -3669,7 +3709,8 @@ private fun MirrorMenu(
                 if (state?.packageManager != "dnf") {
                     UpdateUnifiedRow(
                         title = "تست سرعت و انتخاب بهترین میرور",
-                        subtitle = "سریع‌ترین میرور انتخاب می‌شود؛ تعویض با بکاپ و برگشت خودکار",
+                        subtitle = "",
+                        info = "سریع‌ترین میرور انتخاب می‌شود؛ تعویض با بکاپ و برگشت خودکار",
                         icon = Icons.Default.Speed,
                         dimmed = dimmed,
                         onClick = onMirror
@@ -3677,7 +3718,8 @@ private fun MirrorMenu(
                     if (state?.aptMirrorBackup == true) {
                         UpdateUnifiedRow(
                             title = "برگشت به میرور قبلی",
-                            subtitle = "منابع apt از بکاپ قبلی برمی‌گردند؛ برگشت هم برگشت‌پذیر است",
+                            subtitle = "",
+                            info = "منابع apt از بکاپ قبلی برمی‌گردند؛ برگشت هم برگشت‌پذیر است",
                             icon = Icons.Default.History,
                             dimmed = dimmed,
                             onClick = onMirrorRestore
@@ -3715,7 +3757,8 @@ private fun MirrorMenu(
                     title = if (state?.ayenehInstalled == true) {
                         "تست سرعت آینه"
                     } else "نصب و تست آینه",
-                    subtitle = when {
+                    subtitle = "",
+                    info = when {
                         state?.ayenehInstalled == true ->
                             "هر سه رجیستری PyPI و npm و Gradle بنچمارک می‌شوند؛ بسته‌ای نصب نمی‌شود"
                         state?.gitAvailable == true && state.cargoAvailable == true ->
