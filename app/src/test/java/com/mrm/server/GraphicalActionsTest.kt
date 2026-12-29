@@ -63,7 +63,7 @@ class GraphicalActionsTest {
     }
 
     @Test fun updateAndUpgradeAreSeparateButtons() {
-        assertEquals(15, MaintenanceTask.entries.size)
+        assertEquals(18, MaintenanceTask.entries.size)
         assertEquals("آپدیت", MaintenanceTask.PACKAGE_REFRESH.label)
         assertEquals("آپگرید سرور", MaintenanceTask.UPDATE.label)
         val state = MaintenanceState(packageManager = "apt", isRoot = true)

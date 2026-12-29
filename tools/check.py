@@ -513,8 +513,8 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=74" not in gradle or 'versionName="1.4.43"' not in gradle:
-    errors.append("1.4.43 version (versionCode 74, versionName 1.4.43) missing")
+if "versionCode=75" not in gradle or 'versionName="1.4.44"' not in gradle:
+    errors.append("1.4.44 version (versionCode 75, versionName 1.4.44) missing")
 # 1.4.38: update drawer per phone screenshots — the package
 # list is not shown in the drawer, operations run in workflow
 # order (آپدیت first, then آپگرید), and the difference between
@@ -1156,6 +1156,14 @@ for required in ("APT_MIRROR", "APT_MIRROR_RESTORE", "AYENEH",
         errors.append(f"1.4.43 mirror model/script missing: {required}")
 if "ayeneh/releases" in model_src or "ayeneh-cli run" not in model_src:
     errors.append("1.4.43: Ayeneh must run from pinned source, never latest binary")
+# 1.4.44: the generated mirror/restore/ayeneh scripts are covered
+# by the bash -n syntax test, not only asserted as text.
+test_src = (root / "app/src/test/java/com/mrm/server/MaintenanceTest.kt").read_text(encoding="utf-8")
+for required in ("MaintenanceTask.APT_MIRROR, rootState()",
+                 "MaintenanceTask.APT_MIRROR_RESTORE, rootState()",
+                 "MaintenanceTask.AYENEH, rootState()"):
+    if required not in test_src:
+        errors.append(f"1.4.44 mirror bash-syntax test missing: {required}")
 detail = main.split("private fun ServerDetailScreen", 1)[1].split("private fun TerminalScreen", 1)[0]
 for required in ("fetchStats", "تازه‌سازی آمار", "DashboardResourceBar", "panelLabel"):
     if required not in detail and required not in main and required not in dash_src:
@@ -1593,8 +1601,8 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=74" not in gradle or 'versionName="1.4.43"' not in gradle:
-    errors.append("1.4.43 version (versionCode 74, versionName 1.4.43) missing")
+if "versionCode=75" not in gradle or 'versionName="1.4.44"' not in gradle:
+    errors.append("1.4.44 version (versionCode 75, versionName 1.4.44) missing")
 # 1.4.38: update drawer per phone screenshots — the package
 # list is not shown in the drawer, operations run in workflow
 # order (آپدیت first, then آپگرید), and the difference between

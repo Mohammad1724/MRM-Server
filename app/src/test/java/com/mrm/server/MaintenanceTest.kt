@@ -383,7 +383,13 @@ class MaintenanceTest {
         for (script in listOf(MaintenanceProbe.command,
             MaintenanceRun.script(MaintenanceTask.BBR, rootState(), 22),
             MaintenanceRun.script(MaintenanceTask.BBR, rootState().copy(mrmBbrApplied = true), 22),
-            MaintenanceRun.script(MaintenanceTask.TIME_SYNC, rootState(), 22))) {
+            MaintenanceRun.script(MaintenanceTask.TIME_SYNC, rootState(), 22),
+            // 1.4.44: mirror/restore/ayeneh bodies use the § shell
+            // placeholder; syntax-check the generated scripts too,
+            // not only their expected marker strings.
+            MaintenanceRun.script(MaintenanceTask.APT_MIRROR, rootState(), 22),
+            MaintenanceRun.script(MaintenanceTask.APT_MIRROR_RESTORE, rootState(), 22),
+            MaintenanceRun.script(MaintenanceTask.AYENEH, rootState(), 22))) {
             val process = ProcessBuilder("bash", "-n").redirectErrorStream(true).start()
             process.outputStream.bufferedWriter().use { it.write(script) }
             val output = process.inputStream.bufferedReader().readText()
