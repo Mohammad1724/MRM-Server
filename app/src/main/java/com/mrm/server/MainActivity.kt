@@ -2659,7 +2659,6 @@ private fun ServerDetailScreen(
                                 kernel = server.kernel,
                                 history = operationHistory,
                                 checking = maintenanceChecking,
-                                onRecheck = { maintenanceRefreshRequest++ },
                                 onRefresh = { openTask(MaintenanceTask.PACKAGE_REFRESH, start = true) },
                                 onUpgrade = { openTask(MaintenanceTask.UPDATE, start = true) },
                                 onCombined = { openTask(MaintenanceTask.UPDATE_AND_UPGRADE, start = true) },
@@ -3179,7 +3178,6 @@ private fun UpdateActions(
     kernel: String? = null,
     history: List<OperationHistoryRecord> = emptyList(),
     checking: Boolean = false,
-    onRecheck: () -> Unit = {},
     onRefresh: () -> Unit,
     onUpgrade: () -> Unit,
     onCombined: () -> Unit,
@@ -3282,18 +3280,15 @@ private fun UpdateActions(
         )
         }
         // 1.4.42: the page no longer ends at the buttons. Real
-        // server/package details, package sources, a read-only
-        // recheck and the recorded operation history fill it
+        // server/package details (collapsed expander, below
+        // history) and the recorded operation history fill it
         // without invented numbers or clutter.
+        UpdateHistoryCard(history)
         UpdateDetailsCard(
             state = state,
             serverOsName = serverOsName,
-            kernel = kernel,
-            checking = checking,
-            enabled = enabled,
-            onRecheck = onRecheck
+            kernel = kernel
         )
-        UpdateHistoryCard(history)
     }
 }
 
@@ -3323,20 +3318,35 @@ private fun UpdateDetailRow(
 private fun UpdateDetailsCard(
     state: MaintenanceState?,
     serverOsName: String?,
-    kernel: String?,
-    checking: Boolean,
-    enabled: Boolean,
-    onRecheck: () -> Unit
+    kernel: String?
 ) {
-    Column(
-        Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        Text(
-            "جزئیات سرور و بسته‌ها", color = TextPrimary, fontSize = 13.sp,
-            lineHeight = 18.sp, fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(start = 2.dp, bottom = 2.dp)
-        )
+    // Collapsed by default, below the history: reference info,
+    // not part of the operations flow (user asked why it was
+    // always on screen). One tap expands it.
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                .clickable(onClickLabel = "جزئیات سرور و بسته‌ها", role = Role.Button) { expanded = !expanded }
+                .padding(horizontal = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                "جزئیات سرور و بسته‌ها", color = TextPrimary, fontSize = 13.sp,
+                lineHeight = 18.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f)
+            )
+            Icon(
+                if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                null, tint = Muted, modifier = Modifier.size(20.dp)
+            )
+        }
+        if (expanded) {
+        Column(
+            Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
         val osName = state?.osName ?: serverOsName
         if (osName != null) UpdateDetailRow("سیستم‌عامل", osName, latinValue = true)
         if (kernel != null) UpdateDetailRow("کرنل", kernel, latinValue = true)
@@ -3398,50 +3408,10 @@ private fun UpdateDetailsCard(
             )
         }
         if (state == null && osName == null && kernel == null) Text(
-            "جزئیات هنوز بررسی نشده؛ «بررسی دوباره» وضعیت واقعی را از سرور می‌گیرد.",
+            "جزئیات هنوز بررسی نشده است.",
             color = Muted, fontSize = 12.sp, lineHeight = 17.sp
         )
-        HorizontalDivider(color = LineSoft)
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 56.dp)
-                .clickable(
-                    enabled = enabled && !checking,
-                    onClickLabel = "بررسی دوباره وضعیت بسته‌ها",
-                    role = Role.Button
-                ) { onRecheck() }
-                .padding(horizontal = 14.dp, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(13.dp)
-        ) {
-            if (checking) {
-                CircularProgressIndicator(
-                    Modifier.size(20.dp), color = Accent, strokeWidth = 2.dp
-                )
-            } else {
-                Icon(
-                    Icons.Default.Refresh, null,
-                    tint = if (enabled) Accent else Faint,
-                    modifier = Modifier.size(22.dp)
-                )
-            }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    "بررسی دوباره", fontSize = 13.sp, lineHeight = 18.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (enabled && !checking) TextPrimary else Faint
-                )
-                Text(
-                    if (checking) "در حال بررسی وضعیت سرور…"
-                    else "فقط وضعیت خوانده می‌شود؛ فهرست تازه نمی‌شود و چیزی نصب نمی‌شود",
-                    color = if (enabled && !checking) Muted else Faint,
-                    fontSize = 12.sp, lineHeight = 17.sp
-                )
-            }
-            Icon(
-                Icons.Default.ChevronLeft, null,
-                tint = if (enabled && !checking) Muted else Faint,
-                modifier = Modifier.size(20.dp)
-            )
+        }
         }
     }
 }
@@ -3581,23 +3551,22 @@ private fun UpdateUnifiedRow(
     }
 }
 @Composable
-private fun MirrorSectionHeader(title: String, subtitle: String, icon: ImageVector) {
-    Row(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically
+private fun MirrorSectionHeader(title: String, subtitle: String) {
+    // Plain group label, deliberately NOT row-shaped: it must not
+    // look like another tappable operation row.
+    Column(
+        Modifier.fillMaxWidth().padding(top = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        Icon(icon, null, tint = Accent, modifier = Modifier.size(20.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                PersianFormat.mixed(title), color = TextPrimary, fontSize = 13.sp,
-                lineHeight = 18.sp, fontWeight = FontWeight.SemiBold
-            )
-            Text(
-                PersianFormat.mixed(subtitle), color = Muted, fontSize = 12.sp,
-                lineHeight = 16.sp
-            )
-        }
+        Text(
+            PersianFormat.mixed(title),
+            color = TextPrimary, fontSize = 13.sp, lineHeight = 18.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        Text(
+            PersianFormat.mixed(subtitle),
+            color = Muted, fontSize = 12.sp, lineHeight = 16.sp
+        )
     }
 }
 
@@ -3635,23 +3604,33 @@ private fun MirrorMenu(
             ) {
                 MirrorSectionHeader(
                     title = "تعویض میرور apt",
-                    subtitle = "برای آپدیت و آپگرید بسته‌های خود سرور",
-                    icon = Icons.Default.Speed
+                    subtitle = "برای آپدیت و آپگرید بسته‌های خود سرور"
                 )
                 when {
                     state?.packageManager == "dnf" -> Text(
                         "این سرور dnf دارد؛ تعویض میرور apt برایش نیست. آینه در بخش پایین همین منو برای pip و npm و Gradle و Maven است.",
                         color = Muted, fontSize = 12.sp, lineHeight = 17.sp
                     )
-                    state?.aptMirror != null -> UpdateDetailRow(
-                        "میرور فعلی apt", state.aptMirror, latinValue = true
-                    )
+                    state?.aptMirror != null -> Column(
+                        Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            "میرور فعلی apt", color = Muted,
+                            fontSize = 12.sp, lineHeight = 17.sp
+                        )
+                        Text(
+                            PersianFormat.latinPhrase(state.aptMirror),
+                            color = TextPrimary, fontSize = 12.sp, lineHeight = 17.sp,
+                            fontFamily = Mono
+                        )
+                    }
                     checking -> Text(
                         "در حال خواندن میرور فعلی از سرور…",
                         color = Muted, fontSize = 12.sp, lineHeight = 17.sp
                     )
                     else -> Text(
-                        "میرور فعلی هنوز خوانده نشده؛ «بررسی دوباره» در کارت جزئیات وضعیت واقعی را می‌گیرد.",
+                        "میرور فعلی هنوز خوانده نشده است.",
                         color = Muted, fontSize = 12.sp, lineHeight = 17.sp
                     )
                 }
@@ -3671,7 +3650,6 @@ private fun MirrorMenu(
                         title = "تست سرعت و انتخاب بهترین میرور",
                         subtitle = "سریع‌ترین میرور انتخاب می‌شود؛ تعویض با بکاپ و برگشت خودکار",
                         icon = Icons.Default.Speed,
-                        enabled = state?.aptMirror != null,
                         dimmed = dimmed,
                         onClick = onMirror
                     )
@@ -3688,8 +3666,7 @@ private fun MirrorMenu(
                 HorizontalDivider(color = LineSoft)
                 MirrorSectionHeader(
                     title = "آینه برای pip و npm و Gradle و Maven",
-                    subtitle = "برای ابزارهای توسعه است، نه apt",
-                    icon = Icons.Default.SwapHoriz
+                    subtitle = "برای ابزارهای توسعه است، نه apt"
                 )
                 UpdateDetailRow(
                     "وضعیت آینه",
@@ -3714,9 +3691,6 @@ private fun MirrorMenu(
                         else -> "اول وضعیت سرور بررسی می‌شود؛ برای apt نیست"
                     },
                     icon = Icons.Default.SwapHoriz,
-                    enabled = state?.ayenehInstalled != null &&
-                        (state.ayenehInstalled == true ||
-                            (state.gitAvailable == true && state.cargoAvailable == true)),
                     dimmed = dimmed,
                     onClick = onAyeneh
                 )

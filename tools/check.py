@@ -645,6 +645,10 @@ if ".border(1.dp, Color(0xFF8A6220), RoundedCornerShape(14.dp)).padding(12.dp)" 
     errors.append("update confirmation must match the operation shell chrome")
 if "enabled = !nothingToInstall" in main:
     errors.append("upgrade row must never dead-tap (no disabled row)")
+if "enabled = state?.aptMirror != null" in main or "enabled = state?.ayenehInstalled != null" in main:
+    errors.append("mirror actions must never dead-tap")
+if "بررسی دوباره وضعیت بسته‌ها" in main:
+    errors.append("recheck row was removed at user request (chevron/noise)")
 if "focusTask != null || confirm != null || operationTask != null" not in main:
     errors.append("maintenance system-back stepping missing")
 shell_seg = main.split("private fun OperationCardShell(", 1)[1].split("private fun ", 1)[0]
