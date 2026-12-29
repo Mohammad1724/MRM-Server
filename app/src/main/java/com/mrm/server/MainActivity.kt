@@ -3581,31 +3581,6 @@ private fun UpdateUnifiedRow(
         )
     }
 }
-@Composable
-private fun MirrorSectionHeader(title: String, subtitle: String) {
-    // Group label, not row-shaped. The explanation sits behind the «!».
-    var open by rememberSaveable { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        // Badge sits right after the title, not at the far edge of the
-        // card, so it reads as a marker on that title.
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            Text(
-                PersianFormat.mixed(title),
-                color = TextPrimary, fontSize = 13.sp, lineHeight = 18.sp,
-                fontWeight = FontWeight.Medium
-            )
-            InfoBadge(open = open, label = "توضیح $title") { open = !open }
-        }
-        if (open) Text(
-            PersianFormat.mixed(subtitle),
-            color = Muted, fontSize = 12.sp, lineHeight = 16.sp
-        )
-    }
-}
-
 /** The «!» badge: 48dp touch target around a 22dp ring. */
 @Composable
 private fun InfoBadge(open: Boolean, label: String, onToggle: () -> Unit) {
@@ -3643,136 +3618,127 @@ private fun MirrorMenu(
     onAyeneh: () -> Unit
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
+    val dnf = state?.packageManager == "dnf"
     Column(Modifier.fillMaxWidth()) {
         UpdateUnifiedRow(
             title = "میرور",
-            subtitle = if (state?.packageManager == "dnf") {
-                "آینه برای ابزارهای توسعه؛ apt روی این سرور نیست"
-            } else "میرور apt و آینه برای ابزارهای توسعه",
+            subtitle = if (dnf) "آینه برای ابزارهای توسعه" else "apt و آینه",
             icon = Icons.Default.SwapHoriz,
             expanded = expanded,
             dimmed = dimmed
         ) { expanded = !expanded }
         if (expanded) {
-            // One grouped panel. Text and status rows carry their own 14dp
-            // inset; action rows stay full-width like the header row, so
-            // their chevrons line up with the rest of the list.
-            Column(Modifier.fillMaxWidth()) {
-                Column(
-                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    MirrorSectionHeader(
-                        title = "تعویض میرور apt",
-                        subtitle = "برای آپدیت و آپگرید بسته‌های خود سرور"
+            // One flat list: every line uses the same row geometry as the
+            // rest of the page. Status lines are plain; actions have ‹.
+            if (dnf) {
+                MirrorStatusRow(
+                    title = "میرور apt",
+                    value = "روی این سرور نیست (dnf)",
+                    info = "این سرور dnf دارد؛ میرور apt برایش نیست."
+                )
+            } else {
+                MirrorStatusRow(
+                    title = "میرور فعلی apt",
+                    value = when {
+                        state?.aptMirror != null -> state.aptMirror
+                        checking -> "در حال خواندن…"
+                        else -> "هنوز خوانده نشده"
+                    },
+                    latinValue = state?.aptMirror != null,
+                    info = "برای آپدیت و آپگرید بسته‌های خود سرور است."
+                )
+                if (state?.aptMirrorBackup == true) {
+                    val whenLabel = state.aptMirrorBackupEpochSeconds?.let { epoch ->
+                        PersianFormat.checkedAtEpoch(epoch)?.removePrefix("آخرین بررسی: ")
+                    }
+                    MirrorStatusRow(
+                        title = "بکاپ میرور قبلی",
+                        value = if (whenLabel != null) "هست؛ $whenLabel" else "هست",
+                        valueTone = Accent
                     )
-                    when {
-                        state?.packageManager == "dnf" -> Text(
-                            "این سرور dnf دارد؛ میرور apt برایش نیست.",
-                            color = Muted, fontSize = 12.sp, lineHeight = 17.sp
-                        )
-                        state?.aptMirror != null -> Column(
-                            Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                "میرور فعلی apt", color = Muted,
-                                fontSize = 12.sp, lineHeight = 17.sp
-                            )
-                            Text(
-                                PersianFormat.latinPhrase(state.aptMirror),
-                                color = TextPrimary, fontSize = 12.sp, lineHeight = 17.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
-                        checking -> Text(
-                            "در حال خواندن میرور فعلی از سرور…",
-                            color = Muted, fontSize = 12.sp, lineHeight = 17.sp
-                        )
-                        else -> Text(
-                            "میرور فعلی هنوز خوانده نشده است.",
-                            color = Muted, fontSize = 12.sp, lineHeight = 17.sp
-                        )
-                    }
-                    if (state?.aptMirrorBackup == true) {
-                        val whenLabel = state.aptMirrorBackupEpochSeconds?.let { epoch ->
-                            PersianFormat.checkedAtEpoch(epoch)
-                                ?.removePrefix("آخرین بررسی: ")
-                        }
-                        UpdateDetailRow(
-                            "بکاپ میرور قبلی",
-                            if (whenLabel != null) "هست؛ $whenLabel" else "هست",
-                            Accent
-                        )
-                    }
-                }
-                if (state?.packageManager != "dnf") {
-                    UpdateUnifiedRow(
-                        title = "تست سرعت و انتخاب بهترین میرور",
-                        subtitle = "",
-                        info = "سریع‌ترین میرور انتخاب می‌شود؛ تعویض با بکاپ و برگشت خودکار",
-                        icon = Icons.Default.Speed,
-                        dimmed = dimmed,
-                        onClick = onMirror
-                    )
-                    if (state?.aptMirrorBackup == true) {
-                        UpdateUnifiedRow(
-                            title = "برگشت به میرور قبلی",
-                            subtitle = "",
-                            info = "منابع apt از بکاپ قبلی برمی‌گردند؛ برگشت هم برگشت‌پذیر است",
-                            icon = Icons.Default.History,
-                            dimmed = dimmed,
-                            onClick = onMirrorRestore
-                        )
-                    }
-                }
-                HorizontalDivider(color = LineSoft)
-                Column(
-                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    MirrorSectionHeader(
-                        title = "آینه برای pip و npm و Gradle و Maven",
-                        subtitle = "برای ابزارهای توسعه است، نه apt"
-                    )
-                    // Label and value sit together at the start of the row,
-                    // so the status reads as one sentence.
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("وضعیت آینه", color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
-                        Text(
-                            when (state?.ayenehInstalled) {
-                                true -> "نصب است"
-                                false -> "نصب نیست"
-                                null -> "بررسی نشده"
-                            },
-                            color = if (state?.ayenehInstalled == true) Accent else TextPrimary,
-                            fontSize = 13.sp, fontWeight = FontWeight.Medium, lineHeight = 18.sp
-                        )
-                    }
                 }
                 UpdateUnifiedRow(
-                    title = if (state?.ayenehInstalled == true) {
-                        "تست سرعت آینه"
-                    } else "نصب و تست آینه",
+                    title = "تست سرعت و انتخاب بهترین میرور",
                     subtitle = "",
-                    info = when {
-                        state?.ayenehInstalled == true ->
-                            "هر سه رجیستری PyPI و npm و Gradle بنچمارک می‌شوند؛ بسته‌ای نصب نمی‌شود"
-                        state?.gitAvailable == true && state.cargoAvailable == true ->
-                            "از سورس پین‌شده ساخته و بعد تست می‌شود؛ برای apt نیست"
-                        state?.ayenehInstalled == false ->
-                            "ابزار لازم روی سرور نیست؛ فایل بدون تأیید امضا نصب نمی‌شود"
-                        else -> "اول وضعیت سرور بررسی می‌شود؛ برای apt نیست"
-                    },
-                    icon = Icons.Default.SwapHoriz,
+                    info = "سریع‌ترین میرور انتخاب می‌شود؛ تعویض با بکاپ و برگشت خودکار",
+                    icon = Icons.Default.Speed,
                     dimmed = dimmed,
-                    onClick = onAyeneh
+                    onClick = onMirror
                 )
+                if (state?.aptMirrorBackup == true) {
+                    UpdateUnifiedRow(
+                        title = "برگشت به میرور قبلی",
+                        subtitle = "",
+                        info = "منابع apt از بکاپ قبلی برمی‌گردند؛ برگشت هم برگشت‌پذیر است",
+                        icon = Icons.Default.History,
+                        dimmed = dimmed,
+                        onClick = onMirrorRestore
+                    )
+                }
             }
+            HorizontalDivider(color = LineSoft)
+            MirrorStatusRow(
+                title = "آینه برای pip و npm و Gradle و Maven",
+                value = when (state?.ayenehInstalled) {
+                    true -> "نصب است"
+                    false -> "نصب نیست"
+                    null -> "بررسی نشده"
+                },
+                valueTone = if (state?.ayenehInstalled == true) Accent else TextPrimary,
+                info = "برای ابزارهای توسعه است، نه apt."
+            )
+            UpdateUnifiedRow(
+                title = if (state?.ayenehInstalled == true) "تست سرعت آینه" else "نصب و تست آینه",
+                subtitle = "",
+                info = when {
+                    state?.ayenehInstalled == true ->
+                        "هر سه رجیستری PyPI و npm و Gradle بنچمارک می‌شوند؛ بسته‌ای نصب نمی‌شود"
+                    state?.gitAvailable == true && state.cargoAvailable == true ->
+                        "از سورس پین‌شده ساخته و بعد تست می‌شود؛ برای apt نیست"
+                    state?.ayenehInstalled == false ->
+                        "ابزار لازم روی سرور نیست؛ فایل بدون تأیید امضا نصب نمی‌شود"
+                    else -> "اول وضعیت سرور بررسی می‌شود؛ برای apt نیست"
+                },
+                icon = Icons.Default.SwapHoriz,
+                dimmed = dimmed,
+                onClick = onAyeneh
+            )
         }
+    }
+}
+
+/** Same geometry as UpdateUnifiedRow, not tappable: title, value, optional «!». */
+@Composable
+private fun MirrorStatusRow(
+    title: String,
+    value: String,
+    valueTone: Color = TextPrimary,
+    latinValue: Boolean = false,
+    info: String? = null
+) {
+    var infoOpen by rememberSaveable { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 9.dp)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                PersianFormat.mixed(title),
+                color = TextPrimary, fontSize = 13.sp, lineHeight = 18.sp,
+                fontWeight = FontWeight.Medium
+            )
+            if (info != null) InfoBadge(open = infoOpen, label = "توضیح $title") { infoOpen = !infoOpen }
+        }
+        Text(
+            if (latinValue) PersianFormat.latinPhrase(value) else PersianFormat.mixed(value),
+            color = valueTone, fontSize = 12.sp, lineHeight = 17.sp,
+            fontWeight = if (valueTone == TextPrimary) FontWeight.Normal else FontWeight.Medium
+        )
+        if (info != null && infoOpen) Text(
+            PersianFormat.mixed(info),
+            color = Muted, fontSize = 12.sp, lineHeight = 16.sp,
+            modifier = Modifier.padding(top = 4.dp)
+        )
     }
 }
 
