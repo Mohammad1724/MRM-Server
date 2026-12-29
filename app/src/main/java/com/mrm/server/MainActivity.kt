@@ -4856,6 +4856,18 @@ private fun MaintenanceSection(
         }
     }
     BackHandler(enabled = !allowBackWhileBusy && (running != null || probing)) { /* consume while busy */ }
+    // Non-sheet host (Screen.MAINTENANCE): system back steps back
+    // through confirm -> operation view -> button list inside this
+    // section instead of finishing the activity. The sheet host
+    // passes allowBackWhileBusy and owns back itself.
+    BackHandler(enabled = !allowBackWhileBusy && running == null && !probing && confirm != null) {
+        confirm = null
+        onCancelFocus()
+    }
+    BackHandler(enabled = !allowBackWhileBusy && running == null && !probing && confirm == null && operationTask != null) {
+        operationTask = null
+        operationResult = null
+    }
     LaunchedEffect(probing, running) { onBusyChange(probing || running != null) }
     LaunchedEffect(operationTask, running, checkingResult, operationResult) {
         onOperationChange(

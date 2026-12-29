@@ -632,13 +632,17 @@ if "PersianFormat.digits(elapsedLabel)" not in radar_text:
     errors.append("radar elapsed stat must use Persian digits")
 if "PersianFormat.percent" not in radar_text:
     errors.append("radar center percent must stay PersianFormat.percent (Persian digits)")
-if "height(176.dp)" not in radar_text or "216.dp" in radar_text:
-    errors.append("radar dial must stay compact (176dp, user feedback)")
+if "height(144.dp)" not in radar_text or "176.dp" in radar_text:
+    errors.append("radar dial must stay compact (144dp, user feedback)")
 term_text = (root / "app/src/main/java/com/mrm/server/ui/update" / "RawLogTerminal.kt").read_text(encoding="utf-8")
 if "0xFFFF5F57" in term_text or "0xFFFEBC2E" in term_text:
     errors.append("terminal traffic-light dots must stay removed")
-if "heightIn(min = 48.dp)" in term_text:
-    errors.append("terminal controls must stay compact (44dp, user feedback)")
+if "heightIn(min = 40.dp)" not in term_text or "heightIn(min = 44.dp)" in term_text or "heightIn(min = 48.dp)" in term_text:
+    errors.append("terminal controls must stay compact (40dp, user feedback)")
+if "NestedScrollConnection" not in term_text:
+    errors.append("log scroll must stay isolated from the page scroller")
+if "confirm == null && operationTask != null" not in main:
+    errors.append("maintenance system-back stepping (MAINTENANCE host) missing")
 update_1445 = main.split("private fun UpdateActions(", 1)[1].split(
     "private fun UpdateUnavailableCard(", 1)[0]
 for required in ("UpdateUnifiedRow(", "heightIn(min = 56.dp)",

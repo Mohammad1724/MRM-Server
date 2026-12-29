@@ -53,6 +53,11 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -105,6 +110,26 @@ fun RawLogTerminal(log: String, command: String?, running: Boolean) {
         )
     }
     val listState = rememberLazyListState()
+    // The log owns drags that start on it: once the list reaches
+    // either edge, leftover deltas are consumed here instead of
+    // chaining into the page scroller behind the terminal (the
+    // whole page used to scroll when flicking a short log).
+    val logScrollBlocker = remember(listState) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source != NestedScrollSource.Drag) return Offset.Zero
+                val canScroll = if (available.y > 0f) listState.canScrollBackward
+                else listState.canScrollForward
+                return if (canScroll) Offset.Zero else available
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                val canScroll = if (available.y > 0f) listState.canScrollBackward
+                else listState.canScrollForward
+                return if (canScroll) Velocity.Zero else available
+            }
+        }
+    }
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
 
@@ -123,7 +148,7 @@ fun RawLogTerminal(log: String, command: String?, running: Boolean) {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Row(
                     Modifier.fillMaxWidth().background(MrmColors.Surface)
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
@@ -182,8 +207,8 @@ fun RawLogTerminal(log: String, command: String?, running: Boolean) {
                 } else {
                     LazyColumn(
                         state = listState,
-                        modifier = Modifier.fillMaxWidth().height(300.dp)
-                            .padding(vertical = 6.dp)
+                        modifier = Modifier.fillMaxWidth().nestedScroll(logScrollBlocker)
+                            .height(300.dp).padding(vertical = 6.dp)
                     ) {
                         items(visible, key = { it.index }) { (index, line) ->
                             val important = isImportantLine(line)
@@ -249,7 +274,7 @@ fun RawLogTerminal(log: String, command: String?, running: Boolean) {
                     ),
                     // A touch smaller than the stock switch; the
                     // layout box (and its touch area) stays full-size.
-                    modifier = Modifier.graphicsLayer(scaleX = 0.85f, scaleY = 0.85f)
+                    modifier = Modifier.graphicsLayer(scaleX = 0.75f, scaleY = 0.75f)
                         .semantics { contentDescription = "اسکرول خودکار لاگ" }
                 )
                 Spacer(Modifier.weight(1f))
@@ -262,10 +287,10 @@ fun RawLogTerminal(log: String, command: String?, running: Boolean) {
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MrmColors.Primary, contentColor = MrmColors.OnPrimary
                     ),
-                    modifier = Modifier.heightIn(min = 44.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
+                    modifier = Modifier.heightIn(min = 40.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
                 ) {
-                    Icon(Icons.Default.KeyboardArrowDown, null, Modifier.size(16.dp))
+                    Icon(Icons.Default.KeyboardArrowDown, null, Modifier.size(15.dp))
                     Spacer(Modifier.width(4.dp))
                     Text("پرش به آخر", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
@@ -285,8 +310,8 @@ fun RawLogTerminal(log: String, command: String?, running: Boolean) {
                         copied = false
                     }
                 },
-                modifier = Modifier.weight(1f).heightIn(min = 44.dp),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
+                modifier = Modifier.weight(1f).heightIn(min = 40.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
             ) {
                 Icon(
                     if (copied) Icons.Default.Check else Icons.Default.ContentCopy,
@@ -304,8 +329,8 @@ fun RawLogTerminal(log: String, command: String?, running: Boolean) {
                     searchOpen = !searchOpen
                     if (!searchOpen) query = ""
                 },
-                modifier = Modifier.weight(1f).heightIn(min = 44.dp),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
+                modifier = Modifier.weight(1f).heightIn(min = 40.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
             ) {
                 Icon(
                     if (searchOpen) Icons.Default.Close else Icons.Default.Search,
@@ -319,7 +344,7 @@ fun RawLogTerminal(log: String, command: String?, running: Boolean) {
             }
             Box(
                 Modifier.clip(MrmShapes.Chip).border(1.dp, MrmColors.BorderSoft, MrmShapes.Chip)
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                    .padding(horizontal = 9.dp, vertical = 5.dp)
             ) {
                 Text(
                     PersianFormat.digits(lines.size) + " خط",
