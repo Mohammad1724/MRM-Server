@@ -513,8 +513,8 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=76" not in gradle or 'versionName="1.4.45"' not in gradle:
-    errors.append("1.4.45 version (versionCode 76, versionName 1.4.45) missing")
+if "versionCode=77" not in gradle or 'versionName="1.4.46"' not in gradle:
+    errors.append("1.4.46 version (versionCode 77, versionName 1.4.46) missing")
 # 1.4.38: update drawer per phone screenshots — the package
 # list is not shown in the drawer, operations run in workflow
 # order (آپدیت first, then آپگرید), and the difference between
@@ -674,6 +674,16 @@ update_sizes_1445 = {float(x) for x in re.findall(
     r"fontSize\s*=\s*([0-9]+(?:\.[0-9]+)?)\.sp", update_1445)}
 if not update_sizes_1445 or min(update_sizes_1445) < 12:
     errors.append(f"1.4.45 update page font under 12sp: {sorted(update_sizes_1445)}")
+# 1.4.46: mirror facts are not buttons — no chevron on status rows,
+# framed value, uniform dividers; details/history outside «عملیات».
+mirror_status_seg = main.split("private fun MirrorStatusRow(", 1)[1].split(
+    "private fun MirrorConfirmation(", 1)[0]
+if "ChevronLeft" in mirror_status_seg or "clickable" in mirror_status_seg:
+    errors.append("1.4.46: mirror status row must have no chevron/tap (only «!» help)")
+if ".background(Raised).border(1.dp, LineSoft, RoundedCornerShape(10.dp))" not in mirror_status_seg:
+    errors.append("1.4.46: mirror status value must sit in a framed inset box")
+if "جزئیات و سابقه" not in update_1445:
+    errors.append("1.4.46: details/history must be a separate section from operations")
 # 1.4.35: screenshot defects — percent beside its label on the
 # same RTL side the bar fills from, cores/load on the CPU row in
 # the same detail slot as RAM/disk, compact one-line health
@@ -1662,8 +1672,8 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=76" not in gradle or 'versionName="1.4.45"' not in gradle:
-    errors.append("1.4.45 version (versionCode 76, versionName 1.4.45) missing")
+if "versionCode=77" not in gradle or 'versionName="1.4.46"' not in gradle:
+    errors.append("1.4.46 version (versionCode 77, versionName 1.4.46) missing")
 # 1.4.38: update drawer per phone screenshots — the package
 # list is not shown in the drawer, operations run in workflow
 # order (آپدیت first, then آپگرید), and the difference between
@@ -1767,6 +1777,16 @@ update_sizes_1445 = {float(x) for x in re.findall(
     r"fontSize\s*=\s*([0-9]+(?:\.[0-9]+)?)\.sp", update_1445)}
 if not update_sizes_1445 or min(update_sizes_1445) < 12:
     errors.append(f"1.4.45 update page font under 12sp: {sorted(update_sizes_1445)}")
+# 1.4.46: mirror facts are not buttons — no chevron on status rows,
+# framed value, uniform dividers; details/history outside «عملیات».
+mirror_status_seg = main.split("private fun MirrorStatusRow(", 1)[1].split(
+    "private fun MirrorConfirmation(", 1)[0]
+if "ChevronLeft" in mirror_status_seg or "clickable" in mirror_status_seg:
+    errors.append("1.4.46: mirror status row must have no chevron/tap (only «!» help)")
+if ".background(Raised).border(1.dp, LineSoft, RoundedCornerShape(10.dp))" not in mirror_status_seg:
+    errors.append("1.4.46: mirror status value must sit in a framed inset box")
+if "جزئیات و سابقه" not in update_1445:
+    errors.append("1.4.46: details/history must be a separate section from operations")
 # 1.4.35: screenshot defects — percent beside its label on the
 # same RTL side the bar fills from, cores/load on the CPU row in
 # the same detail slot as RAM/disk, compact one-line health

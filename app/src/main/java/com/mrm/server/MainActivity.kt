@@ -3286,15 +3286,25 @@ private fun UpdateActions(
             onMirrorRestore = onMirrorRestore,
             onAyeneh = onAyeneh
         )
-        HorizontalDivider(color = LineSoft)
-        UpdateDetailsCard(
-            state = state,
-            serverOsName = serverOsName,
-            kernel = kernel
-        )
-        HorizontalDivider(color = LineSoft)
-        UpdateHistoryCard(history)
         }
+        }
+        // 1.4.46: details/history are reference, not operations —
+        // their own section and card, outside «عملیات».
+        Column(Modifier.fillMaxWidth()) {
+            Text(
+                "جزئیات و سابقه", color = TextPrimary, fontSize = 13.sp, lineHeight = 18.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(start = 2.dp, bottom = 4.dp)
+            )
+            SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 0) {
+                UpdateDetailsCard(
+                    state = state,
+                    serverOsName = serverOsName,
+                    kernel = kernel
+                )
+                HorizontalDivider(color = LineSoft)
+                UpdateHistoryCard(history)
+            }
         }
     }
 }
@@ -3629,6 +3639,9 @@ private fun MirrorMenu(
         ) { expanded = !expanded }
         if (expanded) {
             // 1) Facts about the server: muted labels, no arrows, not tappable.
+            // 1.4.46: same hairline boundary between every sub-row as
+            // between the operation rows above and below.
+            HorizontalDivider(color = LineSoft)
             if (dnf) {
                 MirrorStatusRow(
                     title = "میرور apt",
@@ -3653,6 +3666,7 @@ private fun MirrorMenu(
                     )
                 }
             }
+            HorizontalDivider(color = LineSoft)
             MirrorStatusRow(
                 title = "آینه برای pip و npm و Gradle و Maven",
                 value = when (state?.ayenehInstalled) {
@@ -3685,6 +3699,7 @@ private fun MirrorMenu(
                     )
                 }
             }
+            HorizontalDivider(color = LineSoft)
             UpdateUnifiedRow(
                 title = if (state?.ayenehInstalled == true) "تست سرعت آینه" else "نصب و تست آینه",
                 subtitle = "",
@@ -3718,14 +3733,23 @@ private fun MirrorStatusRow(
     info: String? = null
 ) {
     var infoOpen by rememberSaveable { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) {
+    // 1.4.46: same 14/9 padding as UpdateUnifiedRow; the value sits
+    // in a framed inset box so a fact never reads as a tappable row.
+    // No chevron here — only the «!» help badge is tappable.
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 9.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(PersianFormat.mixed(title), color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
             if (info != null) InfoBadge(open = infoOpen, label = "توضیح $title") { infoOpen = !infoOpen }
         }
         Text(
             if (latinValue) PersianFormat.latinPhrase(value) else PersianFormat.mixed(value),
-            color = valueTone, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Normal
+            color = valueTone, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Normal,
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                .background(Raised).border(1.dp, LineSoft, RoundedCornerShape(10.dp))
+                .padding(horizontal = 10.dp, vertical = 8.dp)
         )
         if (info != null && infoOpen) Text(
             PersianFormat.mixed(info),
