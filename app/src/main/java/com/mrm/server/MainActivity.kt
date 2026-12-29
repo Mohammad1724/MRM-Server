@@ -3213,6 +3213,7 @@ private fun UpdateActions(
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(start = 2.dp, bottom = 4.dp)
             )
+        SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 0) {
         val nothingToInstall = overview.count == 0 && state?.updatesAvailable != null
         // Order is the workflow (1.4.38): first آپدیت (refresh the
         // list, installs nothing), then آپگرید (install ready
@@ -3285,15 +3286,16 @@ private fun UpdateActions(
             onMirrorRestore = onMirrorRestore,
             onAyeneh = onAyeneh
         )
-        }
-        // Order: operations, mirror, server/package details, then the
-        // recorded history last. Both reference blocks are collapsed.
+        HorizontalDivider(color = LineSoft)
         UpdateDetailsCard(
             state = state,
             serverOsName = serverOsName,
             kernel = kernel
         )
+        HorizontalDivider(color = LineSoft)
         UpdateHistoryCard(history)
+        }
+        }
     }
 }
 
@@ -3342,23 +3344,16 @@ private fun UpdateDetailsCard(
     // always on screen). One tap expands it.
     var expanded by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth()) {
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                .clickable(onClickLabel = "جزئیات سرور و بسته‌ها", role = Role.Button) { expanded = !expanded }
-                .padding(horizontal = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(
-                "جزئیات سرور و بسته‌ها", color = TextPrimary, fontSize = 13.sp,
-                lineHeight = 18.sp, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.weight(1f)
-            )
-            UpdateExpandChevron(expanded, Muted)
-        }
+        UpdateUnifiedRow(
+            title = "جزئیات سرور و بسته‌ها",
+            subtitle = "سیستم‌عامل، کرنل، مدیر بسته و بسته‌های نگه‌داشته‌شده",
+            icon = Icons.Default.Info,
+            expanded = expanded,
+            onClick = { expanded = !expanded }
+        )
         if (expanded) {
         Column(
-            Modifier.fillMaxWidth(),
+            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
         val osName = state?.osName ?: serverOsName
@@ -3433,29 +3428,23 @@ private fun UpdateDetailsCard(
 @Composable
 private fun UpdateHistoryCard(history: List<OperationHistoryRecord>) {
     // Last on the page and collapsed by default: past results are
-    // reference, not the next action. One tap expands them.
+    // reference, not the next action. One row, same as the others.
     var expanded by rememberSaveable { mutableStateOf(false) }
-    Column(
-        Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                .clickable(onClickLabel = "تاریخچهٔ آخرین عملیات", role = Role.Button) {
-                    expanded = !expanded
-                }
-                .padding(horizontal = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(
-                "تاریخچهٔ آخرین عملیات", color = TextPrimary, fontSize = 13.sp,
-                lineHeight = 18.sp, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.weight(1f)
-            )
-            UpdateExpandChevron(expanded, Muted)
-        }
+    Column(Modifier.fillMaxWidth()) {
+        UpdateUnifiedRow(
+            title = "تاریخچهٔ آخرین عملیات",
+            subtitle = if (history.isEmpty()) {
+                "هنوز عملیاتی ثبت نشده"
+            } else "${PersianFormat.digits(history.size)} نتیجهٔ ثبت‌شده",
+            icon = Icons.Default.History,
+            expanded = expanded,
+            onClick = { expanded = !expanded }
+        )
         if (expanded) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
         if (history.isEmpty()) {
             Text(
                 "هنوز عملیاتی از این صفحه ثبت نشده؛ بعد از اولین آپدیت، آپگرید یا تعویض میرور، نتیجه‌اش اینجا دیده می‌شود.",
@@ -3507,6 +3496,7 @@ private fun UpdateHistoryCard(history: List<OperationHistoryRecord>) {
                     )
                 }
             }
+        }
         }
         }
     }
@@ -3582,13 +3572,13 @@ private fun MirrorSectionHeader(title: String, subtitle: String) {
     // Plain group label, deliberately NOT row-shaped: it must not
     // look like another tappable operation row.
     Column(
-        Modifier.fillMaxWidth().padding(top = 6.dp),
+        Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         Text(
             PersianFormat.mixed(title),
             color = TextPrimary, fontSize = 13.sp, lineHeight = 18.sp,
-            fontWeight = FontWeight.SemiBold
+            fontWeight = FontWeight.Medium
         )
         Text(
             PersianFormat.mixed(subtitle),
@@ -3627,12 +3617,9 @@ private fun MirrorMenu(
             // One grouped panel. Text and status rows carry their own 14dp
             // inset; action rows stay full-width like the header row, so
             // their chevrons line up with the rest of the list.
-            Column(
-                Modifier.fillMaxWidth().padding(bottom = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
+            Column(Modifier.fillMaxWidth()) {
                 Column(
-                    Modifier.fillMaxWidth().padding(horizontal = 14.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     MirrorSectionHeader(
@@ -3655,7 +3642,7 @@ private fun MirrorMenu(
                             Text(
                                 PersianFormat.latinPhrase(state.aptMirror),
                                 color = TextPrimary, fontSize = 12.sp, lineHeight = 17.sp,
-                                fontFamily = Mono
+                                fontWeight = FontWeight.Medium
                             )
                         }
                         checking -> Text(
@@ -3697,9 +3684,9 @@ private fun MirrorMenu(
                         )
                     }
                 }
-                HorizontalDivider(Modifier.padding(horizontal = 14.dp), color = LineSoft)
+                HorizontalDivider(color = LineSoft)
                 Column(
-                    Modifier.fillMaxWidth().padding(horizontal = 14.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     MirrorSectionHeader(
