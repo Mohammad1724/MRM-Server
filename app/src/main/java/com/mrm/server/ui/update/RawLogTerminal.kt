@@ -1,5 +1,6 @@
 package com.mrm.server.ui.update
 
+import android.provider.Settings
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -51,6 +52,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -66,6 +68,7 @@ import androidx.compose.ui.unit.sp
 import com.mrm.server.model.PersianFormat
 import com.mrm.server.ui.designsystem.MrmColors
 import com.mrm.server.ui.designsystem.MrmShapes
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private val TermBg = Color(0xFF04070F)
@@ -92,6 +95,13 @@ fun RawLogTerminal(log: String, command: String?, running: Boolean) {
     val visible = remember(lines, query) {
         lines.withIndex().filter { query.isBlank() || it.value.contains(query, ignoreCase = true) }
     }
+    // Respect the system animator scale for the blinking cursor.
+    val context = LocalContext.current
+    val animatorScale = remember {
+        Settings.Global.getFloat(
+            context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f
+        )
+    }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
@@ -101,7 +111,6 @@ fun RawLogTerminal(log: String, command: String?, running: Boolean) {
             listState.animateScrollToItem(visible.lastIndex)
         }
     }
-    LaunchedEffect(log) { copied = false }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Column(
@@ -211,7 +220,8 @@ fun RawLogTerminal(log: String, command: String?, running: Boolean) {
                         if (running) item(key = "cursor") {
                             val transition = rememberInfiniteTransition(label = "logCursor")
                             val blink by transition.animateFloat(
-                                initialValue = 1f, targetValue = 0.15f,
+                                initialValue = 1f,
+                                targetValue = if (animatorScale > 0f) 0.15f else 1f,
                                 animationSpec = infiniteRepeatable(
                                     tween(550), RepeatMode.Reverse
                                 ), label = "logCursorBlink"
@@ -268,6 +278,10 @@ fun RawLogTerminal(log: String, command: String?, running: Boolean) {
                 onClick = {
                     clipboard.setText(AnnotatedString(log))
                     copied = true
+                    scope.launch {
+                        delay(2_000)
+                        copied = false
+                    }
                 },
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp)
             ) {

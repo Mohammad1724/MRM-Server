@@ -3109,7 +3109,7 @@ private fun UpdateActions(
             )
         }
         Text(
-            "عملیات", color = TextPrimary, fontSize = 18.sp, lineHeight = 26.sp,
+            "عملیات", color = TextPrimary, fontSize = 13.sp, lineHeight = 18.sp,
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.padding(top = 4.dp)
         )
@@ -3126,6 +3126,7 @@ private fun UpdateActions(
             title = "آپدیت",
             subtitle = "قدم اول؛ فقط فهرست بسته‌ها تازه می‌شود",
             icon = Icons.Default.Refresh,
+            dimmed = !enabled,
             onClick = onRefresh
         )
         UpdateUnifiedRow(
@@ -3135,12 +3136,14 @@ private fun UpdateActions(
             } else "قدم دوم؛ نسخه‌های تازهٔ بسته‌های آماده نصب می‌شود",
             icon = Icons.Default.Download,
             enabled = !nothingToInstall,
+            dimmed = !enabled,
             onClick = onUpgrade
         )
         UpdateUnifiedRow(
             title = "آپدیت و آپگرید با هم",
             subtitle = "پشت سر هم، با تأیید جدا برای هر قدم",
             icon = Icons.Default.SwapVert,
+            dimmed = !enabled,
             onClick = onCombined
         )
         if (state?.packageManager != "dnf") {
@@ -3163,6 +3166,7 @@ private fun UpdateActions(
                 },
                 icon = Icons.Default.MyLocation,
                 warning = (state?.keptBackUpdates ?: 0) > 0,
+                dimmed = !enabled,
                 onClick = onFull
             )
         }
@@ -3172,6 +3176,7 @@ private fun UpdateActions(
         MirrorMenu(
             state = state,
             checking = checking,
+            dimmed = !enabled,
             onMirror = onMirror,
             onMirrorRestore = onMirrorRestore,
             onAyeneh = onAyeneh
@@ -3193,16 +3198,21 @@ private fun UpdateActions(
 }
 
 @Composable
-private fun UpdateDetailRow(label: String, value: String, tone: Color = TextPrimary) {
+private fun UpdateDetailRow(
+    label: String, value: String, tone: Color = TextPrimary, latinValue: Boolean = false
+) {
     Row(
         Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(label, color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
+        Text(label, color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
         Text(
-            PersianFormat.mixed(value), color = tone, fontSize = 13.sp,
-            fontWeight = FontWeight.Medium, lineHeight = 19.sp,
+            // Whole Latin phrases (OS, kernel, mirror URL) stay one
+            // LTR isolate; token-wise mixed() flips their order.
+            if (latinValue) PersianFormat.latinPhrase(value) else PersianFormat.mixed(value),
+            color = tone, fontSize = 13.sp,
+            fontWeight = FontWeight.Medium, lineHeight = 18.sp,
             textAlign = TextAlign.End,
             modifier = Modifier.weight(1f)
         )
@@ -3226,12 +3236,12 @@ private fun UpdateDetailsCard(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text(
-            "جزئیات سرور و بسته‌ها", color = TextPrimary, fontSize = 18.sp,
-            lineHeight = 26.sp, fontWeight = FontWeight.SemiBold
+            "جزئیات سرور و بسته‌ها", color = TextPrimary, fontSize = 13.sp,
+            lineHeight = 18.sp, fontWeight = FontWeight.SemiBold
         )
         val osName = state?.osName ?: serverOsName
-        if (osName != null) UpdateDetailRow("سیستم‌عامل", osName)
-        if (kernel != null) UpdateDetailRow("کرنل", kernel)
+        if (osName != null) UpdateDetailRow("سیستم‌عامل", osName, latinValue = true)
+        if (kernel != null) UpdateDetailRow("کرنل", kernel, latinValue = true)
         state?.packageManager?.let { UpdateDetailRow("مدیر بسته", it) }
         state?.updateCacheEpochSeconds?.let { epoch ->
             PersianFormat.checkedAtEpoch(epoch)
@@ -3243,7 +3253,7 @@ private fun UpdateDetailsCard(
             true -> UpdateDetailRow(
                 "نیاز به ری‌استارت", "بله؛ برای فعال شدن بعضی آپدیت‌ها", Warn
             )
-            false -> UpdateDetailRow("نیاز به ری‌استارت", "نه", Accent)
+            false -> UpdateDetailRow("نیاز به ری‌استارت", "نه", Muted)
             null -> Unit
         }
         when (state?.unattendedActive) {
@@ -3274,11 +3284,11 @@ private fun UpdateDetailsCard(
         if (sources.isNotEmpty()) {
             Text(
                 "منابع بسته‌های منتظر", color = Muted, fontSize = 13.sp,
-                lineHeight = 19.sp, fontWeight = FontWeight.SemiBold
+                lineHeight = 18.sp, fontWeight = FontWeight.SemiBold
             )
             sources.take(4).forEach { (suite, count) ->
                 UpdateDetailRow(
-                    suite,
+                    PersianFormat.latinPhrase(suite),
                     "${PersianFormat.digits(count)} بسته"
                 )
             }
@@ -3286,12 +3296,12 @@ private fun UpdateDetailsCard(
                 PersianFormat.mixed(
                     "و ${PersianFormat.digits(sources.size - 4)} منبع دیگر"
                 ),
-                color = Faint, fontSize = 13.sp, lineHeight = 19.sp
+                color = Faint, fontSize = 12.sp, lineHeight = 17.sp
             )
         }
         if (state == null && osName == null && kernel == null) Text(
             "جزئیات هنوز بررسی نشده؛ «بررسی دوباره» وضعیت واقعی را از سرور می‌گیرد.",
-            color = Muted, fontSize = 13.sp, lineHeight = 19.sp
+            color = Muted, fontSize = 12.sp, lineHeight = 17.sp
         )
         Row(
             Modifier.fillMaxWidth().heightIn(min = 72.dp)
@@ -3325,7 +3335,7 @@ private fun UpdateDetailsCard(
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    "بررسی دوباره", fontSize = 18.sp, lineHeight = 26.sp,
+                    "بررسی دوباره", fontSize = 13.sp, lineHeight = 18.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = if (enabled && !checking) TextPrimary else Faint
                 )
@@ -3333,7 +3343,7 @@ private fun UpdateDetailsCard(
                     if (checking) "در حال بررسی وضعیت سرور…"
                     else "فقط وضعیت خوانده می‌شود؛ فهرست تازه نمی‌شود و چیزی نصب نمی‌شود",
                     color = if (enabled && !checking) Muted else Faint,
-                    fontSize = 13.sp, lineHeight = 19.sp
+                    fontSize = 12.sp, lineHeight = 17.sp
                 )
             }
             Icon(
@@ -3355,13 +3365,13 @@ private fun UpdateHistoryCard(history: List<OperationHistoryRecord>) {
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text(
-            "تاریخچهٔ آخرین عملیات", color = TextPrimary, fontSize = 18.sp,
-            lineHeight = 26.sp, fontWeight = FontWeight.SemiBold
+            "تاریخچهٔ آخرین عملیات", color = TextPrimary, fontSize = 13.sp,
+            lineHeight = 18.sp, fontWeight = FontWeight.SemiBold
         )
         if (history.isEmpty()) {
             Text(
                 "هنوز عملیاتی از این صفحه ثبت نشده؛ بعد از اولین آپدیت، آپگرید یا تعویض میرور، نتیجه‌اش اینجا دیده می‌شود.",
-                color = Muted, fontSize = 13.sp, lineHeight = 19.sp
+                color = Muted, fontSize = 12.sp, lineHeight = 17.sp
             )
         } else {
             history.take(5).forEach { record ->
@@ -3401,17 +3411,17 @@ private fun UpdateHistoryCard(history: List<OperationHistoryRecord>) {
                                 if (record.task == MaintenanceTask.BBR) "BBR"
                                 else record.task.label
                             ),
-                            color = TextPrimary, fontSize = 15.sp,
-                            lineHeight = 22.sp, fontWeight = FontWeight.Medium
+                            color = TextPrimary, fontSize = 13.sp,
+                            lineHeight = 18.sp, fontWeight = FontWeight.Medium
                         )
                         if (whenLabel != null) Text(
                             whenLabel, color = Faint, fontSize = 12.sp,
-                            lineHeight = 18.sp
+                            lineHeight = 16.sp
                         )
                     }
                     Text(
                         outcome, color = tone, fontSize = 13.sp,
-                        lineHeight = 19.sp, fontWeight = FontWeight.SemiBold
+                        lineHeight = 18.sp, fontWeight = FontWeight.SemiBold
                     )
                 }
             }
@@ -3430,11 +3440,15 @@ private fun UpdateUnifiedRow(
     subtitle: String,
     icon: ImageVector,
     enabled: Boolean = true,
+    dimmed: Boolean = false,
     warning: Boolean = false,
     expanded: Boolean? = null,
     containerColor: Color = LivingRaised,
     onClick: () -> Unit
 ) {
+    // Dimmed (an operation is running) fades the row like disabled
+    // but taps still redirect to the live operation view.
+    val faded = !enabled || dimmed
     Row(
         Modifier.fillMaxWidth().heightIn(min = 72.dp)
             .clip(RoundedCornerShape(18.dp)).background(containerColor)
@@ -3453,13 +3467,13 @@ private fun UpdateUnifiedRow(
     ) {
         Box(
             Modifier.size(44.dp).clip(RoundedCornerShape(12.dp))
-                .background(if (enabled) Raised else Surface),
+                .background(if (faded) Surface else Raised),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 icon, null,
                 tint = when {
-                    !enabled -> Faint
+                    faded -> Faint
                     warning -> Warn
                     else -> Accent
                 },
@@ -3469,14 +3483,14 @@ private fun UpdateUnifiedRow(
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 PersianFormat.mixed(title),
-                color = if (enabled) TextPrimary else Faint,
-                fontSize = 18.sp, lineHeight = 26.sp,
-                fontWeight = FontWeight.SemiBold
+                color = if (faded) Faint else TextPrimary,
+                fontSize = 13.sp, lineHeight = 18.sp,
+                fontWeight = FontWeight.Medium
             )
             Text(
                 PersianFormat.mixed(subtitle),
-                color = if (enabled) Muted else Faint,
-                fontSize = 13.sp, lineHeight = 19.sp
+                color = if (faded) Faint else Muted,
+                fontSize = 12.sp, lineHeight = 16.sp
             )
         }
         Icon(
@@ -3486,7 +3500,7 @@ private fun UpdateUnifiedRow(
                 null -> Icons.Default.ChevronLeft
             },
             null,
-            tint = if (enabled) Muted else Faint,
+            tint = if (faded) Faint else Muted,
             modifier = Modifier.size(22.dp)
         )
     }
@@ -3507,12 +3521,12 @@ private fun MirrorSectionHeader(title: String, subtitle: String, icon: ImageVect
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                PersianFormat.mixed(title), color = TextPrimary, fontSize = 15.sp,
-                lineHeight = 22.sp, fontWeight = FontWeight.SemiBold
+                PersianFormat.mixed(title), color = TextPrimary, fontSize = 13.sp,
+                lineHeight = 18.sp, fontWeight = FontWeight.SemiBold
             )
             Text(
-                PersianFormat.mixed(subtitle), color = Muted, fontSize = 13.sp,
-                lineHeight = 19.sp
+                PersianFormat.mixed(subtitle), color = Muted, fontSize = 12.sp,
+                lineHeight = 16.sp
             )
         }
     }
@@ -3528,6 +3542,7 @@ private fun MirrorSectionHeader(title: String, subtitle: String, icon: ImageVect
 private fun MirrorMenu(
     state: MaintenanceState?,
     checking: Boolean,
+    dimmed: Boolean = false,
     onMirror: () -> Unit,
     onMirrorRestore: () -> Unit,
     onAyeneh: () -> Unit
@@ -3543,7 +3558,8 @@ private fun MirrorMenu(
                 "آینه برای ابزارهای توسعه؛ apt روی این سرور نیست"
             } else "میرور apt و آینه برای ابزارهای توسعه",
             icon = Icons.Default.SwapHoriz,
-            expanded = expanded
+            expanded = expanded,
+            dimmed = dimmed
         ) { expanded = !expanded }
         if (expanded) {
             Column(
@@ -3561,18 +3577,18 @@ private fun MirrorMenu(
                 when {
                     state?.packageManager == "dnf" -> Text(
                         "این سرور dnf دارد؛ تعویض میرور apt برایش نیست. آینه در بخش پایین همین منو برای pip و npm و Gradle و Maven است.",
-                        color = Muted, fontSize = 13.sp, lineHeight = 19.sp
+                        color = Muted, fontSize = 12.sp, lineHeight = 17.sp
                     )
                     state?.aptMirror != null -> UpdateDetailRow(
-                        "میرور فعلی apt", state.aptMirror
+                        "میرور فعلی apt", state.aptMirror, latinValue = true
                     )
                     checking -> Text(
                         "در حال خواندن میرور فعلی از سرور…",
-                        color = Muted, fontSize = 13.sp, lineHeight = 19.sp
+                        color = Muted, fontSize = 12.sp, lineHeight = 17.sp
                     )
                     else -> Text(
                         "میرور فعلی هنوز خوانده نشده؛ «بررسی دوباره» در کارت جزئیات وضعیت واقعی را می‌گیرد.",
-                        color = Muted, fontSize = 13.sp, lineHeight = 19.sp
+                        color = Muted, fontSize = 12.sp, lineHeight = 17.sp
                     )
                 }
                 if (state?.aptMirrorBackup == true) {
@@ -3592,6 +3608,7 @@ private fun MirrorMenu(
                         subtitle = "سریع‌ترین میرور انتخاب می‌شود؛ تعویض با بکاپ و برگشت خودکار",
                         icon = Icons.Default.Speed,
                         enabled = state?.aptMirror != null,
+                        dimmed = dimmed,
                         containerColor = Surface,
                         onClick = onMirror
                     )
@@ -3600,6 +3617,7 @@ private fun MirrorMenu(
                             title = "برگشت به میرور قبلی",
                             subtitle = "منابع apt از بکاپ قبلی برمی‌گردند؛ برگشت هم برگشت‌پذیر است",
                             icon = Icons.Default.History,
+                            dimmed = dimmed,
                             containerColor = Surface,
                             onClick = onMirrorRestore
                         )
@@ -3637,6 +3655,7 @@ private fun MirrorMenu(
                     enabled = state?.ayenehInstalled != null &&
                         (state.ayenehInstalled == true ||
                             (state.gitAvailable == true && state.cargoAvailable == true)),
+                    dimmed = dimmed,
                     containerColor = Surface,
                     onClick = onAyeneh
                 )
@@ -3675,17 +3694,18 @@ private fun MirrorConfirmation(
                     PersianFormat.mixed(
                         state?.let { task.actionLabel(it) } ?: task.label
                     ),
-                    color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold
+                    color = TextPrimary, fontSize = 15.sp, lineHeight = 22.sp,
+                    fontWeight = FontWeight.SemiBold
                 )
                 Text(
                     "هنوز هیچ تغییری انجام نشده است.",
-                    color = Muted, fontSize = 12.sp
+                    color = Muted, fontSize = 12.sp, lineHeight = 17.sp
                 )
             }
         }
         Text(
             PersianFormat.mixed(task.description),
-            color = TextPrimary, fontSize = 13.sp, lineHeight = 20.sp
+            color = TextPrimary, fontSize = 12.sp, lineHeight = 17.sp
         )
         if (probing) Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -3704,8 +3724,11 @@ private fun MirrorConfirmation(
                 "وضعیت تازه معلوم نیست",
                 status ?: "برای تأیید، اول وضعیت سرور باید بررسی شود."
             )
-            TextButton(onClick = onRetry) {
-                Text("بررسی دوباره", color = Accent, fontSize = 12.sp)
+            TextButton(onClick = onRetry, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(
+                    "بررسی دوباره", color = Accent, fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
             }
         } else {
             task.confirmationDetails(state)?.let { detail ->
@@ -3740,20 +3763,27 @@ private fun MirrorConfirmation(
                     state?.ayenehInstalled == true -> "تأیید و تست سرعت آینه"
                     else -> "تأیید و نصب آینه"
                 },
-                fontWeight = FontWeight.Bold
+                fontSize = 15.sp, fontWeight = FontWeight.Bold
             )
         }
         OutlinedButton(
             onClick = onCancel,
             modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
         ) {
-            Text("لغو", color = TextPrimary, fontWeight = FontWeight.Bold)
+            Text("لغو", color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
         }
     }
 }
 
+/**
+ * Shared shell of the update and mirror operation-result cards
+ * (page «آپدیت و آپگرید»): header with elapsed badge, radar,
+ * task-specific summary, failure reason, retry and the folded raw
+ * log. The two cards below only supply their titles, phase label,
+ * summary block and log command label.
+ */
 @Composable
-private fun MirrorOperationCard(
+private fun OperationCardShell(
     task: MaintenanceTask,
     result: MaintenanceOperationResult?,
     running: Boolean,
@@ -3763,7 +3793,13 @@ private fun MirrorOperationCard(
     status: String?,
     failed: Boolean,
     startedAt: Long,
-    onRetry: (() -> Unit)? = null
+    onRetry: (() -> Unit)?,
+    runningTitle: String,
+    runningSubtitle: String?,
+    doneSubtitle: String?,
+    phaseLabel: String,
+    logCommand: String?,
+    summary: @Composable (MaintenanceOperationResult) -> Unit
 ) {
     var logExpanded by remember(task, startedAt) { mutableStateOf(false) }
     val unknown = result?.unknown == true
@@ -3774,11 +3810,7 @@ private fun MirrorOperationCard(
     }
     val title = when {
         checking -> "در حال بررسی نتیجه"
-        running -> when (task) {
-            MaintenanceTask.APT_MIRROR -> "تست سرعت میرورها در حال انجام"
-            MaintenanceTask.APT_MIRROR_RESTORE -> "برگشت میرور در حال انجام"
-            else -> "آینه در حال انجام"
-        }
+        running -> runningTitle
         result != null -> MaintenanceFeedback.updateResultTitle(task, result, log)
         else -> task.label
     }
@@ -3819,12 +3851,15 @@ private fun MirrorOperationCard(
             ) {
                 Text(
                     title, color = TextPrimary, fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold
+                    lineHeight = 22.sp, fontWeight = FontWeight.SemiBold
                 )
-                if (running || checking) Text(
-                    if (checking) "نتیجه روی سرور بررسی می‌شود."
-                    else "اگر برگردی، کار روی سرور ادامه دارد؛ از داشبورد و همین صفحه قابل پیگیری است.",
-                    color = Muted, fontSize = 12.sp, lineHeight = 17.sp
+                val subtitle = when {
+                    checking -> "نتیجه روی سرور بررسی می‌شود."
+                    running -> runningSubtitle
+                    else -> doneSubtitle
+                }
+                if (subtitle != null) Text(
+                    subtitle, color = Muted, fontSize = 12.sp, lineHeight = 17.sp
                 )
             }
             PanelBadge(
@@ -3846,35 +3881,14 @@ private fun MirrorOperationCard(
                         failed = failed || result?.succeeded == false
                     ),
                     running = running || checking,
-                    phaseLabel = if (checking) {
-                        "در حال بررسی وضعیت تازهٔ سرور"
-                    } else MaintenanceFeedback.phase(task, log),
+                    phaseLabel = phaseLabel,
                     elapsedLabel = MaintenanceFeedback.elapsedLabel(elapsed),
                     failed = failed || result?.succeeded == false
                 )
             }
         }
         result?.let { done ->
-            val summary = when {
-                log.contains("mirror unchanged") ->
-                    "میرور فعلی سریع‌ترین بود و هیچ فایلی عوض نشد."
-                log.contains("mirror done") ->
-                    "میرور تازه انتخاب شد، از منابع قبلی بکاپ هست و آپدیت فهرست با میرور تازه موفق بود."
-                log.contains("mirror restored") ->
-                    "منابع apt از بکاپ قبلی برگشتند و آپدیت فهرست موفق بود."
-                log.contains("mirror rollback done") ->
-                    "تغییر جواب نداد و منابع قبلی خودکار برگشتند."
-                log.contains("benchmark complete") ->
-                    "هر سه رجیستری PyPI و npm و Gradle تست شدند؛ رتبهٔ میرورها در لاگ خام است."
-                done.succeeded -> null
-                else -> null
-            }
-            summary?.let {
-                Text(
-                    PersianFormat.mixed(it), color = Muted,
-                    fontSize = 12.sp, lineHeight = 19.sp
-                )
-            }
+            summary(done)
             done.exitCode?.let {
                 Text(PersianFormat.exitCode(it), color = Danger, fontSize = 12.sp)
             }
@@ -3882,7 +3896,7 @@ private fun MirrorOperationCard(
         if (failed && status != null) Text(
             PersianFormat.mixed("علت: $status"),
             color = if (unknown) Warn else Danger,
-            fontSize = 12.sp, lineHeight = 19.sp
+            fontSize = 12.sp, lineHeight = 17.sp
         )
         if (!running && !checking &&
             (failed || result?.succeeded == false) && onRetry != null
@@ -3894,7 +3908,7 @@ private fun MirrorOperationCard(
                     containerColor = AccentButton, contentColor = AccentInk
                 )
             ) {
-                Text("تلاش دوباره", fontWeight = FontWeight.Bold)
+                Text("تلاش دوباره", fontSize = 15.sp, fontWeight = FontWeight.Bold)
             }
         }
         if (log.isNotBlank()) {
@@ -3903,17 +3917,16 @@ private fun MirrorOperationCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    "لاگ خام", color = Muted, fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold
-                )
+                Text("لاگ خام", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 TextButton(
                     onClick = { logExpanded = !logExpanded },
+                    modifier = Modifier.heightIn(min = 48.dp),
                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
                 ) {
                     Text(
                         if (logExpanded) "جمع‌کردن" else "نمایش",
-                        color = Muted, fontSize = 12.sp
+                        color = Muted, fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
                     )
                     Icon(
                         if (logExpanded) Icons.Default.ExpandLess
@@ -3925,17 +3938,72 @@ private fun MirrorOperationCard(
             if (logExpanded) {
                 RawLogTerminal(
                     log = log,
-                    command = when (task) {
-                        MaintenanceTask.APT_MIRROR -> "apt mirror speed test"
-                        MaintenanceTask.APT_MIRROR_RESTORE -> "apt mirror restore"
-                        else -> "ayeneh-cli run pypi/npm/gradle"
-                    },
+                    command = logCommand,
                     running = running || checking
                 )
             }
         }
     }
 }
+
+@Composable
+private fun MirrorOperationCard(
+    task: MaintenanceTask,
+    result: MaintenanceOperationResult?,
+    running: Boolean,
+    checking: Boolean,
+    elapsed: Long,
+    log: String,
+    status: String?,
+    failed: Boolean,
+    startedAt: Long,
+    onRetry: (() -> Unit)? = null
+) {
+    OperationCardShell(
+        task = task, result = result, running = running, checking = checking,
+        elapsed = elapsed, log = log, status = status, failed = failed,
+        startedAt = startedAt, onRetry = onRetry,
+        runningTitle = when (task) {
+            MaintenanceTask.APT_MIRROR -> "تست سرعت میرورها در حال انجام"
+            MaintenanceTask.APT_MIRROR_RESTORE -> "برگشت میرور در حال انجام"
+            else -> "آینه در حال انجام"
+        },
+        runningSubtitle = "اگر برگردی، کار روی سرور ادامه دارد؛ از داشبورد و همین صفحه قابل پیگیری است.",
+        doneSubtitle = null,
+        phaseLabel = if (checking) {
+            "در حال بررسی وضعیت تازهٔ سرور"
+        } else {
+            MaintenanceFeedback.phase(task, log)
+        },
+        logCommand = when (task) {
+            MaintenanceTask.APT_MIRROR -> "apt mirror speed test"
+            MaintenanceTask.APT_MIRROR_RESTORE -> "apt mirror restore"
+            else -> "ayeneh-cli run pypi/npm/gradle"
+        },
+        summary = {
+            val summary = when {
+                log.contains("mirror unchanged") ->
+                    "میرور فعلی سریع‌ترین بود و هیچ فایلی عوض نشد."
+                log.contains("mirror done") ->
+                    "میرور تازه انتخاب شد، از منابع قبلی بکاپ هست و آپدیت فهرست با میرور تازه موفق بود."
+                log.contains("mirror restored") ->
+                    "منابع apt از بکاپ قبلی برگشتند و آپدیت فهرست موفق بود."
+                log.contains("mirror rollback done") ->
+                    "تغییر جواب نداد و منابع قبلی خودکار برگشتند."
+                log.contains("benchmark complete") ->
+                    "هر سه رجیستری PyPI و npm و Gradle تست شدند؛ رتبهٔ میرورها در لاگ خام است."
+                else -> null
+            }
+            summary?.let {
+                Text(
+                    PersianFormat.mixed(it), color = Muted,
+                    fontSize = 12.sp, lineHeight = 17.sp
+                )
+            }
+        }
+    )
+}
+
 
 @Composable
 private fun UpdateOverviewCard(
@@ -4085,12 +4153,12 @@ private fun UpdateOverviewCard(
                 Text(
                     PersianFormat.mixed(title), color = TextPrimary,
                     fontSize = 20.sp, lineHeight = 28.sp,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.Bold
                 )
                 Text(
                     PersianFormat.mixed(detail),
                     color = if (operationRunning) Muted else color,
-                    fontSize = 13.sp, lineHeight = 19.sp
+                    fontSize = 12.sp, lineHeight = 17.sp
                 )
             }
         }
@@ -4100,8 +4168,8 @@ private fun UpdateOverviewCard(
         ) {
             UpdateMetrics(overview)
             if (overview.rebootRequired == false) Text(
-                "ری‌استارت لازم نیست", color = Muted, fontSize = 13.sp,
-                lineHeight = 19.sp
+                "ری‌استارت لازم نیست", color = Muted, fontSize = 12.sp,
+                lineHeight = 17.sp
             )
         }
         val checkedLabel = PersianFormat.checkedAtEpoch(overview.checkedAt)
@@ -4113,8 +4181,8 @@ private fun UpdateOverviewCard(
             ) {
                 if (checkedLabel != null) {
                     Text(
-                        checkedLabel, color = Muted, fontSize = 13.sp,
-                        lineHeight = 19.sp
+                        checkedLabel, color = Muted, fontSize = 12.sp,
+                        lineHeight = 17.sp
                     )
                 } else {
                     Spacer(Modifier.weight(1f))
@@ -4127,7 +4195,7 @@ private fun UpdateOverviewCard(
                     ) {
                         Text(
                             if (operationRunning) "دیدن روند" else "دیدن نتیجه",
-                            color = Accent, fontSize = 14.sp, lineHeight = 20.sp,
+                            color = Accent, fontSize = 13.sp, lineHeight = 18.sp,
                             fontWeight = FontWeight.SemiBold
                         )
                     }
@@ -4184,10 +4252,10 @@ private fun androidx.compose.foundation.layout.RowScope.UpdateMetric(label: Stri
         verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         Text(
-            value, color = TextPrimary, fontSize = 15.sp, lineHeight = 22.sp,
+            value, color = TextPrimary, fontSize = 13.sp, lineHeight = 18.sp,
             fontWeight = FontWeight.SemiBold, maxLines = 1
         )
-        Text(label, color = Muted, fontSize = 12.sp, lineHeight = 18.sp, maxLines = 1)
+        Text(label, color = Muted, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1)
     }
 }
 
@@ -4268,12 +4336,12 @@ private fun UpdateNotice(title: String, detail: String) {
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                PersianFormat.mixed(title), color = Warn, fontSize = 15.sp,
-                lineHeight = 22.sp, fontWeight = FontWeight.SemiBold
+                PersianFormat.mixed(title), color = Warn, fontSize = 13.sp,
+                lineHeight = 18.sp, fontWeight = FontWeight.SemiBold
             )
             Text(
                 PersianFormat.mixed(detail), color = Color(0xFFEAD9B8),
-                fontSize = 13.sp, lineHeight = 19.sp
+                fontSize = 12.sp, lineHeight = 17.sp
             )
         }
     }
@@ -4291,19 +4359,24 @@ private fun UpdateUnavailableCard(
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(if (tone == Accent) Icons.Default.CheckCircle else Icons.Default.Info,
                 null, tint = tone, modifier = Modifier.size(24.dp))
-            Text(title, color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text(
+                title, color = TextPrimary, fontSize = 15.sp, lineHeight = 22.sp,
+                fontWeight = FontWeight.SemiBold
+            )
         }
-        Text(PersianFormat.mixed(detail), color = Muted, fontSize = 13.sp, lineHeight = 20.sp)
-        Spacer(Modifier.height(72.dp))
+        Text(PersianFormat.mixed(detail), color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
         if (onRefresh != null) Button(
             onClick = onRefresh, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
             colors = ButtonDefaults.buttonColors(containerColor = AccentButton, contentColor = AccentInk)
         ) {
-            Text("آپدیت", fontWeight = FontWeight.Bold)
+            Text("آپدیت", fontSize = 15.sp, fontWeight = FontWeight.Bold)
         } else OutlinedButton(
             onClick = onBack, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
         ) {
-            Text("برگشت به فهرست دکمه‌ها", color = TextPrimary, fontWeight = FontWeight.Bold)
+            Text(
+                "برگشت به فهرست دکمه‌ها", color = TextPrimary, fontSize = 15.sp,
+                fontWeight = FontWeight.Bold
+            )
         }
     }
 }
@@ -4357,20 +4430,22 @@ private fun UpdateConfirmation(
             Icon(Icons.Default.Warning, "هشدار",
                 tint = Warn, modifier = Modifier.size(24.dp))
             Text("قبل از شروع بدان",
-                color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f))
+                color = TextPrimary, fontSize = 15.sp, lineHeight = 22.sp,
+                fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
         }
         Text(
             when (task) {
                 MaintenanceTask.UPDATE_AND_UPGRADE -> "اول آپدیت: فهرست بسته‌ها تازه می‌شود و چیزی نصب نمی‌شود. بعد آپگرید: نسخه‌های تازهٔ بسته‌های آماده نصب می‌شوند."
                 MaintenanceTask.FULL_UPGRADE -> "فرقش با آپگرید معمولی: آپگرید معمولی فقط نسخهٔ تازهٔ بسته‌های آماده را نصب می‌کند؛ آپگرید کامل بسته‌های نگه‌داشته‌شده را هم با نصب وابستگی‌های تازه جلو می‌برد. اگر حذف بسته‌ای لازم باشد، از اپ اجرا نمی‌شود."
                 else -> "این آپگرید است، نه آپدیت؛ آپگرید معمولی: نسخه‌های تازهٔ بسته‌های آماده نصب می‌شوند، فهرست مخزن تازه نمی‌شود و وابستگی تازه‌ای نصب نمی‌شود؛ آن کار آپگرید کامل است."
-            }, color = TextPrimary, fontSize = 13.sp, lineHeight = 20.sp
+            }, color = TextPrimary, fontSize = 12.sp, lineHeight = 17.sp
         )
         if (!probing && !failed) state?.let {
             UpdateMetrics(UpdateOverview.from(it, null, probing, failed, false))
             if (it.rebootRequired == true) UpdateNotice("ری‌استارت لازم است", "برای فعال شدن بعضی آپدیت‌ها، سرور باید ری‌استارت شود.")
-            else if (it.rebootRequired == false) Text("ری‌استارت لازم نیست", color = Muted, fontSize = 11.sp)
+            else if (it.rebootRequired == false) Text(
+                "ری‌استارت لازم نیست", color = Muted, fontSize = 12.sp, lineHeight = 17.sp
+            )
             if (task == MaintenanceTask.FULL_UPGRADE) task.confirmationDetails(it)?.let { detail ->
                 Text(PersianFormat.mixed(detail), color = Warn, fontSize = 12.sp, lineHeight = 19.sp)
             }
@@ -4384,17 +4459,21 @@ private fun UpdateConfirmation(
                 modifier = Modifier.weight(1f))
         } else if (failed || state == null) {
             UpdateNotice("وضعیت تازه معلوم نیست", status ?: "برای تأیید، اول وضعیت سرور باید بررسی شود.")
-            TextButton(onClick = onRetry) { Text("بررسی دوباره", color = Accent) }
+            TextButton(onClick = onRetry, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(
+                    "بررسی دوباره", color = Accent, fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
         }
         if (!probing && !failed && blocker != null) UpdateNotice("الان قابل اجرا نیست", blocker)
         if (task != MaintenanceTask.FULL_UPGRADE) {
             UpdateNotice("خطر و برگشت", task.risk)
-            Text(task.reversible, color = Muted, fontSize = 11.sp, lineHeight = 17.sp)
+            Text(task.reversible, color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
         } else {
             Text(task.risk, color = Warn, fontSize = 12.sp, lineHeight = 19.sp)
-            Text(task.reversible, color = Muted, fontSize = 11.sp, lineHeight = 17.sp)
+            Text(task.reversible, color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
         }
-        Spacer(Modifier.height(72.dp))
         Button(
             onClick = onConfirm, enabled = state != null && blocker == null && !probing && !failed,
             modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
@@ -4407,11 +4486,11 @@ private fun UpdateConfirmation(
                     task == MaintenanceTask.FULL_UPGRADE -> "تأیید و شروع آپگرید کامل"
                     else -> "تأیید و شروع آپگرید"
                 },
-                fontWeight = FontWeight.Bold
+                fontSize = 15.sp, fontWeight = FontWeight.Bold
             )
         }
         OutlinedButton(onClick = onCancel, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-            Text("لغو", color = TextPrimary, fontWeight = FontWeight.Bold)
+            Text("لغو", color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -4429,71 +4508,45 @@ private fun UpdateOperationCard(
     startedAt: Long,
     onRetry: (() -> Unit)? = null
 ) {
-    var logExpanded by remember(task, startedAt) { mutableStateOf(false) }
-    val unknown = result?.unknown == true
-    val tone = when {
-        unknown -> Warn
-        failed || result?.succeeded == false -> Danger
-        result?.succeeded == true -> Accent
-        else -> Accent
-    }
-    val title = when {
-        checking -> "در حال بررسی نتیجه"
-        running -> if (task == MaintenanceTask.PACKAGE_REFRESH) "آپدیت در حال انجام" else "آپگرید در حال انجام"
-        result != null -> MaintenanceFeedback.updateResultTitle(task, result, log)
-        else -> task.label
-    }
-    Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(LivingRaised)
-            .border(1.dp, if (tone == Danger) DangerLine else if (tone == Warn) Color(0xFF8A6220) else LivingLine, RoundedCornerShape(18.dp))
-            .padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(42.dp).clip(RoundedCornerShape(13.dp)).background(if (tone == Accent) AccentSoft else Raised),
-                contentAlignment = Alignment.Center) {
-                if (running || checking) CircularProgressIndicator(Modifier.size(21.dp), color = Accent, strokeWidth = 2.dp)
-                else Icon(
-                    if (tone == Accent) Icons.Default.CheckCircle else Icons.Default.Warning,
-                    if (tone == Accent) null else "هشدار",
-                    tint = tone, modifier = Modifier.size(23.dp)
-                )
+    val phase = when {
+        checking -> "در حال بررسی وضعیت تازهٔ بسته‌ها"
+        running && log.isBlank() && status?.contains("قبل از شروع") == true ->
+            "در حال گرفتن وضعیت تازهٔ قبل از شروع"
+        else -> MaintenanceFeedback.phase(task, log).let {
+            if (it.startsWith("خطا در گرفتن بسته‌ها:")) {
+                "برخی مخازن پاسخ ندادند؛ جزئیات در لاگ است."
+            } else {
+                it
             }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(title, color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                if (running || checking) Text(
-                    if (checking) "نتیجه روی سرور بررسی می‌شود."
-                    else "اگر برگردی، کار روی سرور ادامه دارد؛ نتیجه در همین کشو، بالای فهرست دکمه‌ها دیده می‌شود.",
-                    color = Muted, fontSize = 12.sp, lineHeight = 17.sp
-                ) else if (task == MaintenanceTask.PACKAGE_REFRESH && result?.succeeded == true) Text(
-                    "فقط اطلاعات مخازن تازه شد؛ هیچ بسته‌ای نصب یا آپگرید نشد.",
-                    color = Muted, fontSize = 12.sp, lineHeight = 17.sp
-                )
-            }
-            PanelBadge(PersianFormat.mixed("${if (running || checking) "زمان سپری‌شده" else "مدت اجرا"}: ${PersianFormat.digits(MaintenanceFeedback.elapsedLabel(elapsed))}"), Muted)
         }
-        if (running || checking || log.isNotBlank()) {
-            val phase = when {
-                checking -> "در حال بررسی وضعیت تازهٔ بسته‌ها"
-                running && log.isBlank() && status?.contains("قبل از شروع") == true ->
-                    "در حال گرفتن وضعیت تازهٔ قبل از شروع"
-                else -> MaintenanceFeedback.phase(task, log).let {
-                    if (it.startsWith("خطا در گرفتن بسته‌ها:")) "برخی مخازن پاسخ ندادند؛ جزئیات در لاگ است." else it
-                }
-            }
-            key(task, startedAt) { UpdateRadarCard(
-                radar = MaintenanceFeedback.radar(
-                    task = task, log = log,
-                    finished = !running && !checking && result != null,
-                    failed = failed || result?.succeeded == false
-                ),
-                running = running || checking,
-                phaseLabel = phase,
-                elapsedLabel = MaintenanceFeedback.elapsedLabel(elapsed),
-                failed = failed || result?.succeeded == false
-            ) }
-        }
-        result?.let { done ->
+    }
+    OperationCardShell(
+        task = task, result = result, running = running, checking = checking,
+        elapsed = elapsed, log = log, status = status, failed = failed,
+        startedAt = startedAt, onRetry = onRetry,
+        runningTitle = if (task == MaintenanceTask.PACKAGE_REFRESH) {
+            "آپدیت در حال انجام"
+        } else {
+            "آپگرید در حال انجام"
+        },
+        runningSubtitle = "اگر برگردی، کار روی سرور ادامه دارد؛ از داشبورد و همین صفحه قابل پیگیری است.",
+        doneSubtitle = if (task == MaintenanceTask.PACKAGE_REFRESH &&
+            result?.succeeded == true
+        ) {
+            "فقط اطلاعات مخازن تازه شد؛ هیچ بسته‌ای نصب یا آپگرید نشد."
+        } else {
+            null
+        },
+        phaseLabel = phase,
+        logCommand = when (task) {
+            MaintenanceTask.PACKAGE_REFRESH -> "apt update"
+            MaintenanceTask.UPDATE -> "apt upgrade"
+            MaintenanceTask.UPDATE_AND_UPGRADE -> "apt update && apt upgrade"
+            MaintenanceTask.FULL_UPGRADE -> "apt full-upgrade"
+            else -> null
+        },
+        summary = { done ->
+            val resultTitle = MaintenanceFeedback.updateResultTitle(task, done, log)
             val after = done.afterUpdates
             if (after != null) {
                 val before = done.beforeUpdates
@@ -4512,73 +4565,52 @@ private fun UpdateOperationCard(
                         "${PersianFormat.digits(after)} بسته هنوز نصب نشده‌اند؛ " +
                             "آپدیت فقط فهرست را تازه کرد و چیزی نصب نشد. " +
                             "برای نصبشان «آپگرید» را بزن."
-                    after == 0 && title != "سرور به‌روز است" -> "فهرست آپدیت‌ها خالی است."
+                    after == 0 && resultTitle != "سرور به‌روز است" -> "فهرست آپدیت‌ها خالی است."
                     after == 0 -> null
-                    before != null && before != after -> "بسته‌های نصب‌نشده: قبل ${PersianFormat.digits(before)} ← بعد ${PersianFormat.digits(after)}"
+                    before != null && before != after ->
+                        "بسته‌های نصب‌نشده: قبل ${PersianFormat.digits(before)} ← بعد ${PersianFormat.digits(after)}"
                     else -> "${PersianFormat.digits(after)} بسته هنوز نصب نشده‌اند."
                 }
                 summary?.let {
-                    Text(PersianFormat.mixed(it), color = Muted, fontSize = 12.sp, lineHeight = 19.sp)
+                    Text(
+                        PersianFormat.mixed(it), color = Muted,
+                        fontSize = 12.sp, lineHeight = 17.sp
+                    )
                 }
             } else if (done.succeeded) {
-                UpdateNotice("بررسی نتیجه انجام نشد", "عملیات روی سرور تمام شد، اما وضعیت تازهٔ بسته‌ها گرفته نشد.")
+                UpdateNotice(
+                    "بررسی نتیجه انجام نشد",
+                    "عملیات روی سرور تمام شد، اما وضعیت تازهٔ بسته‌ها گرفته نشد."
+                )
             }
             if (done.changedPackages.isNotEmpty()) Text(
-                PersianFormat.mixed("از فهرست آپدیت خارج شدند: " + done.changedPackages.joinToString("، ")),
-                color = Accent, fontSize = 12.sp, lineHeight = 19.sp
+                PersianFormat.mixed(
+                    "از فهرست آپدیت خارج شدند: " + done.changedPackages.joinToString("، ")
+                ),
+                color = Accent, fontSize = 12.sp, lineHeight = 17.sp
             )
             if (done.newlyPendingPackages.isNotEmpty()) Text(
-                PersianFormat.mixed("تازه به فهرست آپدیت اضافه شدند: " + done.newlyPendingPackages.joinToString("، ")),
-                color = Warn, fontSize = 12.sp, lineHeight = 19.sp
+                PersianFormat.mixed(
+                    "تازه به فهرست آپدیت اضافه شدند: " + done.newlyPendingPackages.joinToString("، ")
+                ),
+                color = Warn, fontSize = 12.sp, lineHeight = 17.sp
             )
             if (done.remainingPhasedPackages.isNotEmpty()) UpdateNotice(
                 "بسته‌های مرحله‌ای هنوز مانده‌اند",
-                "هنوز مرحله‌ای مانده‌اند و اوبونتو فعلاً نصبشان نمی‌کند: " + done.remainingPhasedPackages.joinToString("، ") +
+                "هنوز مرحله‌ای مانده‌اند و اوبونتو فعلاً نصبشان نمی‌کند: " +
+                    done.remainingPhasedPackages.joinToString("، ") +
                     ". تکرار آپدیت یا آپگرید زودترشان نمی‌کند."
             )
             if (done.remainingKeptBackPackages.isNotEmpty()) UpdateNotice(
                 "بسته‌های نگه‌داشته‌شده هنوز مانده‌اند",
-                "هنوز به‌خاطر وابستگی تازه نگه داشته شده‌اند: " + done.remainingKeptBackPackages.joinToString("، ") +
+                "هنوز به‌خاطر وابستگی تازه نگه داشته شده‌اند: " +
+                    done.remainingKeptBackPackages.joinToString("، ") +
                     ". آپگرید معمولی نصبشان نمی‌کند؛ گزینهٔ آپگرید کامل جدا بررسی می‌شود."
             )
-            done.exitCode?.let { Text(PersianFormat.exitCode(it), color = Danger, fontSize = 12.sp) }
         }
-        if (failed && status != null) Text(
-            PersianFormat.mixed("علت: $status"),
-            color = if (unknown) Warn else Danger,
-            fontSize = 12.sp, lineHeight = 19.sp
-        )
-        if (!running && !checking && (failed || result?.succeeded == false) && onRetry != null) {
-            Button(
-                onClick = onRetry, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = AccentButton, contentColor = AccentInk)
-            ) {
-                Text("تلاش دوباره", fontWeight = FontWeight.Bold)
-            }
-        }
-        if (log.isNotBlank()) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically) {
-                Text("لاگ خام", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                TextButton(onClick = { logExpanded = !logExpanded }, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)) {
-                    Text(if (logExpanded) "جمع‌کردن" else "نمایش", color = Muted, fontSize = 12.sp)
-                    Icon(if (logExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                        null, tint = Muted, modifier = Modifier.size(17.dp))
-                }
-            }
-            if (logExpanded) {
-                val command = when (task) {
-                    MaintenanceTask.PACKAGE_REFRESH -> "apt update"
-                    MaintenanceTask.UPDATE -> "apt upgrade"
-                    MaintenanceTask.UPDATE_AND_UPGRADE -> "apt update && apt upgrade"
-                    MaintenanceTask.FULL_UPGRADE -> "apt full-upgrade"
-                    else -> null
-                }
-                RawLogTerminal(log = log, command = command, running = running || checking)
-            }
-        }
-    }
+    )
 }
+
 
 /** The existing section controls, rendered inside the same sheet as maintenance. */
 @Composable

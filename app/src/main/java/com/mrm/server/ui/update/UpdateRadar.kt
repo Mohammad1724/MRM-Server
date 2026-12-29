@@ -1,5 +1,6 @@
 package com.mrm.server.ui.update
 
+import android.provider.Settings
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.RepeatMode
@@ -38,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -79,7 +81,7 @@ fun UpdateRadarCard(
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("رادار پیشرفت", color = MrmColors.PrimaryText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text("رادار پیشرفت", color = MrmColors.PrimaryText, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold)
                 Text(PersianFormat.mixed(phaseLabel), color = MrmColors.SecondaryText, fontSize = 12.sp, lineHeight = 17.sp)
             }
             Text(
@@ -148,7 +150,8 @@ private fun RadarStat(value: String, label: String, modifier: Modifier, accent: 
         Text(
             value,
             color = if (accent) MrmColors.Primary else MrmColors.PrimaryText,
-            fontSize = 15.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center
+            fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center
         )
         Text(label, color = MrmColors.SecondaryText, fontSize = 12.sp, textAlign = TextAlign.Center)
     }
@@ -156,7 +159,15 @@ private fun RadarStat(value: String, label: String, modifier: Modifier, accent: 
 
 @Composable
 private fun RadarDial(radar: MaintenanceFeedback.Radar, running: Boolean, failed: Boolean) {
-    val sweep = if (running) {
+    // Respect the system animator scale (reduce-motion): a static
+    // arm and instant progress when animations are off.
+    val context = LocalContext.current
+    val animatorScale = remember {
+        Settings.Global.getFloat(
+            context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f
+        )
+    }
+    val sweep = if (running && animatorScale > 0f) {
         val transition = rememberInfiniteTransition(label = "radarSweep")
         val angle by transition.animateFloat(
             initialValue = 0f, targetValue = 360f,
@@ -167,7 +178,7 @@ private fun RadarDial(radar: MaintenanceFeedback.Radar, running: Boolean, failed
     } else -90f
     val animatedProgress by animateFloatAsState(
         targetValue = radar.progress ?: 0f,
-        animationSpec = tween(600),
+        animationSpec = tween(if (animatorScale > 0f) 600 else 0),
         label = "radarProgress"
     )
     val percentLabel = radar.progress?.let {
@@ -244,10 +255,15 @@ private fun RadarDial(radar: MaintenanceFeedback.Radar, running: Boolean, failed
                 val orbitFraction = 0.62f + (index % 3) * 0.13f
                 val x = (dial.value / 2f) * orbitFraction * cos(angle).toFloat()
                 val y = (dial.value / 2f) * orbitFraction * sin(angle).toFloat()
+                // Keep the label inside the dial instead of letting
+                // far-side suites spill out of the card.
+                val half = dial.value / 2f
+                val clampedX = (x + 8f).coerceIn(-half + 4f, half - 84f)
+                val clampedY = y.coerceIn(-half + 4f, half - 20f)
                 Text(
                     PersianFormat.isolate(suite),
                     color = MrmColors.SecondaryText, fontSize = 12.sp,
-                    modifier = Modifier.offset(x = (x + 8f).dp, y = y.dp)
+                    modifier = Modifier.offset(x = clampedX.dp, y = clampedY.dp)
                 )
             }
             Column(

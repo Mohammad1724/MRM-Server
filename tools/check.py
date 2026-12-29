@@ -593,10 +593,10 @@ rawlog_sizes = {float(x) for x in re.findall(
     r"fontSize\s*=\s*([0-9]+(?:\.[0-9]+)?)\.sp", rawlog_src)}
 if not rawlog_sizes or min(rawlog_sizes) < 12:
     errors.append(f"1.4.40 raw-log font under 12sp: {sorted(rawlog_sizes)}")
-if "RawLogTerminal(log = log, command = command" not in main:
+if "command = logCommand" not in main:
     errors.append("1.4.40 raw-log terminal wiring missing")
 # 1.4.45: unified update page from the approved mockup — one
-# row language (72dp rows, 44dp icon tiles, 18/13sp type, 18dp
+# row language (72dp rows, 44dp icon tiles, dashboard type scale, 18dp
 # radius), the running operation inside the status card, and
 # apt mirror + Ayeneh as one «میرور» menu with two sections.
 # No text under 12sp anywhere on the page.
@@ -604,8 +604,8 @@ update_1445 = main.split("private fun UpdateActions(", 1)[1].split(
     "private fun UpdateUnavailableCard(", 1)[0]
 for required in ("UpdateUnifiedRow(", "heightIn(min = 72.dp)",
                  "Modifier.size(44.dp)", "RoundedCornerShape(18.dp)",
-                 "fontSize = 18.sp", "fontSize = 13.sp",
-                 'Text(\n            "عملیات", color = TextPrimary, fontSize = 18.sp',
+                 "fontSize = 20.sp", "fontSize = 13.sp",
+                 'Text(\n            "عملیات", color = TextPrimary, fontSize = 13.sp',
                  "MirrorMenu(", 'title = "میرور"', "expanded = expanded",
                  "تعویض میرور apt", "آینه برای pip و npm و Gradle و Maven",
                  "operationTask = operationTask",
@@ -1689,10 +1689,10 @@ rawlog_sizes = {float(x) for x in re.findall(
     r"fontSize\s*=\s*([0-9]+(?:\.[0-9]+)?)\.sp", rawlog_src)}
 if not rawlog_sizes or min(rawlog_sizes) < 12:
     errors.append(f"1.4.40 raw-log font under 12sp: {sorted(rawlog_sizes)}")
-if "RawLogTerminal(log = log, command = command" not in main:
+if "command = logCommand" not in main:
     errors.append("1.4.40 raw-log terminal wiring missing")
 # 1.4.45: unified update page from the approved mockup — one
-# row language (72dp rows, 44dp icon tiles, 18/13sp type, 18dp
+# row language (72dp rows, 44dp icon tiles, dashboard type scale, 18dp
 # radius), the running operation inside the status card, and
 # apt mirror + Ayeneh as one «میرور» menu with two sections.
 # No text under 12sp anywhere on the page.
@@ -1700,8 +1700,8 @@ update_1445 = main.split("private fun UpdateActions(", 1)[1].split(
     "private fun UpdateUnavailableCard(", 1)[0]
 for required in ("UpdateUnifiedRow(", "heightIn(min = 72.dp)",
                  "Modifier.size(44.dp)", "RoundedCornerShape(18.dp)",
-                 "fontSize = 18.sp", "fontSize = 13.sp",
-                 'Text(\n            "عملیات", color = TextPrimary, fontSize = 18.sp',
+                 "fontSize = 20.sp", "fontSize = 13.sp",
+                 'Text(\n            "عملیات", color = TextPrimary, fontSize = 13.sp',
                  "MirrorMenu(", 'title = "میرور"', "expanded = expanded",
                  "تعویض میرور apt", "آینه برای pip و npm و Gradle و Maven",
                  "operationTask = operationTask",
@@ -2762,7 +2762,7 @@ if 'title = "تازه‌کردن فهرست بسته‌ها"' in main:
     errors.append("the standalone package-list action must be labelled آپدیت")
 if 'MaintenanceTask.PACKAGE_REFRESH -> "آپدیت"' not in home:
     errors.append("the update task header must use the same short label")
-if 'Text("آپدیت", fontWeight = FontWeight.Bold)' not in ui_function("UpdateUnavailableCard"):
+if 'Text("آپدیت", fontSize = 15.sp, fontWeight = FontWeight.Bold)' not in ui_function("UpdateUnavailableCard"):
     errors.append("the empty-state refresh button must be labelled آپدیت")
 for required in ("الان بسته‌ای برای نصب نیست", "پیشرفته؛ فقط وقتی وابستگی تازه لازم است", "وضعیت نگه‌داشته‌شده‌ها نامعلوم است"):
     if required not in update_actions:
@@ -2784,12 +2784,16 @@ for required in ("mutableStateOf(autoLoad && (focusTask?.needsUpdateConfirmation
     if required not in main:
         errors.append(f"update confirmation focus safety missing: {required}")
 update_operation = ui_function("UpdateOperationCard")
+update_shell = ui_function("OperationCardShell")
 for required in ("var logExpanded by remember(task, startedAt) { mutableStateOf(false) }",
                  "if (logExpanded)", "لاگ خام", "MaintenanceFeedback.updateResultTitle",
-                 "آپدیت در حال انجام", "هیچ بسته‌ای نصب یا آپگرید نشد", "زمان سپری‌شده", "if (failed && status != null)"):
+                 "زمان سپری‌شده", "if (failed && status != null)"):
+    if required not in update_shell:
+        errors.append(f"update result/log presentation missing: {required}")
+for required in ("آپدیت در حال انجام", "هیچ بسته‌ای نصب یا آپگرید نشد"):
     if required not in update_operation:
         errors.append(f"update result/log presentation missing: {required}")
-if update_operation.count("زمان سپری‌شده") != 1:
+if update_shell.count("زمان سپری‌شده") != 1:
     errors.append("update operation must show elapsed time once")
 for required in ("data class MaintenanceFocus", "val MaintenanceTask.isUpdateTask",
                  "val MaintenanceTask.needsUpdateConfirmation", "enum class UpdateOverviewKind",
@@ -3121,6 +3125,38 @@ listrow_src = (root/"app/src/main/java/com/mrm/server/ui/designsystem"
                /"MrmListRow.kt").read_text()
 if "subtitleFontWeight: FontWeight = FontWeight.Normal" not in listrow_src:
     errors.append("MrmListRow must keep the subtitle weight hook for page-02")
+
+# Page «آپدیت و آپگرید» fixes (2026-12-29): Latin values are whole-phrase
+# isolates (no token reversal), no stale drawer copy, no 11sp text or
+# 72dp confirmation spacers on this page, the reboot «نه» is neutral,
+# the update/mirror operation cards share one shell, radar labels stay
+# inside the dial, and the raw log keeps its copy feedback briefly.
+upd = main.split("private fun UpdateActions", 1)[1].split(
+    "private fun ToolGroupRow", 1)[0]
+for required in ("latinValue = true",
+                 'UpdateDetailRow("نیاز به ری‌استارت", "نه", Muted)',
+                 "private fun OperationCardShell(", "dimmed = !enabled",
+                 "PersianFormat.latinPhrase(suite)"):
+    if required not in upd:
+        errors.append(f"update page fix missing: {required}")
+if "در همین کشو" in upd:
+    errors.append("update running card must not mention the removed drawer")
+if "Spacer(Modifier.height(72.dp))" in upd:
+    errors.append("update confirmation cards must not keep the 72dp spacer")
+if re.search(r"fontSize\s*=\s*11\.sp", upd):
+    errors.append("update page must not use 11sp text")
+if upd.count("private fun UpdateOperationCard(") != 1 or \
+        upd.count("private fun MirrorOperationCard(") != 1:
+    errors.append("update/mirror operation cards must stay single wrappers over the shared shell")
+radar_src = (root/"app/src/main/java/com/mrm/server/ui/update"
+             /"UpdateRadar.kt").read_text()
+if "coerceIn(-half" not in radar_src or "ANIMATOR_DURATION_SCALE" not in radar_src:
+    errors.append("radar labels must stay in the dial and honour reduce-motion")
+terminal_src = (root/"app/src/main/java/com/mrm/server/ui/update"
+                /"RawLogTerminal.kt").read_text()
+if "delay(2_000)" not in terminal_src or \
+        "LaunchedEffect(log) { copied = false }" in terminal_src:
+    errors.append("raw log copy feedback must survive new log lines briefly")
 
 # UX file manager: clear search only after a real folder change and retry the failed target.
 file_ui = ui_function("FileManagerScreen")
