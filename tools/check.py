@@ -639,7 +639,7 @@ if "0xFFFF5F57" in term_text or "0xFFFEBC2E" in term_text:
     errors.append("terminal traffic-light dots must stay removed")
 if "heightIn(min = 40.dp)" not in term_text or "heightIn(min = 44.dp)" in term_text or "heightIn(min = 48.dp)" in term_text:
     errors.append("terminal controls must stay compact (40dp, user feedback)")
-if "NestedScrollConnection" not in term_text or "DragInteraction.Start" not in term_text or "firstVisibleItemIndex" not in term_text or "PointerEventPass.Initial" in term_text:
+if "NestedScrollConnection" not in term_text or "DragInteraction.Start" not in term_text or "firstVisibleItemIndex" not in term_text or "!listState.canScrollForward" not in term_text or "PointerEventPass.Initial" in term_text:
     errors.append("log scroll must stay isolated from the page scroller")
 if ".border(1.dp, Color(0xFF8A6220), RoundedCornerShape(14.dp)).padding(12.dp)" not in main:
     errors.append("update confirmation must match the operation shell chrome")

@@ -146,7 +146,12 @@ fun RawLogTerminal(log: String, command: String?, running: Boolean) {
     val clipboard = LocalClipboardManager.current
 
     LaunchedEffect(visible.size, autoScroll) {
-        if (autoScroll && visible.isNotEmpty()) {
+        // Follow the tail only while already at the bottom (real
+        // terminal semantics): once the user scrolls up to read,
+        // new lines must never yank the log back down. This guard
+        // alone makes auto-scroll unable to fight a manual drag,
+        // in every state (streaming or finished).
+        if (autoScroll && visible.isNotEmpty() && !listState.canScrollForward) {
             listState.animateScrollToItem(visible.lastIndex)
         }
     }
