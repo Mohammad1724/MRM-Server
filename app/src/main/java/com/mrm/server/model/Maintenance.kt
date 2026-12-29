@@ -228,7 +228,7 @@ enum class MaintenanceTask(
                 state.ayenehInstalled == null ->
                     "نصب بودن آینه معلوم نیست؛ اول «بررسی دوباره» را بزن."
                 state.gitAvailable != true || state.cargoAvailable != true ->
-                    "آینه نصب نیست و ابزار لازم روی سرور نیست؛ فایل ریلیز تأیید امضا ندارد و خودکار دانلود و اجرا نمی‌شود."
+                    "آینه نصب نیست و ابزار لازم روی سرور نیست؛ فایل ریلیز چک‌سام ندارد و خودکار دانلود و اجرا نمی‌شود."
                 else -> null
             }
             SWAP -> when {
