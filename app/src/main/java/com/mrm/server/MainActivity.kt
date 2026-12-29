@@ -3153,9 +3153,9 @@ private fun OptimizationOperationCard(
             color = if (outcome == OptimizationOutcome.UNVERIFIED) Warn else Danger, fontSize = 12.sp, lineHeight = 19.sp)
         if (log.isNotBlank()) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("جزئیات فنی", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text("جزئیات فنی", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 TextButton(onClick = { logExpanded = !logExpanded }, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)) {
-                    Text(if (logExpanded) "جمع‌کردن لاگ" else "نمایش لاگ کامل", color = Muted, fontSize = 11.sp)
+                    Text(if (logExpanded) "جمع‌کردن لاگ" else "نمایش لاگ کامل", color = Muted, fontSize = 12.sp)
                     Icon(if (logExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null, tint = Muted, modifier = Modifier.size(17.dp))
                 }
             }
@@ -3163,7 +3163,7 @@ private fun OptimizationOperationCard(
                 val logScroll = rememberScrollState()
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     Text(log.lineSequence().toList().takeLast(80).joinToString("\n"), color = TermText,
-                        fontSize = 11.sp, lineHeight = 16.sp, fontFamily = Mono,
+                        fontSize = 12.sp, lineHeight = 18.sp, fontFamily = Mono,
                         modifier = Modifier.fillMaxWidth().heightIn(max = 190.dp).verticalScroll(logScroll)
                             .clip(RoundedCornerShape(12.dp)).background(TermBg).border(1.dp, LineSoft, RoundedCornerShape(12.dp)).padding(10.dp))
                 }
