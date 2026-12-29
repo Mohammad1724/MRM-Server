@@ -127,6 +127,18 @@ class PersianFormatTest {
         assertEquals("آخرین بررسی ${lri}۰۸:۰۰$pdi", PersianFormat.checkedAt(8, 0))
     }
 
+    @Test fun gregorianToJalaliMatchesKnownDates() {
+        // Nowruz 1405 is 21 March 2026; the dates below were checked against
+        // the standard Solar Hijri calendar.
+        assertEquals(Triple(1405, 1, 1), PersianFormat.jalali(2026, 3, 21))
+        assertEquals(Triple(1404, 12, 29), PersianFormat.jalali(2026, 3, 20))
+        assertEquals(Triple(1405, 10, 1), PersianFormat.jalali(2026, 12, 22))
+        assertEquals(Triple(1405, 10, 8), PersianFormat.jalali(2026, 12, 29))
+        assertEquals(Triple(1398, 10, 12), PersianFormat.jalali(2020, 1, 2))
+        assertEquals("۱۴۰۵/۱۰/۰۸", PersianFormat.jalaliDateLabel(java.time.LocalDate.of(2026, 12, 29))
+            .removePrefix("\u2066").removeSuffix("\u2069"))
+    }
+
     @Test fun epochChecksUsePersianDigitsAndRejectInvalidValues() {
         val epoch = java.time.Instant.parse("2020-01-02T08:05:00Z").epochSecond
         val label = PersianFormat.checkedAtEpoch(epoch)

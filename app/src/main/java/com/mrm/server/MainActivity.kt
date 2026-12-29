@@ -50,6 +50,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Color
@@ -1961,11 +1962,12 @@ private fun ServerDetailScreen(
             } else Accent
         }
         !maintenance.backupChecked -> "بررسی کامل نشد" to Warn
-        else -> "بکاپی پیدا نشد" to Muted
+        // No backup at all is a risk on a server where we run destructive tasks.
+        else -> "بکاپی پیدا نشد" to Warn
     }
     val serviceStatus = when (val failed = maintenance?.failedServiceCount) {
         null -> maintenanceUnavailable
-        0 -> "واحد خرابی نیست" to Accent
+        0 -> "هیچ سرویسی خراب نیست" to Accent
         else -> "${PersianFormat.digits(failed)} واحد خراب" to Danger
     }
     // Health row mirrors the stored report exactly: real counts by
@@ -2384,9 +2386,14 @@ private fun ServerDetailScreen(
                         } ?: checkingStatus("بررسی فایروال و Fail2Ban…").first,
                         dashboardTone(
                             firewallOpStatus?.second
-                                ?: if (maintenance == null) {
-                                    maintenanceUnavailable.second
-                                } else Muted
+                                ?: when {
+                                    maintenance == null -> maintenanceUnavailable.second
+                                    // No active firewall is a real exposure, so it
+                                    // must not read as neutral information.
+                                    maintenance.ufwActive == false -> Warn
+                                    maintenance.ufwActive == true -> Accent
+                                    else -> Muted
+                                }
                         ),
                         emphasizeStatus = firewallOpStatus != null
                     ) { openToolSheet(ToolSheet.FIREWALL) },
@@ -3146,9 +3153,9 @@ private fun OptimizationOperationCard(
             color = if (outcome == OptimizationOutcome.UNVERIFIED) Warn else Danger, fontSize = 12.sp, lineHeight = 19.sp)
         if (log.isNotBlank()) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("جزئیات فنی", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text("جزئیات فنی", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 TextButton(onClick = { logExpanded = !logExpanded }, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)) {
-                    Text(if (logExpanded) "جمع‌کردن لاگ" else "نمایش لاگ کامل", color = Muted, fontSize = 11.sp)
+                    Text(if (logExpanded) "جمع‌کردن لاگ" else "نمایش لاگ کامل", color = Muted, fontSize = 12.sp)
                     Icon(if (logExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null, tint = Muted, modifier = Modifier.size(17.dp))
                 }
             }
@@ -3156,7 +3163,7 @@ private fun OptimizationOperationCard(
                 val logScroll = rememberScrollState()
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     Text(log.lineSequence().toList().takeLast(80).joinToString("\n"), color = TermText,
-                        fontSize = 11.sp, lineHeight = 16.sp, fontFamily = Mono,
+                        fontSize = 12.sp, lineHeight = 18.sp, fontFamily = Mono,
                         modifier = Modifier.fillMaxWidth().heightIn(max = 190.dp).verticalScroll(logScroll)
                             .clip(RoundedCornerShape(12.dp)).background(TermBg).border(1.dp, LineSoft, RoundedCornerShape(12.dp)).padding(10.dp))
                 }
@@ -3206,6 +3213,7 @@ private fun UpdateActions(
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(start = 2.dp, bottom = 4.dp)
             )
+        SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 0) {
         val nothingToInstall = overview.count == 0 && state?.updatesAvailable != null
         // Order is the workflow (1.4.38): first آپدیت (refresh the
         // list, installs nothing), then آپگرید (install ready
@@ -3278,17 +3286,16 @@ private fun UpdateActions(
             onMirrorRestore = onMirrorRestore,
             onAyeneh = onAyeneh
         )
-        }
-        // 1.4.42: the page no longer ends at the buttons. Real
-        // server/package details (collapsed expander, below
-        // history) and the recorded operation history fill it
-        // without invented numbers or clutter.
-        UpdateHistoryCard(history)
+        HorizontalDivider(color = LineSoft)
         UpdateDetailsCard(
             state = state,
             serverOsName = serverOsName,
             kernel = kernel
         )
+        HorizontalDivider(color = LineSoft)
+        UpdateHistoryCard(history)
+        }
+        }
     }
 }
 
@@ -3314,6 +3321,18 @@ private fun UpdateDetailRow(
     }
 }
 
+/**
+ * One expand cue for every expandable block on this page (RTL convention):
+ * closed = ‹ like the other rows, open = ⌄ pointing down.
+ */
+@Composable
+private fun UpdateExpandChevron(expanded: Boolean, tint: Color) {
+    Icon(
+        Icons.Default.ChevronLeft, null, tint = tint,
+        modifier = Modifier.size(20.dp).rotate(if (expanded) -90f else 0f)
+    )
+}
+
 @Composable
 private fun UpdateDetailsCard(
     state: MaintenanceState?,
@@ -3325,26 +3344,16 @@ private fun UpdateDetailsCard(
     // always on screen). One tap expands it.
     var expanded by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth()) {
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                .clickable(onClickLabel = "جزئیات سرور و بسته‌ها", role = Role.Button) { expanded = !expanded }
-                .padding(horizontal = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(
-                "جزئیات سرور و بسته‌ها", color = TextPrimary, fontSize = 13.sp,
-                lineHeight = 18.sp, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.weight(1f)
-            )
-            Icon(
-                if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                null, tint = Muted, modifier = Modifier.size(20.dp)
-            )
-        }
+        UpdateUnifiedRow(
+            title = "جزئیات سرور و بسته‌ها",
+            subtitle = "سیستم‌عامل، کرنل، مدیر بسته و بسته‌های نگه‌داشته‌شده",
+            icon = Icons.Default.Info,
+            expanded = expanded,
+            onClick = { expanded = !expanded }
+        )
         if (expanded) {
         Column(
-            Modifier.fillMaxWidth(),
+            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
         val osName = state?.osName ?: serverOsName
@@ -3418,15 +3427,24 @@ private fun UpdateDetailsCard(
 
 @Composable
 private fun UpdateHistoryCard(history: List<OperationHistoryRecord>) {
-    Column(
-        Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Text(
-            "تاریخچهٔ آخرین عملیات", color = TextPrimary, fontSize = 13.sp,
-            lineHeight = 18.sp, fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(start = 2.dp, bottom = 2.dp)
+    // Last on the page and collapsed by default: past results are
+    // reference, not the next action. One row, same as the others.
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth()) {
+        UpdateUnifiedRow(
+            title = "تاریخچهٔ آخرین عملیات",
+            subtitle = if (history.isEmpty()) {
+                "هنوز عملیاتی ثبت نشده"
+            } else "${PersianFormat.digits(history.size)} نتیجهٔ ثبت‌شده",
+            icon = Icons.Default.History,
+            expanded = expanded,
+            onClick = { expanded = !expanded }
         )
+        if (expanded) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
         if (history.isEmpty()) {
             Text(
                 "هنوز عملیاتی از این صفحه ثبت نشده؛ بعد از اولین آپدیت، آپگرید یا تعویض میرور، نتیجه‌اش اینجا دیده می‌شود.",
@@ -3479,6 +3497,8 @@ private fun UpdateHistoryCard(history: List<OperationHistoryRecord>) {
                 }
             }
         }
+        }
+        }
     }
 }
 
@@ -3497,11 +3517,14 @@ private fun UpdateUnifiedRow(
     dimmed: Boolean = false,
     warning: Boolean = false,
     expanded: Boolean? = null,
+    // Long explanation hidden behind a «!» badge; opens on tap.
+    info: String? = null,
     onClick: () -> Unit
 ) {
     // Dimmed (an operation is running) fades the row like disabled
     // but taps still redirect to the live operation view.
     val faded = !enabled || dimmed
+    var infoOpen by rememberSaveable { mutableStateOf(false) }
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp)
             .clickable(enabled = enabled, onClickLabel = title, role = Role.Button) {
@@ -3532,41 +3555,50 @@ private fun UpdateUnifiedRow(
                 fontSize = 13.sp, lineHeight = 18.sp,
                 fontWeight = FontWeight.Medium
             )
-            Text(
-                PersianFormat.mixed(subtitle),
-                color = if (faded) Faint else Muted,
-                fontSize = 12.sp, lineHeight = 16.sp
-            )
+            if (info == null) {
+                if (subtitle.isNotEmpty()) Text(
+                    PersianFormat.mixed(subtitle),
+                    color = if (faded) Faint else Muted,
+                    fontSize = 12.sp, lineHeight = 16.sp
+                )
+            } else if (infoOpen) {
+                Text(
+                    PersianFormat.mixed(info),
+                    color = if (faded) Faint else Muted,
+                    fontSize = 12.sp, lineHeight = 16.sp
+                )
+            }
         }
+        if (info != null) {
+            InfoBadge(open = infoOpen, label = "توضیح $title") { infoOpen = !infoOpen }
+        }
+        // Same ‹ glyph as every other row; open turns it to point down.
         Icon(
-            when (expanded) {
-                true -> Icons.Default.ExpandLess
-                false -> Icons.Default.ExpandMore
-                null -> Icons.Default.ChevronLeft
-            },
+            Icons.Default.ChevronLeft,
             null,
             tint = if (faded) Faint else Muted,
-            modifier = Modifier.size(20.dp)
+            modifier = Modifier.size(20.dp).rotate(if (expanded == true) -90f else 0f)
         )
     }
 }
+/** The «!» badge: 48dp touch target around a 22dp ring. */
 @Composable
-private fun MirrorSectionHeader(title: String, subtitle: String) {
-    // Plain group label, deliberately NOT row-shaped: it must not
-    // look like another tappable operation row.
-    Column(
-        Modifier.fillMaxWidth().padding(top = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp)
+private fun InfoBadge(open: Boolean, label: String, onToggle: () -> Unit) {
+    val tone = if (open) Accent else Muted
+    Box(
+        Modifier.size(48.dp)
+            .clickable(onClickLabel = label, role = Role.Button, onClick = onToggle),
+        contentAlignment = Alignment.Center
     ) {
-        Text(
-            PersianFormat.mixed(title),
-            color = TextPrimary, fontSize = 13.sp, lineHeight = 18.sp,
-            fontWeight = FontWeight.SemiBold
-        )
-        Text(
-            PersianFormat.mixed(subtitle),
-            color = Muted, fontSize = 12.sp, lineHeight = 16.sp
-        )
+        Box(
+            Modifier.size(22.dp).border(1.dp, tone, CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                "!", color = tone, fontSize = 12.sp, lineHeight = 12.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
     }
 }
 
@@ -3586,116 +3618,120 @@ private fun MirrorMenu(
     onAyeneh: () -> Unit
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
+    val dnf = state?.packageManager == "dnf"
     Column(Modifier.fillMaxWidth()) {
         UpdateUnifiedRow(
             title = "میرور",
-            subtitle = if (state?.packageManager == "dnf") {
-                "آینه برای ابزارهای توسعه؛ apt روی این سرور نیست"
-            } else "میرور apt و آینه برای ابزارهای توسعه",
+            subtitle = if (dnf) "آینه برای ابزارهای توسعه" else "apt و آینه",
             icon = Icons.Default.SwapHoriz,
             expanded = expanded,
             dimmed = dimmed
         ) { expanded = !expanded }
         if (expanded) {
-            Column(
-                Modifier.fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                MirrorSectionHeader(
-                    title = "تعویض میرور apt",
-                    subtitle = "برای آپدیت و آپگرید بسته‌های خود سرور"
+            // 1) Facts about the server: muted labels, no arrows, not tappable.
+            if (dnf) {
+                MirrorStatusRow(
+                    title = "میرور apt",
+                    value = "روی این سرور نیست (dnf)",
+                    info = "این سرور dnf دارد؛ میرور apt برایش نیست."
                 )
-                when {
-                    state?.packageManager == "dnf" -> Text(
-                        "این سرور dnf دارد؛ تعویض میرور apt برایش نیست. آینه در بخش پایین همین منو برای pip و npm و Gradle و Maven است.",
-                        color = Muted, fontSize = 12.sp, lineHeight = 17.sp
-                    )
-                    state?.aptMirror != null -> Column(
-                        Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            "میرور فعلی apt", color = Muted,
-                            fontSize = 12.sp, lineHeight = 17.sp
-                        )
-                        Text(
-                            PersianFormat.latinPhrase(state.aptMirror),
-                            color = TextPrimary, fontSize = 12.sp, lineHeight = 17.sp,
-                            fontFamily = Mono
-                        )
-                    }
-                    checking -> Text(
-                        "در حال خواندن میرور فعلی از سرور…",
-                        color = Muted, fontSize = 12.sp, lineHeight = 17.sp
-                    )
-                    else -> Text(
-                        "میرور فعلی هنوز خوانده نشده است.",
-                        color = Muted, fontSize = 12.sp, lineHeight = 17.sp
-                    )
-                }
+            } else {
+                MirrorStatusRow(
+                    title = "میرور فعلی apt",
+                    value = state?.aptMirror ?: if (checking) "در حال خواندن…" else "هنوز خوانده نشده",
+                    latinValue = state?.aptMirror != null,
+                    info = "برای آپدیت و آپگرید بسته‌های خود سرور است."
+                )
                 if (state?.aptMirrorBackup == true) {
                     val whenLabel = state.aptMirrorBackupEpochSeconds?.let { epoch ->
-                        PersianFormat.checkedAtEpoch(epoch)
-                            ?.removePrefix("آخرین بررسی: ")
+                        PersianFormat.checkedAtEpoch(epoch)?.removePrefix("آخرین بررسی: ")
                     }
-                    UpdateDetailRow(
-                        "بکاپ میرور قبلی",
-                        if (whenLabel != null) "هست؛ $whenLabel" else "هست",
-                        Accent
+                    MirrorStatusRow(
+                        title = "بکاپ میرور قبلی",
+                        value = if (whenLabel != null) "هست؛ $whenLabel" else "هست",
+                        valueTone = Accent
                     )
                 }
-                if (state?.packageManager != "dnf") {
-                    UpdateUnifiedRow(
-                        title = "تست سرعت و انتخاب بهترین میرور",
-                        subtitle = "سریع‌ترین میرور انتخاب می‌شود؛ تعویض با بکاپ و برگشت خودکار",
-                        icon = Icons.Default.Speed,
-                        dimmed = dimmed,
-                        onClick = onMirror
-                    )
-                    if (state?.aptMirrorBackup == true) {
-                        UpdateUnifiedRow(
-                            title = "برگشت به میرور قبلی",
-                            subtitle = "منابع apt از بکاپ قبلی برمی‌گردند؛ برگشت هم برگشت‌پذیر است",
-                            icon = Icons.Default.History,
-                            dimmed = dimmed,
-                            onClick = onMirrorRestore
-                        )
-                    }
-                }
-                HorizontalDivider(color = LineSoft)
-                MirrorSectionHeader(
-                    title = "آینه برای pip و npm و Gradle و Maven",
-                    subtitle = "برای ابزارهای توسعه است، نه apt"
-                )
-                UpdateDetailRow(
-                    "وضعیت آینه",
-                    when (state?.ayenehInstalled) {
-                        true -> "نصب است"
-                        false -> "نصب نیست"
-                        null -> "بررسی نشده"
-                    },
-                    if (state?.ayenehInstalled == true) Accent else Muted
-                )
-                UpdateUnifiedRow(
-                    title = if (state?.ayenehInstalled == true) {
-                        "تست سرعت آینه"
-                    } else "نصب و تست آینه",
-                    subtitle = when {
-                        state?.ayenehInstalled == true ->
-                            "هر سه رجیستری PyPI و npm و Gradle بنچمارک می‌شوند؛ بسته‌ای نصب نمی‌شود"
-                        state?.gitAvailable == true && state.cargoAvailable == true ->
-                            "از سورس پین‌شده ساخته و بعد تست می‌شود؛ برای apt نیست"
-                        state?.ayenehInstalled == false ->
-                            "git یا Cargo نیست؛ باینری بدون چک‌سام نصب نمی‌شود"
-                        else -> "اول وضعیت سرور بررسی می‌شود؛ برای apt نیست"
-                    },
-                    icon = Icons.Default.SwapHoriz,
-                    dimmed = dimmed,
-                    onClick = onAyeneh
-                )
             }
+            MirrorStatusRow(
+                title = "آینه برای pip و npm و Gradle و Maven",
+                value = when (state?.ayenehInstalled) {
+                    true -> "نصب است"
+                    false -> "نصب نیست"
+                    null -> "بررسی نشده"
+                },
+                valueTone = if (state?.ayenehInstalled == true) Accent else TextPrimary,
+                info = "برای ابزارهای توسعه است، نه apt."
+            )
+            // 2) Actions: only these rows have ‹ and act on tap.
+            HorizontalDivider(color = LineSoft)
+            if (!dnf) {
+                UpdateUnifiedRow(
+                    title = "تست سرعت و انتخاب بهترین میرور",
+                    subtitle = "",
+                    info = "سریع‌ترین میرور انتخاب می‌شود؛ تعویض با بکاپ و برگشت خودکار",
+                    icon = Icons.Default.Speed,
+                    dimmed = dimmed,
+                    onClick = onMirror
+                )
+                if (state?.aptMirrorBackup == true) {
+                    UpdateUnifiedRow(
+                        title = "برگشت به میرور قبلی",
+                        subtitle = "",
+                        info = "منابع apt از بکاپ قبلی برمی‌گردند؛ برگشت هم برگشت‌پذیر است",
+                        icon = Icons.Default.History,
+                        dimmed = dimmed,
+                        onClick = onMirrorRestore
+                    )
+                }
+            }
+            UpdateUnifiedRow(
+                title = if (state?.ayenehInstalled == true) "تست سرعت آینه" else "نصب و تست آینه",
+                subtitle = "",
+                info = when {
+                    state?.ayenehInstalled == true ->
+                        "هر سه رجیستری PyPI و npm و Gradle بنچمارک می‌شوند؛ بسته‌ای نصب نمی‌شود"
+                    state?.gitAvailable == true && state.cargoAvailable == true ->
+                        "از سورس پین‌شده ساخته و بعد تست می‌شود؛ برای apt نیست"
+                    state?.ayenehInstalled == false ->
+                        "ابزار لازم روی سرور نیست؛ فایل بدون تأیید امضا نصب نمی‌شود"
+                    else -> "اول وضعیت سرور بررسی می‌شود؛ برای apt نیست"
+                },
+                icon = Icons.Default.SwapHoriz,
+                dimmed = dimmed,
+                onClick = onAyeneh
+            )
         }
+    }
+}
+
+/**
+ * A fact about the server, not an action: muted label, plain value,
+ * no arrow, no tap. The «!» only opens a note under the value.
+ */
+@Composable
+private fun MirrorStatusRow(
+    title: String,
+    value: String,
+    valueTone: Color = TextPrimary,
+    latinValue: Boolean = false,
+    info: String? = null
+) {
+    var infoOpen by rememberSaveable { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(PersianFormat.mixed(title), color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
+            if (info != null) InfoBadge(open = infoOpen, label = "توضیح $title") { infoOpen = !infoOpen }
+        }
+        Text(
+            if (latinValue) PersianFormat.latinPhrase(value) else PersianFormat.mixed(value),
+            color = valueTone, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Normal
+        )
+        if (info != null && infoOpen) Text(
+            PersianFormat.mixed(info),
+            color = Muted, fontSize = 12.sp, lineHeight = 16.sp,
+            modifier = Modifier.padding(top = 4.dp)
+        )
     }
 }
 
@@ -4760,7 +4796,7 @@ private fun ResourcesSummary(server: ServerProfile) {
         cpuDetail = listOfNotNull(
             server.cpuCores?.let { "${PersianFormat.digits(it)} هسته" },
             server.loadAverage?.let {
-                "بار ۱دقیقه‌ای ${PersianFormat.isolate(PersianFormat.digits(String.format(java.util.Locale.US, "%.2f", it)))}"
+                "بار ۱ دقیقه‌ای ${PersianFormat.isolate(PersianFormat.digits(String.format(java.util.Locale.US, "%.2f", it)))}"
             }
         ).joinToString(" · ").ifBlank { "بررسی نشده" },
         ramPercent = server.ramPercent,
@@ -5342,7 +5378,7 @@ private fun MaintenanceSection(
                             )
                             Text(
                                 if (focusTask != null) {
-                                    "می‌توانی برگردی؛ کار روی سرور ادامه دارد و نتیجه در همین کشو، بالای فهرست دکمه‌ها دیده می‌شود."
+                                    "می‌توانی برگردی؛ کار روی سرور ادامه دارد و نتیجه در همین صفحه، بالای فهرست دکمه‌ها دیده می‌شود."
                                 } else {
                                     "عملیات روی سرور ادامه دارد؛ این صفحه را نبند."
                                 },
