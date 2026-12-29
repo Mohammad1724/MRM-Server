@@ -639,7 +639,7 @@ if "0xFFFF5F57" in term_text or "0xFFFEBC2E" in term_text:
     errors.append("terminal traffic-light dots must stay removed")
 if "heightIn(min = 40.dp)" not in term_text or "heightIn(min = 44.dp)" in term_text or "heightIn(min = 48.dp)" in term_text:
     errors.append("terminal controls must stay compact (40dp, user feedback)")
-if "PointerEventPass.Initial" not in term_text or "detectDragGestures" not in term_text:
+if "detectDragGestures" not in term_text or "change.consume()" not in term_text:
     errors.append("log scroll must stay isolated from the page scroller")
 if "BackHandler(enabled = (confirm != null || operationTask != null) && focusVisible)" not in main:
     errors.append("maintenance system-back stepping missing")

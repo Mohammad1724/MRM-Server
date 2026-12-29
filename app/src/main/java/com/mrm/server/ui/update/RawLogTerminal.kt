@@ -54,7 +54,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -109,11 +108,11 @@ fun RawLogTerminal(log: String, command: String?, running: Boolean) {
     }
     val listState = rememberLazyListState()
     // The log owns drags that start on it: once the list reaches
-    // either edge, further drag movement is consumed in the
-    // Initial pass so the page scroller behind the terminal cannot
-    // take over (a short log used to scroll the whole page).
+    // either edge, further drag movement is consumed here so the
+    // page scroller behind the terminal cannot take over (a short
+    // log used to scroll the whole page).
     val logDragBlocker = Modifier.pointerInput(listState) {
-        detectDragGestures(pass = PointerEventPass.Initial) { change, dragAmount ->
+        detectDragGestures { change, dragAmount ->
             val canScroll = if (dragAmount.y > 0f) listState.canScrollBackward
             else listState.canScrollForward
             if (!canScroll) change.consume()
