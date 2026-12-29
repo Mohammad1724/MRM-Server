@@ -6,7 +6,6 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -47,6 +46,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -60,7 +60,6 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.Velocity
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -159,6 +158,19 @@ fun RawLogTerminal(log: String, command: String?, running: Boolean) {
             if (interaction is DragInteraction.Start) autoScroll = false
         }
     }
+    // Backup yield, direction-based: if the visible window moves
+    // away from the end while a scroll is in progress, the user
+    // is reading back — stop following the tail. Programmatic
+    // auto-scroll only ever moves toward the end, so it cannot
+    // trigger this.
+    LaunchedEffect(listState) {
+        var lastIndex = -1
+        snapshotFlow { listState.isScrollInProgress to listState.firstVisibleItemIndex }
+            .collect { (inProgress, index) ->
+                if (inProgress && lastIndex >= 0 && index < lastIndex) autoScroll = false
+                lastIndex = index
+            }
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Column(
@@ -226,25 +238,17 @@ fun RawLogTerminal(log: String, command: String?, running: Boolean) {
                         textAlign = TextAlign.Center
                     )
                 } else {
-                    // Edge ownership at the pointer level, on an
-                    // ancestor of the list: the list's own detector
-                    // runs first and consumes what it can; leftover
-                    // moves at the edges arrive here and are eaten
-                    // before the page scroller above can take them.
-                    // Fling momentum is handled by the nested
-                    // blocker on the list itself.
-                    Box(
-                        Modifier.pointerInput(listState) {
-                            detectDragGestures { change, dragAmount ->
-                                val blocked = if (dragAmount.y > 0f) !listState.canScrollBackward
-                                else !listState.canScrollForward
-                                if (blocked) change.consume()
-                            }
-                        }
-                    ) {
+                    // The nested-scroll blocker sits on this
+                    // ancestor box (not on the list itself) so the
+                    // list's scrollable definitely dispatches
+                    // through it: mid-list it consumes nothing and
+                    // the list scrolls freely; at the edges it eats
+                    // the leftover drag/fling so the page behind
+                    // the terminal never takes over.
+                    Box(Modifier.nestedScroll(logNestedBlocker)) {
                     LazyColumn(
                         state = listState,
-                        modifier = Modifier.fillMaxWidth().nestedScroll(logNestedBlocker)
+                        modifier = Modifier.fillMaxWidth()
                             .height(300.dp).padding(vertical = 6.dp)
                     ) {
                         items(visible, key = { it.index }) { (index, line) ->

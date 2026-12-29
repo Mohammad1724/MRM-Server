@@ -3216,7 +3216,8 @@ private fun UpdateActions(
         // same height, icon tile, type and chevron as the approved
         // mockup. While an operation runs, openTask redirects a tap
         // to its live progress instead of starting a second one, so
-        // only a row with nothing to do (no packages) is disabled.
+        // No row is ever disabled: with nothing to install the
+        // tap opens the explanation instead of dead-tapping.
         UpdateUnifiedRow(
             title = "آپدیت",
             subtitle = "قدم اول؛ فقط فهرست بسته‌ها تازه می‌شود",
@@ -3231,7 +3232,6 @@ private fun UpdateActions(
                 "الان بسته‌ای برای نصب نیست"
             } else "قدم دوم؛ نسخه‌های تازهٔ بسته‌های آماده نصب می‌شود",
             icon = Icons.Default.Download,
-            enabled = !nothingToInstall,
             dimmed = !enabled,
             onClick = onUpgrade
         )
