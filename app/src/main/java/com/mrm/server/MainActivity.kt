@@ -3608,53 +3608,62 @@ private fun MirrorMenu(
             dimmed = dimmed
         ) { expanded = !expanded }
         if (expanded) {
+            // One grouped panel. Text and status rows carry their own 14dp
+            // inset; action rows stay full-width like the header row, so
+            // their chevrons line up with the rest of the list.
             Column(
                 Modifier.fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                    .background(Surface)
+                    .padding(vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                MirrorSectionHeader(
-                    title = "تعویض میرور apt",
-                    subtitle = "برای آپدیت و آپگرید بسته‌های خود سرور"
-                )
-                when {
-                    state?.packageManager == "dnf" -> Text(
-                        "این سرور dnf دارد؛ تعویض میرور apt برایش نیست. آینه در بخش پایین همین منو برای pip و npm و Gradle و Maven است.",
-                        color = Muted, fontSize = 12.sp, lineHeight = 17.sp
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    MirrorSectionHeader(
+                        title = "تعویض میرور apt",
+                        subtitle = "برای آپدیت و آپگرید بسته‌های خود سرور"
                     )
-                    state?.aptMirror != null -> Column(
-                        Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            "میرور فعلی apt", color = Muted,
-                            fontSize = 12.sp, lineHeight = 17.sp
+                    when {
+                        state?.packageManager == "dnf" -> Text(
+                            "این سرور dnf دارد؛ تعویض میرور apt برایش نیست. آینه در بخش پایین همین منو برای pip و npm و Gradle و Maven است.",
+                            color = Muted, fontSize = 12.sp, lineHeight = 17.sp
                         )
-                        Text(
-                            PersianFormat.latinPhrase(state.aptMirror),
-                            color = TextPrimary, fontSize = 12.sp, lineHeight = 17.sp,
-                            fontFamily = Mono
+                        state?.aptMirror != null -> Column(
+                            Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                "میرور فعلی apt", color = Muted,
+                                fontSize = 12.sp, lineHeight = 17.sp
+                            )
+                            Text(
+                                PersianFormat.latinPhrase(state.aptMirror),
+                                color = TextPrimary, fontSize = 12.sp, lineHeight = 17.sp,
+                                fontFamily = Mono
+                            )
+                        }
+                        checking -> Text(
+                            "در حال خواندن میرور فعلی از سرور…",
+                            color = Muted, fontSize = 12.sp, lineHeight = 17.sp
+                        )
+                        else -> Text(
+                            "میرور فعلی هنوز خوانده نشده است.",
+                            color = Muted, fontSize = 12.sp, lineHeight = 17.sp
                         )
                     }
-                    checking -> Text(
-                        "در حال خواندن میرور فعلی از سرور…",
-                        color = Muted, fontSize = 12.sp, lineHeight = 17.sp
-                    )
-                    else -> Text(
-                        "میرور فعلی هنوز خوانده نشده است.",
-                        color = Muted, fontSize = 12.sp, lineHeight = 17.sp
-                    )
-                }
-                if (state?.aptMirrorBackup == true) {
-                    val whenLabel = state.aptMirrorBackupEpochSeconds?.let { epoch ->
-                        PersianFormat.checkedAtEpoch(epoch)
-                            ?.removePrefix("آخرین بررسی: ")
+                    if (state?.aptMirrorBackup == true) {
+                        val whenLabel = state.aptMirrorBackupEpochSeconds?.let { epoch ->
+                            PersianFormat.checkedAtEpoch(epoch)
+                                ?.removePrefix("آخرین بررسی: ")
+                        }
+                        UpdateDetailRow(
+                            "بکاپ میرور قبلی",
+                            if (whenLabel != null) "هست؛ $whenLabel" else "هست",
+                            Accent
+                        )
                     }
-                    UpdateDetailRow(
-                        "بکاپ میرور قبلی",
-                        if (whenLabel != null) "هست؛ $whenLabel" else "هست",
-                        Accent
-                    )
                 }
                 if (state?.packageManager != "dnf") {
                     UpdateUnifiedRow(
@@ -3674,20 +3683,33 @@ private fun MirrorMenu(
                         )
                     }
                 }
-                HorizontalDivider(color = LineSoft)
-                MirrorSectionHeader(
-                    title = "آینه برای pip و npm و Gradle و Maven",
-                    subtitle = "برای ابزارهای توسعه است، نه apt"
-                )
-                UpdateDetailRow(
-                    "وضعیت آینه",
-                    when (state?.ayenehInstalled) {
-                        true -> "نصب است"
-                        false -> "نصب نیست"
-                        null -> "بررسی نشده"
-                    },
-                    if (state?.ayenehInstalled == true) Accent else Muted
-                )
+                HorizontalDivider(Modifier.padding(horizontal = 14.dp), color = LineSoft)
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    MirrorSectionHeader(
+                        title = "آینه برای pip و npm و Gradle و Maven",
+                        subtitle = "برای ابزارهای توسعه است، نه apt"
+                    )
+                    // Label and value sit together at the start of the row,
+                    // so the status reads as one sentence.
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("وضعیت آینه", color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
+                        Text(
+                            when (state?.ayenehInstalled) {
+                                true -> "نصب است"
+                                false -> "نصب نیست"
+                                null -> "بررسی نشده"
+                            },
+                            color = if (state?.ayenehInstalled == true) Accent else TextPrimary,
+                            fontSize = 13.sp, fontWeight = FontWeight.Medium, lineHeight = 18.sp
+                        )
+                    }
+                }
                 UpdateUnifiedRow(
                     title = if (state?.ayenehInstalled == true) {
                         "تست سرعت آینه"
