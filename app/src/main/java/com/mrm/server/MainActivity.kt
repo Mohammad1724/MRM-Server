@@ -3586,16 +3586,16 @@ private fun MirrorSectionHeader(title: String, subtitle: String) {
     // Group label, not row-shaped. The explanation sits behind the «!».
     var open by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        // Badge sits right after the title, not at the far edge of the
+        // card, so it reads as a marker on that title.
         Row(
-            Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Text(
                 PersianFormat.mixed(title),
                 color = TextPrimary, fontSize = 13.sp, lineHeight = 18.sp,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier.weight(1f)
+                fontWeight = FontWeight.Medium
             )
             InfoBadge(open = open, label = "توضیح $title") { open = !open }
         }
