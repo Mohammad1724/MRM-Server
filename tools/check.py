@@ -2993,7 +2993,21 @@ for required in ("isError = pinError != null", "supportingText =", "pinError = n
                  "PinLock.verify(pin, security.pinSalt, security.pinHash)"):
     if required not in lock_ui:
         errors.append(f"lock PIN feedback/scroll missing: {required}")
-if "verticalScroll(rememberScrollState())" not in ui_function("CorruptSecurityLockScreen"):
+# Page-01 fixes (2026-12-29): the Done key must not spend a failed attempt
+# below the minimum PIN length; biometrics stay closed during the whole
+# PIN lockout (no auto-prompt, disabled button); the forgotten-PIN recovery
+# guidance stays reachable from the lock screen itself.
+for required in ("pin.length !in PinLock.MIN_LENGTH..PinLock.MAX_LENGTH",
+                 "PIN را فراموش کرده‌ام", "showForgottenPin",
+                 "enabled = !lockedOut", "!lockedOut && security.biometricEnabled"):
+    if required not in lock_ui:
+        errors.append(f"lock page-01 fix missing: {required}")
+corrupt_ui = ui_function("CorruptSecurityLockScreen")
+for required in ("Settings.ACTION_APPLICATION_DETAILS_SETTINGS",
+                 "باز کردن تنظیمات برنامه", "پاک کردن داده"):
+    if required not in corrupt_ui:
+        errors.append(f"corrupt recovery settings action missing: {required}")
+if "verticalScroll(rememberScrollState())" not in corrupt_ui:
     errors.append("corrupt-security recovery screen must stay scrollable")
 security_ui = ui_function("SecuritySection")
 for required in ("dialogErrorField", "clearDialogError()", 'dialogErrorField = "current"',

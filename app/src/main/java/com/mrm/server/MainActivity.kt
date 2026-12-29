@@ -73,10 +73,14 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -12107,28 +12111,71 @@ private fun copySensitive(context: android.content.Context, text: String) {
  */
 @Composable
 private fun CorruptSecurityLockScreen() {
+    val context = LocalContext.current
+    var settingsError by remember { mutableStateOf<String?>(null) }
+    fun openAppSettings() {
+        val intent = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.parse("package:${context.packageName}")
+        )
+        if (context !is android.app.Activity) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (runCatching { context.startActivity(intent) }.isFailure) {
+            settingsError = "تنظیمات برنامه باز نشد؛ از تنظیمات اندروید، بخش «برنامه‌ها»، " +
+                "MRM Server را پیدا کن و وارد «فضای ذخیره‌سازی» شو."
+        }
+    }
     Column(
         Modifier.fillMaxSize().background(AppBackground).statusBarsPadding()
             .navigationBarsPadding().verticalScroll(rememberScrollState()).padding(24.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        // Decorative next to the title: null so TalkBack does not read «قفل» twice.
         Icon(
-            Icons.Default.Lock, "قفل", tint = Danger,
+            Icons.Default.Lock, null, tint = Danger,
             modifier = Modifier.size(48.dp)
         )
         Spacer(Modifier.height(16.dp))
-        AppHeaderTitle("تنظیمات امنیت خوانده نشد", centered = true)
+        Box(Modifier.semantics { heading() }) {
+            AppHeaderTitle("تنظیمات امنیت خوانده نشد", centered = true)
+        }
         Spacer(Modifier.height(8.dp))
         Text(
             "تنظیمات قفل اپ روی گوشی هست ولی رمزگشایی یا اعتبارسنجی نمی‌شود؛ برای امنیت، اپ قفل می‌ماند و بدون PIN باز نمی‌شود.",
-            color = Muted, fontSize = 13.sp
+            color = Muted, fontSize = 13.sp, textAlign = TextAlign.Center,
+            modifier = Modifier.widthIn(max = 440.dp)
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            "بازیابی: از تنظیمات اندروید دادهٔ این اپ را پاک کن و سرورها را دوباره اضافه کن. خود سرورها و پنل‌هایشان دست نمی‌خورند.",
-            color = Warn, fontSize = 13.sp
+            "بازیابی: ۱) دکمه زیر را بزن تا تنظیمات برنامه باز شود. " +
+                "۲) از بخش «فضای ذخیره‌سازی»، گزینه «پاک کردن داده» را بزن. " +
+                "۳) بعد سرورها را دوباره اضافه کن. پاک‌کردن داده، سرورها و رمزهای " +
+                "ذخیره‌شده روی گوشی را حذف می‌کند؛ خود سرورها و پنل‌هایشان دست نمی‌خورند.",
+            color = Warn, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.widthIn(max = 440.dp)
         )
+        Spacer(Modifier.height(16.dp))
+        OutlinedButton(
+            onClick = { openAppSettings() },
+            modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth().heightIn(min = 48.dp),
+            shape = AppControlShape,
+            colors = OutlinedButtonDefaults.outlinedButtonColors(contentColor = TextPrimary)
+        ) {
+            Icon(Icons.Default.Settings, null, tint = TextPrimary,
+                modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("باز کردن تنظیمات برنامه", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+        }
+        settingsError?.let {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                it, color = Danger, fontSize = 13.sp, textAlign = TextAlign.Center,
+                modifier = Modifier.widthIn(max = 440.dp)
+            )
+        }
     }
 }
 
@@ -12143,6 +12190,11 @@ private fun LockScreen(
     var pin by remember { mutableStateOf("") }
     var pinError by remember { mutableStateOf<String?>(null) }
     var biometricError by remember { mutableStateOf<String?>(null) }
+    var showForgottenPin by remember { mutableStateOf(false) }
+    val pinFocusRequester = remember { FocusRequester() }
+    val biometricAvailable = remember(activity) {
+        activity != null && BiometricUnlock.isAvailable(activity)
+    }
     var nowSeconds by remember { mutableStateOf(System.currentTimeMillis() / 1000) }
     val lockedOut = PinLock.isLockedOut(security, nowSeconds)
     LaunchedEffect(security.lockedUntilEpochSeconds) {
@@ -12156,12 +12208,18 @@ private fun LockScreen(
         if (onSecurityChange(PinLock.clearAttempts(security))) {
             onUnlocked()
         } else {
-            pinError = "تنظیمات امنیتی ذخیره نشد؛ برای امنیت اپ قفل می‌ماند. دوباره تلاش کن."
+            pinError = "تنظیمات امنیتی ذخیره نشد و اپ قفل می‌ماند. فضای گوشی را بررسی کن و دوباره تلاش کن."
         }
     }
     fun tryPin() {
         val now = System.currentTimeMillis() / 1000
         if (PinLock.isLockedOut(security, now)) return
+        // The Done key can fire below the minimum length; that is an
+        // incomplete entry, not a wrong PIN, and must not spend an attempt.
+        if (pin.length !in PinLock.MIN_LENGTH..PinLock.MAX_LENGTH) {
+            pinError = "PIN باید چهار تا هشت رقم باشد."
+            return
+        }
         if (PinLock.verify(pin, security.pinSalt, security.pinHash)) {
             unlock()
         } else {
@@ -12171,22 +12229,53 @@ private fun LockScreen(
             val saved = onSecurityChange(updated)
             nowSeconds = now
             pin = ""
-            pinError = if (wait > 0) {
-                PersianFormat.mixed(
+            if (wait > 0) biometricError = null
+            pinError = when {
+                wait > 0 -> PersianFormat.mixed(
                     "PIN اشتباه بود؛ ${PersianFormat.digits(wait.toInt())} ثانیه صبر کن و دوباره تلاش کن."
                 )
-            } else PersianFormat.mixed("PIN اشتباه است؛ دوباره تلاش کن.")
+                failed >= 3 -> PersianFormat.mixed(
+                    "PIN اشتباه است؛ دوباره تلاش کن. بعد از " +
+                        "${PersianFormat.digits(5)} تلاش اشتباه، ورود مدتی بسته می‌شود."
+                )
+                else -> PersianFormat.mixed("PIN اشتباه است؛ دوباره تلاش کن.")
+            }
             if (!saved) pinError += " ذخیرهٔ محدودیت تلاش ناموفق بود."
         }
     }
-    // Offer biometrics immediately when enabled; PIN always remains.
+    // Offer biometrics immediately when enabled — but never while the
+    // PIN lockout is running: a lockout must close every sign-in path.
+    // When biometrics cannot be offered, focus the PIN field instead.
     LaunchedEffect(Unit) {
-        if (security.biometricEnabled && activity != null &&
-            BiometricUnlock.isAvailable(activity)
-        ) {
+        if (!lockedOut && security.biometricEnabled && activity != null && biometricAvailable) {
             BiometricUnlock.prompt(activity, onSuccess = { unlock() },
                 onError = { biometricError = it })
+        } else if (!lockedOut) {
+            pinFocusRequester.requestFocus()
         }
+    }
+    if (showForgottenPin) {
+        AlertDialog(
+            onDismissRequest = { showForgottenPin = false },
+            containerColor = MrmColors.ElevatedSurface,
+            titleContentColor = MrmColors.PrimaryText,
+            textContentColor = MrmColors.SecondaryText,
+            title = { Text("بازیابی PIN", fontWeight = FontWeight.Bold, fontSize = 18.sp) },
+            text = {
+                Text(
+                    "تنها راه بازیابی، پاک‌کردن داده‌های این اپ از تنظیمات اندروید است. " +
+                        "با این کار سرورها و رمزهای ذخیره‌شده روی گوشی حذف می‌شوند و باید " +
+                        "سرورها را دوباره اضافه کنی؛ خود سرورها دست نمی‌خورند. " +
+                        "راه دیگری برای دورزدن PIN وجود ندارد.",
+                    fontSize = 13.sp, lineHeight = 20.sp
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { showForgottenPin = false }) {
+                    Text("فهمیدم", color = Accent, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                }
+            }
+        )
     }
     Column(
         Modifier.fillMaxSize().background(AppBackground).statusBarsPadding()
@@ -12194,15 +12283,19 @@ private fun LockScreen(
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        // Decorative next to the title: null so TalkBack does not read «قفل» twice.
         Icon(
-            Icons.Default.Lock, "قفل", tint = Accent,
+            Icons.Default.Lock, null, tint = Accent,
             modifier = Modifier.size(48.dp)
         )
         Spacer(Modifier.height(16.dp))
-        AppHeaderTitle(PersianFormat.mixed("MRM Server قفل است"), centered = true)
+        Box(Modifier.semantics { heading() }) {
+            AppHeaderTitle(PersianFormat.mixed("MRM Server قفل است"), centered = true)
+        }
         Text(
             "برای دیدن سرورها و رمزها PIN را وارد کن.",
-            color = Muted, fontSize = 13.sp
+            color = Muted, fontSize = 13.sp, textAlign = TextAlign.Center,
+            modifier = Modifier.widthIn(max = 440.dp)
         )
         Spacer(Modifier.height(24.dp))
         OutlinedTextField(
@@ -12230,51 +12323,91 @@ private fun LockScreen(
             keyboardActions = KeyboardActions(onDone = { tryPin() }),
             colors = fieldColors(),
             shape = RoundedCornerShape(10.dp),
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth()
+                .focusRequester(pinFocusRequester)
         )
-        biometricError?.let {
-            Spacer(Modifier.height(8.dp))
-            Text(it, color = Danger, fontSize = 13.sp)
+        // Reserved message slot: biometric/lockout notes appear here without
+        // pushing the unlock button down. The lockout countdown updates every
+        // second, so its semantics are one static polite announcement instead
+        // of a live region repeating the number.
+        Box(
+            Modifier.widthIn(max = 440.dp).fillMaxWidth().heightIn(min = 48.dp),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            when {
+                lockedOut -> Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.clearAndSetSemantics {
+                        contentDescription =
+                            "به‌خاطر تلاش‌های اشتباه، ورود با PIN و اثر انگشت موقتاً بسته است."
+                        liveRegion = LiveRegionMode.Polite
+                    }
+                ) {
+                    Text(
+                        PersianFormat.mixed(
+                            "به‌خاطر تلاش‌های اشتباه، ورود با PIN و اثر انگشت موقتاً بسته است؛ " +
+                                "${PersianFormat.digits((security.lockedUntilEpochSeconds - nowSeconds).coerceAtLeast(1).toInt())} ثانیه دیگر تلاش کن."
+                        ),
+                        color = Warn, fontSize = 13.sp, textAlign = TextAlign.Center
+                    )
+                }
+                biometricError != null -> Text(
+                    biometricError.orEmpty(), color = Danger, fontSize = 13.sp,
+                    textAlign = TextAlign.Center
+                )
+                security.biometricEnabled && !biometricAvailable -> Text(
+                    "اثر انگشت روی این گوشی در دسترس نیست؛ با PIN وارد شو.",
+                    color = Muted, fontSize = 13.sp, textAlign = TextAlign.Center
+                )
+            }
         }
-        if (lockedOut) {
-            Spacer(Modifier.height(8.dp))
-            Text(
-                PersianFormat.mixed(
-                    "به‌خاطر تلاش‌های اشتباه، ورود موقتاً بسته است؛ " +
-                        "${PersianFormat.digits((security.lockedUntilEpochSeconds - nowSeconds).coerceAtLeast(1).toInt())} ثانیه دیگر تلاش کن."
-                ),
-                color = Warn, fontSize = 13.sp
-            )
-        }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(8.dp))
         Button(
             onClick = { tryPin() },
             enabled = !lockedOut && pin.length >= PinLock.MIN_LENGTH,
-            modifier = Modifier.fillMaxWidth().height(48.dp),
+            modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth().heightIn(min = 48.dp),
             shape = AppControlShape,
             colors = ButtonDefaults.buttonColors(
                 containerColor = Accent, contentColor = AccentInk,
                 disabledContainerColor = Raised, disabledContentColor = Faint
             )
         ) {
-            Text("باز کردن", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            Text("باز کردن", fontWeight = FontWeight.Bold, fontSize = 15.sp)
         }
-        if (security.biometricEnabled && activity != null &&
-            BiometricUnlock.isAvailable(activity)
-        ) {
+        if (security.biometricEnabled && biometricAvailable) {
             Spacer(Modifier.height(8.dp))
             OutlinedButton(
                 onClick = {
-                    BiometricUnlock.prompt(activity, onSuccess = { unlock() },
-                        onError = { biometricError = it })
+                    if (!lockedOut) {
+                        activity?.let { host ->
+                            BiometricUnlock.prompt(host, onSuccess = { unlock() },
+                                onError = { biometricError = it })
+                        }
+                    }
                 },
-                modifier = Modifier.fillMaxWidth().height(48.dp),
-                shape = RoundedCornerShape(10.dp)
+                // Closed during a PIN lockout (user decision): every
+                // sign-in path waits with the countdown above.
+                enabled = !lockedOut,
+                modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth().heightIn(min = 48.dp),
+                shape = AppControlShape,
+                colors = OutlinedButtonDefaults.outlinedButtonColors(
+                    contentColor = TextPrimary, disabledContentColor = Faint
+                )
             ) {
-                Icon(Icons.Default.Fingerprint, null, tint = TextPrimary)
+                Icon(Icons.Default.Fingerprint, null, tint = LocalContentColor.current)
                 Spacer(Modifier.width(8.dp))
-                Text("باز کردن با اثر انگشت", color = TextPrimary, fontWeight = FontWeight.Bold)
+                Text("باز کردن با اثر انگشت", fontWeight = FontWeight.Bold, fontSize = 15.sp)
             }
+        }
+        Spacer(Modifier.height(8.dp))
+        TextButton(
+            onClick = { showForgottenPin = true },
+            modifier = Modifier.heightIn(min = 48.dp)
+        ) {
+            Text(
+                "PIN را فراموش کرده‌ام", color = Accent,
+                fontSize = 13.sp, fontWeight = FontWeight.SemiBold
+            )
         }
     }
 }
