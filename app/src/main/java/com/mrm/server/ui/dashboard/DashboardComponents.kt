@@ -4,6 +4,7 @@ import android.provider.Settings
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -24,6 +26,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
@@ -31,6 +34,7 @@ import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -43,6 +47,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -115,6 +120,7 @@ fun DashboardHeader(
     status: MrmStatus,
     refreshing: Boolean,
     onRefresh: () -> Unit,
+    onServerTap: (() -> Unit)? = null,
     menu: @Composable () -> Unit
 ) {
     Row(
@@ -123,7 +129,17 @@ fun DashboardHeader(
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Column(
-            Modifier.weight(1f),
+            Modifier.weight(1f).heightIn(min = 48.dp)
+                .then(
+                    if (onServerTap != null) {
+                        Modifier.clickable(
+                            onClickLabel = "تغییر سرور",
+                            role = Role.Button
+                        ) { onServerTap.invoke() }
+                    } else {
+                        Modifier
+                    }
+                ),
             verticalArrangement = Arrangement.spacedBy(0.dp)
         ) {
             Row(
@@ -142,6 +158,14 @@ fun DashboardHeader(
                     modifier = Modifier.weight(1f, fill = false)
                         .semantics { heading() }
                 )
+                if (onServerTap != null) {
+                    Icon(
+                        Icons.Default.ExpandMore,
+                        contentDescription = null,
+                        tint = MrmColors.SecondaryText,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
                 StatusBadge(statusLabel, status, compact = true)
             }
             Text(
@@ -218,19 +242,15 @@ private fun DashboardHeroStat(label: String, value: String, modifier: Modifier =
 /**
  * Hero from the mockup: small «زمان روشن بودن سرور» label, the
  * uptime as one big number, then panel / OS / last check as three
- * stats. Kernel and the approximate SSH response time (measured
- * SSH exec round trip minus the CPU sampling sleep — not a ping)
- * stay visible as one quiet line; nothing measured is dropped and
- * nothing unknown is guessed.
+ * stats. (The kernel/SSH-latency quiet line was removed in the
+ * declutter pass; the kernel still lives in the update page details.)
  */
 @Composable
 fun DashboardHero(
     uptimeLabel: String,
     panelLabel: String,
     osName: String?,
-    lastCheckedLabel: String,
-    latencyLabel: String?,
-    kernel: String?
+    lastCheckedLabel: String
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -276,24 +296,6 @@ fun DashboardHero(
                     .background(MrmColors.Border)
             )
             DashboardHeroStat("آخرین بررسی", lastCheckedLabel, Modifier.weight(0.85f))
-        }
-        val detail = listOfNotNull(
-            kernel?.let { "کرنل ${PersianFormat.isolate(it)}" },
-            latencyLabel?.let { "پاسخ SSH (تقریبی) $it" }
-        ).joinToString(" · ")
-        if (detail.isNotBlank()) {
-            Text(
-                PersianFormat.mixed(detail),
-                fontSize = 12.sp,
-                lineHeight = 16.sp,
-                fontWeight = FontWeight.Normal,
-                color = MrmColors.QuietText,
-                softWrap = true,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(top = 2.dp)
-            )
         }
     }
 }
@@ -429,7 +431,7 @@ fun DashboardResourcesCard(
 ) {
     PremiumCard(
         modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(MrmSpacing.Sm)
+        contentPadding = PaddingValues(MrmSpacing.Md)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
@@ -442,7 +444,7 @@ fun DashboardResourcesCard(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 DashboardResourceBar("پردازنده", cpuPercent, cpuDetail)
                 DashboardResourceBar("رم", ramPercent, ramDetail)
                 DashboardResourceBar("دیسک", diskPercent, diskDetail)
@@ -533,9 +535,7 @@ private fun DashboardPreview() {
                 uptimeLabel = PersianFormat.uptime(3L * 86_400 + 3_600),
                 panelLabel = "PasarGuard",
                 osName = "Ubuntu 24.04.5 LTS",
-                lastCheckedLabel = "۱۱:۳۵",
-                latencyLabel = PersianFormat.latency(1090),
-                kernel = "6.8.0-163-generic"
+                lastCheckedLabel = "۱۱:۳۵"
             )
             DashboardResourcesCard(
                 cpuPercent = 27,

@@ -626,8 +626,6 @@ if not update_sizes_1445 or min(update_sizes_1445) < 12:
 # instead of five identical ones, quieter kernel line, soft
 # orange tool icons. Navy/orange kept, operations untouched.
 for required in ("DashboardResourceBar(\"پردازنده\", cpuPercent, cpuDetail)",
-                 "MrmColors.QuietText",
-                 "پاسخ SSH (تقریبی)",
                  "iconTint = MrmColors.Primary.copy(alpha = 0.82f)"):
     if required not in dash_src:
         errors.append(f"1.4.35 dashboard element missing: {required}")
@@ -1722,8 +1720,6 @@ if not update_sizes_1445 or min(update_sizes_1445) < 12:
 # instead of five identical ones, quieter kernel line, soft
 # orange tool icons. Navy/orange kept, operations untouched.
 for required in ("DashboardResourceBar(\"پردازنده\", cpuPercent, cpuDetail)",
-                 "MrmColors.QuietText",
-                 "پاسخ SSH (تقریبی)",
                  "iconTint = MrmColors.Primary.copy(alpha = 0.82f)"):
     if required not in dash_src:
         errors.append(f"1.4.35 dashboard element missing: {required}")
@@ -3157,6 +3153,19 @@ terminal_src = (root/"app/src/main/java/com/mrm/server/ui/update"
 if "delay(2_000)" not in terminal_src or \
         "LaunchedEffect(log) { copied = false }" in terminal_src:
     errors.append("raw log copy feedback must survive new log lines briefly")
+
+# «ابزار سرور» revisit (2026-12-29): the name/address block is the
+# server switcher; the hero quiet line (kernel/SSH latency) stays
+# removed; the header hides the default :22 port.
+for required in ("onServerTap", "تغییر سرور"):
+    if required not in dash_src:
+        errors.append(f"dashboard switcher missing: {required}")
+for required in ("showServerSwitcher", "onSelectServer = { picked ->",
+                 "if (server.port == 22) server.host"):
+    if required not in main:
+        errors.append(f"dashboard switcher wiring missing: {required}")
+if "پاسخ SSH (تقریبی)" in dash_src:
+    errors.append("dashboard hero quiet line must stay removed (declutter)")
 
 # UX file manager: clear search only after a real folder change and retry the failed target.
 file_ui = ui_function("FileManagerScreen")

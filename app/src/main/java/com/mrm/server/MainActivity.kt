@@ -118,6 +118,7 @@ import com.mrm.server.ui.designsystem.PremiumCard
 import com.mrm.server.ui.designsystem.PrimaryButton
 import com.mrm.server.ui.designsystem.SecondaryButton
 import com.mrm.server.ui.designsystem.IconButton as MrmIconButton
+import com.mrm.server.ui.designsystem.StatusBadge
 import com.mrm.server.ui.files.FileActionBar
 import com.mrm.server.ui.more.MorePage
 import com.mrm.server.ui.files.FileBreadcrumb
@@ -533,6 +534,10 @@ fun MrmServerApp(vault: CredentialVault) {
                         ServerDetailScreen(
                             server = current,
                             vault = vault,
+                            servers = servers,
+                            onSelectServer = { picked ->
+                                selected = picked; moreOrigin = false; screen = Screen.HOME
+                            },
                             onUpdated = { updated -> upsert(updated) },
                             onBack = { moreOrigin = false; screen = Screen.SERVERS },
                             onEdit = { moreOrigin = false; screen = Screen.EDIT },
@@ -1700,7 +1705,9 @@ private fun ServerDetailScreen(
     onDelete: () -> Unit,
     onTerminal: () -> Unit,
     onMaintenanceState: (MaintenanceState?) -> Unit = {},
-    onToolPageChange: (Boolean) -> Unit = {}
+    onToolPageChange: (Boolean) -> Unit = {},
+    servers: List<ServerProfile> = emptyList(),
+    onSelectServer: (ServerProfile) -> Unit = {}
 ) {
     var confirmDelete by remember(server.id) { mutableStateOf(false) }
     var refreshing by remember(server.id) { mutableStateOf(false) }
@@ -1718,6 +1725,7 @@ private fun ServerDetailScreen(
         )
     }
     var showServerMenu by remember(server.id) { mutableStateOf(false) }
+    var showServerSwitcher by remember(server.id) { mutableStateOf(false) }
     var toolSheet by remember(server.id) { mutableStateOf<ToolSheet?>(null) }
     var sheetVisible by remember(server.id) { mutableStateOf(false) }
     var sheetFocus by remember(server.id) { mutableStateOf(MaintenanceFocus()) }
@@ -1968,6 +1976,9 @@ private fun ServerDetailScreen(
     fun compactCheckedAt(epochSeconds: Long): String? =
         PersianFormat.checkedAtEpoch(epochSeconds)
             ?.removePrefix("آخرین بررسی: ")?.replace("، ", " ")
+            // Dashboard rows carry the date only (declutter); the
+            // full date+time stays on the health page itself.
+            ?.let { if (it.contains("/")) it.substringBefore(" ") else it }
     val problemStatus = when {
         healthReport == null || problemCount == null -> "بررسی نشده" to Muted
         problemCount == 0 -> {
@@ -2075,88 +2086,173 @@ private fun ServerDetailScreen(
                     start = MrmSpacing.Sm, end = MrmSpacing.Sm,
                     top = MrmSpacing.Xxs, bottom = MrmSpacing.Xs
                 ),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            DashboardHeader(
-                serverName = server.name,
-                hostLabel = "${server.host}:${server.port}",
-                statusLabel = dashboardStatusLabel,
-                status = dashboardStatus,
-                refreshing = dashboardRefreshing,
-                // Manual refresh re-runs the whole round trip:
-                // stats now, maintenance probe via the effect key.
-                onRefresh = { maintenanceRefreshRequest++; refresh() },
-                menu = {
-                    Box {
-                        MrmIconButton(
-                            icon = Icons.Default.MoreVert,
-                            contentDescription = "گزینه‌های سرور",
-                            onClick = { showServerMenu = true }
-                        )
-                        DropdownMenu(
-                            expanded = showServerMenu,
-                            onDismissRequest = { showServerMenu = false },
-                            containerColor = MrmColors.ElevatedSurface
-                        ) {
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        "فهرست سرورها", color = MrmColors.PrimaryText,
-                                        fontSize = 13.sp, lineHeight = 18.sp,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(Icons.Default.Storage, null, tint = MrmColors.SecondaryText)
-                                },
-                                onClick = { showServerMenu = false; onBack() }
+            Box {
+                DashboardHeader(
+                    serverName = server.name,
+                    hostLabel = if (server.port == 22) server.host
+                    else "${server.host}:${server.port}",
+                    statusLabel = dashboardStatusLabel,
+                    status = dashboardStatus,
+                    refreshing = dashboardRefreshing,
+                    // Manual refresh re-runs the whole round trip:
+                    // stats now, maintenance probe via the effect key.
+                    onRefresh = { maintenanceRefreshRequest++; refresh() },
+                    onServerTap = { showServerSwitcher = true },
+                    menu = {
+                        Box {
+                            MrmIconButton(
+                                icon = Icons.Default.MoreVert,
+                                contentDescription = "گزینه‌های سرور",
+                                onClick = { showServerMenu = true }
                             )
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        "ویرایش سرور", color = MrmColors.PrimaryText,
-                                        fontSize = 13.sp, lineHeight = 18.sp,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(Icons.Default.Edit, null, tint = MrmColors.SecondaryText)
-                                },
-                                onClick = { showServerMenu = false; onEdit() }
-                            )
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        "ترمینال پیشرفته", color = MrmColors.PrimaryText,
-                                        fontSize = 13.sp, lineHeight = 18.sp,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(Icons.Default.Terminal, null, tint = MrmColors.SecondaryText)
-                                },
-                                onClick = { showServerMenu = false; onTerminal() }
-                            )
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        "حذف سرور", color = MrmColors.Error,
-                                        fontSize = 13.sp, lineHeight = 18.sp,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(Icons.Default.Delete, null, tint = MrmColors.Error)
-                                },
-                                onClick = {
-                                    showServerMenu = false
-                                    confirmDelete = true
-                                }
-                            )
+                            DropdownMenu(
+                                expanded = showServerMenu,
+                                onDismissRequest = { showServerMenu = false },
+                                containerColor = MrmColors.ElevatedSurface
+                            ) {
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            "فهرست سرورها", color = MrmColors.PrimaryText,
+                                            fontSize = 13.sp, lineHeight = 18.sp,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(Icons.Default.Storage, null, tint = MrmColors.SecondaryText)
+                                    },
+                                    onClick = { showServerMenu = false; onBack() }
+                                )
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            "ویرایش سرور", color = MrmColors.PrimaryText,
+                                            fontSize = 13.sp, lineHeight = 18.sp,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(Icons.Default.Edit, null, tint = MrmColors.SecondaryText)
+                                    },
+                                    onClick = { showServerMenu = false; onEdit() }
+                                )
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            "ترمینال پیشرفته", color = MrmColors.PrimaryText,
+                                            fontSize = 13.sp, lineHeight = 18.sp,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(Icons.Default.Terminal, null, tint = MrmColors.SecondaryText)
+                                    },
+                                    onClick = { showServerMenu = false; onTerminal() }
+                                )
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            "حذف سرور", color = MrmColors.Error,
+                                            fontSize = 13.sp, lineHeight = 18.sp,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(Icons.Default.Delete, null, tint = MrmColors.Error)
+                                    },
+                                    onClick = {
+                                        showServerMenu = false
+                                        confirmDelete = true
+                                    }
+                                )
+                            }
                         }
                     }
+                )
+                // Server switcher (revisit): tap the name/address
+                // block to jump between servers without leaving home.
+                DropdownMenu(
+                    expanded = showServerSwitcher,
+                    onDismissRequest = { showServerSwitcher = false },
+                    containerColor = MrmColors.ElevatedSurface
+                ) {
+                    servers.forEach { candidate ->
+                        DropdownMenuItem(
+                            text = {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    if (candidate.id == server.id) {
+                                        Icon(
+                                            Icons.Default.CheckCircle, "سرور فعلی",
+                                            tint = MrmColors.Primary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    } else {
+                                        Spacer(Modifier.size(18.dp))
+                                    }
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            PersianFormat.mixed(candidate.name),
+                                            color = MrmColors.PrimaryText,
+                                            fontSize = 13.sp, lineHeight = 18.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1, overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            PersianFormat.isolate(
+                                                if (candidate.port == 22) candidate.host
+                                                else "${candidate.host}:${candidate.port}"
+                                            ),
+                                            color = MrmColors.SecondaryText,
+                                            fontSize = 12.sp, lineHeight = 16.sp,
+                                            fontFamily = FontFamily.Monospace,
+                                            maxLines = 1, overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    StatusBadge(
+                                        serverStatusLabel(candidate.status),
+                                        when (candidate.status) {
+                                            ServerStatus.ONLINE -> MrmStatus.Success
+                                            ServerStatus.WARNING -> MrmStatus.Warning
+                                            ServerStatus.OFFLINE -> MrmStatus.Error
+                                            else -> MrmStatus.Neutral
+                                        },
+                                        compact = true
+                                    )
+                                }
+                            },
+                            onClick = {
+                                showServerSwitcher = false
+                                if (candidate.id != server.id) onSelectServer(candidate)
+                            }
+                        )
+                    }
+                    if (servers.isNotEmpty()) {
+                        HorizontalDivider(color = MrmColors.Border)
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    "مدیریت سرورها", color = MrmColors.PrimaryText,
+                                    fontSize = 13.sp, lineHeight = 18.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(Icons.Default.Storage, null, tint = MrmColors.SecondaryText)
+                            },
+                            onClick = {
+                                showServerSwitcher = false
+                                onBack()
+                            }
+                        )
+                    }
                 }
-            )
+            }
+
 
             refreshError?.let {
                 // Dashboard type scale (page-02), not the DS
@@ -2223,9 +2319,7 @@ private fun ServerDetailScreen(
                 // already carries the «آخرین بررسی» label.
                 lastCheckedLabel = server.lastCheckedLabel
                     .removePrefix("آخرین بررسی").trim()
-                    .ifBlank { "بررسی نشده" },
-                latencyLabel = server.latencyMs?.let { PersianFormat.latency(it) },
-                kernel = server.kernel
+                    .ifBlank { "بررسی نشده" }
             )
 
             if (refreshing && server.cpuPercent == null &&
