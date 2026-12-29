@@ -75,9 +75,8 @@ fun UpdateRadarCard(
     failed: Boolean
 ) {
     Column(
-        Modifier.fillMaxWidth().clip(MrmShapes.Card).background(MrmColors.Surface)
-            .border(1.dp, MrmColors.BorderSoft, MrmShapes.Card).padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -120,8 +119,7 @@ fun UpdateRadarCard(
         }
         StagesRow(shownStages)
         Row(
-            Modifier.fillMaxWidth().clip(MrmShapes.Card).background(MrmColors.ElevatedSurface)
-                .border(1.dp, MrmColors.BorderSoft, MrmShapes.Card).padding(vertical = 10.dp),
+            Modifier.fillMaxWidth().padding(vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             RadarStat(

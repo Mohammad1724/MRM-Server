@@ -53,11 +53,9 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.unit.Velocity
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -111,23 +109,14 @@ fun RawLogTerminal(log: String, command: String?, running: Boolean) {
     }
     val listState = rememberLazyListState()
     // The log owns drags that start on it: once the list reaches
-    // either edge, leftover deltas are consumed here instead of
-    // chaining into the page scroller behind the terminal (the
-    // whole page used to scroll when flicking a short log).
-    val logScrollBlocker = remember(listState) {
-        object : NestedScrollConnection {
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (source != NestedScrollSource.Drag) return Offset.Zero
-                val canScroll = if (available.y > 0f) listState.canScrollBackward
-                else listState.canScrollForward
-                return if (canScroll) Offset.Zero else available
-            }
-
-            override suspend fun onPreFling(available: Velocity): Velocity {
-                val canScroll = if (available.y > 0f) listState.canScrollBackward
-                else listState.canScrollForward
-                return if (canScroll) Velocity.Zero else available
-            }
+    // either edge, further drag movement is consumed in the
+    // Initial pass so the page scroller behind the terminal cannot
+    // take over (a short log used to scroll the whole page).
+    val logDragBlocker = Modifier.pointerInput(listState) {
+        detectDragGestures(pass = PointerEventPass.Initial) { change, dragAmount ->
+            val canScroll = if (dragAmount.y > 0f) listState.canScrollBackward
+            else listState.canScrollForward
+            if (!canScroll) change.consume()
         }
     }
     val scope = rememberCoroutineScope()
@@ -207,7 +196,7 @@ fun RawLogTerminal(log: String, command: String?, running: Boolean) {
                 } else {
                     LazyColumn(
                         state = listState,
-                        modifier = Modifier.fillMaxWidth().nestedScroll(logScrollBlocker)
+                        modifier = Modifier.fillMaxWidth().then(logDragBlocker)
                             .height(300.dp).padding(vertical = 6.dp)
                     ) {
                         items(visible, key = { it.index }) { (index, line) ->

@@ -3876,36 +3876,22 @@ private fun OperationCardShell(
         else -> task.label
     }
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(LivingRaised)
-            .border(
-                1.dp,
-                if (tone == Danger) DangerLine
-                else if (tone == Warn) Color(0xFF8A6220)
-                else LivingLine,
-                RoundedCornerShape(14.dp)
-            )
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                Modifier.size(42.dp).clip(RoundedCornerShape(13.dp))
-                    .background(if (tone == Accent) AccentSoft else Raised),
-                contentAlignment = Alignment.Center
-            ) {
-                if (running || checking) CircularProgressIndicator(
-                    Modifier.size(21.dp), color = Accent, strokeWidth = 2.dp
-                ) else Icon(
-                    if (tone == Accent) Icons.Default.CheckCircle
-                    else Icons.Default.Warning,
-                    if (tone == Accent) null else "هشدار",
-                    tint = tone, modifier = Modifier.size(23.dp)
-                )
-            }
+            if (running || checking) CircularProgressIndicator(
+                Modifier.size(22.dp), color = Accent, strokeWidth = 2.dp
+            ) else Icon(
+                if (tone == Accent) Icons.Default.CheckCircle
+                else Icons.Default.Warning,
+                if (tone == Accent) null else "هشدار",
+                tint = tone, modifier = Modifier.size(24.dp)
+            )
             Column(
                 Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(3.dp)
@@ -4855,18 +4841,21 @@ private fun MaintenanceSection(
             delay(1_000)
         }
     }
-    BackHandler(enabled = !allowBackWhileBusy && (running != null || probing)) { /* consume while busy */ }
-    // Non-sheet host (Screen.MAINTENANCE): system back steps back
-    // through confirm -> operation view -> button list inside this
-    // section instead of finishing the activity. The sheet host
-    // passes allowBackWhileBusy and owns back itself.
-    BackHandler(enabled = !allowBackWhileBusy && running == null && !probing && confirm != null) {
-        confirm = null
+    BackHandler(enabled = !allowBackWhileBusy && (running != null || probing) && confirm == null && operationTask == null) { /* consume while busy at the list */ }
+    // System back steps back through confirm -> operation view ->
+    // button list inside this section, on BOTH hosts (the sheet
+    // host owns back via onCancelFocus; guarded by focusVisible so
+    // the keep-composed-hidden state never swallows list-level
+    // back). While running, backing out keeps the operation going
+    // on the server; its card returns here when the result lands.
+    BackHandler(enabled = (confirm != null || operationTask != null) && focusVisible) {
+        if (confirm != null) {
+            confirm = null
+        } else if (!allowBackWhileBusy) {
+            operationTask = null
+            operationResult = null
+        }
         onCancelFocus()
-    }
-    BackHandler(enabled = !allowBackWhileBusy && running == null && !probing && confirm == null && operationTask != null) {
-        operationTask = null
-        operationResult = null
     }
     LaunchedEffect(probing, running) { onBusyChange(probing || running != null) }
     LaunchedEffect(operationTask, running, checkingResult, operationResult) {

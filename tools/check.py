@@ -639,10 +639,15 @@ if "0xFFFF5F57" in term_text or "0xFFFEBC2E" in term_text:
     errors.append("terminal traffic-light dots must stay removed")
 if "heightIn(min = 40.dp)" not in term_text or "heightIn(min = 44.dp)" in term_text or "heightIn(min = 48.dp)" in term_text:
     errors.append("terminal controls must stay compact (40dp, user feedback)")
-if "NestedScrollConnection" not in term_text:
+if "PointerEventPass.Initial" not in term_text or "detectDragGestures" not in term_text:
     errors.append("log scroll must stay isolated from the page scroller")
-if "confirm == null && operationTask != null" not in main:
-    errors.append("maintenance system-back stepping (MAINTENANCE host) missing")
+if "BackHandler(enabled = (confirm != null || operationTask != null) && focusVisible)" not in main:
+    errors.append("maintenance system-back stepping missing")
+shell_seg = main.split("private fun OperationCardShell(", 1)[1].split("private fun ", 1)[0]
+if "Modifier.size(42.dp)" in shell_seg or ".background(LivingRaised)" in shell_seg:
+    errors.append("operation shell must stay flat (no card chrome/tile)")
+if "clip(MrmShapes.Card).background(MrmColors.Surface)" in radar_text or "clip(MrmShapes.Card).background(MrmColors.ElevatedSurface)" in radar_text:
+    errors.append("radar card must stay flat (no nested card chrome)")
 update_1445 = main.split("private fun UpdateActions(", 1)[1].split(
     "private fun UpdateUnavailableCard(", 1)[0]
 for required in ("UpdateUnifiedRow(", "heightIn(min = 56.dp)",
