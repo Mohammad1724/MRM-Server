@@ -3628,8 +3628,7 @@ private fun MirrorMenu(
             dimmed = dimmed
         ) { expanded = !expanded }
         if (expanded) {
-            // One flat list: every line uses the same row geometry as the
-            // rest of the page. Status lines are plain; actions have ‹.
+            // 1) Facts about the server: muted labels, no arrows, not tappable.
             if (dnf) {
                 MirrorStatusRow(
                     title = "میرور apt",
@@ -3639,11 +3638,7 @@ private fun MirrorMenu(
             } else {
                 MirrorStatusRow(
                     title = "میرور فعلی apt",
-                    value = when {
-                        state?.aptMirror != null -> state.aptMirror
-                        checking -> "در حال خواندن…"
-                        else -> "هنوز خوانده نشده"
-                    },
+                    value = state?.aptMirror ?: if (checking) "در حال خواندن…" else "هنوز خوانده نشده",
                     latinValue = state?.aptMirror != null,
                     info = "برای آپدیت و آپگرید بسته‌های خود سرور است."
                 )
@@ -3657,6 +3652,20 @@ private fun MirrorMenu(
                         valueTone = Accent
                     )
                 }
+            }
+            MirrorStatusRow(
+                title = "آینه برای pip و npm و Gradle و Maven",
+                value = when (state?.ayenehInstalled) {
+                    true -> "نصب است"
+                    false -> "نصب نیست"
+                    null -> "بررسی نشده"
+                },
+                valueTone = if (state?.ayenehInstalled == true) Accent else TextPrimary,
+                info = "برای ابزارهای توسعه است، نه apt."
+            )
+            // 2) Actions: only these rows have ‹ and act on tap.
+            HorizontalDivider(color = LineSoft)
+            if (!dnf) {
                 UpdateUnifiedRow(
                     title = "تست سرعت و انتخاب بهترین میرور",
                     subtitle = "",
@@ -3676,17 +3685,6 @@ private fun MirrorMenu(
                     )
                 }
             }
-            HorizontalDivider(color = LineSoft)
-            MirrorStatusRow(
-                title = "آینه برای pip و npm و Gradle و Maven",
-                value = when (state?.ayenehInstalled) {
-                    true -> "نصب است"
-                    false -> "نصب نیست"
-                    null -> "بررسی نشده"
-                },
-                valueTone = if (state?.ayenehInstalled == true) Accent else TextPrimary,
-                info = "برای ابزارهای توسعه است، نه apt."
-            )
             UpdateUnifiedRow(
                 title = if (state?.ayenehInstalled == true) "تست سرعت آینه" else "نصب و تست آینه",
                 subtitle = "",
@@ -3707,7 +3705,10 @@ private fun MirrorMenu(
     }
 }
 
-/** Same geometry as UpdateUnifiedRow, not tappable: title, value, optional «!». */
+/**
+ * A fact about the server, not an action: muted label, plain value,
+ * no arrow, no tap. The «!» only opens a note under the value.
+ */
 @Composable
 private fun MirrorStatusRow(
     title: String,
@@ -3717,22 +3718,14 @@ private fun MirrorStatusRow(
     info: String? = null
 ) {
     var infoOpen by rememberSaveable { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 9.dp)) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            Text(
-                PersianFormat.mixed(title),
-                color = TextPrimary, fontSize = 13.sp, lineHeight = 18.sp,
-                fontWeight = FontWeight.Medium
-            )
+    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(PersianFormat.mixed(title), color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
             if (info != null) InfoBadge(open = infoOpen, label = "توضیح $title") { infoOpen = !infoOpen }
         }
         Text(
             if (latinValue) PersianFormat.latinPhrase(value) else PersianFormat.mixed(value),
-            color = valueTone, fontSize = 12.sp, lineHeight = 17.sp,
-            fontWeight = if (valueTone == TextPrimary) FontWeight.Normal else FontWeight.Medium
+            color = valueTone, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Normal
         )
         if (info != null && infoOpen) Text(
             PersianFormat.mixed(info),
