@@ -604,7 +604,7 @@ if "command = logCommand" not in main:
 # flat dashboard-style rows (bare icon, hairline dividers) under a
 # slim radius-14 status strip — big 18dp/72dp/44dp cards must not return.
 upd_row_seg = main.split("private fun UpdateUnifiedRow(", 1)[1].split(
-    "private fun MirrorSectionHeader(", 1)[0]
+    "private fun InfoBadge(", 1)[0]
 if "heightIn(min = 56.dp)" not in upd_row_seg or "Modifier.size(22.dp)" not in upd_row_seg:
     errors.append("update row must stay a flat 56dp row with a bare 22dp icon")
 if "RoundedCornerShape(18.dp)" in upd_row_seg or "Modifier.size(44.dp)" in upd_row_seg or "containerColor" in upd_row_seg:
