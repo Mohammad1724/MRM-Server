@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -75,7 +74,8 @@ fun UpdateRadarCard(
     failed: Boolean
 ) {
     Column(
-        Modifier.fillMaxWidth(),
+        Modifier.fillMaxWidth().clip(MrmShapes.Card).background(MrmColors.Surface)
+            .border(1.dp, MrmColors.BorderSoft, MrmShapes.Card).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -119,7 +119,8 @@ fun UpdateRadarCard(
         }
         StagesRow(shownStages)
         Row(
-            Modifier.fillMaxWidth().padding(vertical = 6.dp),
+            Modifier.fillMaxWidth().clip(MrmShapes.Card).background(MrmColors.ElevatedSurface)
+                .border(1.dp, MrmColors.BorderSoft, MrmShapes.Card).padding(vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             RadarStat(
@@ -247,75 +248,10 @@ private fun RadarDial(radar: MaintenanceFeedback.Radar, running: Boolean, failed
                     drawCircle(MrmColors.Warning, radius = 4.5f, center = dot)
                 }
             }
-            // Suite labels beside their dots (real names only). The
-            // text is centered on its anchor, so a long name reaches
-            // inward by its projected half-width and outward past
-            // the ring; the old fixed right clamp also yanked
-            // right-side labels into the disc (the clipped "se").
-            // Place each label on the first nearby angle whose
-            // whole rectangle clears both the disc and the dial.
-            radar.suites.forEachIndexed { index, suite ->
-                val baseAngle = Math.toRadians(-50.0 + index * 62.0)
-                val halfW = suite.length * 3.4f
-                val halfH = 6f
-                val half = dial.value / 2f
-                fun clearRadiusAt(angleRad: Double): Float =
-                    32f + halfW * kotlin.math.abs(cos(angleRad).toFloat()) +
-                        halfH * kotlin.math.abs(sin(angleRad).toFloat())
-                fun fits(px: Float, py: Float): Boolean {
-                    val cornersInside = listOf(
-                        px - halfW to py - halfH, px + halfW to py - halfH,
-                        px - halfW to py + halfH, px + halfW to py + halfH
-                    ).all { (cx, cy) ->
-                        Math.hypot(cx.toDouble(), cy.toDouble()) <= half - 4.0
-                    }
-                    val closestX = when {
-                        px - halfW > 0f -> px - halfW
-                        px + halfW < 0f -> px + halfW
-                        else -> 0f
-                    }
-                    val closestY = when {
-                        py - halfH > 0f -> py - halfH
-                        py + halfH < 0f -> py + halfH
-                        else -> 0f
-                    }
-                    val discClear =
-                        Math.hypot(closestX.toDouble(), closestY.toDouble()) >= 30.0
-                    return cornersInside && discClear
-                }
-                var placedX = 0f
-                var placedY = 0f
-                var placed = false
-                for (shiftDeg in listOf(
-                    0.0, -8.0, 8.0, -16.0, 16.0, -24.0, 24.0, -32.0, 32.0,
-                    -40.0, 40.0, -48.0, 48.0, -56.0, 56.0
-                )) {
-                    val angle = baseAngle + Math.toRadians(shiftDeg)
-                    val r = clearRadiusAt(angle)
-                    val px = r * cos(angle).toFloat()
-                    val py = r * sin(angle).toFloat()
-                    if (fits(px, py)) {
-                        placedX = px
-                        placedY = py
-                        placed = true
-                        break
-                    }
-                }
-                if (!placed) {
-                    // Fallback: radial push to clear the disc, then
-                    // clamp the whole label inside the dial.
-                    val r = clearRadiusAt(baseAngle)
-                    val maxX = (half - halfW - 2f).coerceAtLeast(0f)
-                    val maxY = (half - halfH - 2f).coerceAtLeast(0f)
-                    placedX = (r * cos(baseAngle).toFloat()).coerceIn(-maxX, maxX)
-                    placedY = (r * sin(baseAngle).toFloat()).coerceIn(-maxY, maxY)
-                }
-                Text(
-                    PersianFormat.isolate(suite),
-                    color = MrmColors.SecondaryText, fontSize = 12.sp,
-                    modifier = Modifier.offset(x = placedX.dp, y = placedY.dp)
-                )
-            }
+            // Suite labels removed at the user's request: on the
+            // small dial the names crowded and clipped each other.
+            // The dots above are the real suites; their count is
+            // in the stats row below.
             Column(
                 Modifier.size(56.dp).clip(CircleShape).background(MrmColors.Background)
                     .border(1.5.dp, if (failed) MrmColors.Error else MrmColors.Primary, CircleShape),

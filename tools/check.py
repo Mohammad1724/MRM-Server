@@ -626,8 +626,8 @@ confirm_seg = main.split("private fun MirrorConfirmation(", 1)[1].split(
 if "RoundedCornerShape(18.dp)" in confirm_seg:
     errors.append("update confirmation cards must stay radius 14 (no 18dp regression)")
 radar_text = (root / "app/src/main/java/com/mrm/server/ui/update/UpdateRadar.kt").read_text(encoding="utf-8")
-if "Math.hypot" not in radar_text:
-    errors.append("radar suite labels must stay clear of the center disc")
+if "PersianFormat.isolate(suite)" in radar_text:
+    errors.append("radar suite labels were removed at user request (crowded the dial)")
 if "PersianFormat.digits(elapsedLabel)" not in radar_text:
     errors.append("radar elapsed stat must use Persian digits")
 if "PersianFormat.percent" not in radar_text:
@@ -639,15 +639,15 @@ if "0xFFFF5F57" in term_text or "0xFFFEBC2E" in term_text:
     errors.append("terminal traffic-light dots must stay removed")
 if "heightIn(min = 40.dp)" not in term_text or "heightIn(min = 44.dp)" in term_text or "heightIn(min = 48.dp)" in term_text:
     errors.append("terminal controls must stay compact (40dp, user feedback)")
-if "PointerEventPass.Initial" not in term_text or "NestedScrollConnection" not in term_text or "canScrollForward" not in term_text:
+if "NestedScrollConnection" not in term_text or "canScrollForward" not in term_text or "PointerEventPass.Initial" in term_text:
     errors.append("log scroll must stay isolated from the page scroller")
 if "focusTask != null || confirm != null || operationTask != null" not in main:
     errors.append("maintenance system-back stepping missing")
 shell_seg = main.split("private fun OperationCardShell(", 1)[1].split("private fun ", 1)[0]
-if "Modifier.size(42.dp)" in shell_seg or ".background(LivingRaised)" in shell_seg:
-    errors.append("operation shell must stay flat (no card chrome/tile)")
-if "clip(MrmShapes.Card).background(MrmColors.Surface)" in radar_text or "clip(MrmShapes.Card).background(MrmColors.ElevatedSurface)" in radar_text:
-    errors.append("radar card must stay flat (no nested card chrome)")
+if ".background(LivingRaised)" not in shell_seg or "Modifier.size(42.dp)" in shell_seg:
+    errors.append("operation shell must keep its card border (no icon tile)")
+if "clip(MrmShapes.Card).background(MrmColors.Surface)" not in radar_text or "clip(MrmShapes.Card).background(MrmColors.ElevatedSurface)" not in radar_text:
+    errors.append("radar card must keep its card border")
 update_1445 = main.split("private fun UpdateActions(", 1)[1].split(
     "private fun UpdateUnavailableCard(", 1)[0]
 for required in ("UpdateUnifiedRow(", "heightIn(min = 56.dp)",
@@ -3192,7 +3192,7 @@ if upd.count("private fun UpdateOperationCard(") != 1 or \
     errors.append("update/mirror operation cards must stay single wrappers over the shared shell")
 radar_src = (root/"app/src/main/java/com/mrm/server/ui/update"
              /"UpdateRadar.kt").read_text()
-if "clearRadiusAt" not in radar_src or "ANIMATOR_DURATION_SCALE" not in radar_src:
+if "radius = 4.5f" not in radar_src or "ANIMATOR_DURATION_SCALE" not in radar_src:
     errors.append("radar labels must stay in the dial and honour reduce-motion")
 terminal_src = (root/"app/src/main/java/com/mrm/server/ui/update"
                 /"RawLogTerminal.kt").read_text()

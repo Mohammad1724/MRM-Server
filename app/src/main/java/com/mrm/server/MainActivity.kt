@@ -3876,7 +3876,15 @@ private fun OperationCardShell(
         else -> task.label
     }
     Column(
-        Modifier.fillMaxWidth(),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(LivingRaised)
+            .border(
+                1.dp,
+                if (tone == Danger) DangerLine
+                else if (tone == Warn) Color(0xFF8A6220)
+                else LivingLine,
+                RoundedCornerShape(14.dp)
+            )
+            .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Row(

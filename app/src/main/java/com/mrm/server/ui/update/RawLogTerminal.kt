@@ -57,7 +57,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -112,38 +111,14 @@ fun RawLogTerminal(log: String, command: String?, running: Boolean) {
         )
     }
     val listState = rememberLazyListState()
-    // The log owns every drag that starts on it. Two layers, both
-    // active only at the list edges: (1) pointer moves consumed in
-    // the Initial pass, which runs before the list's own scroll
-    // detector and the page scroller's alike, so the page can
-    // never take over mid-drag (a Main-pass detector is starved by
-    // the LazyColumn's innermost detector — round 3 failed there);
-    // (2) a nested-scroll connection eating leftover drag/fling
-    // delta at the edges so a flick cannot chain into the page
-    // either. Nested-scroll signs: positive y is toward the end
-    // (finger up), the opposite of raw drag amounts — round 2 had
-    // them inverted.
-    val logEdgeBlocker = remember(listState) {
-        Modifier.pointerInput(listState) {
-            awaitPointerEventScope {
-                var lastY = Float.NaN
-                while (true) {
-                    val event = awaitPointerEvent(PointerEventPass.Initial)
-                    val change = event.changes.firstOrNull() ?: continue
-                    val y = change.position.y
-                    if (change.pressed && !lastY.isNaN()) {
-                        val dy = y - lastY
-                        if (dy != 0f) {
-                            val blocked = if (dy > 0f) !listState.canScrollBackward
-                            else !listState.canScrollForward
-                            if (blocked) change.consume()
-                        }
-                    }
-                    lastY = if (change.pressed) y else Float.NaN
-                }
-            }
-        }
-    }
+    // The log owns every drag that starts on it: the list scrolls
+    // itself first (this connection returns Zero mid-list), and
+    // leftover drag/fling delta at the edges is eaten here so it
+    // can never chain into the page scroller behind the terminal.
+    // Signs: positive y is toward the end (finger up) — round 2
+    // had them inverted. Round 3's Main-pass detector was starved
+    // by the list's own detector and round 4's Initial-pass layer
+    // could starve the list itself, so neither stays.
     val logNestedBlocker = remember(listState) {
         object : NestedScrollConnection {
             private fun blockedByEdge(deltaY: Float): Boolean =
@@ -243,7 +218,7 @@ fun RawLogTerminal(log: String, command: String?, running: Boolean) {
                 } else {
                     LazyColumn(
                         state = listState,
-                        modifier = Modifier.fillMaxWidth().nestedScroll(logNestedBlocker).then(logEdgeBlocker)
+                        modifier = Modifier.fillMaxWidth().nestedScroll(logNestedBlocker)
                             .height(300.dp).padding(vertical = 6.dp)
                     ) {
                         items(visible, key = { it.index }) { (index, line) ->
