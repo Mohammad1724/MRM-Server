@@ -513,8 +513,8 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=78" not in gradle or 'versionName="1.4.47"' not in gradle:
-    errors.append("1.4.47 version (versionCode 78, versionName 1.4.47) missing")
+if "versionCode=79" not in gradle or 'versionName="1.4.48"' not in gradle:
+    errors.append("1.4.48 version (versionCode 79, versionName 1.4.48) missing")
 # 1.4.38: update drawer per phone screenshots — the package
 # list is not shown in the drawer, operations run in workflow
 # order (آپدیت first, then آپگرید), and the difference between
@@ -699,6 +699,22 @@ for required in ('subtitle = "میرور فعلی: "', 'subtitle = "آینهٔ �
 if "آینه برای pip و npm و Gradle و Maven" in main or \
         "آینه برای pip و npm و Gradle و Maven" in model_src:
     errors.append("1.4.47: long Ayeneh name is back")
+# 1.4.48: no chevron on the mirror-speed / Ayeneh action rows;
+# the «!» help badge is much smaller and sits beside the title.
+if mirror_menu_seg.count("showChevron = false") != 2:
+    errors.append("1.4.48: exactly the two mirror action rows must hide the chevron")
+if "showChevron: Boolean = true" not in upd_row_seg or \
+        "if (showChevron)" not in upd_row_seg:
+    errors.append("1.4.48: update row chevron must be opt-out, default on")
+info_badge_seg = main.split("private fun InfoBadge(", 1)[1].split(
+    "private fun MirrorMenu(", 1)[0]
+if "Modifier.size(24.dp)" not in info_badge_seg or \
+        "Modifier.size(14.dp)" not in info_badge_seg or \
+        "Modifier.size(48.dp)" in info_badge_seg or \
+        "Modifier.size(22.dp)" in info_badge_seg:
+    errors.append("1.4.48: «!» help badge must stay compact (24dp target, 14dp ring)")
+if upd_row_seg.index("InfoBadge(") > upd_row_seg.index("if (subtitle.isNotEmpty())"):
+    errors.append("1.4.48: «!» help badge must sit beside the title, above the subtitle")
 # 1.4.35: screenshot defects — percent beside its label on the
 # same RTL side the bar fills from, cores/load on the CPU row in
 # the same detail slot as RAM/disk, compact one-line health
@@ -1687,8 +1703,8 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=78" not in gradle or 'versionName="1.4.47"' not in gradle:
-    errors.append("1.4.47 version (versionCode 78, versionName 1.4.47) missing")
+if "versionCode=79" not in gradle or 'versionName="1.4.48"' not in gradle:
+    errors.append("1.4.48 version (versionCode 79, versionName 1.4.48) missing")
 # 1.4.38: update drawer per phone screenshots — the package
 # list is not shown in the drawer, operations run in workflow
 # order (آپدیت first, then آپگرید), and the difference between

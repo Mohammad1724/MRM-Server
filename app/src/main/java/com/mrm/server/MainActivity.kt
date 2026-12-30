@@ -3529,6 +3529,7 @@ private fun UpdateUnifiedRow(
     expanded: Boolean? = null,
     // Long explanation hidden behind a «!» badge; opens on tap.
     info: String? = null,
+    showChevron: Boolean = true,
     onClick: () -> Unit
 ) {
     // Dimmed (an operation is running) fades the row like disabled
@@ -3559,12 +3560,25 @@ private fun UpdateUnifiedRow(
             modifier = Modifier.size(22.dp)
         )
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                PersianFormat.mixed(title),
-                color = if (faded) Faint else TextPrimary,
-                fontSize = 13.sp, lineHeight = 18.sp,
-                fontWeight = FontWeight.Medium
-            )
+            // 1.4.48: the small «!» help badge sits beside the
+            // title itself, not as a large badge at the row edge.
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    PersianFormat.mixed(title),
+                    color = if (faded) Faint else TextPrimary,
+                    fontSize = 13.sp, lineHeight = 18.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (info != null) {
+                    InfoBadge(open = infoOpen, label = "توضیح $title") {
+                        infoOpen = !infoOpen
+                    }
+                }
+            }
             // Subtitle (current state) always shows; the «!» note
             // opens below it instead of replacing it (1.4.47).
             if (subtitle.isNotEmpty()) Text(
@@ -3580,29 +3594,31 @@ private fun UpdateUnifiedRow(
                 )
             }
         }
-        if (info != null) {
-            InfoBadge(open = infoOpen, label = "توضیح $title") { infoOpen = !infoOpen }
+        // Same ‹ glyph as every other row; open turns it to point
+        // down. The two mirror action rows opt out (1.4.48): their
+        // title-side «!» is cue enough and the chevron was noise.
+        if (showChevron) {
+            Icon(
+                Icons.Default.ChevronLeft,
+                null,
+                tint = if (faded) Faint else Muted,
+                modifier = Modifier.size(20.dp)
+                    .rotate(if (expanded == true) -90f else 0f)
+            )
         }
-        // Same ‹ glyph as every other row; open turns it to point down.
-        Icon(
-            Icons.Default.ChevronLeft,
-            null,
-            tint = if (faded) Faint else Muted,
-            modifier = Modifier.size(20.dp).rotate(if (expanded == true) -90f else 0f)
-        )
     }
 }
-/** The «!» badge: 48dp touch target around a 22dp ring. */
+/** The «!» help badge: compact 24dp target around a 14dp ring. */
 @Composable
 private fun InfoBadge(open: Boolean, label: String, onToggle: () -> Unit) {
     val tone = if (open) Accent else Muted
     Box(
-        Modifier.size(48.dp)
+        Modifier.size(24.dp)
             .clickable(onClickLabel = label, role = Role.Button, onClick = onToggle),
         contentAlignment = Alignment.Center
     ) {
         Box(
-            Modifier.size(22.dp).border(1.dp, tone, CircleShape),
+            Modifier.size(14.dp).border(1.dp, tone, CircleShape),
             contentAlignment = Alignment.Center
         ) {
             Text(
@@ -3673,6 +3689,7 @@ private fun MirrorMenu(
                     info = "برای آپدیت و آپگرید بسته‌های خود سرور است؛ سریع‌ترین میرور انتخاب می‌شود و تعویض با بکاپ و برگشت خودکار است",
                     icon = Icons.Default.Speed,
                     dimmed = dimmed,
+                    showChevron = false,
                     onClick = onMirror
                 )
                 if (state?.aptMirrorBackup == true) {
@@ -3706,6 +3723,7 @@ private fun MirrorMenu(
                 },
                 icon = Icons.Default.SwapHoriz,
                 dimmed = dimmed,
+                showChevron = false,
                 onClick = onAyeneh
             )
         }
