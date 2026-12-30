@@ -137,6 +137,20 @@ class PersianFormatTest {
         assertEquals(null, PersianFormat.serverClock(null, "Etc/UTC"))
     }
 
+    @Test fun journalUsageAndTimezoneNoteAreHonest() {
+        assertEquals("$rlm${lri}۵۶۴·۶$pdi مگابایت", PersianFormat.journalUsageLabel("564.6M"))
+        assertEquals("$rlm${lri}۱·۲$pdi گیگابایت", PersianFormat.journalUsageLabel("1.2G"))
+        assertEquals(null, PersianFormat.journalUsageLabel(null))
+        assertEquals(null, PersianFormat.journalUsageLabel("  "))
+        assertTrue(
+            PersianFormat.timezoneDifferenceNote("Etc/UTC", "Asia/Tehran")!!
+                .contains("منطقهٔ زمانی")
+        )
+        assertEquals(null, PersianFormat.timezoneDifferenceNote("Asia/Tehran", "Asia/Tehran"))
+        assertEquals(null, PersianFormat.timezoneDifferenceNote("not/a-zone", "Asia/Tehran"))
+        assertEquals(null, PersianFormat.timezoneDifferenceNote(null, "Asia/Tehran"))
+    }
+
     @Test fun gregorianToJalaliMatchesKnownDates() {
         // Nowruz 1405 is 21 March 2026; the dates below were checked against
         // the standard Solar Hijri calendar.

@@ -291,7 +291,7 @@ for name in ("PACKAGE_REFRESH", "UPDATE", "REBOOT", "CLEANUP", "BBR", "SWAP", "F
         errors.append(f"maintenance task missing: {name}")
 for required in ("MaintenanceSection", "MaintenanceProbe.command",
                  "MaintenanceRun.launchSpec", "MaintenanceRun.pollCommand",
-                 "کارهای گرافیکی سرور", "بررسی وضعیت و آماده‌سازی دکمه‌ها"):
+                 "نگهداری سرور", "بررسی وضعیت سرور"):
     if required not in main:
         errors.append(f"maintenance UI missing: {required}")
 for banned in ("PasswordAuthentication no", "PermitRootLogin no",
@@ -513,8 +513,8 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=80" not in gradle or 'versionName="1.4.49"' not in gradle:
-    errors.append("1.4.49 version (versionCode 80, versionName 1.4.49) missing")
+if "versionCode=81" not in gradle or 'versionName="1.4.50"' not in gradle:
+    errors.append("1.4.50 version (versionCode 81, versionName 1.4.50) missing")
 # 1.4.38: update drawer per phone screenshots — the package
 # list is not shown in the drawer, operations run in workflow
 # order (آپدیت first, then آپگرید), and the difference between
@@ -726,11 +726,10 @@ if "OptimizationStatusCard(MaintenanceTask" in opt_seg_1449:
     errors.append("1.4.49: half-empty optimization status cards are back")
 for required in ("UpdateUnifiedRow(", "SuccessGreen", "info = ",
                  "PersianFormat.serverClock", "ساعت سرور",
-                 "بررسی دوباره وضعیت", "همهٔ ابزارهای نگهداری سرور",
-                 "ابزارهای بیشتر", "onAllTools", "operationTask"):
+                 "بررسی دوباره وضعیت", "operationTask"):
     if required not in opt_seg_1449:
         errors.append(f"1.4.49 unified optimize element missing: {required}")
-if opt_seg_1449.count("UpdateUnifiedRow(") < 4:
+if opt_seg_1449.count("UpdateUnifiedRow(") < 3:
     errors.append("1.4.49: optimize actions must be unified rows")
 if opt_seg_1449.count("info = ") != 2:
     errors.append("1.4.49: BBR and time rows must each carry «!» help")
@@ -747,6 +746,49 @@ for required in ("serverClockEpochSeconds", "server_epoch=", "date +%s"):
 fmt_src_1449 = (root/"app/src/main/java/com/mrm/server/model/PersianFormat.kt").read_text()
 if "fun serverClock" not in fmt_src_1449:
     errors.append("1.4.49 server clock formatter missing")
+# 1.4.50: maintenance page in the same flat categorized row
+# language; no duplicate all-tools button, no repeated update /
+# mirror / BBR / time / firewall tiles, no fake red warnings,
+# journal size and mirror address render whole, help opens only
+# on tap, distinct icons, server-clock timezone explained.
+if "همهٔ ابزارهای نگهداری سرور" in main or "onAllTools" in main:
+    errors.append("1.4.50: duplicate all-tools button is back")
+if "کارهای گرافیکی سرور" in main:
+    errors.append("1.4.50: old maintenance page title is back")
+maint_seg_1450 = main.split("private fun MaintenanceSection(", 1)[1].split(
+    "private fun BackupPassphraseFields(", 1)[0]
+for required in ('"امنیت"', '"پاک‌سازی و فضا"', '"سیستم"',
+                 "MaintenanceTask.SSH_HARDEN", "MaintenanceTask.UNATTENDED",
+                 "MaintenanceTask.CLEANUP", "MaintenanceTask.JOURNAL",
+                 "MaintenanceTask.DOCKER_CLEANUP", "MaintenanceTask.SWAP",
+                 "MaintenanceTask.REBOOT", "بررسی دوباره وضعیت",
+                 "info = task.description"):
+    if required not in maint_seg_1450:
+        errors.append(f"1.4.50 maintenance element missing: {required}")
+for banned in ("chunked(2)", "MaintenanceTask.entries",
+               '"فهرست آپدیت‌ها"', "color = if (blocker != null) Danger"):
+    if banned in maint_seg_1450:
+        errors.append(f"1.4.50 maintenance duplicate/red tile back: {banned}")
+maint_sizes_1450 = {float(x) for x in re.findall(
+    r"fontSize\s*=\s*([0-9]+(?:\.[0-9]+)?)\.sp", maint_seg_1450)}
+if maint_sizes_1450 and min(maint_sizes_1450) < 12:
+    errors.append(f"1.4.50 maintenance font under 12sp: {sorted(maint_sizes_1450)}")
+if main.count("rememberSaveable(title) { mutableStateOf(false) }") != 2:
+    errors.append("1.4.50: «!» help must start closed per row title")
+for required in ("Icons.Default.CompareArrows", "Icons.Default.TravelExplore",
+                 "Icons.Default.Memory", "Icons.Default.RocketLaunch",
+                 "Icons.Default.SettingsBackupRestore",
+                 "PersianFormat.timezoneDifferenceNote"):
+    if required not in main:
+        errors.append(f"1.4.50 distinct icon / timezone note missing: {required}")
+fmt_src_1450 = (root/"app/src/main/java/com/mrm/server/model/PersianFormat.kt").read_text()
+for required in ("fun journalUsageLabel", "fun timezoneDifferenceNote"):
+    if required not in fmt_src_1450:
+        errors.append(f"1.4.50 formatter missing: {required}")
+if "PersianFormat.journalUsageLabel" not in maint_src_1449:
+    errors.append("1.4.50: journal size must use the Persian formatter")
+if "PersianFormat.latinPhrase(it)" not in maint_src_1449:
+    errors.append("1.4.50: apt mirror address must render as one Latin phrase")
 # 1.4.35: screenshot defects — percent beside its label on the
 # same RTL side the bar fills from, cores/load on the CPU row in
 # the same detail slot as RAM/disk, compact one-line health
@@ -846,7 +888,7 @@ for required in ("maxLines = if (compact) 2 else Int.MAX_VALUE",
                  "tint = MrmColors.SecondaryText"):
     if required not in row_src_1431:
         errors.append(f"1.4.31 row element missing: {required}")
-for required in ('"بکاپی پیدا نشد" to Warn', "نصب است، خاموش",
+for required in ('"بکاپی پیدا نشد" to Warn', "نصب است؛ فعال نیست",
                  "usedOfTotal(server.ramUsedKb",
                  "usedOfTotal(server.diskUsedKb",
                  "RoundedCornerShape(14.dp))",
@@ -1129,7 +1171,7 @@ for banned in ("امتیاز سلامت", "امتیاز ${", "درصد پردا�
     if banned in main:
         errors.append(f"1.4.18 banned wording back: {banned}")
 for required in ("بررسی قدیمی است", "nothingToInstall",
-                 "همهٔ ابزارهای نگهداری سرور", "کاری لازم نیست",
+                 "کاری لازم نیست",
                  "takeUnless { probing }", "if (scheduleDirty) OutlinedButton"):
     if required not in main:
         errors.append(f"1.4.18 fix missing: {required}")
@@ -1513,7 +1555,7 @@ for name in ("PACKAGE_REFRESH", "UPDATE", "REBOOT", "CLEANUP", "BBR", "SWAP", "F
         errors.append(f"maintenance task missing: {name}")
 for required in ("MaintenanceSection", "MaintenanceProbe.command",
                  "MaintenanceRun.launchSpec", "MaintenanceRun.pollCommand",
-                 "کارهای گرافیکی سرور", "بررسی وضعیت و آماده‌سازی دکمه‌ها"):
+                 "نگهداری سرور", "بررسی وضعیت سرور"):
     if required not in main:
         errors.append(f"maintenance UI missing: {required}")
 for banned in ("PasswordAuthentication no", "PermitRootLogin no",
@@ -1735,8 +1777,8 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=80" not in gradle or 'versionName="1.4.49"' not in gradle:
-    errors.append("1.4.49 version (versionCode 80, versionName 1.4.49) missing")
+if "versionCode=81" not in gradle or 'versionName="1.4.50"' not in gradle:
+    errors.append("1.4.50 version (versionCode 81, versionName 1.4.50) missing")
 # 1.4.38: update drawer per phone screenshots — the package
 # list is not shown in the drawer, operations run in workflow
 # order (آپدیت first, then آپگرید), and the difference between
@@ -1949,7 +1991,7 @@ for required in ("maxLines = if (compact) 2 else Int.MAX_VALUE",
                  "tint = MrmColors.SecondaryText"):
     if required not in row_src_1431:
         errors.append(f"1.4.31 row element missing: {required}")
-for required in ('"بکاپی پیدا نشد" to Warn', "نصب است، خاموش",
+for required in ('"بکاپی پیدا نشد" to Warn', "نصب است؛ فعال نیست",
                  "usedOfTotal(server.ramUsedKb",
                  "usedOfTotal(server.diskUsedKb",
                  "RoundedCornerShape(14.dp))",
@@ -2232,7 +2274,7 @@ for banned in ("امتیاز سلامت", "امتیاز ${", "درصد پردا�
     if banned in main:
         errors.append(f"1.4.18 banned wording back: {banned}")
 for required in ("بررسی قدیمی است", "nothingToInstall",
-                 "همهٔ ابزارهای نگهداری سرور", "کاری لازم نیست",
+                 "کاری لازم نیست",
                  "takeUnless { probing }", "if (scheduleDirty) OutlinedButton"):
     if required not in main:
         errors.append(f"1.4.18 fix missing: {required}")
@@ -2436,7 +2478,7 @@ for required in ("fun parseServices", "fun actionCommand", "fun logCommand",
         errors.append(f"graphical actions model missing: {required}")
 for required in ("fun ToolGroupRow", "fun ServicesLogsSection",
                  "آپدیت و آپگرید با هم", "سرویس‌ها و لاگ‌ها",
-                 "کارهای گرافیکی سرور", "ترمینال پیشرفته",
+                 "نگهداری سرور", "ترمینال پیشرفته",
                  "زمان روشن بودن", "فضای دیسک", "وضعیت رم"):
     if required not in main:
         errors.append(f"graphical UI missing: {required}")
@@ -2566,8 +2608,8 @@ for banned in ("fun LivingCore", "fun CoreNode", "fun ServerPulse",
                "fun LivingStat", "نبض سرور", "healthScore"):
     if banned in main:
         errors.append(f"action-first home must not contain: {banned}")
-for required in ("فهرست آپدیت‌ها",
-                 "نام بسته‌ها از سرور گرفته نشد"):
+for required in ("جزئیات سرور و بسته‌ها",
+                 "منابع بسته‌های منتظر"):
     if required not in main:
         errors.append(f"1.3.0 action-first home missing: {required}")
 maint13 = (root/"app/src/main/java/com/mrm/server/model/Maintenance.kt").read_text()
@@ -2607,9 +2649,8 @@ if "if (autoLoad && state == null) probe()" in maint_ui:
 # installable, Ubuntu-phased and kept-back packages; full-upgrade is a
 # separate explicit-warning action and is blocked when its simulation
 # removes packages or when only phased packages remain.
-for required in ("الان با آپگرید معمولی نصب می‌شوند",
-                 "مرحله‌ای اوبونتو؛ فعلاً نصب نمی‌شوند",
-                 "نگه‌داشته‌شده؛ وابستگی تازه می‌خواهند",
+for required in ("بسته‌های مرحله‌ای",
+                 "بسته‌های نگه‌داشته‌شده",
                  "چرا مرحله‌ای‌ها می‌مانند؟",
                  "چرا نگه‌داشته‌شده‌ها می‌مانند؟",
                  "هنوز مرحله‌ای مانده‌اند",
@@ -2942,7 +2983,7 @@ for required in ("data class MaintenanceFocus", "val MaintenanceTask.isUpdateTas
 opt_actions = ui_function("OptimizationActions")
 for required in ("UpdateUnifiedRow(", "MaintenanceTask.BBR.actionLabel",
                  "همگام‌سازی ساعت", "منطقهٔ زمانی عوض نمی‌شود",
-                 "onBbr", "onTime", "بررسی دوباره وضعیت", "onAllTools"):
+                 "onBbr", "onTime", "بررسی دوباره وضعیت"):
     if required not in opt_actions:
         errors.append(f"optimization drawer actions/status missing: {required}")
 opt_confirm = ui_function("OptimizationConfirmation")

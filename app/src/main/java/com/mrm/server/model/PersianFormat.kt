@@ -133,6 +133,41 @@ object PersianFormat {
     }
 
     /**
+     * journalctl --disk-usage value ("564.6M", "1.2G") in Persian
+     * units with the number isolated, so it never renders flipped
+     * as «M564.6» inside RTL text (1.4.50). Unknown shapes pass
+     * through as one isolated Latin phrase.
+     */
+    fun journalUsageLabel(raw: String?): String? {
+        val value = raw?.trim()?.takeIf { it.isNotBlank() } ?: return null
+        val match = Regex("^([0-9]+(?:\\.[0-9]+)?)\\s*([KMGT])B?$", RegexOption.IGNORE_CASE)
+            .matchEntire(value) ?: return latinPhrase(value)
+        val unit = when (match.groupValues[2].uppercase()) {
+            "K" -> "کیلوبایت"
+            "M" -> "مگابایت"
+            "G" -> "گیگابایت"
+            else -> "ترابایت"
+        }
+        return "$RLM${isolate(digits(match.groupValues[1].replace('.', '·')))} $unit"
+    }
+
+    /**
+     * Why the server clock differs from the phone clock: only when
+     * the server zone is valid and not the phone's own zone, so a
+     * UTC server beside a Tehran phone does not read as a wrong
+     * clock (1.4.50).
+     */
+    fun timezoneDifferenceNote(
+        serverTimezone: String?,
+        phoneZoneId: String = java.time.ZoneId.systemDefault().id
+    ): String? {
+        val zone = serverTimezone?.takeIf { it.isNotBlank() } ?: return null
+        if (runCatching { java.time.ZoneId.of(zone) }.getOrNull() == null) return null
+        if (zone == phoneZoneId) return null
+        return "اختلافش با ساعت گوشی از منطقهٔ زمانی سرور است، نه غلط بودن ساعت"
+    }
+
+    /**
      * Gregorian → Jalali (Solar Hijri) date. Pure arithmetic so it does not
      * depend on Android's calendar support. Returns (year, month 1..12, day 1..31).
      */

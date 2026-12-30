@@ -264,7 +264,7 @@ enum class MaintenanceTask(
     fun stateLabel(state: MaintenanceState): String = when (this) {
         PACKAGE_REFRESH -> when {
             state.updatesAvailable == null -> "نامعلوم"
-            state.updatesAvailable == 0 -> "فهرست تازه است"
+            state.updatesAvailable == 0 -> "به‌روز است"
             else -> "${PersianFormat.digits(state.updatesAvailable ?: 0)} آپدیت آماده"
         }
         UPDATE, UPDATE_AND_UPGRADE -> when {
@@ -285,8 +285,8 @@ enum class MaintenanceTask(
             (state.phasedUpdates ?: 0) > 0 -> "مرحله‌ای؛ صبر لازم است"
             else -> "لازم نیست"
         }
-        APT_MIRROR -> state.aptMirror ?: "میرور فعلی نامعلوم"
-        APT_MIRROR_RESTORE -> if (state.aptMirrorBackup == true) "بکاپ قبلی هست" else "بکاپی نیست"
+        APT_MIRROR -> state.aptMirror?.let { PersianFormat.latinPhrase(it) } ?: "میرور فعلی نامعلوم"
+        APT_MIRROR_RESTORE -> if (state.aptMirrorBackup == true) "بکاپ قبلی هست" else "بکاپی پیدا نشد"
         AYENEH -> when (state.ayenehInstalled) {
             true -> "نصب است"
             false -> if (state.gitAvailable == true && state.cargoAvailable == true) {
@@ -296,10 +296,10 @@ enum class MaintenanceTask(
         }
         REBOOT -> when (state.rebootRequired) {
             true -> "ری‌استارت لازم است"
-            false -> "لازم نیست"
+            false -> "ری‌استارت لازم نیست"
             null -> "نامعلوم"
         }
-        CLEANUP -> "آمادهٔ پاک‌سازی"
+        CLEANUP -> "مقدار قابل پاک‌سازی معلوم نیست"
         BBR -> when {
             state.bbrConfigUnsafe == true -> "فایل تنظیم امن نیست"
             state.bbrActive == true -> "BBR فعال است"
@@ -310,23 +310,23 @@ enum class MaintenanceTask(
             else -> "نامعلوم"
         }
         SWAP -> state.swapTotalKb?.let {
-            if (it > 0) PersianFormat.gib(it) else "ندارد"
+            if (it > 0) PersianFormat.gib(it) else "وجود ندارد"
         } ?: "نامعلوم"
         FAIL2BAN -> when {
             state.fail2banActive == true -> "فعال است"
-            state.fail2banInstalled == true -> "نصب است، خاموش"
+            state.fail2banInstalled == true -> "نصب است؛ فعال نیست"
             state.fail2banInstalled == false -> "نصب نیست"
             else -> "نامعلوم"
         }
         UFW -> when {
             state.ufwActive == true -> "روشن است"
-            state.ufwInstalled == true -> "نصب است، خاموش"
+            state.ufwInstalled == true -> "نصب است؛ فعال نیست"
             state.ufwInstalled == false -> "نصب نیست"
             else -> "نامعلوم"
         }
         SSH_HARDEN -> when (state.mrmSshHardening) {
-            true -> "اعمال شده"
-            false -> "اعمال نشده"
+            true -> "فعال است"
+            false -> "فعال نیست"
             null -> "نامعلوم"
         }
         UNATTENDED -> when (state.unattendedActive) {
@@ -344,8 +344,8 @@ enum class MaintenanceTask(
             state.timeSyncActive == false -> "همگام نیست"
             else -> "نامعلوم"
         }
-        JOURNAL -> state.journalUsage?.let { "حجم فعلی: $it" } ?: "نامعلوم"
-        DOCKER_CLEANUP -> if (state.dockerVersion == null) "داکر پیدا نشد" else "آمادهٔ پاک‌سازی"
+        JOURNAL -> PersianFormat.journalUsageLabel(state.journalUsage)?.let { "حجم فعلی $it" } ?: "نامعلوم"
+        DOCKER_CLEANUP -> if (state.dockerVersion == null) "داکر نصب نیست" else "مقدار قابل پاک‌سازی معلوم نیست"
     }
 
     /** Extra evidence shown in the confirmation dialog, when it matters. */
@@ -399,7 +399,7 @@ enum class MaintenanceTask(
                 append("تنظیم BBR متعلق به این اپ پیدا شد؛ حذف آن فقط تنظیم همین اپ را تغییر می‌دهد.")
                 if (state.bbrBackupPresent == false) append("\nپشتیبان مقدار قبلی پیدا نشد؛ اگر مقدار قبلی معلوم نباشد، تنظیم فعلی عوض نمی‌شود و ممکن است ری‌استارت لازم باشد.")
             } else {
-                append("الگوریتم فعلی: ${state.congestionControl ?: "نامعلوم"}؛ صف فعلی: ${state.defaultQdisc ?: "نامعلوم"}.")
+                append("الگوریتم فعلی: ${state.congestionControl?.let { PersianFormat.isolate(it) } ?: "نامعلوم"}؛ صف فعلی: ${state.defaultQdisc?.let { PersianFormat.isolate(it) } ?: "نامعلوم"}.")
                 if (state.bbrAvailable == true) append("\nکرنل BBR را پشتیبانی می‌کند.")
                 if (state.bbrAvailable == null) append("\nپشتیبانی کرنل از BBR هنوز مشخص نشد؛ پیش از تغییر روی سرور بررسی می‌شود.")
             }
