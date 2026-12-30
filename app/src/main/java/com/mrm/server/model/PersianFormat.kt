@@ -113,6 +113,26 @@ object PersianFormat {
     }
 
     /**
+     * Server clock from the probe epoch, rendered in the server's
+     * own timezone when it is a valid zone id; otherwise UTC is
+     * used rather than silently showing phone-local time.
+     */
+    fun serverClock(epochSeconds: Long?, timezone: String?): String? {
+        if (epochSeconds == null || epochSeconds <= 0) return null
+        val zone = if (timezone.isNullOrBlank()) {
+            java.time.ZoneOffset.UTC
+        } else {
+            runCatching { java.time.ZoneId.of(timezone) }.getOrNull() ?: return null
+        }
+        val date = runCatching {
+            java.time.Instant.ofEpochSecond(epochSeconds).atZone(zone)
+        }.getOrNull() ?: return null
+        val hh = digits(date.hour.toString().padStart(2, '0'))
+        val mm = digits(date.minute.toString().padStart(2, '0'))
+        return isolate("$hh:$mm")
+    }
+
+    /**
      * Gregorian → Jalali (Solar Hijri) date. Pure arithmetic so it does not
      * depend on Android's calendar support. Returns (year, month 1..12, day 1..31).
      */

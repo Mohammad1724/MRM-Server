@@ -621,6 +621,7 @@ data class MaintenanceState(
     val ntpEnabled: Boolean? = null,
     val timeSyncAvailable: Boolean? = null,
     val timezone: String? = null,
+    val serverClockEpochSeconds: Long? = null,
     val journalUsage: String? = null,
     val mrmJournalLimit: Boolean? = null,
     val dockerVersion: String? = null,
@@ -969,6 +970,7 @@ object MaintenanceProbe {
         printf 'ntp_enabled=%s\n' "${'$'}ntp_enabled"
         printf 'time_available=%s\n' "${'$'}time_available"
         printf 'tz=%s\n' "${'$'}(timedatectl show -p Timezone --value 2>/dev/null)"
+        printf 'server_epoch=%s\n' "${'$'}(date +%s 2>/dev/null)"
         printf 'journal=%s\n' "${'$'}(journalctl --disk-usage 2>/dev/null | sed -n 's/.*take up \(.*\) in.*/\1/p')"
         if [ -f /etc/systemd/journald.conf.d/99-mrm.conf ]; then echo 'mrm_journal=1'; else echo 'mrm_journal=0'; fi
         printf 'docker=%s\n' "${'$'}(docker --version 2>/dev/null | head -n 1)"
@@ -1160,6 +1162,8 @@ object MaintenanceProbe {
             ntpEnabled = bool("ntp_enabled"),
             timeSyncAvailable = bool("time_available"),
             timezone = values["tz"]?.takeIf { it.isNotBlank() },
+            serverClockEpochSeconds = values["server_epoch"]?.trim()?.toLongOrNull()
+                ?.takeIf { it > 0 && it < 4_102_444_800L },
             journalUsage = values["journal"]?.takeIf { it.isNotBlank() },
             mrmJournalLimit = bool("mrm_journal"),
             dockerVersion = values["docker"]?.takeIf { it.isNotBlank() },

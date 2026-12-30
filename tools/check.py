@@ -513,8 +513,8 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=79" not in gradle or 'versionName="1.4.48"' not in gradle:
-    errors.append("1.4.48 version (versionCode 79, versionName 1.4.48) missing")
+if "versionCode=80" not in gradle or 'versionName="1.4.49"' not in gradle:
+    errors.append("1.4.49 version (versionCode 80, versionName 1.4.49) missing")
 # 1.4.38: update drawer per phone screenshots — the package
 # list is not shown in the drawer, operations run in workflow
 # order (آپدیت first, then آپگرید), and the difference between
@@ -715,6 +715,38 @@ if "Modifier.size(24.dp)" not in info_badge_seg or \
     errors.append("1.4.48: «!» help badge must stay compact (24dp target, 14dp ring)")
 if upd_row_seg.index("InfoBadge(") > upd_row_seg.index("if (subtitle.isNotEmpty())"):
     errors.append("1.4.48: «!» help badge must sit beside the title, above the subtitle")
+# 1.4.49: optimize page in the update page's flat row language —
+# status said once inside its action row, no half-empty status
+# cards, no orange primary block, small «!» help beside titles,
+# good status green, real server clock, recheck always present,
+# all-tools row at the bottom. No text under 12sp on the page.
+opt_seg_1449 = main.split("private fun OptimizationActions(", 1)[1].split(
+    "private fun OptimizationConfirmation(", 1)[0]
+if "OptimizationStatusCard(MaintenanceTask" in opt_seg_1449:
+    errors.append("1.4.49: half-empty optimization status cards are back")
+for required in ("UpdateUnifiedRow(", "SuccessGreen", "info = ",
+                 "PersianFormat.serverClock", "ساعت سرور",
+                 "بررسی دوباره وضعیت", "همهٔ ابزارهای نگهداری سرور",
+                 "ابزارهای بیشتر", "onAllTools", "operationTask"):
+    if required not in opt_seg_1449:
+        errors.append(f"1.4.49 unified optimize element missing: {required}")
+if opt_seg_1449.count("UpdateUnifiedRow(") < 4:
+    errors.append("1.4.49: optimize actions must be unified rows")
+if opt_seg_1449.count("info = ") != 2:
+    errors.append("1.4.49: BBR and time rows must each carry «!» help")
+if "primary =" in opt_seg_1449 or "UpdateActionButton(" in opt_seg_1449:
+    errors.append("1.4.49: orange primary optimization button is back")
+opt_sizes_1449 = {float(x) for x in re.findall(
+    r"fontSize\s*=\s*([0-9]+(?:\.[0-9]+)?)\.sp", opt_seg_1449)}
+if not opt_sizes_1449 or min(opt_sizes_1449) < 12:
+    errors.append(f"1.4.49 optimize page font under 12sp: {sorted(opt_sizes_1449)}")
+maint_src_1449 = (root/"app/src/main/java/com/mrm/server/model/Maintenance.kt").read_text()
+for required in ("serverClockEpochSeconds", "server_epoch=", "date +%s"):
+    if required not in maint_src_1449:
+        errors.append(f"1.4.49 server clock probe missing: {required}")
+fmt_src_1449 = (root/"app/src/main/java/com/mrm/server/model/PersianFormat.kt").read_text()
+if "fun serverClock" not in fmt_src_1449:
+    errors.append("1.4.49 server clock formatter missing")
 # 1.4.35: screenshot defects — percent beside its label on the
 # same RTL side the bar fills from, cores/load on the CPU row in
 # the same detail slot as RAM/disk, compact one-line health
@@ -1703,8 +1735,8 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=79" not in gradle or 'versionName="1.4.48"' not in gradle:
-    errors.append("1.4.48 version (versionCode 79, versionName 1.4.48) missing")
+if "versionCode=80" not in gradle or 'versionName="1.4.49"' not in gradle:
+    errors.append("1.4.49 version (versionCode 80, versionName 1.4.49) missing")
 # 1.4.38: update drawer per phone screenshots — the package
 # list is not shown in the drawer, operations run in workflow
 # order (آپدیت first, then آپگرید), and the difference between
@@ -2908,9 +2940,9 @@ for required in ("data class MaintenanceFocus", "val MaintenanceTask.isUpdateTas
 # Optimization drawer: BBR and time are explicit, own-config-safe and
 # distinguish enabled NTP from actual synchronization.
 opt_actions = ui_function("OptimizationActions")
-for required in ("OptimizationStatusCard(MaintenanceTask.BBR", "OptimizationStatusCard(MaintenanceTask.TIME_SYNC",
-                 "MaintenanceTask.BBR.actionLabel", "فقط همگام‌سازی ساعت", "منطقهٔ زمانی عوض نمی‌شود",
-                 "onBbr", "onTime", "بررسی دوباره وضعیت"):
+for required in ("UpdateUnifiedRow(", "MaintenanceTask.BBR.actionLabel",
+                 "همگام‌سازی ساعت", "منطقهٔ زمانی عوض نمی‌شود",
+                 "onBbr", "onTime", "بررسی دوباره وضعیت", "onAllTools"):
     if required not in opt_actions:
         errors.append(f"optimization drawer actions/status missing: {required}")
 opt_confirm = ui_function("OptimizationConfirmation")

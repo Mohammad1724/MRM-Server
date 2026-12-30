@@ -212,6 +212,7 @@ class MaintenanceTest {
             ntp_enabled=0
             time_available=1
             tz=Europe/Berlin
+            server_epoch=1766003600
             journal=1.2G
             mrm_journal=0
             docker=Docker version 27.0.0
@@ -244,6 +245,7 @@ class MaintenanceTest {
         assertEquals(false, state.ntpEnabled)
         assertEquals(true, state.timeSyncAvailable)
         assertEquals("Europe/Berlin", state.timezone)
+        assertEquals(1766003600L, state.serverClockEpochSeconds)
         assertEquals(setOf(22, 8000, 2097), state.listeningTcpPorts)
     }
 

@@ -171,6 +171,7 @@ private val Warn = Color(0xFFFFC65C)
 private val Danger = Color(0xFFF28B82)
 private val DangerLine = Color(0xFF7A3A3A)
 private val AccentButton = Color(0xFFFF9A3C)
+private val SuccessGreen = Color(0xFF63D68A)
 private val TermText = Color(0xFFC9D1D9)
 private val TermBg = Color(0xFF04070F)
 private val Mono = FontFamily.Monospace
@@ -2467,43 +2468,43 @@ private fun ServerDetailScreen(
                         .verticalScroll(sheetScroll)
                         .navigationBarsPadding()
                         .padding(
-                            start = if (sheet == ToolSheet.UPDATE && !taskPageVisible) 16.dp else 12.dp,
-                            end = if (sheet == ToolSheet.UPDATE && !taskPageVisible) 16.dp else 12.dp,
-                            top = if (sheet == ToolSheet.UPDATE && !taskPageVisible) 12.dp else 8.dp,
+                            start = if ((sheet == ToolSheet.UPDATE || sheet == ToolSheet.OPTIMIZE) && !taskPageVisible) 16.dp else 12.dp,
+                            end = if ((sheet == ToolSheet.UPDATE || sheet == ToolSheet.OPTIMIZE) && !taskPageVisible) 16.dp else 12.dp,
+                            top = if ((sheet == ToolSheet.UPDATE || sheet == ToolSheet.OPTIMIZE) && !taskPageVisible) 12.dp else 8.dp,
                             bottom = 24.dp
                         ),
                     verticalArrangement = Arrangement.spacedBy(
-                        if (sheet == ToolSheet.UPDATE && !taskPageVisible) 12.dp else 8.dp
+                        if ((sheet == ToolSheet.UPDATE || sheet == ToolSheet.OPTIMIZE) && !taskPageVisible) 12.dp else 8.dp
                     )
                 ) {
                   if (!taskPageVisible) {
                     Row(
                         Modifier.fillMaxWidth(),
-                        verticalAlignment = if (sheet == ToolSheet.UPDATE) {
+                        verticalAlignment = if (sheet == ToolSheet.UPDATE || sheet == ToolSheet.OPTIMIZE) {
                             Alignment.Top
                         } else Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(
-                            if (sheet == ToolSheet.UPDATE) 12.dp else 10.dp
+                            if (sheet == ToolSheet.UPDATE || sheet == ToolSheet.OPTIMIZE) 12.dp else 10.dp
                         )
                     ) {
                         Row(
                             Modifier.height(48.dp)
                                 .then(
-                                    if (sheet == ToolSheet.UPDATE) Modifier.width(48.dp)
+                                    if (sheet == ToolSheet.UPDATE || sheet == ToolSheet.OPTIMIZE) Modifier.width(48.dp)
                                     else Modifier
                                 )
                                 .clip(
-                                    if (sheet == ToolSheet.UPDATE) {
+                                    if (sheet == ToolSheet.UPDATE || sheet == ToolSheet.OPTIMIZE) {
                                         RoundedCornerShape(14.dp)
                                     } else AppCardShape
                                 )
                                 .background(
-                                    if (sheet == ToolSheet.UPDATE) LivingRaised else Raised
+                                    if (sheet == ToolSheet.UPDATE || sheet == ToolSheet.OPTIMIZE) LivingRaised else Raised
                                 )
                                 .border(
                                     1.dp,
-                                    if (sheet == ToolSheet.UPDATE) LivingLine else LineSoft,
-                                    if (sheet == ToolSheet.UPDATE) {
+                                    if (sheet == ToolSheet.UPDATE || sheet == ToolSheet.OPTIMIZE) LivingLine else LineSoft,
+                                    if (sheet == ToolSheet.UPDATE || sheet == ToolSheet.OPTIMIZE) {
                                         RoundedCornerShape(14.dp)
                                     } else AppCardShape
                                 )
@@ -2511,20 +2512,20 @@ private fun ServerDetailScreen(
                                     closeToolSheet()
                                 }
                                 .padding(
-                                    horizontal = if (sheet == ToolSheet.UPDATE) 0.dp else 12.dp
+                                    horizontal = if (sheet == ToolSheet.UPDATE || sheet == ToolSheet.OPTIMIZE) 0.dp else 12.dp
                                 ),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = if (sheet == ToolSheet.UPDATE) {
+                            horizontalArrangement = if (sheet == ToolSheet.UPDATE || sheet == ToolSheet.OPTIMIZE) {
                                 Arrangement.Center
                             } else Arrangement.spacedBy(6.dp)
                         ) {
                             Icon(
                                 Icons.Default.ArrowForward, null, tint = TextPrimary,
                                 modifier = Modifier.size(
-                                    if (sheet == ToolSheet.UPDATE) 24.dp else 20.dp
+                                    if (sheet == ToolSheet.UPDATE || sheet == ToolSheet.OPTIMIZE) 24.dp else 20.dp
                                 )
                             )
-                            if (sheet != ToolSheet.UPDATE) {
+                            if (sheet != ToolSheet.UPDATE && sheet != ToolSheet.OPTIMIZE) {
                                 Text(
                                     "برگشت", color = TextPrimary, fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold
@@ -2545,21 +2546,24 @@ private fun ServerDetailScreen(
                                     ToolSheet.BACKUP -> "بکاپ و ریستور"
                                 },
                                 color = TextPrimary,
-                                fontSize = if (sheet == ToolSheet.UPDATE) 24.sp else 15.sp,
-                                lineHeight = if (sheet == ToolSheet.UPDATE) 34.sp else 22.sp,
-                                fontWeight = if (sheet == ToolSheet.UPDATE) {
+                                fontSize = if (sheet == ToolSheet.UPDATE || sheet == ToolSheet.OPTIMIZE) 24.sp else 15.sp,
+                                lineHeight = if (sheet == ToolSheet.UPDATE || sheet == ToolSheet.OPTIMIZE) 34.sp else 22.sp,
+                                fontWeight = if (sheet == ToolSheet.UPDATE || sheet == ToolSheet.OPTIMIZE) {
                                     FontWeight.Bold
                                 } else FontWeight.SemiBold
                             )
-                            if (sheet == ToolSheet.UPDATE) {
+                            if (sheet == ToolSheet.UPDATE || sheet == ToolSheet.OPTIMIZE) {
                                 Text(
-                                    PersianFormat.mixed(updateSheetStatus),
+                                    PersianFormat.mixed(
+                                        if (sheet == ToolSheet.UPDATE) updateSheetStatus
+                                        else "بهینه‌سازی شبکه و همگام‌سازی ساعت سرور"
+                                    ),
                                     color = Muted, fontSize = 13.sp, lineHeight = 20.sp
                                 )
                             }
                         }
                     }
-                    if (sheet != ToolSheet.UPDATE) Text(
+                    if (sheet != ToolSheet.UPDATE && sheet != ToolSheet.OPTIMIZE) Text(
                         PersianFormat.mixed(
                             when (sheet) {
                                 ToolSheet.UPDATE -> updateSheetStatus
@@ -2592,7 +2596,7 @@ private fun ServerDetailScreen(
                     // status card instead of floating above it.
                     sheetOpTask?.let { op ->
                         val belongs = opBelongsTo(sheet, op)
-                        if (belongs && sheet != ToolSheet.UPDATE) Row(
+                        if (belongs && sheet != ToolSheet.UPDATE && sheet != ToolSheet.OPTIMIZE) Row(
                             Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
@@ -2625,7 +2629,7 @@ private fun ServerDetailScreen(
                             }
                         }
                     }
-                    if (sheet.isMaintenance && sheet != ToolSheet.UPDATE && !sheetOpRunning) {
+                    if (sheet.isMaintenance && sheet != ToolSheet.UPDATE && sheet != ToolSheet.OPTIMIZE && !sheetOpRunning) {
                         Row(
                             Modifier.fillMaxWidth().heightIn(min = 48.dp)
                                 .clip(AppCardShape).border(1.dp, LineSoft, AppCardShape)
@@ -2681,9 +2685,20 @@ private fun ServerDetailScreen(
                             OptimizationActions(
                                 state = maintenanceState, checking = maintenanceChecking,
                                 failed = maintenanceProbeFailed, enabled = !sheetOpRunning,
+                                operationTask = sheetOpTask?.takeIf {
+                                    opBelongsTo(sheet, it)
+                                },
+                                operationRunning = sheetOpRunning,
+                                operationSucceeded = sheetOpSucceeded,
+                                onViewOperation = {
+                                    sheetOpTask?.let { openTask(it, start = false) }
+                                },
                                 onBbr = { openTask(MaintenanceTask.BBR, start = true) },
                                 onTime = { openTask(MaintenanceTask.TIME_SYNC, start = true) },
-                                onRetry = { maintenanceRefreshRequest++ }
+                                onRetry = { maintenanceRefreshRequest++ },
+                                onAllTools = {
+                                    closeToolSheet(afterClose = { onMaintenance() })
+                                }
                             )
                         }
                         ToolSheet.FIREWALL -> {
@@ -2891,96 +2906,234 @@ private fun SheetTaskButton(
 @Composable
 private fun OptimizationActions(
     state: MaintenanceState?, checking: Boolean, failed: Boolean, enabled: Boolean,
-    onBbr: () -> Unit, onTime: () -> Unit, onRetry: () -> Unit
+    operationTask: MaintenanceTask? = null,
+    operationRunning: Boolean = false,
+    operationSucceeded: Boolean? = null,
+    onViewOperation: () -> Unit = {},
+    onBbr: () -> Unit, onTime: () -> Unit, onRetry: () -> Unit,
+    onAllTools: () -> Unit = {}
 ) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        OptimizationStatusCard(MaintenanceTask.BBR, state, checking, failed)
-        OptimizationStatusCard(MaintenanceTask.TIME_SYNC, state, checking, failed)
-        if (failed && !checking) TextButton(onClick = onRetry, enabled = enabled) {
-            Text("بررسی دوباره وضعیت", color = Accent)
+    // 1.4.49: same flat row language as the update page. Status is
+    // said once, inside the action row it belongs to; there are no
+    // half-empty status cards repeating the header and the buttons.
+    val bbrHint = state?.let { MaintenanceTask.BBR.optimizationHint(it) }
+    val bbrSubtitle = when {
+        checking -> "در حال بررسی وضعیت شبکه…"
+        failed -> "بررسی انجام نشد؛ دوباره تلاش کن"
+        state == null -> "وضعیت بررسی نشده"
+        bbrHint == OptimizationHint.BBR_EXTERNAL ->
+            "BBR فعال است؛ تنظیم دستی دست نمی‌خورد"
+        bbrHint == OptimizationHint.BBR_UNSUPPORTED ->
+            "کرنل از BBR پشتیبانی نمی‌کند"
+        bbrHint == OptimizationHint.BBR_UNSAFE ->
+            "فایل تنظیم امن نیست؛ جزئیات را ببین"
+        state.mrmBbrApplied == true && state.bbrActive == true ->
+            "BBR فعال است؛ فقط تنظیم اپ حذف می‌شود"
+        state.mrmBbrApplied == true && state.bbrActive == false ->
+            "تنظیم اپ هست ولی BBR فعال نیست"
+        state.mrmBbrApplied == true ->
+            "تنظیم اپ هست؛ فعال بودن BBR نامعلوم است"
+        state.congestionControl != null -> buildString {
+            append("الگوریتم فعلی ${state.congestionControl} است")
+            state.defaultQdisc?.let { append("؛ صف $it") }
         }
-        Text("عملیات", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-        UpdateActionButton(
-            title = state?.let { MaintenanceTask.BBR.actionLabel(it) } ?: "فعال‌سازی BBR",
-            subtitle = when (state?.let { MaintenanceTask.BBR.optimizationHint(it) }) {
-                OptimizationHint.BBR_EXTERNAL -> "تنظیم دستی دست نمی‌خورد؛ وضعیت را ببین"
-                OptimizationHint.BBR_UNSUPPORTED -> "کرنل از BBR پشتیبانی نمی‌کند"
-                OptimizationHint.BBR_UNSAFE -> "فایل تنظیم امن نیست؛ جزئیات را ببین"
-                else -> if (state?.mrmBbrApplied == true) "فقط تنظیم اپ حذف می‌شود؛ قبل از شروع تأیید می‌گیری"
-                    else "الگوریتم BBR و صف fq؛ قبل از تغییر تأیید می‌گیری"
-            }, icon = Icons.Default.Speed,
-            primary = state?.mrmBbrApplied != true && (state == null || MaintenanceTask.BBR.optimizationHint(state) == OptimizationHint.NONE),
-            enabled = enabled, onClick = onBbr
+        else -> "الگوریتم فعلی نامعلوم است"
+    } + if (
+        !checking && !failed && state?.mrmBbrApplied == true &&
+        state.bbrBackupPresent == false
+    ) "؛ پشتیبان مقدارهای قبلی پیدا نشد" else ""
+    val timeHint = state?.let { MaintenanceTask.TIME_SYNC.optimizationHint(it) }
+    val serverClock = state?.let {
+        PersianFormat.serverClock(it.serverClockEpochSeconds, it.timezone)
+    }
+    val timeSubtitle = buildString {
+        append(
+            when {
+                checking -> "در حال بررسی وضعیت ساعت…"
+                failed -> "بررسی انجام نشد؛ دوباره تلاش کن"
+                state == null -> "وضعیت بررسی نشده"
+                state.timeSyncActive == true && state.ntpEnabled == false ->
+                    "همگام است؛ NTP خاموش است"
+                state.timeSyncActive == true -> "همگام است"
+                state.ntpEnabled == true && state.timeSyncActive == false ->
+                    "NTP روشن است؛ هنوز همگام نیست"
+                state.ntpEnabled == true ->
+                    "NTP روشن است؛ همگام بودن نامعلوم است"
+                timeHint == OptimizationHint.TIME_UNSUPPORTED ->
+                    "ابزار همگام‌سازی پیدا نشد"
+                state.ntpEnabled == false -> "NTP خاموش است"
+                state.timeSyncActive == false -> "همگام نیست"
+                else -> "وضعیت نامعلوم است"
+            }
         )
-        UpdateActionButton(
-            title = if (state != null && state.timeSyncActive == true && state.ntpEnabled != false) "وضعیت ساعت" else "فقط همگام‌سازی ساعت",
-            subtitle = when (state?.let { MaintenanceTask.TIME_SYNC.optimizationHint(it) }) {
-                OptimizationHint.TIME_SYNCED -> "ساعت همین حالا همگام است؛ تغییری لازم نیست"
-                OptimizationHint.TIME_UNSUPPORTED -> "ابزار همگام‌سازی پیدا نشد؛ جزئیات را ببین"
-                else -> "فقط NTP روشن می‌شود؛ منطقهٔ زمانی عوض نمی‌شود"
-            }, icon = Icons.Default.Schedule, enabled = enabled, onClick = onTime
-        )
+        if (!checking && !failed && serverClock != null) {
+            append("؛ ساعت سرور $serverClock")
+        }
+        if (!checking && !failed && serverClock != null) {
+            append("؛ منطقهٔ زمانی ${state?.timezone ?: "UTC"}")
+        } else if (!checking && !failed) state?.timezone?.let {
+            append("؛ منطقهٔ زمانی $it")
+        }
+    }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(Modifier.fillMaxWidth()) {
+            Text(
+                "عملیات", color = TextPrimary, fontSize = 13.sp, lineHeight = 18.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(start = 2.dp, bottom = 4.dp)
+            )
+            SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 0) {
+                operationTask?.let { op ->
+                    val operationLabel = if (op == MaintenanceTask.BBR) "BBR" else op.label
+                    UpdateUnifiedRow(
+                        title = when {
+                            operationRunning -> "در حال انجام: $operationLabel…"
+                            operationSucceeded == true -> "تمام شد: $operationLabel"
+                            operationSucceeded == false -> "ناموفق: $operationLabel"
+                            else -> "نتیجه هنوز تأیید نشده: $operationLabel"
+                        },
+                        subtitle = if (operationRunning) {
+                            "برای دیدن روند زنده بزن"
+                        } else "برای دیدن نتیجه بزن",
+                        icon = if (op == MaintenanceTask.BBR) {
+                            Icons.Default.Speed
+                        } else Icons.Default.Schedule,
+                        iconTone = when {
+                            operationRunning -> Warn
+                            operationSucceeded == true -> SuccessGreen
+                            operationSucceeded == false -> Danger
+                            else -> Warn
+                        },
+                        onClick = onViewOperation
+                    )
+                    HorizontalDivider(color = LineSoft)
+                }
+                UpdateUnifiedRow(
+                    title = state?.let { MaintenanceTask.BBR.actionLabel(it) }
+                        ?: "فعال‌سازی BBR",
+                    subtitle = bbrSubtitle,
+                    icon = Icons.Default.Speed,
+                    iconTone = if (state?.bbrActive == true) SuccessGreen else null,
+                    warning = bbrHint == OptimizationHint.BBR_UNSUPPORTED ||
+                        bbrHint == OptimizationHint.BBR_UNSAFE ||
+                        (
+                            state?.mrmBbrApplied == true &&
+                                state.bbrBackupPresent == false
+                            ),
+                    info = "BBR الگوریتم کنترل ازدحام شبکه است و با صف fq " +
+                        "برای سرعت و پایداری تانل‌ها به کار می‌رود. " +
+                        "قبل از تغییر تأیید می‌گیری و تنظیم اپ از همین‌جا برگشت‌پذیر است.",
+                    dimmed = !enabled,
+                    onClick = onBbr
+                )
+                HorizontalDivider(color = LineSoft)
+                UpdateUnifiedRow(
+                    title = "همگام‌سازی ساعت",
+                    subtitle = timeSubtitle,
+                    icon = Icons.Default.Schedule,
+                    iconTone = if (
+                        state?.timeSyncActive == true && state.ntpEnabled != false
+                    ) SuccessGreen else null,
+                    warning = timeHint == OptimizationHint.TIME_UNSUPPORTED ||
+                        (state?.timeSyncActive == true && state.ntpEnabled == false),
+                    info = "NTP ساعت سرور را با ساعت دقیق همگام می‌کند؛ " +
+                        "ساعت غلط گواهی SSL و توکن‌ها را خراب می‌کند. " +
+                        "این عملیات فقط همگام‌سازی ساعت را روشن می‌کند و " +
+                        "منطقهٔ زمانی عوض نمی‌شود.",
+                    dimmed = !enabled,
+                    onClick = onTime
+                )
+                HorizontalDivider(color = LineSoft)
+                UpdateUnifiedRow(
+                    title = "بررسی دوباره وضعیت",
+                    subtitle = if (checking) {
+                        "در حال بررسی وضعیت شبکه و ساعت…"
+                    } else "وضعیت شبکه و ساعت از سرور تازه خوانده می‌شود",
+                    icon = Icons.Default.Refresh,
+                    enabled = enabled && !checking,
+                    dimmed = !enabled || checking,
+                    onClick = onRetry
+                )
+            }
+        }
+        Column(Modifier.fillMaxWidth()) {
+            Text(
+                "ابزارهای بیشتر", color = TextPrimary, fontSize = 13.sp,
+                lineHeight = 18.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(start = 2.dp, bottom = 4.dp)
+            )
+            SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 0) {
+                UpdateUnifiedRow(
+                    title = "همهٔ ابزارهای نگهداری سرور",
+                    subtitle = "بقیهٔ کارهای نگهداری سرور در یک فهرست",
+                    icon = Icons.Default.Apps,
+                    enabled = enabled,
+                    dimmed = !enabled,
+                    onClick = onAllTools
+                )
+            }
+        }
     }
 }
 
 @Composable
-private fun OptimizationStatusCard(task: MaintenanceTask, state: MaintenanceState?, checking: Boolean, failed: Boolean) {
-    val (title, icon) = when (task) {
-        MaintenanceTask.BBR -> "BBR و شبکه" to Icons.Default.Speed
-        else -> "ساعت و NTP" to Icons.Default.Schedule
+private fun OptimizationStatusCard(
+    task: MaintenanceTask, state: MaintenanceState?, checking: Boolean, failed: Boolean
+) {
+    // Compact status for confirmation/result only; the optimize
+    // list itself carries status inside its action rows (1.4.49).
+    val title = if (task == MaintenanceTask.BBR) "BBR" else "همگام‌سازی ساعت"
+    val icon = if (task == MaintenanceTask.BBR) {
+        Icons.Default.Speed
+    } else Icons.Default.Schedule
+    val good = state != null && when (task) {
+        MaintenanceTask.BBR -> state.bbrActive == true
+        MaintenanceTask.TIME_SYNC ->
+            state.timeSyncActive == true && state.ntpEnabled != false
+        else -> false
     }
-    val (status, tone) = when {
-        checking -> "در حال بررسی وضعیت…" to Muted
-        failed -> "بررسی انجام نشد" to Danger
-        state == null -> "وضعیت بررسی نشده" to Muted
-        else -> task.stateLabel(state) to when {
-            task == MaintenanceTask.BBR && state.bbrConfigUnsafe == true -> Danger
-            task == MaintenanceTask.BBR && state.bbrAvailable == false -> Warn
-            task == MaintenanceTask.BBR && state.bbrActive == true -> Accent
-            task == MaintenanceTask.TIME_SYNC && state.timeSyncActive == true && state.ntpEnabled != false -> Accent
-            task == MaintenanceTask.TIME_SYNC && (state.timeSyncAvailable == false || (state.timeSyncActive == true && state.ntpEnabled == false)) -> Warn
-            else -> Muted
+    val subtitle = when {
+        checking -> "در حال بررسی وضعیت…"
+        failed -> "بررسی انجام نشد"
+        state == null -> "وضعیت بررسی نشده"
+        task == MaintenanceTask.BBR -> buildString {
+            append(task.stateLabel(state))
+            state.defaultQdisc?.let { append("؛ صف $it") }
+            if (state.bbrActive == true && state.mrmBbrApplied == false) {
+                append("؛ تنظیم دستی یا خارج از اپ است")
+            }
+            if (state.mrmBbrApplied == true && state.bbrBackupPresent == false) {
+                append("؛ پشتیبان مقدارهای قبلی پیدا نشد")
+            }
+        }
+        else -> buildString {
+            append(task.stateLabel(state))
+            val clock = PersianFormat.serverClock(
+                state.serverClockEpochSeconds, state.timezone
+            )
+            clock?.let { append("؛ ساعت سرور $it") }
+            if (clock != null) {
+                append("؛ منطقهٔ زمانی ${state.timezone ?: "UTC"}")
+            } else state.timezone?.let { append("؛ منطقهٔ زمانی $it") }
         }
     }
-    Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(LivingRaised)
-            .border(1.dp, LivingLine, RoundedCornerShape(16.dp)).padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(7.dp)
-    ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(38.dp).clip(RoundedCornerShape(11.dp)).background(AccentSoft),
-                contentAlignment = Alignment.Center) {
-                if (checking) CircularProgressIndicator(Modifier.size(18.dp), color = Accent, strokeWidth = 2.dp)
-                else Icon(icon, null, tint = Accent, modifier = Modifier.size(21.dp))
-            }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(PersianFormat.mixed(title), color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                Text(PersianFormat.mixed(status), color = tone, fontSize = 12.sp, lineHeight = 18.sp)
-            }
-        }
-        if (!checking && !failed && state != null) when (task) {
-            MaintenanceTask.BBR -> {
-                if (state.congestionControl != null || state.defaultQdisc != null) Text(
-                    PersianFormat.mixed(listOfNotNull(
-                        state.congestionControl?.let { "الگوریتم: $it" },
-                        state.defaultQdisc?.let { "صف: $it" }
-                    ).joinToString(" · ")),
-                    color = Muted, fontSize = 11.sp, lineHeight = 17.sp
-                )
-                if (state.bbrActive == true && state.mrmBbrApplied == false) Text(
-                    "تنظیم دستی یا خارج از اپ است؛ از اینجا خاموش نمی‌شود.", color = Warn, fontSize = 11.sp, lineHeight = 17.sp
-                )
-                if (state.mrmBbrApplied == true && state.bbrBackupPresent == false) Text(
-                    "پشتیبان مقدارهای قبلی پیدا نشد؛ حذف تنظیم ممکن است به ری‌استارت نیاز داشته باشد.",
-                    color = Warn, fontSize = 11.sp, lineHeight = 17.sp
-                )
-            }
-            MaintenanceTask.TIME_SYNC -> state.timezone?.let {
-                Text(PersianFormat.mixed("منطقهٔ زمانی: $it"), color = Muted, fontSize = 11.sp, lineHeight = 17.sp)
-            }
-            else -> Unit
-        }
+    SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 0) {
+        UpdateUnifiedRow(
+            title = title,
+            subtitle = subtitle,
+            icon = icon,
+            iconTone = if (good) SuccessGreen else null,
+            warning = failed ||
+                (task == MaintenanceTask.BBR && state?.bbrConfigUnsafe == true) ||
+                (task == MaintenanceTask.BBR && state?.bbrAvailable == false) ||
+                (
+                    task == MaintenanceTask.TIME_SYNC &&
+                        state?.timeSyncActive == true && state.ntpEnabled == false
+                    ),
+            showChevron = false,
+            clickableRow = false,
+            onClick = {}
+        )
     }
 }
 
@@ -2993,20 +3146,20 @@ private fun OptimizationConfirmation(
     val blocker = state?.let { task.blocker(it) }
     if (!probing && !failed && hint != OptimizationHint.NONE) {
         val (title, detail, tone) = when (hint) {
-            OptimizationHint.BBR_EXTERNAL -> Triple("BBR از قبل فعال است", blocker ?: "تنظیم خارج از اپ دست نمی‌خورد.", Accent)
+            OptimizationHint.BBR_EXTERNAL -> Triple("BBR از قبل فعال است", blocker ?: "تنظیم خارج از اپ دست نمی‌خورد.", SuccessGreen)
             OptimizationHint.BBR_UNSUPPORTED -> Triple("کرنل از BBR پشتیبانی نمی‌کند", blocker ?: "تنظیم شبکه عوض نمی‌شود.", Warn)
             OptimizationHint.BBR_UNSAFE -> Triple("فایل تنظیم امن نیست", blocker ?: "برای جلوگیری از تغییر فایل دیگری، عملیات انجام نمی‌شود.", Danger)
             OptimizationHint.TIME_SYNCED -> Triple("ساعت همین حالا همگام است", if (state?.ntpEnabled == true)
-                "روشن بودن NTP و همگام بودن ساعت تأیید شد؛ تغییری لازم نیست." else "همگام بودن ساعت تأیید شد؛ تغییری لازم نیست.", Accent)
+                "روشن بودن NTP و همگام بودن ساعت تأیید شد؛ تغییری لازم نیست." else "همگام بودن ساعت تأیید شد؛ تغییری لازم نیست.", SuccessGreen)
             OptimizationHint.TIME_UNSUPPORTED -> Triple("ابزار همگام‌سازی پیدا نشد", blocker ?: "تنظیم ساعت عوض نمی‌شود.", Warn)
             OptimizationHint.NONE -> Triple("", "", Muted)
         }
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             OptimizationStatusCard(task, state, false, false)
-            if (tone == Accent || tone == Danger) {
+            if (tone == SuccessGreen || tone == Danger) {
                 Text(PersianFormat.mixed(title), color = tone, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                 Text(PersianFormat.mixed(detail), color = Muted, fontSize = 12.sp, lineHeight = 19.sp)
-                if (tone == Accent) Text("هیچ تغییری انجام نشد.", color = Muted, fontSize = 12.sp)
+                if (tone == SuccessGreen) Text("هیچ تغییری انجام نشد.", color = Muted, fontSize = 12.sp)
             } else UpdateNotice(title, detail)
             OutlinedButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) {
                 Text("برگشت", color = TextPrimary, fontWeight = FontWeight.Bold)
@@ -3042,7 +3195,7 @@ private fun OptimizationConfirmation(
             blocker?.let { UpdateNotice("الان قابل اجرا نیست", it) }
         }
         UpdateNotice("خطر", task.risk)
-        Text(task.reversible, color = Muted, fontSize = 11.sp, lineHeight = 17.sp)
+        Text(task.reversible, color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
         Button(
             onClick = onConfirm, enabled = state != null && blocker == null && !probing && !failed,
             modifier = Modifier.fillMaxWidth(),
@@ -3069,7 +3222,7 @@ private fun OptimizationOperationCard(
     val outcome = result?.optimizationOutcome
     val tone = when {
         running || checking -> Accent
-        outcome == OptimizationOutcome.VERIFIED -> Accent
+        outcome == OptimizationOutcome.VERIFIED -> SuccessGreen
         outcome == OptimizationOutcome.FAILED || outcome == OptimizationOutcome.UNCHANGED -> Danger
         outcome != null -> Warn
         else -> Muted
@@ -3096,7 +3249,7 @@ private fun OptimizationOperationCard(
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(PersianFormat.mixed(title), color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 if (running || checking) Text(if (checking) "وضعیت تازه از سرور گرفته می‌شود." else "اگر برگردی، کار روی سرور ادامه دارد؛ از داشبورد و همین صفحه قابل پیگیری است.",
-                    color = Muted, fontSize = 11.sp, lineHeight = 17.sp)
+                    color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
             }
             PanelBadge(PersianFormat.mixed("${if (running || checking) "زمان سپری‌شده" else "مدت اجرا"}: ${PersianFormat.digits(MaintenanceFeedback.elapsedLabel(elapsed))}"), Muted)
         }
@@ -3109,7 +3262,7 @@ private fun OptimizationOperationCard(
                 if (progress != null)
                     "پیشرفت تقریبی: ${PersianFormat.percent((progress * 100).toInt())}"
                 else "درصد دقیق معلوم نیست؛ مرحلهٔ فعلی بالا نوشته شده است.",
-                color = Muted, fontSize = 11.sp
+                color = Muted, fontSize = 12.sp
             )
             Box(Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(99.dp)).background(Raised)) {
                 if (progress != null) Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).fillMaxHeight().align(Alignment.CenterStart)
@@ -3526,10 +3679,12 @@ private fun UpdateUnifiedRow(
     enabled: Boolean = true,
     dimmed: Boolean = false,
     warning: Boolean = false,
+    iconTone: Color? = null,
     expanded: Boolean? = null,
     // Long explanation hidden behind a «!» badge; opens on tap.
     info: String? = null,
     showChevron: Boolean = true,
+    clickableRow: Boolean = true,
     onClick: () -> Unit
 ) {
     // Dimmed (an operation is running) fades the row like disabled
@@ -3538,9 +3693,11 @@ private fun UpdateUnifiedRow(
     var infoOpen by rememberSaveable { mutableStateOf(false) }
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp)
-            .clickable(enabled = enabled, onClickLabel = title, role = Role.Button) {
-                onClick()
-            }
+            .then(
+                if (clickableRow) Modifier.clickable(
+                    enabled = enabled, onClickLabel = title, role = Role.Button
+                ) { onClick() } else Modifier
+            )
             .semantics {
                 if (expanded != null) {
                     stateDescription = if (expanded) "باز است" else "بسته است"
@@ -3555,6 +3712,7 @@ private fun UpdateUnifiedRow(
             tint = when {
                 faded -> Faint
                 warning -> Warn
+                iconTone != null -> iconTone
                 else -> Accent
             },
             modifier = Modifier.size(22.dp)

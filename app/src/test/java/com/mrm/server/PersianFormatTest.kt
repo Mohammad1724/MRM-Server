@@ -125,6 +125,16 @@ class PersianFormatTest {
         assertEquals("$rlm${lri}۴$pdi هسته", PersianFormat.cores(4))
         assertEquals(null, PersianFormat.cores(null))
         assertEquals("آخرین بررسی ${lri}۰۸:۰۰$pdi", PersianFormat.checkedAt(8, 0))
+        assertEquals(
+            "${lri}۲۱:۳۳$pdi",
+            PersianFormat.serverClock(1766003600, "Europe/Berlin")
+        )
+        assertEquals(
+            "${lri}۲۰:۳۳$pdi",
+            PersianFormat.serverClock(1766003600, null)
+        )
+        assertEquals(null, PersianFormat.serverClock(1766003600, "not/a-zone"))
+        assertEquals(null, PersianFormat.serverClock(null, "Etc/UTC"))
     }
 
     @Test fun gregorianToJalaliMatchesKnownDates() {
