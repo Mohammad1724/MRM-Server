@@ -513,8 +513,8 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=81" not in gradle or 'versionName="1.4.50"' not in gradle:
-    errors.append("1.4.50 version (versionCode 81, versionName 1.4.50) missing")
+if "versionCode=82" not in gradle or 'versionName="1.4.51"' not in gradle:
+    errors.append("1.4.51 version (versionCode 82, versionName 1.4.51) missing")
 # 1.4.38: update drawer per phone screenshots — the package
 # list is not shown in the drawer, operations run in workflow
 # order (آپدیت first, then آپگرید), and the difference between
@@ -1777,8 +1777,8 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=81" not in gradle or 'versionName="1.4.50"' not in gradle:
-    errors.append("1.4.50 version (versionCode 81, versionName 1.4.50) missing")
+if "versionCode=82" not in gradle or 'versionName="1.4.51"' not in gradle:
+    errors.append("1.4.51 version (versionCode 82, versionName 1.4.51) missing")
 # 1.4.38: update drawer per phone screenshots — the package
 # list is not shown in the drawer, operations run in workflow
 # order (آپدیت first, then آپگرید), and the difference between

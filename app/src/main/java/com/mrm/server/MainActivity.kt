@@ -3045,7 +3045,7 @@ private fun OptimizationActions(
             }
         }
     }
-
+}
 
 @Composable
 private fun OptimizationStatusCard(
