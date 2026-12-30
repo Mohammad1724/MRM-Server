@@ -3565,13 +3565,14 @@ private fun UpdateUnifiedRow(
                 fontSize = 13.sp, lineHeight = 18.sp,
                 fontWeight = FontWeight.Medium
             )
-            if (info == null) {
-                if (subtitle.isNotEmpty()) Text(
-                    PersianFormat.mixed(subtitle),
-                    color = if (faded) Faint else Muted,
-                    fontSize = 12.sp, lineHeight = 16.sp
-                )
-            } else if (infoOpen) {
+            // Subtitle (current state) always shows; the «!» note
+            // opens below it instead of replacing it (1.4.47).
+            if (subtitle.isNotEmpty()) Text(
+                PersianFormat.mixed(subtitle),
+                color = if (faded) Faint else Muted,
+                fontSize = 12.sp, lineHeight = 16.sp
+            )
+            if (info != null && infoOpen) {
                 Text(
                     PersianFormat.mixed(info),
                     color = if (faded) Faint else Muted,
@@ -3632,15 +3633,18 @@ private fun MirrorMenu(
     Column(Modifier.fillMaxWidth()) {
         UpdateUnifiedRow(
             title = "میرور",
-            subtitle = if (dnf) "آینه برای ابزارهای توسعه" else "apt و آینه",
+            subtitle = if (dnf) "آینهٔ ابزار توسعه" else "apt و آینه",
             icon = Icons.Default.SwapHoriz,
             expanded = expanded,
             dimmed = dimmed
         ) { expanded = !expanded }
         if (expanded) {
-            // 1) Facts about the server: muted labels, no arrows, not tappable.
-            // 1.4.46: same hairline boundary between every sub-row as
-            // between the operation rows above and below.
+            // 1.4.47: no separate fact rows for the current apt
+            // mirror or Ayeneh — each fact is the subtitle of its
+            // own action row, so nothing looks tappable that is
+            // not. The «!» help badge stays on the action rows.
+            // Only the dnf note and the backup fact remain rows:
+            // neither has an action row of its own here.
             HorizontalDivider(color = LineSoft)
             if (dnf) {
                 MirrorStatusRow(
@@ -3648,13 +3652,8 @@ private fun MirrorMenu(
                     value = "روی این سرور نیست (dnf)",
                     info = "این سرور dnf دارد؛ میرور apt برایش نیست."
                 )
+                HorizontalDivider(color = LineSoft)
             } else {
-                MirrorStatusRow(
-                    title = "میرور فعلی apt",
-                    value = state?.aptMirror ?: if (checking) "در حال خواندن…" else "هنوز خوانده نشده",
-                    latinValue = state?.aptMirror != null,
-                    info = "برای آپدیت و آپگرید بسته‌های خود سرور است."
-                )
                 if (state?.aptMirrorBackup == true) {
                     val whenLabel = state.aptMirrorBackupEpochSeconds?.let { epoch ->
                         PersianFormat.checkedAtEpoch(epoch)?.removePrefix("آخرین بررسی: ")
@@ -3664,31 +3663,20 @@ private fun MirrorMenu(
                         value = if (whenLabel != null) "هست؛ $whenLabel" else "هست",
                         valueTone = Accent
                     )
+                    HorizontalDivider(color = LineSoft)
                 }
-            }
-            HorizontalDivider(color = LineSoft)
-            MirrorStatusRow(
-                title = "آینه برای pip و npm و Gradle و Maven",
-                value = when (state?.ayenehInstalled) {
-                    true -> "نصب است"
-                    false -> "نصب نیست"
-                    null -> "بررسی نشده"
-                },
-                valueTone = if (state?.ayenehInstalled == true) Accent else TextPrimary,
-                info = "برای ابزارهای توسعه است، نه apt."
-            )
-            // 2) Actions: only these rows have ‹ and act on tap.
-            HorizontalDivider(color = LineSoft)
-            if (!dnf) {
                 UpdateUnifiedRow(
                     title = "تست سرعت و انتخاب بهترین میرور",
-                    subtitle = "",
-                    info = "سریع‌ترین میرور انتخاب می‌شود؛ تعویض با بکاپ و برگشت خودکار",
+                    subtitle = "میرور فعلی: " + (state?.aptMirror?.let {
+                        PersianFormat.latinPhrase(it)
+                    } ?: if (checking) "در حال خواندن…" else "هنوز خوانده نشده"),
+                    info = "برای آپدیت و آپگرید بسته‌های خود سرور است؛ سریع‌ترین میرور انتخاب می‌شود و تعویض با بکاپ و برگشت خودکار است",
                     icon = Icons.Default.Speed,
                     dimmed = dimmed,
                     onClick = onMirror
                 )
                 if (state?.aptMirrorBackup == true) {
+                    HorizontalDivider(color = LineSoft)
                     UpdateUnifiedRow(
                         title = "برگشت به میرور قبلی",
                         subtitle = "",
@@ -3698,19 +3686,23 @@ private fun MirrorMenu(
                         onClick = onMirrorRestore
                     )
                 }
+                HorizontalDivider(color = LineSoft)
             }
-            HorizontalDivider(color = LineSoft)
             UpdateUnifiedRow(
                 title = if (state?.ayenehInstalled == true) "تست سرعت آینه" else "نصب و تست آینه",
-                subtitle = "",
-                info = when {
+                subtitle = "آینهٔ ابزار توسعه: " + when (state?.ayenehInstalled) {
+                    true -> "نصب است"
+                    false -> "نصب نیست"
+                    null -> "بررسی نشده"
+                },
+                info = "برای pip و npm و Gradle و Maven است، نه apt؛ " + when {
                     state?.ayenehInstalled == true ->
-                        "هر سه رجیستری PyPI و npm و Gradle بنچمارک می‌شوند؛ بسته‌ای نصب نمی‌شود"
+                        "هر سه رجیستری PyPI و npm و Gradle بنچمارک می‌شوند و بسته‌ای نصب نمی‌شود"
                     state?.gitAvailable == true && state.cargoAvailable == true ->
-                        "از سورس پین‌شده ساخته و بعد تست می‌شود؛ برای apt نیست"
+                        "از سورس پین‌شده ساخته و بعد تست می‌شود"
                     state?.ayenehInstalled == false ->
-                        "ابزار لازم روی سرور نیست؛ فایل بدون تأیید امضا نصب نمی‌شود"
-                    else -> "اول وضعیت سرور بررسی می‌شود؛ برای apt نیست"
+                        "ابزار لازم روی سرور نیست و فایل بدون تأیید امضا نصب نمی‌شود"
+                    else -> "اول وضعیت سرور بررسی می‌شود"
                 },
                 icon = Icons.Default.SwapHoriz,
                 dimmed = dimmed,

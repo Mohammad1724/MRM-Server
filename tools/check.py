@@ -513,8 +513,8 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=77" not in gradle or 'versionName="1.4.46"' not in gradle:
-    errors.append("1.4.46 version (versionCode 77, versionName 1.4.46) missing")
+if "versionCode=78" not in gradle or 'versionName="1.4.47"' not in gradle:
+    errors.append("1.4.47 version (versionCode 78, versionName 1.4.47) missing")
 # 1.4.38: update drawer per phone screenshots — the package
 # list is not shown in the drawer, operations run in workflow
 # order (آپدیت first, then آپگرید), and the difference between
@@ -662,7 +662,7 @@ for required in ("UpdateUnifiedRow(", "heightIn(min = 56.dp)",
                  "RoundedCornerShape(14.dp)", "fontSize = 13.sp",
                  'Text(\n                "عملیات", color = TextPrimary, fontSize = 13.sp',
                  "MirrorMenu(", 'title = "میرور"', "expanded = expanded",
-                 "تعویض میرور apt", "آینه برای pip و npm و Gradle و Maven",
+                 "تعویض میرور apt", "آینهٔ ابزار توسعه",
                  "operationTask = operationTask",
                  "در حال انجام: $operationLabel", "دیدن روند",
                  "UpdateRunningBar()"):
@@ -684,6 +684,21 @@ if ".background(Raised).border(1.dp, LineSoft, RoundedCornerShape(10.dp))" not i
     errors.append("1.4.46: mirror status value must sit in a framed inset box")
 if "جزئیات و سابقه" not in update_1445:
     errors.append("1.4.46: details/history must be a separate section from operations")
+# 1.4.47: current apt mirror and Ayeneh status live inside their
+# action rows as subtitles; the separate fact rows and the long
+# Ayeneh name are gone, the «!» help badge stays.
+mirror_menu_seg = main.split("private fun MirrorMenu(", 1)[1].split(
+    "private fun MirrorStatusRow(", 1)[0]
+if 'title = "میرور فعلی apt"' in mirror_menu_seg or \
+        "آینه برای pip" in mirror_menu_seg:
+    errors.append("1.4.47: separate mirror/Ayeneh fact rows are back")
+for required in ('subtitle = "میرور فعلی: "', 'subtitle = "آینهٔ ابزار توسعه: "',
+                 "PersianFormat.latinPhrase(it)", "info = "):
+    if required not in mirror_menu_seg:
+        errors.append(f"1.4.47 mirror subtitle/help missing: {required}")
+if "آینه برای pip و npm و Gradle و Maven" in main or \
+        "آینه برای pip و npm و Gradle و Maven" in model_src:
+    errors.append("1.4.47: long Ayeneh name is back")
 # 1.4.35: screenshot defects — percent beside its label on the
 # same RTL side the bar fills from, cores/load on the CPU row in
 # the same detail slot as RAM/disk, compact one-line health
@@ -1210,9 +1225,9 @@ for required in ("data class OperationHistoryRecord",
 # and automatic rollback, restore, and Ayeneh for
 # pip/npm/Gradle/Maven built only from the pinned source.
 for required in ("MirrorMenu(", "MirrorConfirmation(", "MirrorOperationCard(",
-                 "تعویض میرور", "میرور فعلی apt",
+                 "تعویض میرور", "میرور فعلی: ",
                  "تست سرعت و انتخاب بهترین میرور", "برگشت به میرور قبلی",
-                 "آینه برای pip و npm و Gradle و Maven",
+                 "آینهٔ ابزار توسعه",
                  "openTask(MaintenanceTask.APT_MIRROR, start = true)",
                  "openTask(MaintenanceTask.AYENEH, start = true)"):
     if required not in main:
@@ -1672,8 +1687,8 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=77" not in gradle or 'versionName="1.4.46"' not in gradle:
-    errors.append("1.4.46 version (versionCode 77, versionName 1.4.46) missing")
+if "versionCode=78" not in gradle or 'versionName="1.4.47"' not in gradle:
+    errors.append("1.4.47 version (versionCode 78, versionName 1.4.47) missing")
 # 1.4.38: update drawer per phone screenshots — the package
 # list is not shown in the drawer, operations run in workflow
 # order (آپدیت first, then آپگرید), and the difference between
@@ -1765,7 +1780,7 @@ for required in ("UpdateUnifiedRow(", "heightIn(min = 56.dp)",
                  "RoundedCornerShape(14.dp)", "fontSize = 13.sp",
                  'Text(\n                "عملیات", color = TextPrimary, fontSize = 13.sp',
                  "MirrorMenu(", 'title = "میرور"', "expanded = expanded",
-                 "تعویض میرور apt", "آینه برای pip و npm و Gradle و Maven",
+                 "تعویض میرور apt", "آینهٔ ابزار توسعه",
                  "operationTask = operationTask",
                  "در حال انجام: $operationLabel", "دیدن روند",
                  "UpdateRunningBar()"):
