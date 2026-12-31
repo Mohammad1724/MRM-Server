@@ -330,7 +330,14 @@ class OperationRegistry(
     }
 
     private fun trimTerminal() {
-        val terminal = _snapshots.value.values.filter { it.isTerminal }
+        // UNKNOWN is terminal by phase but is deliberately NOT trimmed: it is
+        // the only record that a detached remote task may still be mutating the
+        // server, so releasing it through eviction would silently unlock a
+        // server the user was never shown evidence about. It is bounded by
+        // unknownTtlMillis + review instead.
+        val terminal = _snapshots.value.values.filter {
+            it.phase.isTerminal && it.phase != OperationPhase.UNKNOWN
+        }
         if (terminal.size <= maxTerminalKept) return
         val drop = terminal
             .sortedBy { it.finishedAtMillis ?: 0L }

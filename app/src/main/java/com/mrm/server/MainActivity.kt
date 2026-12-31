@@ -9642,11 +9642,14 @@ private fun FileManagerScreen(
                     // Also runs when cancelled, so a half-written temp file is
                     // never stranded on the server.
                     withContext(NonCancellable) {
+                        // exec already returns Result<SshResult>: unwrap the
+                        // runCatching layer and the Result layer separately,
+                        // otherwise the inner Result has no exitCode.
                         tempRemoved = runCatching {
                             JschSshClient().exec(
                                 server, pass, FileManager.removeTempCommand(tempPath, useSudo)
                             )
-                        }.getOrNull()?.exitCode == 0
+                        }.getOrNull()?.getOrNull()?.exitCode == 0
                     }
                 }
             }

@@ -71,6 +71,17 @@ class KeyedRegistry<K, V>(private val maxEntries: Int = 512) {
  */
 object ProcessStateRegistry {
 
+    /**
+     * Generous on purpose: evicting the slot of a *running* operation would
+     * bring the lost-state bug back (the rebuild would create a fresh state
+     * while the live coroutine keeps writing to the evicted one). One server
+     * owns roughly sixty slots, so this only guards against unbounded growth.
+     *
+     * Declared before use: an object initializes properties in declaration
+     * order, so a forward reference here does not compile.
+     */
+    private const val MAX_ENTRIES = 2_000
+
     private val states = KeyedRegistry<String, MutableState<Any?>>(maxEntries = MAX_ENTRIES)
 
     @Suppress("UNCHECKED_CAST")
@@ -91,13 +102,6 @@ object ProcessStateRegistry {
 
     fun keys(): List<String> = states.keys()
 
-    /**
-     * Generous on purpose: evicting the slot of a *running* operation would
-     * bring the lost-state bug back (the rebuild would create a fresh state
-     * while the live coroutine keeps writing to the evicted one). One server
-     * owns roughly sixty slots, so this only guards against unbounded growth.
-     */
-    private const val MAX_ENTRIES = 2_000
 }
 
 /**
