@@ -101,7 +101,7 @@ import com.mrm.server.FirewallActions
 import com.mrm.server.LineSoft
 import com.mrm.server.LivingLine
 import com.mrm.server.LivingRaised
-import com.mrm.server.MaintenanceSection
+import com.mrm.server.ui.maintenance.MaintenanceSection
 import com.mrm.server.Muted
 import com.mrm.server.OptimizationActions
 import com.mrm.server.Raised

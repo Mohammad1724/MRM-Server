@@ -4462,6 +4462,31 @@ for _path in sorted((root/"app/src/main/java/com/mrm/server/ui").rglob("*.kt")):
             continue
         errors.append(f"{_path.relative_to(root)}: borrows {_name} from {_decl_pkg} without an import")
 
+# A moved declaration leaves a stale import behind: the old package compiles as
+# an unresolved reference and the call site loses type inference, which surfaces
+# as "cannot infer a type" far from the cause. Every com.mrm.server import must
+# name a declaration that exists in exactly that package.
+_declared_by_pkg = {}
+for _path in (root/"app/src/main/java").rglob("*.kt"):
+    _src = _path.read_text(encoding="utf-8")
+    _pkg = re.search(r"^package\s+([\w.]+)", _src, re.MULTILINE).group(1)
+    for _line in _src.splitlines():
+        if not _line or _line[0].isspace() or _line.startswith(("import", "package", "@", "//", "*")):
+            continue
+        _m = re.match(r"^(?:(?:internal|private|public) )?(?:(?:suspend|inline|operator|infix|tailrec) )*"
+                      r"(?:data |sealed |abstract |open |enum )*"
+                      r"(?:class|object|interface|typealias|val|var|fun)\s+(?:<[^>]+>\s*)?"
+                      r"(?:[A-Za-z_][A-Za-z0-9_.<>?]*\.)?([A-Za-z_][A-Za-z0-9_]*)", _line)
+        if _m:
+            _declared_by_pkg.setdefault(_pkg, set()).add(_m.group(1))
+for _path in (root/"app/src/main/java").rglob("*.kt"):
+    for _line in _path.read_text(encoding="utf-8").splitlines():
+        if not _line.startswith("import com.mrm.server.") or _line.rstrip().endswith("*") or " as " in _line:
+            continue
+        _pkg, _, _name = _line[len("import "):].strip().rpartition(".")
+        if _name not in _declared_by_pkg.get(_pkg, set()):
+            errors.append(f"{_path.relative_to(root)}: stale import {_pkg}.{_name}")
+
 # Warn-only: signing/keystore.enc is bot-committed on remote main and
 # may be absent in a local checkout; that must not fail local gates.
 if not (root/"signing/keystore.enc").exists():
