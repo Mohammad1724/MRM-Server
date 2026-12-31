@@ -97,7 +97,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import com.mrm.server.Accent
 import com.mrm.server.AppCardShape
 import com.mrm.server.Danger
-import com.mrm.server.FirewallActions
+import com.mrm.server.ui.firewall.FirewallActions
 import com.mrm.server.LineSoft
 import com.mrm.server.LivingLine
 import com.mrm.server.LivingRaised
@@ -110,7 +110,7 @@ import com.mrm.server.ServerToolSection
 import com.mrm.server.TextButton
 import com.mrm.server.TextPrimary
 import com.mrm.server.ToolSheet
-import com.mrm.server.UpdateActions
+import com.mrm.server.ui.update.UpdateActions
 import com.mrm.server.Warn
 import com.mrm.server.checkedNowLabel
 import com.mrm.server.health.HealthScheduler

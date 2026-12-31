@@ -118,8 +118,8 @@ import com.mrm.server.TermBg
 import com.mrm.server.TermText
 import com.mrm.server.TextButton
 import com.mrm.server.TextPrimary
-import com.mrm.server.UpdateConfirmation
-import com.mrm.server.UpdateOperationCard
+import com.mrm.server.ui.update.UpdateConfirmation
+import com.mrm.server.ui.update.UpdateOperationCard
 import com.mrm.server.ui.update.UpdateOverviewCard
 import com.mrm.server.UpdateUnifiedRow
 import com.mrm.server.Warn

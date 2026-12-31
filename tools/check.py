@@ -27,6 +27,17 @@ EXTRACTED_SCREENS = (
     "app/src/main/java/com/mrm/server/ui/update/UpdateOverviewCard.kt",
     "app/src/main/java/com/mrm/server/ui/update/OperationCardShell.kt",
     "app/src/main/java/com/mrm/server/ui/servers/AddServerScreen.kt",
+    "app/src/main/java/com/mrm/server/ui/firewall/UfwRulesMenu.kt",
+    "app/src/main/java/com/mrm/server/ui/firewall/FirewallActions.kt",
+    "app/src/main/java/com/mrm/server/ui/firewall/Fail2banIgnoreMenu.kt",
+    "app/src/main/java/com/mrm/server/ui/firewall/Fail2banBannedMenu.kt",
+    "app/src/main/java/com/mrm/server/ui/firewall/SshLoginAlertMenu.kt",
+    "app/src/main/java/com/mrm/server/ui/firewall/TelegramAlertMenu.kt",
+    "app/src/main/java/com/mrm/server/ui/panels/PanelDetail.kt",
+    "app/src/main/java/com/mrm/server/ui/panels/PasarGuardManageActions.kt",
+    "app/src/main/java/com/mrm/server/ui/update/UpdateActions.kt",
+    "app/src/main/java/com/mrm/server/ui/update/UpdateOperationCard.kt",
+    "app/src/main/java/com/mrm/server/ui/update/UpdateConfirmation.kt",
 )
 extracted_source = "\n".join(
     (root/path).read_text() for path in EXTRACTED_SCREENS if (root/path).exists())
@@ -279,7 +290,7 @@ if panels_screen.count("PersianFormat.mixed(panel.description)") != 1:
     errors.append("description must render once, only in the expanded accordion body")
 if "ExpandMore" not in panels_screen + panels_ui_src or "openPanelId" not in panels_screen:
     errors.append("panels must be a compact one-expanded accordion with chevrons")
-if "showCommand" not in main or "heightIn(max = 110.dp)" not in main:
+if "showCommand" not in ui_source or "heightIn(max = 110.dp)" not in ui_source:
     errors.append("official command block must stay collapsed and height-capped")
 for required in ("PasarGuardManageActions", "PasarGuardAction.entries.chunked(2)",
                  "PasarGuardManage.launchSpec", "PasarGuardManage.pollCommand",
@@ -614,7 +625,7 @@ if "versionCode=89" not in gradle or 'versionName="1.4.58"' not in gradle:
 # (no smart cast) — that broke compilation at MainActivity:3785.
 if "state?.mrmFail2banIgnoreIps.isNullOrEmpty()" in main:
     errors.append("1.4.58 nullable state deref after isNullOrEmpty returned")
-if "val ignoreIps = state?.mrmFail2banIgnoreIps.orEmpty()" not in main:
+if "val ignoreIps = state?.mrmFail2banIgnoreIps.orEmpty()" not in ui_source:
     errors.append("1.4.58 ignoreIps local missing")
 # 1.4.57: the single-quote Char literal in ipList must stay
 # '\'' — the doubled-backslash form broke compilation at
@@ -767,8 +778,7 @@ if "RoundedCornerShape(18.dp)" in upd_details_seg:
     errors.append("update details must stay flat (no 18dp card chrome)")
 if "else -> Accent" not in upd_row_seg or "else -> Muted" in upd_row_seg:
     errors.append("update row icons must use the Accent tint like dashboard tools")
-confirm_seg = ui_source.split("fun MirrorConfirmation(", 1)[1].split(
-    "fun UpdateOperationCard(", 1)[0]
+confirm_seg = ui_function("MirrorConfirmation")
 if "RoundedCornerShape(18.dp)" in confirm_seg:
     errors.append("update confirmation cards must stay radius 14 (no 18dp regression)")
 radar_text = (root / "app/src/main/java/com/mrm/server/ui/update/UpdateRadar.kt").read_text(encoding="utf-8")
@@ -787,7 +797,7 @@ if "heightIn(min = 40.dp)" not in term_text or "heightIn(min = 44.dp)" in term_t
     errors.append("terminal controls must stay compact (40dp, user feedback)")
 if "NestedScrollConnection" not in term_text or "DragInteraction.Start" not in term_text or "firstVisibleItemIndex" not in term_text or "!listState.canScrollForward" not in term_text or "PointerEventPass.Initial" in term_text:
     errors.append("log scroll must stay isolated from the page scroller")
-if ".border(1.dp, MrmAppColors.WarningLine, RoundedCornerShape(14.dp)).padding(12.dp)" not in main:
+if ".border(1.dp, MrmAppColors.WarningLine, RoundedCornerShape(14.dp)).padding(12.dp)" not in ui_source:
     errors.append("update confirmation must match the operation shell chrome")
 if "enabled = !nothingToInstall" in main:
     errors.append("upgrade row must never dead-tap (no disabled row)")
@@ -1663,7 +1673,7 @@ if panels_screen.count("PersianFormat.mixed(panel.description)") != 1:
     errors.append("description must render once, only in the expanded accordion body")
 if "ExpandMore" not in panels_screen + panels_ui_src or "openPanelId" not in panels_screen:
     errors.append("panels must be a compact one-expanded accordion with chevrons")
-if "showCommand" not in main or "heightIn(max = 110.dp)" not in main:
+if "showCommand" not in ui_source or "heightIn(max = 110.dp)" not in ui_source:
     errors.append("official command block must stay collapsed and height-capped")
 for required in ("PasarGuardManageActions", "PasarGuardAction.entries.chunked(2)",
                  "PasarGuardManage.launchSpec", "PasarGuardManage.pollCommand",
@@ -1998,7 +2008,7 @@ if "versionCode=89" not in gradle or 'versionName="1.4.58"' not in gradle:
 # (no smart cast) — that broke compilation at MainActivity:3785.
 if "state?.mrmFail2banIgnoreIps.isNullOrEmpty()" in main:
     errors.append("1.4.58 nullable state deref after isNullOrEmpty returned")
-if "val ignoreIps = state?.mrmFail2banIgnoreIps.orEmpty()" not in main:
+if "val ignoreIps = state?.mrmFail2banIgnoreIps.orEmpty()" not in ui_source:
     errors.append("1.4.58 ignoreIps local missing")
 # 1.4.57: the single-quote Char literal in ipList must stay
 # '\'' — the doubled-backslash form broke compilation at
@@ -3562,8 +3572,12 @@ if "subtitleFontWeight: FontWeight = FontWeight.Normal" not in listrow_src:
 # 72dp confirmation spacers on this page, the reboot «نه» is neutral,
 # the update/mirror operation cards share one shell, radar labels stay
 # inside the dial, and the raw log keeps its copy feedback briefly.
-upd = ui_source.split("fun UpdateActions", 1)[1].split(
-    "fun ToolGroupRow", 1)[0]
+# The update page is a set of functions now, so presence and ban gates read the
+# whole page area rather than one function's body.
+upd = "".join(ui_function(n) for n in
+              ("UpdateActions", "UpdateDetailsCard", "UpdateHistoryCard", "MirrorMenu",
+               "UpdateConfirmation", "UpdateOperationCard", "MirrorOperationCard",
+               "OperationCardShell", "UpdateUnifiedRow"))
 for required in ("latinValue = true",
                  'UpdateDetailRow("نیاز به ری‌استارت", "نه", Muted)',
                  "OperationCardShell(", "dimmed = !enabled",
@@ -4394,7 +4408,18 @@ EXTRACTED_SCREEN_NAMES = ("FileManagerScreen", "TerminalScreen", "SettingsScreen
     "TunnelWizard", "ServicesLogsSection", "SecuritySection",
     "HealthSection", "LockScreen", "OptimizationActions",
     "OptimizationOperationCard", "UpdateOverviewCard", "OperationCardShell",
-    "AddServerScreen")
+    "UfwRulesMenu",
+    "FirewallActions",
+    "Fail2banIgnoreMenu",
+    "Fail2banBannedMenu",
+    "SshLoginAlertMenu",
+    "TelegramAlertMenu",
+    "PanelDetail",
+    "PasarGuardManageActions",
+    "UpdateActions",
+    "UpdateOperationCard",
+    "UpdateConfirmation",
+)
 for extracted_name in EXTRACTED_SCREEN_NAMES:
     if not ui_present(extracted_name):
         errors.append(f"{extracted_name} is missing from the extracted screens")
@@ -4407,7 +4432,7 @@ for path in EXTRACTED_SCREENS:
     elif f"internal fun {source_file.stem}(" not in source_file.read_text():
         errors.append(f"{path} must keep one internal composable named after the file")
 main_lines = len(main.splitlines())
-if main_lines > 5250:
+if main_lines > 3650:
     errors.append(f"MainActivity must keep shrinking; it is {main_lines} lines (budget 13700)")
 
 # A moved file is wired by an import. Two imports glued onto one line compile the

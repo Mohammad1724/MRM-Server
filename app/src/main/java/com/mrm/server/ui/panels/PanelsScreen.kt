@@ -95,7 +95,6 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.mrm.server.CatalogSearch
-import com.mrm.server.PanelDetail
 import com.mrm.server.chipColors
 import com.mrm.server.health.HealthScheduler
 import com.mrm.server.model.*

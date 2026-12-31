@@ -102,7 +102,7 @@ import com.mrm.server.OptimizeTaskRow
 import com.mrm.server.QdiscMenu
 import com.mrm.server.SuccessGreen
 import com.mrm.server.SurfaceCard
-import com.mrm.server.TelegramAlertMenu
+import com.mrm.server.ui.firewall.TelegramAlertMenu
 import com.mrm.server.TextPrimary
 import com.mrm.server.UpdateUnifiedRow
 import com.mrm.server.Warn
