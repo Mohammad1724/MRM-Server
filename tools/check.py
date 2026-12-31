@@ -555,7 +555,7 @@ for required in ('inputData.getBoolean("manual", false)', "notify(serverId, NOTI
 for required in ("navigationBarsPadding()", "CorruptSecurityLockScreen",
                  "launchConfirmed", "pollBounded", "secureRandomPort",
                  "rememberSaveable", "vault.purgeServerSecrets(current.id)",
-                 "MrmAppColors.TextQuiet", "private val TermBg = MrmAppColors.TerminalBackground",
+                 "MrmAppColors.TextQuiet", "val TermBg = MrmAppColors.TerminalBackground",
                  'DetailRow("نسخه", versionName, ltr = true)',
                  "TunnelSetup.needsRemotePort(tunnel, role)"):
     if required not in ui_source:
@@ -1950,7 +1950,7 @@ for required in ('inputData.getBoolean("manual", false)', "notify(serverId, NOTI
 for required in ("navigationBarsPadding()", "CorruptSecurityLockScreen",
                  "launchConfirmed", "pollBounded", "secureRandomPort",
                  "rememberSaveable", "vault.purgeServerSecrets(current.id)",
-                 "MrmAppColors.TextQuiet", "private val TermBg = MrmAppColors.TerminalBackground",
+                 "MrmAppColors.TextQuiet", "val TermBg = MrmAppColors.TerminalBackground",
                  'DetailRow("نسخه", versionName, ltr = true)',
                  "TunnelSetup.needsRemotePort(tunnel, role)"):
     if required not in ui_source:

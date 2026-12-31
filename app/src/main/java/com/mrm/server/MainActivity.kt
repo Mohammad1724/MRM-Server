@@ -200,7 +200,7 @@ private val DangerLine = MrmAppColors.ErrorBorder
 private val AccentButton = MrmAppColors.Accent
 private val SuccessGreen = MrmAppColors.Success
 internal val TermText = MrmAppColors.TerminalText
-private val TermBg = MrmAppColors.TerminalBackground
+internal val TermBg = MrmAppColors.TerminalBackground
 internal val Mono = FontFamily.Monospace
 private val LivingBg = MrmAppColors.Background
 private val LivingSurface = MrmAppColors.Surface
@@ -1780,7 +1780,7 @@ private fun HealthPage(
 }
 
 /** All grouped server tools open as full-screen pages (1.4.41). */
-private enum class ToolSheet {
+internal enum class ToolSheet {
     UPDATE, OPTIMIZE, FIREWALL, SERVICES, HEALTH, BACKUP;
 
     val isMaintenance: Boolean
