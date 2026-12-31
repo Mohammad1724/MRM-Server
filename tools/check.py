@@ -513,8 +513,15 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=87" not in gradle or 'versionName="1.4.56"' not in gradle:
-    errors.append("1.4.56 version (versionCode 87, versionName 1.4.56) missing")
+if "versionCode=88" not in gradle or 'versionName="1.4.57"' not in gradle:
+    errors.append("1.4.57 version (versionCode 88, versionName 1.4.57) missing")
+# 1.4.57: the single-quote Char literal in ipList must stay
+# '\'' — the doubled-backslash form broke compilation at
+# Maintenance.kt:2703 and cascaded to 2711 and EOF (6513).
+if r"'\\''" in maint_src:
+    errors.append("1.4.57 invalid single-quote Char literal returned")
+if r"'\''" not in maint_src:
+    errors.append("1.4.57 single-quote Char literal missing")
 # 1.4.55: MSS clamp apply script must stay readable in the
 # generated script (heredoc), not hidden as base64 — the
 # stage-2 test asserts the literal --clamp-mss-to-pmtu rule.
@@ -1894,8 +1901,15 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=87" not in gradle or 'versionName="1.4.56"' not in gradle:
-    errors.append("1.4.56 version (versionCode 87, versionName 1.4.56) missing")
+if "versionCode=88" not in gradle or 'versionName="1.4.57"' not in gradle:
+    errors.append("1.4.57 version (versionCode 88, versionName 1.4.57) missing")
+# 1.4.57: the single-quote Char literal in ipList must stay
+# '\'' — the doubled-backslash form broke compilation at
+# Maintenance.kt:2703 and cascaded to 2711 and EOF (6513).
+if r"'\\''" in maint_src:
+    errors.append("1.4.57 invalid single-quote Char literal returned")
+if r"'\''" not in maint_src:
+    errors.append("1.4.57 single-quote Char literal missing")
 # 1.4.55: MSS clamp apply script must stay readable in the
 # generated script (heredoc), not hidden as base64 — the
 # stage-2 test asserts the literal --clamp-mss-to-pmtu rule.

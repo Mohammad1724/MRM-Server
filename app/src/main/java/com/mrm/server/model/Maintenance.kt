@@ -2700,7 +2700,7 @@ object MaintenanceProbe {
         fun bool(key: String) = when (values[key]) { "1" -> true; "0" -> false; else -> null }
         fun ipList(key: String, ignoreEntries: Boolean = false): List<String> =
             values[key].orEmpty().split(Regex("[\\s,]+"))
-                .map { it.trim().trim('[', ']', '\\'', '"') }
+                .map { it.trim().trim('[', ']', '\'', '"') }
                 .filter {
                     if (ignoreEntries) {
                         FirewallActionConfig.isValidIgnoreEntry(it) ||
