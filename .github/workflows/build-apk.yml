@@ -75,6 +75,33 @@ jobs:
           chmod +x gradlew
           set -o pipefail
           ./gradlew :app:testReleaseUnitTest --console=plain 2>&1 | tee gradle-tests.log
+      # Emits a check notice with the real executed-test count: the run log is
+      # not reachable from automation, and "all tests passed" is only useful if
+      # the number of tests that actually ran is visible.
+      - name: Test summary
+        if: always()
+        run: |
+          python3 - <<'PYANN'
+          import glob
+          import xml.etree.ElementTree as ET
+
+          total = failed = skipped = 0
+          classes = 0
+          for path in glob.glob("app/build/test-results/**/*.xml", recursive=True):
+              try:
+                  root = ET.parse(path).getroot()
+              except Exception:
+                  continue
+              classes += 1
+              for case in root.iter("testcase"):
+                  total += 1
+                  if case.find("failure") is not None or case.find("error") is not None:
+                      failed += 1
+                  if case.find("skipped") is not None:
+                      skipped += 1
+          print("::notice::Unit tests executed: %d in %d classes, failed: %d, skipped: %d"
+                % (total, classes, failed, skipped))
+          PYANN
       - name: Release APK
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
