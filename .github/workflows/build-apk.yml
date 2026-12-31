@@ -86,16 +86,45 @@ jobs:
       - name: Publish build errors as annotations
         if: failure()
         run: |
-          : > build-errors.txt
-          for f in gradle-tests.log gradle-assemble.log; do
-            [ -f "$f" ] || continue
-            grep -E "(^e: |error: |FAILED|Execution failed|Caused by:)" "$f" >> build-errors.txt || true
-          done
-          sort -u build-errors.txt | head -40 | while IFS= read -r line; do
-            escaped=$(printf '%s' "$line" | sed -e 's/%/%25/g' -e 's/\r/%0D/g')
-            echo "::error::$escaped"
-          done
-          [ -s build-errors.txt ] || echo "::error::Gradle failed without a matching error line; inspect the step log."
+          python3 - <<'PYANN'
+          import glob, html, os, re
+          import xml.etree.ElementTree as ET
+
+          seen = []
+
+          def add(msg):
+              msg = " ".join(str(msg).split())[:400]
+              if msg and msg not in seen:
+                  seen.append(msg)
+
+          for log in ("gradle-tests.log", "gradle-assemble.log"):
+              if not os.path.exists(log):
+                  continue
+              with open(log, encoding="utf-8", errors="replace") as handle:
+                  for line in handle:
+                      if re.search(r"(^e: |error: |FAILED|Execution failed|Caused by:)", line):
+                          add(line)
+
+          for path in glob.glob("app/build/test-results/**/*.xml", recursive=True):
+              try:
+                  root = ET.parse(path).getroot()
+              except Exception:
+                  continue
+              for case in root.iter("testcase"):
+                  for failure in case.findall("failure"):
+                      detail = failure.get("message") or (failure.text or "")
+                      add("TEST FAIL %s#%s: %s" % (
+                          (case.get("classname") or "?").split(".")[-1],
+                          case.get("name") or "?",
+                          html.unescape(detail)[:300],
+                      ))
+
+          if not seen:
+              add("Gradle failed without a matching error line; inspect the step log.")
+
+          for msg in seen[:10]:
+              print("::error::" + msg.replace("%", "%25").replace("\r", "%0D"))
+          PYANN
       - name: Upload build log on failure
         if: failure()
         uses: actions/upload-artifact@v4
