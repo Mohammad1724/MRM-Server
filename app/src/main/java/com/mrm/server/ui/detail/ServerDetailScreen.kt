@@ -103,7 +103,7 @@ import com.mrm.server.LivingLine
 import com.mrm.server.LivingRaised
 import com.mrm.server.ui.maintenance.MaintenanceSection
 import com.mrm.server.Muted
-import com.mrm.server.OptimizationActions
+import com.mrm.server.ui.optimize.OptimizationActions
 import com.mrm.server.Raised
 import com.mrm.server.ResourcesSummary
 import com.mrm.server.ServerToolSection

@@ -106,7 +106,7 @@ import com.mrm.server.MirrorOperationCard
 import com.mrm.server.Mono
 import com.mrm.server.Muted
 import com.mrm.server.OptimizationConfirmation
-import com.mrm.server.OptimizationOperationCard
+import com.mrm.server.ui.optimize.OptimizationOperationCard
 import com.mrm.server.OptimizationStatusCard
 import com.mrm.server.OutlinedButton
 import com.mrm.server.PanelBadge
@@ -120,7 +120,7 @@ import com.mrm.server.TextButton
 import com.mrm.server.TextPrimary
 import com.mrm.server.UpdateConfirmation
 import com.mrm.server.UpdateOperationCard
-import com.mrm.server.UpdateOverviewCard
+import com.mrm.server.ui.update.UpdateOverviewCard
 import com.mrm.server.UpdateUnifiedRow
 import com.mrm.server.Warn
 import com.mrm.server.health.HealthScheduler

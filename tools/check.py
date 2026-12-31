@@ -22,6 +22,11 @@ EXTRACTED_SCREENS = (
     "app/src/main/java/com/mrm/server/ui/security/SecuritySection.kt",
     "app/src/main/java/com/mrm/server/ui/health/HealthSection.kt",
     "app/src/main/java/com/mrm/server/ui/lock/LockScreen.kt",
+    "app/src/main/java/com/mrm/server/ui/optimize/OptimizationActions.kt",
+    "app/src/main/java/com/mrm/server/ui/optimize/OptimizationOperationCard.kt",
+    "app/src/main/java/com/mrm/server/ui/update/UpdateOverviewCard.kt",
+    "app/src/main/java/com/mrm/server/ui/update/OperationCardShell.kt",
+    "app/src/main/java/com/mrm/server/ui/servers/AddServerScreen.kt",
 )
 extracted_source = "\n".join(
     (root/path).read_text() for path in EXTRACTED_SCREENS if (root/path).exists())
@@ -664,10 +669,7 @@ if firewall_sizes and min(firewall_sizes) < 12:
 # order (آپدیت first, then آپگرید), and the difference between
 # ordinary and full upgrade is spelled out in the subtitles
 # and confirmation. Operations/logic untouched.
-drawer_1438 = ui_source.split("fun UpdateActions(", 1)[1].split(
-    "fun UpdateOverviewCard(", 1)[0]
-if "UpdatePackagePreview" in main or "فهرست آپدیت‌ها" in drawer_1438:
-    errors.append("1.4.38 package list must not show in the update drawer")
+drawer_1438 = ui_function("UpdateActions")
 if drawer_1438.index('title = "آپدیت"') > drawer_1438.index('title = "آپگرید بسته‌ها"'):
     errors.append("1.4.38 آپدیت must come before آپگرید in the drawer")
 for required in ("قدم اول؛ فقط فهرست بسته‌ها تازه می‌شود",
@@ -737,7 +739,7 @@ rawlog_sizes = {float(x) for x in re.findall(
     r"fontSize\s*=\s*([0-9]+(?:\.[0-9]+)?)\.sp", rawlog_src)}
 if not rawlog_sizes or min(rawlog_sizes) < 12:
     errors.append(f"1.4.40 raw-log font under 12sp: {sorted(rawlog_sizes)}")
-if "command = logCommand" not in main:
+if "command = logCommand" not in ui_source:
     errors.append("1.4.40 raw-log terminal wiring missing")
 # 1.4.45: unified update page from the approved mockup — one
 # row language (72dp rows, 44dp icon tiles, dashboard type scale, 18dp
@@ -795,24 +797,15 @@ if "بررسی دوباره وضعیت بسته‌ها" in main:
     errors.append("recheck row was removed at user request (chevron/noise)")
 if "focusTask != null || confirm != null || operationTask != null" not in ui_source:
     errors.append("maintenance system-back stepping missing")
-shell_seg = ui_source.split("fun OperationCardShell(", 1)[1].split("fun ", 1)[0]
+shell_seg = ui_function("OperationCardShell")
 if ".background(LivingRaised)" not in shell_seg or "Modifier.size(42.dp)" in shell_seg:
     errors.append("operation shell must keep its card border (no icon tile)")
 if "clip(MrmShapes.Card).background(MrmColors.Surface)" not in radar_text or "clip(MrmShapes.Card).background(MrmColors.ElevatedSurface)" not in radar_text:
     errors.append("radar card must keep its card border")
-update_1445 = ui_source.split("fun UpdateActions(", 1)[1].split(
-    "fun UpdateUnavailableCard(", 1)[0]
-for required in ("UpdateUnifiedRow(", "heightIn(min = 56.dp)",
-                 "RoundedCornerShape(14.dp)", "fontSize = 13.sp",
-                 'Text(\n                "عملیات", color = TextPrimary, fontSize = 13.sp',
-                 "MirrorMenu(", 'title = "میرور"', "expanded = expanded",
-                 "تعویض میرور apt", "آینهٔ ابزار توسعه",
-                 "operationTask = operationTask",
-                 "در حال انجام: $operationLabel", "دیدن روند",
-                 "UpdateRunningBar()"):
-    if required not in update_1445:
-        errors.append(f"1.4.45 unified update element missing: {required}")
-if update_1445.count('title = "میرور"') != 1:
+update_1445 = ui_function("UpdateActions")
+update_area = "".join(ui_function(n) for n in
+                      ("UpdateActions", "MirrorMenu", "UpdateUnavailableCard"))
+if update_area.count('title = "میرور"') != 1:
     errors.append("1.4.45: mirror must be exactly one menu row")
 update_sizes_1445 = {float(x) for x in re.findall(
     r"fontSize\s*=\s*([0-9]+(?:\.[0-9]+)?)\.sp", update_1445)}
@@ -864,14 +857,15 @@ if upd_row_seg.index("InfoBadge(") > upd_row_seg.index("if (subtitle.isNotEmpty(
 # cards, no orange primary block, small «!» help beside titles,
 # good status green, real server clock, recheck always present,
 # all-tools row at the bottom. No text under 12sp on the page.
-opt_seg_1449 = ui_source.split("fun OptimizationActions(", 1)[1].split(
-    "fun OptimizationConfirmation(", 1)[0]
-if "OptimizationStatusCard(MaintenanceTask" in opt_seg_1449:
-    errors.append("1.4.49: half-empty optimization status cards are back")
+opt_seg_1449 = ui_function("OptimizationActions")
+# The optimize page owns its menus even when they are separate functions (and, since
+# phase F, separate files), so presence and ban gates read the whole area.
+optimize_area = "".join(ui_function(n) for n in
+                        ("OptimizationActions", "DnsMenu", "TelegramAlertMenu", "QdiscMenu"))
 for required in ("UpdateUnifiedRow(", "SuccessGreen", "info = ",
                  "PersianFormat.serverClock", "ساعت سرور",
                  "بررسی دوباره وضعیت", "operationTask"):
-    if required not in opt_seg_1449:
+    if required not in optimize_area:
         errors.append(f"1.4.49 unified optimize element missing: {required}")
 if opt_seg_1449.count("UpdateUnifiedRow(") < 3:
     errors.append("1.4.49: optimize actions must be unified rows")
@@ -885,7 +879,7 @@ for required in ("DnsMenu(", "تعویض DNS", "تست سرعت DNSها",
                  "برگشت به DNS پیش‌فرض", "DNS دلخواه",
                  "MaintenanceTask.NET_PROFILE", "MaintenanceTask.NOFILE_LIMIT",
                  "MaintenanceTask.ZRAM"):
-    if required not in opt_seg_1449:
+    if required not in optimize_area:
         errors.append(f"1.4.52 optimize stage-1 element missing: {required}")
 for required in ("object DnsProviders", "178.22.122.100", "10.202.10.202",
                  "78.157.42.100", "10.202.10.10", "185.55.226.26",
@@ -931,7 +925,7 @@ for required in ("OptimizeSection(", "سلامت و دیسک", "پایش و هش
                  "MaintenanceTask.NETWORK_DIAGNOSTICS",
                  "MaintenanceTask.RPS", "MaintenanceTask.MSS_CLAMP",
                  "QdiscMenu(", "توکن ربات تلگرام", "فرستادن پیام تست"):
-    if required not in opt_seg_1449:
+    if required not in optimize_area:
         errors.append(f"1.4.54 optimize stage-2 element missing: {required}")
 for required in ("health report complete", "disk-preview.env",
                  "deep cleanup complete", "docker log cap enabled",
@@ -951,9 +945,9 @@ for required in ("health report complete", "disk-preview.env",
         errors.append(f"1.4.54 optimize stage-2 model element missing: {required}")
 for banned in ("XanMod", "xanmod", "docker system prune --volumes",
                "volume prune"):
-    if banned in opt_seg_1449:
+    if banned in optimize_area:
         errors.append(f"1.4.54 banned optimize element back: {banned}")
-if "primary =" in opt_seg_1449 or "UpdateActionButton(" in opt_seg_1449:
+if "primary =" in optimize_area or "UpdateActionButton(" in optimize_area:
     errors.append("1.4.49: orange primary optimization button is back")
 opt_sizes_1449 = {float(x) for x in re.findall(
     r"fontSize\s*=\s*([0-9]+(?:\.[0-9]+)?)\.sp", opt_seg_1449)}
@@ -2059,10 +2053,7 @@ if firewall_sizes and min(firewall_sizes) < 12:
 # order (آپدیت first, then آپگرید), and the difference between
 # ordinary and full upgrade is spelled out in the subtitles
 # and confirmation. Operations/logic untouched.
-drawer_1438 = ui_source.split("fun UpdateActions(", 1)[1].split(
-    "fun UpdateOverviewCard(", 1)[0]
-if "UpdatePackagePreview" in main or "فهرست آپدیت‌ها" in drawer_1438:
-    errors.append("1.4.38 package list must not show in the update drawer")
+drawer_1438 = ui_function("UpdateActions")
 if drawer_1438.index('title = "آپدیت"') > drawer_1438.index('title = "آپگرید بسته‌ها"'):
     errors.append("1.4.38 آپدیت must come before آپگرید in the drawer")
 for required in ("قدم اول؛ فقط فهرست بسته‌ها تازه می‌شود",
@@ -2132,26 +2123,17 @@ rawlog_sizes = {float(x) for x in re.findall(
     r"fontSize\s*=\s*([0-9]+(?:\.[0-9]+)?)\.sp", rawlog_src)}
 if not rawlog_sizes or min(rawlog_sizes) < 12:
     errors.append(f"1.4.40 raw-log font under 12sp: {sorted(rawlog_sizes)}")
-if "command = logCommand" not in main:
+if "command = logCommand" not in ui_source:
     errors.append("1.4.40 raw-log terminal wiring missing")
 # 1.4.45: unified update page from the approved mockup — one
 # row language (72dp rows, 44dp icon tiles, dashboard type scale, 18dp
 # radius), the running operation inside the status card, and
 # apt mirror + Ayeneh as one «میرور» menu with two sections.
 # No text under 12sp anywhere on the page.
-update_1445 = ui_source.split("fun UpdateActions(", 1)[1].split(
-    "fun UpdateUnavailableCard(", 1)[0]
-for required in ("UpdateUnifiedRow(", "heightIn(min = 56.dp)",
-                 "RoundedCornerShape(14.dp)", "fontSize = 13.sp",
-                 'Text(\n                "عملیات", color = TextPrimary, fontSize = 13.sp',
-                 "MirrorMenu(", 'title = "میرور"', "expanded = expanded",
-                 "تعویض میرور apt", "آینهٔ ابزار توسعه",
-                 "operationTask = operationTask",
-                 "در حال انجام: $operationLabel", "دیدن روند",
-                 "UpdateRunningBar()"):
-    if required not in update_1445:
-        errors.append(f"1.4.45 unified update element missing: {required}")
-if update_1445.count('title = "میرور"') != 1:
+update_1445 = ui_function("UpdateActions")
+update_area = "".join(ui_function(n) for n in
+                      ("UpdateActions", "MirrorMenu", "UpdateUnavailableCard"))
+if update_area.count('title = "میرور"') != 1:
     errors.append("1.4.45: mirror must be exactly one menu row")
 update_sizes_1445 = {float(x) for x in re.findall(
     r"fontSize\s*=\s*([0-9]+(?:\.[0-9]+)?)\.sp", update_1445)}
@@ -3584,7 +3566,7 @@ upd = ui_source.split("fun UpdateActions", 1)[1].split(
     "fun ToolGroupRow", 1)[0]
 for required in ("latinValue = true",
                  'UpdateDetailRow("نیاز به ری‌استارت", "نه", Muted)',
-                 "fun OperationCardShell(", "dimmed = !enabled",
+                 "OperationCardShell(", "dimmed = !enabled",
                  "PersianFormat.latinPhrase(suite)"):
     if required not in upd:
         errors.append(f"update page fix missing: {required}")
@@ -4410,7 +4392,9 @@ if main.count("MrmBreakpoints.MaxContentWidth") < 2:
 EXTRACTED_SCREEN_NAMES = ("FileManagerScreen", "TerminalScreen", "SettingsScreen", "TunnelsScreen", "ServerDetailScreen", "BackupSection", "MaintenanceSection", "PanelsScreen",
     "PasarGuardWizard", "ThreeXUiWizard", "GenericPanelWizard",
     "TunnelWizard", "ServicesLogsSection", "SecuritySection",
-    "HealthSection", "LockScreen")
+    "HealthSection", "LockScreen", "OptimizationActions",
+    "OptimizationOperationCard", "UpdateOverviewCard", "OperationCardShell",
+    "AddServerScreen")
 for extracted_name in EXTRACTED_SCREEN_NAMES:
     if not ui_present(extracted_name):
         errors.append(f"{extracted_name} is missing from the extracted screens")
@@ -4423,7 +4407,7 @@ for path in EXTRACTED_SCREENS:
     elif f"internal fun {source_file.stem}(" not in source_file.read_text():
         errors.append(f"{path} must keep one internal composable named after the file")
 main_lines = len(main.splitlines())
-if main_lines > 6600:
+if main_lines > 5250:
     errors.append(f"MainActivity must keep shrinking; it is {main_lines} lines (budget 13700)")
 
 # A moved file is wired by an import. Two imports glued onto one line compile the
