@@ -96,7 +96,7 @@
 - **محل:** `operation/OperationRegistry.kt` تابع `begin()` (بررسی `exclusive`) + `OperationSnapshot.keepsFamilyLocked()`.
 - **شاهد:** شرط `it.family == family && it.keepsFamilyLocked(now, unknownTtlMillis)` هیچ فیلتری روی `serverId` ندارد؛ در حالی که قفل سرور (`keepsServerLocked`) دارد. تست موجود (`line 180`) دو family متفاوت روی دو سرور را می‌سنجد، پس این حالت پوشش ندارد.
 - **اثر:** UNKNOWN شدن یک عملیات روی سرور A، شروع همان family روی سرور B را هم رد می‌کند — در تناقض با سیاست مستند «سرورهای دیگر تحت تأثیر نیستند» و با پیام خطایی که به کاربر نشان داده می‌شود.
-- **اصلاح پیشنهادی:** افزودن `it.serverId == serverId` به شرط family lock (با تست اختصاصی دو-سروری). **تغییر معنای قفل است؛ بدون تأیید انجام نمی‌شود.**
+- **وضعیت: ✅ اصلاح شد (فاز H6).** شرط family lock اکنون `it.serverId == serverId` را هم می‌سنجد؛ دو تست رگرسیون اضافه شد (`aFamilyLockNeverLeaksToAnotherServer`, `operationsWithoutAServerStillLockTheirOwnFamily`) و گیت `check.py` هر دو را pin می‌کند. CI: ۲۱۰ تست، ۰ شکست.
 
 ### 🟡 متوسط
 
