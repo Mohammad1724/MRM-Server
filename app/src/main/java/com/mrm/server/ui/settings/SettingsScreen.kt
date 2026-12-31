@@ -102,7 +102,6 @@ import com.mrm.server.Faint
 import com.mrm.server.Muted
 import com.mrm.server.OutlinedButton
 import com.mrm.server.Raised
-import com.mrm.server.SecuritySection
 import com.mrm.server.SurfaceCard
 import com.mrm.server.TermText
 import com.mrm.server.TextPrimary
@@ -124,6 +123,7 @@ import com.mrm.server.security.VaultRead
 import com.mrm.server.ssh.HostKeyPins
 import com.mrm.server.ssh.JschSshClient
 import com.mrm.server.ssh.SshResult
+import com.mrm.server.ui.security.SecuritySection
 import com.mrm.server.ui.dashboard.DashboardHeader
 import com.mrm.server.ui.dashboard.DashboardHero
 import com.mrm.server.ui.dashboard.DashboardResourcesCard

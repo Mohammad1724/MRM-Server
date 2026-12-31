@@ -19,6 +19,9 @@ EXTRACTED_SCREENS = (
     "app/src/main/java/com/mrm/server/ui/panels/GenericPanelWizard.kt",
     "app/src/main/java/com/mrm/server/ui/tunnels/TunnelWizard.kt",
     "app/src/main/java/com/mrm/server/ui/services/ServicesLogsSection.kt",
+    "app/src/main/java/com/mrm/server/ui/security/SecuritySection.kt",
+    "app/src/main/java/com/mrm/server/ui/health/HealthSection.kt",
+    "app/src/main/java/com/mrm/server/ui/lock/LockScreen.kt",
 )
 extracted_source = "\n".join(
     (root/path).read_text() for path in EXTRACTED_SCREENS if (root/path).exists())
@@ -221,9 +224,9 @@ for required in ("fun openTask", "fun backFromTaskPage", "دیدن روند",
 # 1.4.3 unified header: name + online/OS only, no uptime line.
 if '"ابزارها"' not in dash_src or "fun DashboardToolsCard" not in dash_src:
     errors.append("1.4.3 unified tools card missing")
-if 'DetailRow("کرنل", snap.stats.kernel ?: "بررسی نشده", ltr = true)' not in main:
+if 'DetailRow("کرنل", snap.stats.kernel ?: "بررسی نشده", ltr = true)' not in ui_source:
     errors.append("kernel DetailRow must force LTR")
-if "PersianFormat.latency" not in main or "زمان پاسخ SSH (تقریبی)" not in main:
+if "PersianFormat.latency" not in ui_source or "زمان پاسخ SSH (تقریبی)" not in ui_source:
     errors.append("latency must go through isolated PersianFormat helpers")
 # Terminal bidi (2026-12-22 screenshots): Persian intro/exit inside the
 # LTR output reversed; "df -h /" chip slash jumped left.
@@ -1616,9 +1619,9 @@ for required in ("fun openTask", "fun backFromTaskPage", "دیدن روند",
 # 1.4.3 unified header: name + online/OS only, no uptime line.
 if '"ابزارها"' not in dash_src or "fun DashboardToolsCard" not in dash_src:
     errors.append("1.4.3 unified tools card missing")
-if 'DetailRow("کرنل", snap.stats.kernel ?: "بررسی نشده", ltr = true)' not in main:
+if 'DetailRow("کرنل", snap.stats.kernel ?: "بررسی نشده", ltr = true)' not in ui_source:
     errors.append("kernel DetailRow must force LTR")
-if "PersianFormat.latency" not in main or "زمان پاسخ SSH (تقریبی)" not in main:
+if "PersianFormat.latency" not in ui_source or "زمان پاسخ SSH (تقریبی)" not in ui_source:
     errors.append("latency must go through isolated PersianFormat helpers")
 # Terminal bidi (2026-12-22 screenshots): Persian intro/exit inside the
 # LTR output reversed; "df -h /" chip slash jumped left.
@@ -3005,7 +3008,7 @@ for foreground, background in (("Muted", "Raised"), ("AccentInk", "Accent")):
 # Shared UI foundation: one dark-navy page background and one header shell.
 for required in ("private val AppBackgroundTop = MrmAppColors.GradientTop",
                  "private val AppBackgroundBottom = MrmAppColors.GradientBottom",
-                 "private val AppBackground = Brush.verticalGradient(",
+                 "val AppBackground = Brush.verticalGradient(",
                  "listOf(AppBackgroundTop, AppBackgroundBottom)",
                  "background = AppBackgroundBottom"):
     if required not in ui_source:
@@ -4406,7 +4409,8 @@ if main.count("MrmBreakpoints.MaxContentWidth") < 2:
 # definition, in its own file, and MainActivity must not grow them back.
 EXTRACTED_SCREEN_NAMES = ("FileManagerScreen", "TerminalScreen", "SettingsScreen", "TunnelsScreen", "ServerDetailScreen", "BackupSection", "MaintenanceSection", "PanelsScreen",
     "PasarGuardWizard", "ThreeXUiWizard", "GenericPanelWizard",
-    "TunnelWizard", "ServicesLogsSection")
+    "TunnelWizard", "ServicesLogsSection", "SecuritySection",
+    "HealthSection", "LockScreen")
 for extracted_name in EXTRACTED_SCREEN_NAMES:
     if not ui_present(extracted_name):
         errors.append(f"{extracted_name} is missing from the extracted screens")
@@ -4419,7 +4423,7 @@ for path in EXTRACTED_SCREENS:
     elif f"internal fun {source_file.stem}(" not in source_file.read_text():
         errors.append(f"{path} must keep one internal composable named after the file")
 main_lines = len(main.splitlines())
-if main_lines > 7150:
+if main_lines > 6600:
     errors.append(f"MainActivity must keep shrinking; it is {main_lines} lines (budget 13700)")
 
 # A moved file is wired by an import. Two imports glued onto one line compile the
