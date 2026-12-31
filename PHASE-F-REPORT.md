@@ -1,4 +1,4 @@
-# گزارش فاز F — معماری و QA (گام ۱ تا ۵)
+# گزارش فاز F — معماری و QA (گام ۱ تا ۷)
 
 > شاخه: `arena/5f754438-mrm-server` · PR: **#11**
 > CI: **سبز** در هر چهار گام — Runهای `53024295239` (گام ۱)، `53026068029`، `53026914379`، `53027948462` → هر بار `gates OK` + **۲۱۰ تست، ۰ شکست، ۰ skip** + `assembleRelease` + **`assembleDebugAndroidTest`**
@@ -191,6 +191,45 @@
 
 ---
 
+## گام ۶ و ۷ — تانل، سرویس‌ها، امنیت، سلامت، قفل
+
+| فایل | خطوط بدنه | مقصد |
+|---|---|---|
+| `TunnelWizard` | ۷۱۲ | `ui/tunnels/TunnelWizard.kt` |
+| `ServicesLogsSection` | ۴۷۹ | `ui/services/ServicesLogsSection.kt` |
+| `SecuritySection` | ۳۳۱ | `ui/security/SecuritySection.kt` |
+| `HealthSection` | ۲۴۶ | `ui/health/HealthSection.kt` |
+| `LockScreen` | ۲۳۲ | `ui/lock/LockScreen.kt` |
+
+**نتیجهٔ تجمعی فاز F:** `MainActivity` از **۱۵٬۰۶۷** → **۶٬۳۱۹** خط (**−۸٬۷۴۸ خط، ۵۸٪ کوچک‌تر**؛ ۹۲ اعلان باقی مانده). **۲۰ فایل مستخرج** با مجموع **۸٬۵۴۴ خط بدنه**، همه بایت‌به‌بایت یکسان، همه گیت‌ها سبز.
+
+### اسکریپت استخراج، حالا درس‌آموخته
+
+سه باگ تکرارشوندهٔ دورهای قبل در اسکریپت اصلاح شد و **این دو گام بدون شکست CI** پیش رفتند:
+- `suspend`/`inline`/`operator`/`infix`/`tailrec` قبل از اعلان شناخته می‌شوند؛
+- نام باید بعد از خودش جداکننده داشته باشد، پس زنجیرهٔ receiver دیگر «`fun androidx`» خوانده نمی‌شود؛
+- assert بایت‌به‌بایت + assert «دو import روی یک خط» داخل خود اسکریپت.
+
+### گیت‌ها همان چیزی را گرفتند که باید
+
+- **Stale-import:** `TunnelsScreen` هنوز `com.mrm.server.TunnelWizard` را import می‌کرد و `SettingsScreen` هنوز `com.mrm.server.SecuritySection` — هر دو حذف/اصلاح شدند.
+- **Borrowed-helper:** `SettingsScreen` پس از استخراج، `SecuritySection` را از پکیج جدید می‌خواست و import نداشت.
+- دو گیت که رشتهٔ `private val AppBackground = …` را پین کرده بودند، حالا **اعلان** را می‌سنجند نه کلیدواژهٔ visibility را (helper مشترک باید از فایل‌های دیگر قابل دسترسی باشد).
+
+### وضعیت باقی‌ماندهٔ `MainActivity` (۶٬۳۱۹ خط — ۹۲ اعلان)
+
+| بلوک | خطوط |
+|---|---|
+| `OptimizationActions` | ۳۶۵ |
+| `AddServerScreen` | ۳۵۰ |
+| `UpdateOverviewCard` / `UfwRulesMenu` / `OptimizationOperationCard` | ۲۰۴ / ۱۸۹ / ۱۷۶ |
+| `PasarGuardManageActions` / `OperationCardShell` / `PanelDetail` | ۱۷۲ / ۱۵۵ / ۱۴۲ |
+| `MrmServerApp` (ناوبری)، داک، کنترل‌های مشترک، دیالوگ‌ها، مدل‌های نمایشی | ~۴٬۵۰۰ |
+
+از این نقطه به بعد، بلوک‌های باقی‌مانده کوچک‌اند و چندتایی با هم معنا دارند (خانوادهٔ آپدیت، خانوادهٔ بهینه‌سازی، دیالوگ‌های مشترک) — ادامه در گام ۸.
+
+---
+
 ## ۵. مسیر قرمز شدن CI (صادقانه)
 
 این استخراج چهار بار CI را قرمز کرد و هر بار علت واقعی از لاگ CI استخراج شد:
@@ -243,7 +282,7 @@
 | C تایپوگرافی | ✅ |
 | D حرکت | ✅ |
 | E واکنش‌گرایی | ✅ |
-| **F معماری + QA (گام ۱ تا ۵)** | ✅ **۱۱ فایل مستخرج (۶٬۷۳۸ خط) + زیرساخت androidTest؛ `MainActivity` ۴۵٪ کوچک‌تر** |
+| **F معماری + QA (گام ۱ تا ۷)** | ✅ **۲۰ فایل مستخرج (۸٬۵۴۴ خط) + زیرساخت androidTest؛ `MainActivity` ۵۸٪ کوچک‌تر** |
 | F گام‌های بعد | ⏳ `ServerDetailScreen` / `PanelsScreen` / `MoreScreen`، اجرای تست‌های دستگاهی روی دستگاه، انتقال رشته‌ها به `strings.xml` |
 
 از ۲۳ مشکل ممیزی: **H4 (شکاف QA) اکنون نیمه‌بسته** — زیرساخت و ۴ تست UI وجود دارد، اما اجرای دستگاهی هنوز انجام نشده.
@@ -252,6 +291,6 @@
 
 ## ۱۰. پیشنهاد فاز بعدی
 
-1. **گام ۶ فاز F:** `TunnelWizard` (۷۱۰) و `ServicesLogsSection` (۴۷۲) — دو بلوک بزرگ باقی‌مانده — بعد `SecuritySection`/`HealthSection`/`LockScreen`. هر گام با همان چک‌لیست: اسکنر دقیق آکولاد، assert بایت‌به‌بایت، گیت‌ها در همان Commit، بودجهٔ خط سخت‌تر.
+1. **گام ۸ فاز F:** `OptimizationActions` (۳۶۵) + خانوادهٔ آپدیت (`UpdateOverviewCard`, `OptimizationOperationCard`, `OperationCardShell`) + `AddServerScreen` (۳۵۰). بعد `PanelDetail`/`PasarGuardManageActions`/`UfwRulesMenu`. بودجهٔ خط پله‌به‌پله سخت‌تر می‌شود.
 2. **اجرای واقعی تست‌های دستگاهی:** یا روی گوشی خودتان با `./gradlew :app:connectedDebugAndroidTest`، یا با افزودن یک job امولاتور (هزینهٔ CI بیشتر — نیازمند تأیید شما).
 3. **جابه‌جایی ۱٬۸۱۹ رشتهٔ فارسی inline به `strings.xml`** — بزرگ‌ترین کار باقی‌ماندهٔ دسترس‌پذیری/بین‌الملل‌سازی؛ پیشنهاد می‌کنم بعد از پایان استخراج صفحه‌ها انجام شود.
