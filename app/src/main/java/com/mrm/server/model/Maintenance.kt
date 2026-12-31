@@ -211,6 +211,96 @@ enum class MaintenanceTask(
         "zram بخشی از رم را برای دادهٔ فشرده نگه می‌دارد و کمی CPU می‌گیرد؛ جای رم واقعی را نمی‌گیرد. اگر سرور همین حالا zram دستی دارد، این اپ دستش نمی‌زند.",
         "کاملاً برگشت‌پذیر: سواپ zram خاموش، سرویس راه‌اندازش حذف و دستگاه ریست می‌شود."
     ),
+    SERVER_HEALTH_REPORT(
+        "server-health-report", "گزارش سلامت سرور",
+        "فقط خواندنی: سرویس‌های خراب، نیاز به ری‌استارت، نزدیک‌ترین انقضای گواهی SSL، پورت‌های شنونده در برابر UFW و پورت‌های منتشرشدهٔ Docker، کشته‌شدن پروسس از کمبود رم در هفتهٔ گذشته و ورودهای ناموفق SSH در ۲۴ ساعت گذشته گزارش می‌شود. هیچ تنظیمی عوض نمی‌شود و امتیاز ساختگی داده نمی‌شود؛ خود مشکل‌ها با عدد واقعی دیده می‌شوند.",
+        "فقط چند دستور خواندنی روی سرور اجرا می‌شود؛ گزارش ممکن است نام سرویس و پورت‌ها را نشان دهد، پس لاگش را برای کسی نفرست.",
+        "چیزی عوض نمی‌شود که برگشت لازم داشته باشد."
+    ),
+    DISK_ANALYSIS(
+        "disk-analysis", "تحلیل دیسک",
+        "فقط خواندنی: سهم کرنل‌های قدیمی، لاگ‌های چرخیده، coredump، کش بسته‌ها، فایل‌های موقت قدیمی، کش کاربر و فایل‌های حذف‌شده‌ای که هنوز بازند اندازه گرفته می‌شود و پیش‌نمایش پاک‌سازی عمیق روی سرور ذخیره می‌شود تا قبل از حذف دقیقاً ببینی چه چیزی چقدر جا گرفته است.",
+        "اندازه‌گیری پوشه‌های بزرگ ممکن است چند ثانیه دیسک را درگیر کند؛ فایلی حذف یا جابه‌جا نمی‌شود.",
+        "چیزی عوض نمی‌شود؛ فقط فایل پیش‌نمایش خود اپ نوشته می‌شود."
+    ),
+    DEEP_CLEANUP(
+        "deep-cleanup", "پاک‌سازی عمیق",
+        "فقط بعد از تحلیل دیسک و با همان پیش‌نمایش تازه اجرا می‌شود: بسته‌های اضافی و کرنل‌های قدیمیِ بی‌استفاده با مدیر بسته، کش بسته‌ها، لاگ چرخیدهٔ قدیمی، coredump قدیمی و فایل موقت قدیمی پاک می‌شوند. Volume و دیتابیس و ایمیج Docker و فایل کاربر دست نمی‌خورند و فایل حذف‌شدهٔ هنوز باز فقط گزارش می‌شود، چون بستنش یعنی ری‌استارت سرویس صاحبش.",
+        "فایل پاک‌شده برنمی‌گردد. پاک‌سازی کرنل قدیمی را مدیر بسته انجام می‌دهد و کرنل در حال اجرا حذف نمی‌شود؛ اگر پیش‌نمایش تازه نباشد عملیات اصلاً شروع نمی‌شود.",
+        "برگشت‌پذیر نیست؛ برای همین پیش‌نمایش و تأیید جدا دارد و فقط دسته‌های امن و قدیمی پاک می‌شوند."
+    ),
+    DOCKER_LOG_LIMIT(
+        "docker-log-limit", "سقف لاگ Docker",
+        "برای کانتینرهای تازه سقف لاگ json-file گذاشته می‌شود: هر فایل حداکثر ۱۰ مگابایت و حداکثر ۳ فایل، تا لاگ پنل و Xray دیسک را پر نکند. تنظیم قبلی daemon.json قبل از تغییر بکاپ گرفته می‌شود و Docker برای اعمالش ری‌استارت می‌شود؛ کانتینر موجود سقف تازه را وقتی می‌گیرد که دوباره ساخته شود.",
+        "ری‌استارت Docker ممکن است پنل و تانل‌های کانتینری را لحظه‌ای قطع و وصل کند. اگر Docker بالا نیاید، تنظیم قبلی خودکار برگردانده و Docker دوباره راه‌اندازی می‌شود.",
+        "کاملاً برگشت‌پذیر: daemon.json قبلی از بکاپ برمی‌گردد و Docker ری‌استارت می‌شود."
+    ),
+    CONNTRACK(
+        "conntrack", "جدول اتصال‌ها (conntrack)",
+        "سقف جدول ردیابی اتصال متناسب با رم سرور بالا می‌رود تا وقتی کاربر و Docker زیاد است، اتصال تازه بی‌صدا دراپ نشود. مقدار قبلی ذخیره می‌شود و تنظیم در فایل جدای اپ می‌نشیند.",
+        "جدول بزرگ‌تر رم بیشتری نگه می‌دارد؛ سقف از روی رم حساب می‌شود و از یک میلیون بیشتر نمی‌شود. اتصال موجود قطع نمی‌شود.",
+        "کاملاً برگشت‌پذیر: فایل تنظیم اپ حذف و مقدار قبلی ذخیره‌شده برگردانده می‌شود."
+    ),
+    MONITORING(
+        "monitoring", "پایش منابع و ترافیک",
+        "پایش سبک داخلی هر ۵ دقیقه مصرف پردازنده، بار، رم، دیسک و شبکه را ثبت می‌کند تا علت کندی بعداً هم معلوم باشد و vnStat حجم ترافیک روزانه و ماهانهٔ کارت شبکهٔ اصلی را نگه می‌دارد. اگر vnStat نصب نباشد از مخزن رسمی نصب و روشن می‌شود.",
+        "ثبت هر ۵ دقیقه بسیار سبک است و سابقه سقف و نگهداری محدود دارد. نصب vnStat بسته‌ای از مخزن رسمی می‌آورد؛ دادهٔ ترافیک از لحظهٔ نصب شروع می‌شود و گذشته ساخته نمی‌شود.",
+        "برگشت‌پذیر: تایمر و سرویس پایش اپ خاموش می‌شوند؛ بسته و دادهٔ vnStat و سابقهٔ ثبت‌شده برای بررسی می‌مانند و خودکار پاک نمی‌شوند."
+    ),
+    TELEGRAM_ALERTS(
+        "telegram-alerts", "هشدار تلگرام",
+        "هر ۵ دقیقه دیسک پر، سرویس خراب و گواهی نزدیک انقضا بررسی می‌شود و اگر مشکلی بود با ربات تلگرام خودت پیام می‌آید. توکن و شناسهٔ چت فقط از راه stdin به سرور می‌روند، در فایل 0600 می‌نشینند و در لاگ و دستور دیده نمی‌شوند. یک هشدار تکراری حداکثر هر ۶ ساعت یک بار فرستاده می‌شود تا اسپم نشود.",
+        "سرور باید به api.telegram.org برسد. توکن ربات مثل رمز است؛ فقط رباتی را بزن که خودت ساخته‌ای. پیام هشدار نام سرویس و وضعیت سرور را دارد.",
+        "کاملاً برگشت‌پذیر: تایمر، سرویس، اسکریپت و فایل توکن از سرور حذف می‌شوند."
+    ),
+    TELEGRAM_ALERT_TEST(
+        "telegram-alert-test", "تست هشدار تلگرام",
+        "یک پیام تست با همان ربات و چت ذخیره‌شده روی سرور فرستاده می‌شود تا قبل از حادثه معلوم باشد هشدار واقعاً می‌رسد. توکن در لاگ دیده نمی‌شود.",
+        "فقط یک پیام تست فرستاده می‌شود و تنظیم عوض نمی‌شود.",
+        "چیزی عوض نمی‌شود که برگشت لازم داشته باشد."
+    ),
+    EARLYOOM(
+        "earlyoom", "محافظ کمبود رم (earlyoom)",
+        "earlyoom محافظه‌کارانه نصب و روشن می‌شود تا قبل از فریز کامل سرور زیر فشار رم، پروسس پرمصرف را ببندد و SSH از دست نرود؛ systemd و sshd و init در فهرست محافظت‌اند. swappiness هم متناسب با نوع سواپ تنظیم می‌شود: با zram روی ۱۰۰ و با سواپ دیسکی یا بدون سواپ روی ۱۰. اگر systemd-oomd فعال باشد برای جلوگیری از دو محافظ هم‌زمان موقتاً خاموش و وضعیت قبلی‌اش ذخیره می‌شود.",
+        "زیر فشار شدید رم، earlyoom یک پروسس پرمصرف را می‌بندد؛ همین کارش است، ولی ممکن است همان سرویس شلوغ باشد. آستانه‌ها محافظه‌کارانه‌اند و اول SIGTERM فرستاده می‌شود.",
+        "کاملاً برگشت‌پذیر: تنظیم earlyoom و swappiness قبلی برمی‌گردد و systemd-oomd اگر اپ خاموشش کرده باشد دوباره روشن می‌شود؛ بستهٔ نصب‌شده می‌ماند."
+    ),
+    NETWORK_DIAGNOSTICS(
+        "network-diagnostics", "تشخیص شبکه",
+        "فقط خواندنی: کارت شبکهٔ اصلی، MTU، خطا و drop، retransmit، صف فعلی، جدول اتصال، تأخیر و مسیر MTU تا یک مقصد عمومی و سرعت دانلود با یک فایل آزمایشی ۱۰ مگابایتی اندازه گرفته می‌شود. هیچ تنظیمی عوض نمی‌شود.",
+        "تست سرعت حدود ۱۰ مگابایت ترافیک مصرف می‌کند و نتیجه به مسیر همان لحظه بستگی دارد؛ اگر مقصد عمومی پاسخ ندهد، همان صادقانه گزارش می‌شود.",
+        "چیزی عوض نمی‌شود که برگشت لازم داشته باشد."
+    ),
+    RPS(
+        "rps", "پخش پردازش شبکه روی هسته‌ها (RPS)",
+        "پردازش بسته‌های ورودی کارت شبکهٔ اصلی بین همهٔ هسته‌های پردازنده پخش می‌شود تا روی سرور چند هسته‌ای یک هسته گلوگاه تانل‌ها نشود. ماسک قبلی هر صف ذخیره می‌شود و بعد از ری‌استارت هم با سرویس اپ برمی‌گردد.",
+        "روی سرور کم‌ترافیک یا تک‌هسته‌ای فایده‌ای ندارد و ممکن است سربار کمی بسازد؛ برای همین وضعیت هسته و ماسک فعلی قبل از تأیید دیده می‌شود.",
+        "کاملاً برگشت‌پذیر: ماسک قبلی صف‌ها برگردانده و سرویس اپ حذف می‌شود."
+    ),
+    MSS_CLAMP(
+        "mss-clamp", "اصلاح MTU تانل‌ها (MSS clamp)",
+        "برای اتصال‌های TCP عبوری و خروجی، MSS با اندازهٔ مسیر هماهنگ می‌شود تا حالت «وصل می‌شود ولی صفحه باز نمی‌شود» در تانل‌ها کمتر شود. قانون در زنجیرهٔ جدای اپ می‌نشیند و بعد از ری‌استارت هم برمی‌گردد؛ قانون‌های دستی تو دست نمی‌خورند.",
+        "فقط سربرگ شروع اتصال TCP اصلاح می‌شود و ترافیک UDP دست نمی‌خورد. اگر ابزار iptables روی سرور نباشد، چیزی حدس زده نمی‌شود و عملیات متوقف می‌شود.",
+        "کاملاً برگشت‌پذیر: زنجیره و پرش‌های اپ حذف و سرویس راه‌اندازش برداشته می‌شود."
+    ),
+    QDISC_FQ_CODEL(
+        "qdisc-fq-codel", "صف fq_codel",
+        "صف خروجی کارت شبکهٔ اصلی fq_codel می‌شود؛ برای ریله و تانل، تأخیر زیر بار را با صف عادلانه و حذف زودهنگام بسته‌های مانده کم می‌کند. صف قبلی ذخیره می‌شود و بعد از ری‌استارت هم برمی‌گردد.",
+        "اگر BBR اپ فعال باشد این انتخاب با صف fq آن درگیر می‌شود و اول باید BBR خاموش شود. تغییر صف ممکن است لحظه‌ای روی اتصال‌های شلوغ اثر بگذارد.",
+        "کاملاً برگشت‌پذیر: «برگشت به صف قبلی» صف و مقدار پیش‌فرض قبلی را برمی‌گرداند."
+    ),
+    QDISC_CAKE(
+        "qdisc-cake", "صف CAKE",
+        "صف خروجی کارت شبکهٔ اصلی CAKE می‌شود؛ برای ریله‌ای که زیر بار تأخیرش بالا می‌رود، صف‌بندی و کنترل تأخیر قوی‌تری از fq_codel دارد. پهنای باند حدس زده نمی‌شود و صف قبلی ذخیره می‌شود.",
+        "اگر کرنل یا tc صف CAKE را پشتیبانی نکند، صف قبلی خودکار برمی‌گردد. اگر BBR اپ فعال باشد اول باید خاموش شود.",
+        "کاملاً برگشت‌پذیر: «برگشت به صف قبلی» صف و مقدار پیش‌فرض قبلی را برمی‌گرداند."
+    ),
+    QDISC_RESTORE(
+        "qdisc-restore", "برگشت به صف قبلی",
+        "صف خروجی و مقدار پیش‌فرض صف به همان چیزی برمی‌گردد که قبل از انتخاب fq_codel یا CAKE با این اپ بود.",
+        "تغییر صف ممکن است لحظه‌ای روی اتصال‌های شلوغ اثر بگذارد؛ اگر صف قبلی دیگر پشتیبانی نشود، وضعیت فعلی نگه داشته و خطا گزارش می‌شود.",
+        "برگشت‌پذیر: قبل از برگشت از وضعیت فعلی هم بکاپ تازه گرفته می‌شود."
+    ),
     DOCKER_CLEANUP(
         "docker-cleanup", "پاک‌سازی داکر",
         "کانتینرهای متوقف، ایمیج‌های بی‌نام و کش ساخت پاک می‌شوند؛ ایمیج‌های در حال استفاده و Volumeها دست نمی‌خورند.",
@@ -246,6 +336,37 @@ enum class MaintenanceTask(
         ZRAM -> if (state.mrmZramApplied == true) {
             "خاموش کردن zram"
         } else "فعال‌سازی zram"
+        SERVER_HEALTH_REPORT -> "گرفتن گزارش سلامت"
+        DISK_ANALYSIS -> "تحلیل دیسک و پیش‌نمایش"
+        DEEP_CLEANUP -> "پاک‌سازی عمیق با پیش‌نمایش"
+        DOCKER_LOG_LIMIT -> if (state.mrmDockerLogLimit == true) {
+            "برداشتن سقف لاگ Docker"
+        } else "گذاشتن سقف لاگ Docker"
+        CONNTRACK -> if (state.mrmConntrackApplied == true) {
+            "برگرداندن جدول اتصال‌ها"
+        } else "بزرگ کردن جدول اتصال‌ها"
+        MONITORING -> if (state.mrmMonitorApplied == true) {
+            "خاموش کردن پایش منابع"
+        } else "روشن کردن پایش منابع"
+        TELEGRAM_ALERTS -> when {
+            TelegramAlertConfig.isReady -> "ذخیره و روشن کردن هشدار تلگرام"
+            state.mrmTelegramApplied == true -> "خاموش کردن هشدار تلگرام"
+            else -> "تنظیم هشدار تلگرام"
+        }
+        TELEGRAM_ALERT_TEST -> "فرستادن پیام تست"
+        EARLYOOM -> if (state.mrmEarlyoomApplied == true) {
+            "خاموش کردن محافظ کمبود رم"
+        } else "روشن کردن محافظ کمبود رم"
+        NETWORK_DIAGNOSTICS -> "تشخیص شبکه و تست سرعت"
+        RPS -> if (state.mrmRpsApplied == true) {
+            "خاموش کردن RPS"
+        } else "فعال‌سازی RPS"
+        MSS_CLAMP -> if (state.mrmMssApplied == true) {
+            "خاموش کردن MSS clamp"
+        } else "فعال‌سازی MSS clamp"
+        QDISC_FQ_CODEL -> "انتخاب صف fq_codel"
+        QDISC_CAKE -> "انتخاب صف CAKE"
+        QDISC_RESTORE -> "برگشت به صف قبلی"
         else -> label
     }
 
@@ -370,6 +491,52 @@ enum class MaintenanceTask(
                     "کرنل این سرور zram را پشتیبانی نمی‌کند؛ چیزی عوض نمی‌شود."
                 else -> null
             }
+            DEEP_CLEANUP -> when {
+                state.diskPreviewEpochSeconds == null ->
+                    "پیش‌نمایش پاک‌سازی پیدا نشد؛ اول «تحلیل دیسک» را بزن تا دقیقاً معلوم شود چه چیزی پاک می‌شود."
+                state.serverClockEpochSeconds != null &&
+                    state.serverClockEpochSeconds - state.diskPreviewEpochSeconds > 86_400 ->
+                    "پیش‌نمایش پاک‌سازی قدیمی است؛ اول «تحلیل دیسک» را دوباره بزن."
+                else -> null
+            }
+            DOCKER_LOG_LIMIT ->
+                if (state.dockerVersion == null) "Docker روی این سرور نصب نیست." else null
+            MONITORING, EARLYOOM -> when {
+                state.mrmMonitorApplied == true && this == MONITORING -> null
+                state.mrmEarlyoomApplied == true && this == EARLYOOM -> null
+                state.packageManager == null ->
+                    "مدیر بستهٔ شناخته‌شده‌ای (apt یا dnf) پیدا نشد؛ نصب ابزار ممکن نیست."
+                this == EARLYOOM && state.earlyoomActive == true &&
+                    state.mrmEarlyoomApplied != true ->
+                    "earlyoom از قبل فعال است و تنظیمش مال این اپ نیست؛ برای جلوگیری از تغییر تنظیم دستی، از اینجا خاموش نمی‌شود."
+                else -> null
+            }
+            TELEGRAM_ALERTS -> when {
+                TelegramAlertConfig.isReady -> null
+                state.mrmTelegramApplied == true -> null
+                else -> "توکن ربات و شناسهٔ چت وارد نشده یا معتبر نیست؛ اول در صفحهٔ اپتیمایز واردشان کن."
+            }
+            TELEGRAM_ALERT_TEST ->
+                if (state.mrmTelegramApplied == true) null
+                else "هشدار تلگرام هنوز تنظیم نشده است؛ اول توکن و شناسهٔ چت را ذخیره کن."
+            RPS -> when {
+                state.mrmRpsApplied == true -> null
+                (state.cpuCount ?: 0) == 1 ->
+                    "این سرور فقط یک هسته دارد؛ RPS روی یک هسته فایده‌ای ندارد."
+                state.defaultInterface == null ->
+                    "کارت شبکهٔ اصلی از مسیر پیش‌فرض خوانده نشد؛ اول «بررسی دوباره» را بزن."
+                else -> null
+            }
+            MSS_CLAMP, QDISC_FQ_CODEL, QDISC_CAKE, QDISC_RESTORE -> when {
+                this == QDISC_RESTORE && state.qdiscBackupPresent != true ->
+                    "بکاپ صف قبلی روی سرور پیدا نشد؛ چیزی برای برگرداندن نیست."
+                (this == QDISC_FQ_CODEL || this == QDISC_CAKE) &&
+                    state.mrmBbrApplied == true ->
+                    "BBR اپ با صف fq کار می‌کند؛ برای انتخاب fq_codel یا CAKE اول BBR را از همین صفحه خاموش کن تا دو تنظیم روی هم نیفتند."
+                this != MSS_CLAMP && state.defaultInterface == null ->
+                    "کارت شبکهٔ اصلی از مسیر پیش‌فرض خوانده نشد؛ اول «بررسی دوباره» را بزن."
+                else -> null
+            }
             else -> null
         }
     }
@@ -485,6 +652,126 @@ enum class MaintenanceTask(
             state.zramAvailable == true -> "فعال نیست"
             else -> "نامعلوم"
         }
+        SERVER_HEALTH_REPORT -> when {
+            state.failedServiceCount == null && state.certNearestDays == null &&
+                state.oomKills7d == null && state.sshFailed24h == null -> "نامعلوم"
+            else -> buildString {
+                append("سرویس خراب: ${state.failedServiceCount?.let { PersianFormat.digits(it) } ?: "نامعلوم"}")
+                state.certNearestDays?.let {
+                    append("؛ نزدیک‌ترین گواهی: ${PersianFormat.digits(it)} روز")
+                }
+                state.oomKills7d?.let {
+                    append("؛ کمبود رم هفتهٔ گذشته: ${PersianFormat.digits(it)}")
+                }
+                state.sshFailed24h?.let {
+                    append("؛ ورود ناموفق SSH: ${PersianFormat.digits(it)}")
+                }
+            }
+        }
+        DISK_ANALYSIS -> when {
+            state.diskPreviewTotalKb != null ->
+                "پیش‌نمایش پاک‌سازی: ${PersianFormat.gib(state.diskPreviewTotalKb)}"
+            state.diskUsedPercent != null ->
+                "مصرف دیسک: ${PersianFormat.percent(state.diskUsedPercent)}؛ فضای آزاد ${PersianFormat.gib(state.diskFreeKb)}"
+            else -> "نامعلوم"
+        }
+        DEEP_CLEANUP -> when {
+            state.diskPreviewTotalKb != null ->
+                "پیش‌نمایش تازه: ${PersianFormat.gib(state.diskPreviewTotalKb)} قابل پاک‌سازی امن"
+            state.diskPreviewEpochSeconds != null -> "پیش‌نمایش هست؛ مقدارش نامعلوم است"
+            else -> "اول تحلیل دیسک لازم است"
+        }
+        DOCKER_LOG_LIMIT -> when {
+            state.dockerVersion == null -> "Docker نصب نیست"
+            state.mrmDockerLogLimit == true ->
+                "فعال است؛ هر لاگ حداکثر ۱۰ مگابایت و ۳ فایل"
+            state.dockerLogMaxSize != null ->
+                "سقف دستی فعلی: ${state.dockerLogMaxSize}" +
+                    (state.dockerLogMaxFile?.let { " و ${PersianFormat.digits(it)} فایل" } ?: "")
+            else -> "سقف لاگ گذاشته نشده است"
+        }
+        CONNTRACK -> when {
+            state.conntrackMax != null -> buildString {
+                append("سقف فعلی: ${PersianFormat.digits(state.conntrackMax)}")
+                state.conntrackCount?.let {
+                    append("؛ اتصال ردیابی‌شده: ${PersianFormat.digits(it)}")
+                }
+                if (state.mrmConntrackApplied == true) append("؛ تنظیم اپ فعال است")
+            }
+            else -> "نامعلوم"
+        }
+        MONITORING -> when {
+            state.mrmMonitorApplied == true && state.monitorLastEpochSeconds != null ->
+                "فعال است؛ آخرین ثبت ${PersianFormat.checkedAtEpoch(state.monitorLastEpochSeconds) ?: "نامعلوم"}" +
+                    (state.trafficMonthBytes?.let {
+                        "؛ ترافیک ماه ${PersianFormat.gib(it / 1024)}"
+                    } ?: "")
+            state.mrmMonitorApplied == true -> "فعال است؛ هنوز ثبتی دیده نشد"
+            state.vnstatActive == true -> "vnStat فعال است؛ پایش اپ خاموش است"
+            state.vnstatInstalled == true -> "vnStat نصب است؛ پایش اپ خاموش است"
+            state.vnstatInstalled == false -> "فعال نیست"
+            else -> "نامعلوم"
+        }
+        TELEGRAM_ALERTS -> when {
+            state.mrmTelegramApplied == true && state.telegramTimerActive == true ->
+                "فعال است؛ بررسی هر ۵ دقیقه، هشدار تکراری هر ۶ ساعت"
+            state.mrmTelegramApplied == true -> "تنظیم هست؛ تایمر فعال نیست"
+            else -> "تنظیم نشده است"
+        }
+        TELEGRAM_ALERT_TEST -> if (state.mrmTelegramApplied == true) {
+            "ربات و چت ذخیره‌اند؛ پیام تست آماده است"
+        } else "اول هشدار تلگرام را تنظیم کن"
+        EARLYOOM -> when {
+            state.mrmEarlyoomApplied == true && state.earlyoomActive == true ->
+                "فعال است؛ swappiness فعلی ${state.swappiness?.let { PersianFormat.digits(it) } ?: "نامعلوم"}"
+            state.earlyoomActive == true -> "earlyoom دستی فعال است؛ تنظیمش دست نمی‌خورد"
+            state.earlyoomInstalled == true -> "نصب است؛ فعال نیست"
+            state.earlyoomInstalled == false -> "فعال نیست"
+            else -> "نامعلوم"
+        }
+        NETWORK_DIAGNOSTICS -> when {
+            state.defaultInterface != null -> buildString {
+                append("کارت اصلی: ${state.defaultInterface}")
+                state.interfaceMtu?.let { append("؛ MTU: ${PersianFormat.digits(it)}") }
+                val drops = (state.interfaceRxDrops ?: 0) + (state.interfaceTxDrops ?: 0)
+                if (state.interfaceRxDrops != null || state.interfaceTxDrops != null) {
+                    append("؛ drop: ${PersianFormat.digits(drops)}")
+                }
+            }
+            else -> "کارت شبکهٔ اصلی نامعلوم است"
+        }
+        RPS -> when {
+            state.mrmRpsApplied == true ->
+                "فعال است؛ ماسک هسته‌ها ${state.rpsMask ?: "نامعلوم"}"
+            (state.cpuCount ?: 0) == 1 -> "فقط یک هسته دارد؛ لازم نیست"
+            state.rpsMask != null && state.rpsMask.trim('0', ',').isNotEmpty() ->
+                "ماسک دستی فعلی: ${state.rpsMask}"
+            state.cpuCount != null ->
+                "فعال نیست؛ ${PersianFormat.digits(state.cpuCount)} هسته دارد"
+            else -> "نامعلوم"
+        }
+        MSS_CLAMP -> if (state.mrmMssApplied == true) {
+            "فعال است؛ قانون اپ روی TCP عبوری و خروجی است"
+        } else "فعال نیست"
+        QDISC_FQ_CODEL -> when {
+            state.qdiscKind == "fq_codel" && state.mrmQdiscApplied == true ->
+                "fq_codel فعال است؛ تنظیم اپ است"
+            state.qdiscKind == "fq_codel" -> "fq_codel از قبل فعال است"
+            state.qdiscKind != null -> "صف فعلی: ${state.qdiscKind}"
+            state.defaultQdisc != null -> "صف پیش‌فرض: ${state.defaultQdisc}"
+            else -> "نامعلوم"
+        }
+        QDISC_CAKE -> when {
+            state.qdiscKind == "cake" && state.mrmQdiscApplied == true ->
+                "CAKE فعال است؛ تنظیم اپ است"
+            state.qdiscKind == "cake" -> "CAKE از قبل فعال است"
+            state.qdiscKind != null -> "صف فعلی: ${state.qdiscKind}"
+            state.defaultQdisc != null -> "صف پیش‌فرض: ${state.defaultQdisc}"
+            else -> "نامعلوم"
+        }
+        QDISC_RESTORE -> if (state.qdiscBackupPresent == true) {
+            "بکاپ صف قبلی هست"
+        } else "بکاپی پیدا نشد"
         JOURNAL -> PersianFormat.journalUsageLabel(state.journalUsage)?.let { "حجم فعلی $it" } ?: "نامعلوم"
         DOCKER_CLEANUP -> if (state.dockerVersion == null) "داکر نصب نیست" else "مقدار قابل پاک‌سازی معلوم نیست"
     }
@@ -591,6 +878,115 @@ enum class MaintenanceTask(
                 }
             }
         }
+        SERVER_HEALTH_REPORT -> buildString {
+            append("سرویس خراب: ${state.failedServiceCount?.let { PersianFormat.digits(it) } ?: "نامعلوم"}")
+            if (state.failedServiceNames.isNotEmpty()) {
+                append(" (${state.failedServiceNames.take(6).joinToString("، ")})")
+            }
+            append("\nری‌استارت لازم است: ${when (state.rebootRequired) { true -> "بله"; false -> "نه"; null -> "نامعلوم" }}")
+            append("\nنزدیک‌ترین گواهی: ${state.certNearestDays?.let { PersianFormat.digits(it) + " روز" } ?: "پیدا نشد یا نامعلوم"}")
+            state.certNearestName?.let { append(" ($it)") }
+            append("\nکمبود رم هفتهٔ گذشته: ${state.oomKills7d?.let { PersianFormat.digits(it) } ?: "نامعلوم"}؛ ورود ناموفق SSH در ۲۴ ساعت: ${state.sshFailed24h?.let { PersianFormat.digits(it) } ?: "نامعلوم"}")
+            append("\nپورت شنوندهٔ بیرونیِ بیرون از UFW: ${state.exposedPortCount?.let { PersianFormat.digits(it) } ?: "نامعلوم یا UFW خاموش"}؛ پورت منتشرشدهٔ Docker: ${PersianFormat.digits(state.dockerPublishedPorts.size)}")
+        }
+        DISK_ANALYSIS -> buildString {
+            append("فضای آزاد دیسک: ${PersianFormat.gib(state.diskFreeKb)}")
+            state.diskUsedPercent?.let { append("؛ مصرف: ${PersianFormat.percent(it)}") }
+            append("\nاین مرحله هیچ فایلی پاک نمی‌کند؛ پیش‌نمایش دسته‌ها برای پاک‌سازی عمیق ذخیره می‌شود.")
+        }
+        DEEP_CLEANUP -> buildString {
+            append("پیش‌نمایش تازهٔ تحلیل دیسک:")
+            fun line(label: String, kb: Long?) {
+                append("\n$label: ${kb?.let { PersianFormat.gib(it) } ?: "نامعلوم"}")
+            }
+            line("کرنل و بستهٔ اضافی", state.diskPreviewOldKernelsKb)
+            line("لاگ چرخیدهٔ قدیمی", state.diskPreviewRotatedLogsKb)
+            line("coredump قدیمی", state.diskPreviewCoredumpKb)
+            line("کش بسته‌ها", state.diskPreviewPackageCacheKb)
+            line("فایل موقت قدیمی", state.diskPreviewTmpKb)
+            line("کش کاربر و سیستم", state.diskPreviewCacheKb)
+            append("\nجمع پیش‌نمایش: ${state.diskPreviewTotalKb?.let { PersianFormat.gib(it) } ?: "نامعلوم"}")
+            append("\nفایل حذف‌شدهٔ هنوز باز: ${state.diskPreviewDeletedOpenKb?.let { PersianFormat.gib(it) } ?: "نامعلوم"}؛ این بخش پاک نمی‌شود و برای آزاد شدنش سرویس صاحب فایل باید ری‌استارت شود.")
+            append("\nVolume و دیتابیس و ایمیج Docker و فایل کاربر دست نمی‌خورند.")
+        }
+        DOCKER_LOG_LIMIT -> buildString {
+            if (state.mrmDockerLogLimit == true) {
+                append("سقف لاگ اپ فعال است؛ برداشتنش daemon.json قبلی را برمی‌گرداند و Docker ری‌استارت می‌شود.")
+            } else {
+                append("Docker فعلی: ${state.dockerVersion ?: "نامعلوم"}.")
+                append("\nبعد از اعمال: log-driver از نوع json-file، هر فایل حداکثر ۱۰ مگابایت و حداکثر ۳ فایل برای کانتینر تازه.")
+                append("\nDocker ری‌استارت می‌شود و کانتینر موجود بعد از ساخته‌شدن دوباره سقف تازه را می‌گیرد.")
+            }
+        }
+        CONNTRACK -> buildString {
+            val target = OptimizeStageTwo.conntrackTarget(state.memTotalKb)
+            append("رم سرور: ${state.memTotalKb?.let { PersianFormat.gib(it) } ?: "نامعلوم"}؛ سقف فعلی جدول: ${state.conntrackMax?.let { PersianFormat.digits(it) } ?: "نامعلوم"}؛ اتصال ردیابی‌شده: ${state.conntrackCount?.let { PersianFormat.digits(it) } ?: "نامعلوم"}.")
+            if (state.mrmConntrackApplied == true) {
+                append("\nتنظیم اپ فعال است؛ خاموش کردنش مقدار قبلی ذخیره‌شده را برمی‌گرداند.")
+            } else {
+                append("\nسقف پیشنهادی متناسب با رم: ${PersianFormat.digits(target)}.")
+            }
+        }
+        MONITORING -> buildString {
+            if (state.mrmMonitorApplied == true) {
+                append("پایش اپ فعال است؛ خاموش کردنش تایمر ثبت منابع را متوقف می‌کند و دادهٔ vnStat و سابقه می‌مانند.")
+            } else {
+                append("کارت شبکهٔ اصلی: ${state.defaultInterface ?: "نامعلوم"}؛ vnStat: ${when (state.vnstatActive) { true -> "فعال"; false -> "فعال نیست"; null -> "نامعلوم" }}.")
+                append("\nثبت منابع هر ۵ دقیقه انجام می‌شود و ترافیک روزانه و ماهانه از vnStat خوانده می‌شود.")
+            }
+            state.trafficTodayBytes?.let {
+                append("\nترافیک امروز: ${PersianFormat.gib(it / 1024)}")
+            }
+            state.trafficMonthBytes?.let {
+                append("؛ ترافیک ماه: ${PersianFormat.gib(it / 1024)}")
+            }
+        }
+        TELEGRAM_ALERTS -> buildString {
+            if (TelegramAlertConfig.isReady) {
+                append("توکن و شناسهٔ چت وارد شده‌اند و فقط از راه stdin به سرور می‌روند؛ در لاگ دیده نمی‌شوند.")
+                append("\nبررسی هر ۵ دقیقه است و هشدار تکراری حداکثر هر ۶ ساعت یک بار فرستاده می‌شود.")
+            } else if (state.mrmTelegramApplied == true) {
+                append("هشدار تلگرام فعال است؛ خاموش کردنش تایمر، سرویس و فایل توکن را از سرور حذف می‌کند.")
+            } else {
+                append("اول توکن ربات و شناسهٔ چت را در صفحهٔ اپتیمایز وارد کن.")
+            }
+        }
+        TELEGRAM_ALERT_TEST ->
+            "یک پیام تست با ربات ذخیره‌شده فرستاده می‌شود؛ توکن در لاگ دیده نمی‌شود و تنظیم عوض نمی‌شود."
+        EARLYOOM -> buildString {
+            append("رم سرور: ${state.memTotalKb?.let { PersianFormat.gib(it) } ?: "نامعلوم"}؛ swappiness فعلی: ${state.swappiness?.let { PersianFormat.digits(it) } ?: "نامعلوم"}؛ zram: ${if (state.zramActive == true) "فعال" else "فعال نیست"}.")
+            if (state.mrmEarlyoomApplied == true) {
+                append("\nمحافظ اپ فعال است؛ خاموش کردنش تنظیم قبلی را برمی‌گرداند.")
+            } else {
+                append("\nآستانه محافظه‌کارانه است: رم آزاد کمتر از ۵٪ و سواپ آزاد کمتر از ۱۰٪؛ sshd و systemd محافظت می‌شوند.")
+                append("\nswappiness بعد از اعمال: ${PersianFormat.digits(OptimizeStageTwo.swappinessTarget(state.zramActive))}.")
+            }
+        }
+        NETWORK_DIAGNOSTICS -> buildString {
+            append("کارت اصلی: ${state.defaultInterface ?: "نامعلوم"}؛ MTU: ${state.interfaceMtu?.let { PersianFormat.digits(it) } ?: "نامعلوم"}؛ صف فعلی: ${state.qdiscKind ?: state.defaultQdisc ?: "نامعلوم"}.")
+            append("\nخطای ورودی/خروجی: ${state.interfaceRxErrors?.let { PersianFormat.digits(it) } ?: "نامعلوم"}/${state.interfaceTxErrors?.let { PersianFormat.digits(it) } ?: "نامعلوم"}؛ drop ورودی/خروجی: ${state.interfaceRxDrops?.let { PersianFormat.digits(it) } ?: "نامعلوم"}/${state.interfaceTxDrops?.let { PersianFormat.digits(it) } ?: "نامعلوم"}.")
+            append("\nتست سرعت یک فایل آزمایشی ۱۰ مگابایتی دانلود می‌کند و هیچ تنظیمی عوض نمی‌شود.")
+        }
+        RPS -> buildString {
+            append("کارت اصلی: ${state.defaultInterface ?: "نامعلوم"}؛ هسته‌ها: ${state.cpuCount?.let { PersianFormat.digits(it) } ?: "نامعلوم"}؛ ماسک فعلی: ${state.rpsMask ?: "نامعلوم"}.")
+            if (state.mrmRpsApplied == true) {
+                append("\nRPS اپ فعال است؛ خاموش کردنش ماسک قبلی صف‌ها را برمی‌گرداند.")
+            }
+        }
+        MSS_CLAMP -> if (state.mrmMssApplied == true) {
+            "MSS clamp اپ فعال است؛ خاموش کردنش فقط زنجیره و قانون‌های خود اپ را حذف می‌کند."
+        } else {
+            "قانون TCPMSS با clamp-mss-to-pmtu در زنجیرهٔ جدای اپ روی FORWARD و OUTPUT می‌نشیند؛ قانون دستی تو دست نمی‌خورد."
+        }
+        QDISC_FQ_CODEL, QDISC_CAKE -> buildString {
+            append("کارت اصلی: ${state.defaultInterface ?: "نامعلوم"}؛ صف فعلی: ${state.qdiscKind ?: state.defaultQdisc ?: "نامعلوم"}.")
+            append("\nصف تازه: ${if (this@MaintenanceTask == QDISC_CAKE) "CAKE" else "fq_codel"}؛ صف قبلی برای برگشت ذخیره می‌شود.")
+            if (state.bbrActive == true) {
+                append("\nBBR فعال است؛ صف fq برای pacing آن ساخته شده و عوض کردنش ممکن است رفتار BBR را تغییر دهد.")
+            }
+        }
+        QDISC_RESTORE ->
+            "صف قبلی از بکاپ اپ برگردانده می‌شود و از وضعیت فعلی هم قبلش بکاپ تازه گرفته می‌شود."
         TIME_SYNC -> buildString {
             append("وضعیت NTP: ${when (state.ntpEnabled) { true -> "روشن"; false -> "خاموش"; null -> "نامعلوم" }}؛ همگام بودن: ${when (state.timeSyncActive) { true -> "همگام"; false -> "هنوز همگام نیست"; null -> "نامعلوم" }}.")
             state.timezone?.let { append("\nمنطقهٔ زمانی فعلی: $it؛ این عملیات آن را تغییر نمی‌دهد.") }
@@ -696,7 +1092,82 @@ val MaintenanceTask.isDnsTask: Boolean
 val MaintenanceTask.isOptimizeTask: Boolean
     get() = this == MaintenanceTask.BBR || this == MaintenanceTask.TIME_SYNC ||
         isDnsTask || this == MaintenanceTask.NET_PROFILE ||
-        this == MaintenanceTask.NOFILE_LIMIT || this == MaintenanceTask.ZRAM
+        this == MaintenanceTask.NOFILE_LIMIT || this == MaintenanceTask.ZRAM ||
+        this == MaintenanceTask.SERVER_HEALTH_REPORT ||
+        this == MaintenanceTask.DISK_ANALYSIS ||
+        this == MaintenanceTask.DEEP_CLEANUP ||
+        this == MaintenanceTask.DOCKER_LOG_LIMIT ||
+        this == MaintenanceTask.CONNTRACK ||
+        this == MaintenanceTask.MONITORING ||
+        this == MaintenanceTask.TELEGRAM_ALERTS ||
+        this == MaintenanceTask.TELEGRAM_ALERT_TEST ||
+        this == MaintenanceTask.EARLYOOM ||
+        this == MaintenanceTask.NETWORK_DIAGNOSTICS ||
+        this == MaintenanceTask.RPS ||
+        this == MaintenanceTask.MSS_CLAMP ||
+        this == MaintenanceTask.QDISC_FQ_CODEL ||
+        this == MaintenanceTask.QDISC_CAKE ||
+        this == MaintenanceTask.QDISC_RESTORE
+
+/**
+ * Optimize stage 2 (1.4.54) shared arithmetic. The conntrack
+ * ceiling scales with RAM and is clamped so a small VPS does not
+ * reserve a huge table and a big server does not run past a
+ * million entries; swappiness follows the swap kind actually
+ * present (zram is cheap, disk swap is not).
+ */
+object OptimizeStageTwo {
+    fun conntrackTarget(memTotalKb: Long?): Long {
+        val byRam = (memTotalKb ?: 0L) / 16L
+        return byRam.coerceIn(65_536L, 1_048_576L)
+    }
+
+    fun swappinessTarget(zramActive: Boolean?): Int =
+        if (zramActive == true) 100 else 10
+}
+
+/**
+ * Telegram alert credentials entered on the optimize page. Held
+ * only in memory, validated before the confirmation can run, and
+ * delivered to the server exclusively through the launch stdin
+ * (see MaintenanceRun.launchSpec); never written into the
+ * generated script, the SSH command or any log. The holder is
+ * cleared as soon as the launch captures it.
+ */
+object TelegramAlertConfig {
+    @Volatile
+    var botToken: String = ""
+
+    @Volatile
+    var chatId: String = ""
+
+    private val tokenPattern = Regex("^[0-9]{5,20}:[A-Za-z0-9_-]{20,80}$")
+    private val chatPattern = Regex("^(-[0-9]{5,20}|[0-9]{5,20}|@[A-Za-z0-9_]{5,64})$")
+
+    val isReady: Boolean
+        get() = tokenPattern.matches(botToken.trim()) &&
+            chatPattern.matches(chatId.trim())
+
+    fun isValidToken(text: String): Boolean =
+        tokenPattern.matches(text.trim())
+
+    fun isValidChatId(text: String): Boolean =
+        chatPattern.matches(text.trim())
+
+    /** stdin payload for the setup launch; clears the holder. */
+    fun consumeStdin(): ByteArray {
+        val payload = "MRM_TELEGRAM_TOKEN=${botToken.trim()}\n" +
+            "MRM_TELEGRAM_CHAT=${chatId.trim()}\n"
+        botToken = ""
+        chatId = ""
+        return payload.toByteArray(Charsets.UTF_8)
+    }
+
+    fun clear() {
+        botToken = ""
+        chatId = ""
+    }
+}
 
 /**
  * DNS providers offered on the optimize page (stage 1, 1.4.52).
@@ -774,7 +1245,8 @@ val MaintenanceTask.needsOptimizeConfirmation: Boolean
 
 enum class OptimizationHint {
     NONE, BBR_EXTERNAL, BBR_UNSUPPORTED, BBR_UNSAFE, TIME_SYNCED, TIME_UNSUPPORTED,
-    DNS_ALREADY, ZRAM_EXTERNAL, ZRAM_UNSUPPORTED
+    DNS_ALREADY, ZRAM_EXTERNAL, ZRAM_UNSUPPORTED,
+    EARLYOOM_EXTERNAL, QDISC_ALREADY, RPS_SINGLE_CORE
 }
 
 enum class OptimizationOutcome { VERIFIED, PENDING, UNCHANGED, UNVERIFIED, FAILED }
@@ -799,6 +1271,24 @@ fun MaintenanceTask.optimizationHint(state: MaintenanceState?): OptimizationHint
             state.mrmZramApplied == true -> OptimizationHint.NONE
             state.zramActive == true -> OptimizationHint.ZRAM_EXTERNAL
             state.zramAvailable == false -> OptimizationHint.ZRAM_UNSUPPORTED
+            else -> OptimizationHint.NONE
+        }
+        MaintenanceTask.EARLYOOM -> when {
+            state.mrmEarlyoomApplied == true -> OptimizationHint.NONE
+            state.earlyoomActive == true -> OptimizationHint.EARLYOOM_EXTERNAL
+            else -> OptimizationHint.NONE
+        }
+        MaintenanceTask.QDISC_FQ_CODEL ->
+            if (state.qdiscKind == "fq_codel") {
+                OptimizationHint.QDISC_ALREADY
+            } else OptimizationHint.NONE
+        MaintenanceTask.QDISC_CAKE ->
+            if (state.qdiscKind == "cake") {
+                OptimizationHint.QDISC_ALREADY
+            } else OptimizationHint.NONE
+        MaintenanceTask.RPS -> when {
+            state.mrmRpsApplied == true -> OptimizationHint.NONE
+            (state.cpuCount ?: 0) == 1 -> OptimizationHint.RPS_SINGLE_CORE
             else -> OptimizationHint.NONE
         }
         else -> if (isDnsTask && this != MaintenanceTask.DNS_RESTORE &&
@@ -932,6 +1422,58 @@ data class MaintenanceState(
     val zramSizeKb: Long? = null,
     val zramAlgorithm: String? = null,
     val mrmZramApplied: Boolean? = null,
+    // Optimize stage 2 (1.4.54). Every field is read from the
+    // server by the probe; null means the server did not report
+    // it and the UI must say unknown instead of guessing.
+    val failedServiceNames: List<String> = emptyList(),
+    val certNearestDays: Int? = null,
+    val certNearestName: String? = null,
+    val oomKills7d: Int? = null,
+    val sshFailed24h: Int? = null,
+    val exposedPortCount: Int? = null,
+    val dockerPublishedPorts: Set<Int> = emptySet(),
+    val diskUsedPercent: Int? = null,
+    val diskPreviewEpochSeconds: Long? = null,
+    val diskPreviewTotalKb: Long? = null,
+    val diskPreviewOldKernelsKb: Long? = null,
+    val diskPreviewRotatedLogsKb: Long? = null,
+    val diskPreviewCoredumpKb: Long? = null,
+    val diskPreviewPackageCacheKb: Long? = null,
+    val diskPreviewTmpKb: Long? = null,
+    val diskPreviewCacheKb: Long? = null,
+    val diskPreviewDeletedOpenKb: Long? = null,
+    val mrmDockerLogLimit: Boolean? = null,
+    val dockerLogMaxSize: String? = null,
+    val dockerLogMaxFile: Int? = null,
+    val conntrackMax: Long? = null,
+    val conntrackCount: Long? = null,
+    val mrmConntrackApplied: Boolean? = null,
+    val vnstatInstalled: Boolean? = null,
+    val vnstatActive: Boolean? = null,
+    val mrmMonitorApplied: Boolean? = null,
+    val monitorLastEpochSeconds: Long? = null,
+    val trafficTodayBytes: Long? = null,
+    val trafficMonthBytes: Long? = null,
+    val mrmTelegramApplied: Boolean? = null,
+    val telegramTimerActive: Boolean? = null,
+    val earlyoomInstalled: Boolean? = null,
+    val earlyoomActive: Boolean? = null,
+    val mrmEarlyoomApplied: Boolean? = null,
+    val swappiness: Int? = null,
+    val defaultInterface: String? = null,
+    val interfaceMtu: Int? = null,
+    val interfaceRxErrors: Long? = null,
+    val interfaceTxErrors: Long? = null,
+    val interfaceRxDrops: Long? = null,
+    val interfaceTxDrops: Long? = null,
+    val tcpRetransSegs: Long? = null,
+    val cpuCount: Int? = null,
+    val rpsMask: String? = null,
+    val mrmRpsApplied: Boolean? = null,
+    val mrmMssApplied: Boolean? = null,
+    val qdiscKind: String? = null,
+    val mrmQdiscApplied: Boolean? = null,
+    val qdiscBackupPresent: Boolean? = null,
     val listeningTcpPorts: Set<Int> = emptySet()
 ) {
     val canElevate: Boolean get() = isRoot == true || passwordlessSudo == true
@@ -1318,6 +1860,114 @@ object MaintenanceProbe {
         if [ -n "${'$'}zram_line" ]; then echo 'zram_active=1'; printf 'zram_size_kb=%s\n' "${'$'}zram_line"; else echo 'zram_active=0'; echo 'zram_size_kb='; fi
         printf 'zram_algo=%s\n' "${'$'}(sed -n 's/.*\[\([^]]*\)\].*/\1/p' /sys/block/zram0/comp_algorithm 2>/dev/null)"
         if [ -f /etc/systemd/system/mrm-zram.service ]; then echo 'mrm_zram=1'; else echo 'mrm_zram=0'; fi
+        printf 'failed_service_names=%s\n' "${'$'}(printf '%s\n' "${'$'}failed_raw" | awk '${'$'}1 ~ /\.service$/ {print ${'$'}1}' | head -n 12 | tr '\n' ',')"
+        printf 'disk_used_percent=%s\n' "${'$'}(df -Pk / 2>/dev/null | awk 'NR==2 {gsub(/%/, "", ${'$'}5); print ${'$'}5}')"
+        cert_days=""
+        cert_name=""
+        if command -v openssl >/dev/null 2>&1; then
+          now_epoch=${'$'}(date +%s)
+          for cert_file in ${'$'}(timeout 4 find /etc/letsencrypt/live /var/lib/pasarguard /etc/mrm/certs -maxdepth 4 -type f \( -name 'cert.pem' -o -name 'fullchain.pem' -o -name '*.crt' \) 2>/dev/null | head -n 30); do
+            cert_end=${'$'}(timeout 3 openssl x509 -in "${'$'}cert_file" -noout -enddate 2>/dev/null | sed 's/^notAfter=//')
+            [ -n "${'$'}cert_end" ] || continue
+            cert_epoch=${'$'}(date -d "${'$'}cert_end" +%s 2>/dev/null)
+            [ -n "${'$'}cert_epoch" ] || continue
+            days_left=${'$'}(( (cert_epoch - now_epoch) / 86400 ))
+            if [ -z "${'$'}cert_days" ] || [ "${'$'}days_left" -lt "${'$'}cert_days" ]; then
+              cert_days=${'$'}days_left
+              cert_name=${'$'}(basename "${'$'}(dirname "${'$'}cert_file")")
+            fi
+          done
+        fi
+        printf 'cert_nearest_days=%s\n' "${'$'}cert_days"
+        printf 'cert_nearest_name=%s\n' "${'$'}cert_name"
+        oom_kills=""
+        ssh_failed=""
+        if command -v journalctl >/dev/null 2>&1; then
+          oom_raw=${'$'}(timeout 6 journalctl -k --since '-7 days' --no-pager -q 2>/dev/null)
+          if [ ${'$'}? -eq 0 ]; then
+            oom_kills=${'$'}(printf '%s\n' "${'$'}oom_raw" | grep -ciE 'out of memory|oom-kill|killed process')
+          fi
+          ssh_raw=${'$'}(timeout 6 journalctl -u ssh -u sshd --since '-24 hours' --no-pager -q 2>/dev/null)
+          if [ ${'$'}? -eq 0 ]; then
+            ssh_failed=${'$'}(printf '%s\n' "${'$'}ssh_raw" | grep -ciE 'failed password|authentication failure|invalid user')
+          fi
+        fi
+        printf 'oom_kills_7d=%s\n' "${'$'}oom_kills"
+        printf 'ssh_failed_24h=%s\n' "${'$'}ssh_failed"
+        docker_ports=""
+        if command -v docker >/dev/null 2>&1; then
+          docker_ports=${'$'}((docker ps --format '{{.Ports}}' 2>/dev/null || sudo -n docker ps --format '{{.Ports}}' 2>/dev/null) | grep -oE ':[0-9]+->' | tr -d ':->' | sort -un | tr '\n' ',')
+        fi
+        printf 'docker_published_ports=%s\n' "${'$'}docker_ports"
+        exposed_ports=""
+        ufw_now=${'$'}((ufw status 2>/dev/null || sudo -n ufw status 2>/dev/null) | head -n 1)
+        if [ "${'$'}ufw_now" = "Status: active" ]; then
+          allowed_ports=${'$'}((ufw status 2>/dev/null || sudo -n ufw status 2>/dev/null) | awk '${'$'}1 ~ /^[0-9]+(\/(tcp|udp))?$/ {split(${'$'}1,a,"/"); print a[1]}' | sort -un)
+          listening_ports=${'$'}(ss -tlnH 2>/dev/null | awk '{print ${'$'}4}' | grep -vE '^(127\.|\[::1\]|::1:)' | sed 's/.*://' | sort -un)
+          exposed_ports=0
+          for port_no in ${'$'}listening_ports; do
+            if ! printf '%s\n' "${'$'}allowed_ports" | grep -qx "${'$'}port_no"; then
+              exposed_ports=${'$'}((exposed_ports + 1))
+            fi
+          done
+        fi
+        printf 'exposed_port_count=%s\n' "${'$'}exposed_ports"
+        preview_file=/var/lib/mrm/disk-preview.env
+        preview_value() {
+          if [ -r "${'$'}preview_file" ]; then
+            sed -n "s/^${'$'}1=//p" "${'$'}preview_file" 2>/dev/null | head -n 1
+          fi
+        }
+        printf 'disk_preview_epoch=%s\n' "${'$'}(preview_value epoch)"
+        printf 'disk_preview_total_kb=%s\n' "${'$'}(preview_value total_kb)"
+        printf 'disk_preview_old_kernels_kb=%s\n' "${'$'}(preview_value old_kernels_kb)"
+        printf 'disk_preview_rotated_logs_kb=%s\n' "${'$'}(preview_value rotated_logs_kb)"
+        printf 'disk_preview_coredump_kb=%s\n' "${'$'}(preview_value coredump_kb)"
+        printf 'disk_preview_package_cache_kb=%s\n' "${'$'}(preview_value package_cache_kb)"
+        printf 'disk_preview_tmp_kb=%s\n' "${'$'}(preview_value tmp_kb)"
+        printf 'disk_preview_cache_kb=%s\n' "${'$'}(preview_value cache_kb)"
+        printf 'disk_preview_deleted_open_kb=%s\n' "${'$'}(preview_value deleted_open_kb)"
+        docker_daemon=${'$'}(cat /etc/docker/daemon.json 2>/dev/null || sudo -n cat /etc/docker/daemon.json 2>/dev/null)
+        if [ -f /etc/docker/daemon.json.mrm-applied ] || sudo -n test -f /etc/docker/daemon.json.mrm-applied 2>/dev/null; then echo 'mrm_docker_log=1'; else echo 'mrm_docker_log=0'; fi
+        printf 'docker_log_max_size=%s\n' "${'$'}(printf '%s' "${'$'}docker_daemon" | sed -n 's/.*"max-size"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)"
+        printf 'docker_log_max_file=%s\n' "${'$'}(printf '%s' "${'$'}docker_daemon" | sed -n 's/.*"max-file"[[:space:]]*:[[:space:]]*"\{0,1\}\([0-9][0-9]*\)"\{0,1\}.*/\1/p' | head -n 1)"
+        printf 'conntrack_max=%s\n' "${'$'}(sysctl -n net.netfilter.nf_conntrack_max 2>/dev/null || cat /proc/sys/net/netfilter/nf_conntrack_max 2>/dev/null)"
+        printf 'conntrack_count=%s\n' "${'$'}(cat /proc/sys/net/netfilter/nf_conntrack_count 2>/dev/null)"
+        if [ -f /etc/sysctl.d/99-mrm-conntrack.conf ]; then echo 'mrm_conntrack=1'; else echo 'mrm_conntrack=0'; fi
+        if command -v vnstat >/dev/null 2>&1; then echo 'vnstat_installed=1'; else echo 'vnstat_installed=0'; fi
+        if systemctl is-active --quiet vnstat 2>/dev/null; then echo 'vnstat_active=1'; else echo 'vnstat_active=0'; fi
+        if systemctl is-active --quiet mrm-monitor.timer 2>/dev/null; then echo 'mrm_monitor=1'; else echo 'mrm_monitor=0'; fi
+        printf 'monitor_last_epoch=%s\n' "${'$'}(tail -n 1 /var/lib/mrm/monitor/history.tsv 2>/dev/null | cut -f1)"
+        default_iface=${'$'}(ip route show default 2>/dev/null | awk '{for (i=1;i<=NF;i++) if (${'$'}i=="dev") {print ${'$'}(i+1); exit}}')
+        printf 'default_interface=%s\n' "${'$'}default_iface"
+        traffic_today=""
+        traffic_month=""
+        if command -v vnstat >/dev/null 2>&1 && [ -n "${'$'}default_iface" ]; then
+          vn_line=${'$'}(timeout 4 vnstat -i "${'$'}default_iface" --oneline b 2>/dev/null | head -n 1)
+          traffic_today=${'$'}(printf '%s' "${'$'}vn_line" | cut -d';' -f6)
+          traffic_month=${'$'}(printf '%s' "${'$'}vn_line" | cut -d';' -f11)
+        fi
+        printf 'traffic_today_bytes=%s\n' "${'$'}traffic_today"
+        printf 'traffic_month_bytes=%s\n' "${'$'}traffic_month"
+        if [ -f /usr/local/lib/mrm/telegram-alert.sh ] && { [ -f /etc/mrm/telegram.env ] || sudo -n test -f /etc/mrm/telegram.env 2>/dev/null; }; then echo 'mrm_telegram=1'; else echo 'mrm_telegram=0'; fi
+        if systemctl is-active --quiet mrm-telegram-alert.timer 2>/dev/null; then echo 'telegram_timer=1'; else echo 'telegram_timer=0'; fi
+        if command -v earlyoom >/dev/null 2>&1; then echo 'earlyoom_installed=1'; else echo 'earlyoom_installed=0'; fi
+        if systemctl is-active --quiet earlyoom 2>/dev/null; then echo 'earlyoom_active=1'; else echo 'earlyoom_active=0'; fi
+        if [ -f /etc/default/earlyoom.mrm-applied ] || sudo -n test -f /etc/default/earlyoom.mrm-applied 2>/dev/null; then echo 'mrm_earlyoom=1'; else echo 'mrm_earlyoom=0'; fi
+        printf 'swappiness=%s\n' "${'$'}(sysctl -n vm.swappiness 2>/dev/null || cat /proc/sys/vm/swappiness 2>/dev/null)"
+        printf 'interface_mtu=%s\n' "${'$'}(cat "/sys/class/net/${'$'}default_iface/mtu" 2>/dev/null)"
+        printf 'interface_rx_errors=%s\n' "${'$'}(cat "/sys/class/net/${'$'}default_iface/statistics/rx_errors" 2>/dev/null)"
+        printf 'interface_tx_errors=%s\n' "${'$'}(cat "/sys/class/net/${'$'}default_iface/statistics/tx_errors" 2>/dev/null)"
+        printf 'interface_rx_drops=%s\n' "${'$'}(cat "/sys/class/net/${'$'}default_iface/statistics/rx_dropped" 2>/dev/null)"
+        printf 'interface_tx_drops=%s\n' "${'$'}(cat "/sys/class/net/${'$'}default_iface/statistics/tx_dropped" 2>/dev/null)"
+        printf 'tcp_retrans_segs=%s\n' "${'$'}(awk '/^Tcp:/{getline; print ${'$'}13}' /proc/net/snmp 2>/dev/null)"
+        printf 'cpu_count=%s\n' "${'$'}(nproc 2>/dev/null)"
+        printf 'rps_mask=%s\n' "${'$'}(cat /sys/class/net/"${'$'}default_iface"/queues/rx-*/rps_cpus 2>/dev/null | tr '\n' ',' | sed 's/,$//')"
+        if systemctl is-enabled --quiet mrm-rps.service 2>/dev/null; then echo 'mrm_rps=1'; else echo 'mrm_rps=0'; fi
+        if iptables -t mangle -S MRM_MSS >/dev/null 2>&1 || sudo -n iptables -t mangle -S MRM_MSS >/dev/null 2>&1; then echo 'mrm_mss=1'; else echo 'mrm_mss=0'; fi
+        printf 'qdisc_kind=%s\n' "${'$'}(tc qdisc show dev "${'$'}default_iface" root 2>/dev/null | awk 'NR==1 {print ${'$'}2}')"
+        if systemctl is-enabled --quiet mrm-qdisc.service 2>/dev/null; then echo 'mrm_qdisc=1'; else echo 'mrm_qdisc=0'; fi
+        if [ -f /var/backups/mrm/qdisc-previous.env ]; then echo 'qdisc_backup=1'; else echo 'qdisc_backup=0'; fi
         printf 'ports=%s\n' "${'$'}(ss -tlnH 2>/dev/null | awk '{print ${'$'}4}' | sed 's/.*://' | sort -un | tr '\n' ',')"
     """.trimIndent()
 
@@ -1520,6 +2170,93 @@ object MaintenanceProbe {
             zramAlgorithm = values["zram_algo"]?.trim()
                 ?.takeIf { it.matches(Regex("[a-z0-9_-]{1,32}")) },
             mrmZramApplied = bool("mrm_zram"),
+            failedServiceNames = values["failed_service_names"].orEmpty()
+                .split(',').map { it.trim() }
+                .filter { it.matches(Regex("[A-Za-z0-9@_.-]+\\.service")) }
+                .take(12),
+            certNearestDays = values["cert_nearest_days"]?.trim()?.toIntOrNull()
+                ?.takeIf { it in -3650..3650 },
+            certNearestName = values["cert_nearest_name"]?.trim()?.take(120)
+                ?.takeIf { it.matches(Regex("[A-Za-z0-9._-]+")) },
+            oomKills7d = values["oom_kills_7d"]?.trim()?.toIntOrNull()
+                ?.takeIf { it >= 0 },
+            sshFailed24h = values["ssh_failed_24h"]?.trim()?.toIntOrNull()
+                ?.takeIf { it >= 0 },
+            exposedPortCount = values["exposed_port_count"]?.trim()?.toIntOrNull()
+                ?.takeIf { it >= 0 },
+            dockerPublishedPorts = values["docker_published_ports"].orEmpty()
+                .split(',').mapNotNull { it.trim().toIntOrNull() }
+                .filter { it in 1..65535 }.toSet(),
+            diskUsedPercent = values["disk_used_percent"]?.trim()?.toIntOrNull()
+                ?.takeIf { it in 0..100 },
+            diskPreviewEpochSeconds = values["disk_preview_epoch"]?.trim()
+                ?.toLongOrNull()?.takeIf { it > 0 },
+            diskPreviewTotalKb = values["disk_preview_total_kb"]?.trim()
+                ?.toLongOrNull()?.takeIf { it >= 0 },
+            diskPreviewOldKernelsKb = values["disk_preview_old_kernels_kb"]
+                ?.trim()?.toLongOrNull()?.takeIf { it >= 0 },
+            diskPreviewRotatedLogsKb = values["disk_preview_rotated_logs_kb"]
+                ?.trim()?.toLongOrNull()?.takeIf { it >= 0 },
+            diskPreviewCoredumpKb = values["disk_preview_coredump_kb"]
+                ?.trim()?.toLongOrNull()?.takeIf { it >= 0 },
+            diskPreviewPackageCacheKb = values["disk_preview_package_cache_kb"]
+                ?.trim()?.toLongOrNull()?.takeIf { it >= 0 },
+            diskPreviewTmpKb = values["disk_preview_tmp_kb"]?.trim()
+                ?.toLongOrNull()?.takeIf { it >= 0 },
+            diskPreviewCacheKb = values["disk_preview_cache_kb"]?.trim()
+                ?.toLongOrNull()?.takeIf { it >= 0 },
+            diskPreviewDeletedOpenKb = values["disk_preview_deleted_open_kb"]
+                ?.trim()?.toLongOrNull()?.takeIf { it >= 0 },
+            mrmDockerLogLimit = bool("mrm_docker_log"),
+            dockerLogMaxSize = values["docker_log_max_size"]?.trim()?.take(32)
+                ?.takeIf { it.matches(Regex("[0-9]+[kKmMgG]")) },
+            dockerLogMaxFile = values["docker_log_max_file"]?.trim()?.toIntOrNull()
+                ?.takeIf { it in 1..100 },
+            conntrackMax = values["conntrack_max"]?.trim()?.toLongOrNull()
+                ?.takeIf { it > 0 },
+            conntrackCount = values["conntrack_count"]?.trim()?.toLongOrNull()
+                ?.takeIf { it >= 0 },
+            mrmConntrackApplied = bool("mrm_conntrack"),
+            vnstatInstalled = bool("vnstat_installed"),
+            vnstatActive = bool("vnstat_active"),
+            mrmMonitorApplied = bool("mrm_monitor"),
+            monitorLastEpochSeconds = values["monitor_last_epoch"]?.trim()
+                ?.toLongOrNull()?.takeIf { it > 0 },
+            trafficTodayBytes = values["traffic_today_bytes"]?.trim()
+                ?.toLongOrNull()?.takeIf { it >= 0 },
+            trafficMonthBytes = values["traffic_month_bytes"]?.trim()
+                ?.toLongOrNull()?.takeIf { it >= 0 },
+            mrmTelegramApplied = bool("mrm_telegram"),
+            telegramTimerActive = bool("telegram_timer"),
+            earlyoomInstalled = bool("earlyoom_installed"),
+            earlyoomActive = bool("earlyoom_active"),
+            mrmEarlyoomApplied = bool("mrm_earlyoom"),
+            swappiness = values["swappiness"]?.trim()?.toIntOrNull()
+                ?.takeIf { it in 0..200 },
+            defaultInterface = values["default_interface"]?.trim()?.take(64)
+                ?.takeIf { it.matches(Regex("[A-Za-z0-9_.-]+")) },
+            interfaceMtu = values["interface_mtu"]?.trim()?.toIntOrNull()
+                ?.takeIf { it in 68..65535 },
+            interfaceRxErrors = values["interface_rx_errors"]?.trim()
+                ?.toLongOrNull()?.takeIf { it >= 0 },
+            interfaceTxErrors = values["interface_tx_errors"]?.trim()
+                ?.toLongOrNull()?.takeIf { it >= 0 },
+            interfaceRxDrops = values["interface_rx_drops"]?.trim()
+                ?.toLongOrNull()?.takeIf { it >= 0 },
+            interfaceTxDrops = values["interface_tx_drops"]?.trim()
+                ?.toLongOrNull()?.takeIf { it >= 0 },
+            tcpRetransSegs = values["tcp_retrans_segs"]?.trim()?.toLongOrNull()
+                ?.takeIf { it >= 0 },
+            cpuCount = values["cpu_count"]?.trim()?.toIntOrNull()
+                ?.takeIf { it in 1..1024 },
+            rpsMask = values["rps_mask"]?.trim()?.take(256)
+                ?.takeIf { it.matches(Regex("[0-9a-fA-F,]+")) },
+            mrmRpsApplied = bool("mrm_rps"),
+            mrmMssApplied = bool("mrm_mss"),
+            qdiscKind = values["qdisc_kind"]?.trim()?.take(64)
+                ?.takeIf { it.matches(Regex("[A-Za-z0-9_.-]+")) },
+            mrmQdiscApplied = bool("mrm_qdisc"),
+            qdiscBackupPresent = bool("qdisc_backup"),
             listeningTcpPorts = values["ports"].orEmpty().split(',')
                 .mapNotNull { it.trim().toIntOrNull() }
                 .filter { it in 1..65535 }.toSet()
@@ -1926,6 +2663,1000 @@ object MaintenanceRun {
             echo "[mrm] zram enabled and verified size_kb=§size_kb algo=§algo"
         """)
 
+    // ---- Optimize stage 2 (1.4.54): health, disk, Docker log cap,
+    // conntrack, monitoring + vnStat, Telegram alerts, earlyoom,
+    // network diagnostics, RPS, MSS clamp and qdisc choice.
+    // Same contract as stage 1: own files only, previous values
+    // backed up before the first change, live verification after,
+    // automatic rollback where a change can break the server, and
+    // read-only reports that never invent a number.
+
+    private fun healthReportBody(): String = shell("""
+        echo "[mrm] health report started"
+        echo "گزارش سلامت سرور (فقط خواندنی)"
+        failed=§(systemctl --failed --no-legend --plain 2>/dev/null | awk '§1 ~ /\.service§/ {print §1}')
+        failed_count=§(printf '%s\n' "§failed" | grep -c .)
+        if [ -z "§failed" ]; then failed_count=0; fi
+        echo "سرویس خراب: §failed_count"
+        if [ -n "§failed" ]; then printf '%s\n' "§failed" | sed 's/^/  - /'; fi
+        if [ -f /var/run/reboot-required ]; then
+          echo "ری‌استارت لازم است: بله"
+        else
+          echo "ری‌استارت لازم است: نه یا نشانه‌ای پیدا نشد"
+        fi
+        cert_days=""
+        cert_name=""
+        if command -v openssl >/dev/null 2>&1; then
+          now_epoch=§(date +%s)
+          for cert_file in §(timeout 4 find /etc/letsencrypt/live /var/lib/pasarguard /etc/mrm/certs -maxdepth 4 -type f \( -name 'cert.pem' -o -name 'fullchain.pem' -o -name '*.crt' \) 2>/dev/null | head -n 30); do
+            cert_end=§(timeout 3 openssl x509 -in "§cert_file" -noout -enddate 2>/dev/null | sed 's/^notAfter=//')
+            [ -n "§cert_end" ] || continue
+            cert_epoch=§(date -d "§cert_end" +%s 2>/dev/null)
+            [ -n "§cert_epoch" ] || continue
+            days_left=§(( (cert_epoch - now_epoch) / 86400 ))
+            if [ -z "§cert_days" ] || [ "§days_left" -lt "§cert_days" ]; then
+              cert_days=§days_left
+              cert_name=§(basename "§(dirname "§cert_file")")
+            fi
+          done
+        fi
+        if [ -n "§cert_days" ]; then
+          echo "نزدیک‌ترین انقضای گواهی SSL: §cert_days روز (§cert_name)"
+        else
+          echo "نزدیک‌ترین انقضای گواهی SSL: گواهی قابل خواندنی پیدا نشد"
+        fi
+        ufw_status=§(ufw status 2>/dev/null | head -n 1)
+        echo "فایروال UFW: §{ufw_status:-نامعلوم}"
+        listening=§(ss -tlnH 2>/dev/null | awk '{print §4}' | grep -vE '^(127\.|\[::1\]|::1:)' | sed 's/.*://' | sort -un | tr '\n' ' ')
+        echo "پورت‌های شنوندهٔ بیرونی: §{listening:-هیچ‌کدام یا نامعلوم}"
+        if [ "§ufw_status" = "Status: active" ]; then
+          allowed=§(ufw status 2>/dev/null | awk '§1 ~ /^[0-9]+(\/(tcp|udp))?§/ {split(§1,a,"/"); print a[1]}' | sort -un)
+          exposed=""
+          for port_no in §listening; do
+            if ! printf '%s\n' "§allowed" | grep -qx "§port_no"; then
+              exposed="§exposed §port_no"
+            fi
+          done
+          echo "پورت شنوندهٔ بیرون از UFW:§{exposed:- هیچ‌کدام}"
+        else
+          echo "پورت شنوندهٔ بیرون از UFW: چون UFW فعال نیست، مقایسه انجام نشد"
+        fi
+        if command -v docker >/dev/null 2>&1; then
+          docker_ports=§(docker ps --format '{{.Ports}}' 2>/dev/null | grep -oE ':[0-9]+->' | tr -d ':->' | sort -un | tr '\n' ' ')
+          echo "پورت منتشرشدهٔ Docker: §{docker_ports:-هیچ‌کدام}"
+          echo "یادآوری: پورت منتشرشدهٔ Docker ممکن است از UFW رد شود؛ فهرست بالا را با نیاز واقعی مقایسه کن."
+        else
+          echo "پورت منتشرشدهٔ Docker: Docker نصب نیست"
+        fi
+        if command -v journalctl >/dev/null 2>&1; then
+          oom_count=§(timeout 8 journalctl -k --since '-7 days' --no-pager -q 2>/dev/null | grep -ciE 'out of memory|oom-kill|killed process')
+          ssh_count=§(timeout 8 journalctl -u ssh -u sshd --since '-24 hours' --no-pager -q 2>/dev/null | grep -ciE 'failed password|authentication failure|invalid user')
+          echo "کشته‌شدن پروسس از کمبود رم در هفتهٔ گذشته: §oom_count"
+          echo "ورود ناموفق SSH در ۲۴ ساعت گذشته: §ssh_count"
+        else
+          echo "کمبود رم و ورود ناموفق SSH: journalctl پیدا نشد"
+        fi
+        df -h / | tail -n 1 | awk '{print "دیسک ریشه: مصرف " §5 "، آزاد " §4}'
+        free -h | awk 'NR==2 {print "رم: مصرف " §3 " از " §2}'
+        echo "[mrm] health report complete"
+    """)
+
+    private fun diskAnalysisBody(): String = shell("""
+        echo "[mrm] disk analysis started"
+        mkdir -p /var/lib/mrm || exit 12
+        size_kb() {
+          total=0
+          for path in "§@"; do
+            [ -e "§path" ] || continue
+            value=§(timeout 20 du -sk "§path" 2>/dev/null | awk '{print §1}')
+            case "§value" in ''|*[!0-9]*) value=0;; esac
+            total=§((total + value))
+          done
+          printf '%s' "§total"
+        }
+        find_size_kb() {
+          # §1 = days, rest = find roots; sums regular-file sizes.
+          days=§1; shift
+          total=0
+          for root in "§@"; do
+            [ -d "§root" ] || continue
+            value=§(timeout 20 find "§root" -type f -mtime +"§days" -printf '%s\n' 2>/dev/null | awk '{sum += §1} END {printf "%d", sum / 1024}')
+            case "§value" in ''|*[!0-9]*) value=0;; esac
+            total=§((total + value))
+          done
+          printf '%s' "§total"
+        }
+        old_kernels=0
+        if command -v apt-get >/dev/null 2>&1; then
+          old_kernels=§(timeout 20 apt-get -s autoremove 2>/dev/null | awk '/^Remv /{c++} END {print c+0}')
+          # Package count is not a size; report the boot files that
+          # autoremove would retire, minus the running kernel.
+          running=§(uname -r)
+          boot_kb=0
+          for boot_file in /boot/vmlinuz-* /boot/initrd.img-*; do
+            [ -e "§boot_file" ] || continue
+            case "§boot_file" in *"§running"*) continue;; esac
+            value=§(du -sk "§boot_file" 2>/dev/null | awk '{print §1}')
+            case "§value" in ''|*[!0-9]*) value=0;; esac
+            boot_kb=§((boot_kb + value))
+          done
+          old_kernels=§boot_kb
+        elif command -v dnf >/dev/null 2>&1; then
+          old_kernels=§(size_kb /boot)
+        fi
+        rotated_logs=0
+        for log_file in §(timeout 20 find /var/log -type f \( -name '*.gz' -o -name '*.xz' -o -name '*.1' -o -name '*.old' \) -mtime +7 2>/dev/null | head -n 500); do
+          value=§(du -sk "§log_file" 2>/dev/null | awk '{print §1}')
+          case "§value" in ''|*[!0-9]*) value=0;; esac
+          rotated_logs=§((rotated_logs + value))
+        done
+        journal_kb=0
+        if command -v journalctl >/dev/null 2>&1; then
+          journal_raw=§(journalctl --disk-usage 2>/dev/null | sed -n 's/.*take up \(.*\) in.*/\1/p')
+          journal_kb=§(printf '%s' "§journal_raw" | awk '{v=§1; u=substr(v,length(v),1); n=substr(v,1,length(v)-1); if (u=="K") print n; else if (u=="M") print n*1024; else if (u=="G") print n*1048576; else if (u=="T") print n*1073741824; else print 0}')
+        fi
+        coredump=§(find_size_kb 7 /var/lib/systemd/coredump /var/crash)
+        package_cache=§(size_kb /var/cache/apt/archives /var/cache/dnf /var/cache/yum)
+        tmp_old=§(find_size_kb 7 /tmp /var/tmp)
+        cache_kb=§(size_kb /root/.cache /var/cache/fontconfig /var/cache/man)
+        for home_dir in /home/*; do
+          [ -d "§home_dir/.cache" ] || continue
+          value=§(size_kb "§home_dir/.cache")
+          cache_kb=§((cache_kb + value))
+        done
+        deleted_open=0
+        if command -v lsof >/dev/null 2>&1; then
+          deleted_open=§(timeout 15 lsof +L1 -Fn 2>/dev/null | awk '/^s[0-9]+§/{sum += substr(§0,2)} END {printf "%d", sum / 1024}')
+        fi
+        total=§((old_kernels + rotated_logs + coredump + package_cache + tmp_old + cache_kb))
+        preview_tmp=§(mktemp /var/lib/mrm/disk-preview.XXXXXX) || exit 12
+        {
+          printf 'epoch=%s\n' "§(date +%s)"
+          printf 'total_kb=%s\n' "§total"
+          printf 'old_kernels_kb=%s\n' "§old_kernels"
+          printf 'rotated_logs_kb=%s\n' "§rotated_logs"
+          printf 'coredump_kb=%s\n' "§coredump"
+          printf 'package_cache_kb=%s\n' "§package_cache"
+          printf 'tmp_kb=%s\n' "§tmp_old"
+          printf 'cache_kb=%s\n' "§cache_kb"
+          printf 'deleted_open_kb=%s\n' "§deleted_open"
+          printf 'journal_kb=%s\n' "§journal_kb"
+        } > "§preview_tmp" || { rm -f "§preview_tmp"; exit 12; }
+        chmod 644 "§preview_tmp"
+        mv "§preview_tmp" /var/lib/mrm/disk-preview.env || exit 12
+        echo "پیش‌نمایش پاک‌سازی عمیق (کیلوبایت):"
+        echo "  کرنل و بستهٔ اضافی: §old_kernels"
+        echo "  لاگ چرخیدهٔ قدیمی: §rotated_logs"
+        echo "  coredump قدیمی: §coredump"
+        echo "  کش بسته‌ها: §package_cache"
+        echo "  فایل موقت قدیمی: §tmp_old"
+        echo "  کش کاربر و سیستم: §cache_kb"
+        echo "  جمع قابل پاک‌سازی امن: §total"
+        echo "  حجم journal فعلی: §journal_kb (در پاک‌سازی تا سقف ۲۰۰ مگابایت کم می‌شود)"
+        echo "  فایل حذف‌شدهٔ هنوز باز: §deleted_open (پاک نمی‌شود؛ سرویس صاحبش باید ری‌استارت شود)"
+        df -h / | tail -n 1
+        echo "[mrm] disk analysis complete total_kb=§total"
+    """)
+
+    private fun deepCleanupBody(): String = shell("""
+        echo "[mrm] deep cleanup started"
+        preview=/var/lib/mrm/disk-preview.env
+        if [ ! -r "§preview" ]; then
+          echo "[mrm] no disk preview; run disk analysis first"
+          exit 15
+        fi
+        preview_epoch=§(sed -n 's/^epoch=//p' "§preview" | head -n 1)
+        now_epoch=§(date +%s)
+        case "§preview_epoch" in ''|*[!0-9]*)
+          echo "[mrm] disk preview epoch invalid"; exit 15;;
+        esac
+        if [ §((now_epoch - preview_epoch)) -gt 86400 ]; then
+          echo "[mrm] disk preview is stale; run disk analysis again"
+          exit 15
+        fi
+        before_kb=§(df -Pk / | awk 'NR==2 {print §4}')
+        echo "فضای آزاد قبل از پاک‌سازی (کیلوبایت): §before_kb"
+        if command -v apt-get >/dev/null 2>&1; then
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get -y autoremove --purge || echo "[mrm] apt autoremove reported a problem"
+          apt-get -y autoclean || true
+          apt-get clean || true
+        elif command -v dnf >/dev/null 2>&1; then
+          dnf -y autoremove || echo "[mrm] dnf autoremove reported a problem"
+          dnf clean packages || true
+        fi
+        if command -v journalctl >/dev/null 2>&1; then
+          journalctl --vacuum-size=200M --vacuum-time=7d || true
+        fi
+        find /var/log -type f \( -name '*.gz' -o -name '*.xz' -o -name '*.1' -o -name '*.old' \) -mtime +7 -delete 2>/dev/null || true
+        find /var/lib/systemd/coredump /var/crash -type f -mtime +7 -delete 2>/dev/null || true
+        find /tmp /var/tmp -type f -mtime +7 -delete 2>/dev/null || true
+        find /root/.cache -type f -mtime +30 -delete 2>/dev/null || true
+        for home_dir in /home/*; do
+          [ -d "§home_dir/.cache" ] || continue
+          find "§home_dir/.cache" -type f -mtime +30 -delete 2>/dev/null || true
+        done
+        after_kb=§(df -Pk / | awk 'NR==2 {print §4}')
+        freed=§((after_kb - before_kb))
+        if [ "§freed" -lt 0 ]; then freed=0; fi
+        rm -f "§preview"
+        echo "فضای آزاد بعد از پاک‌سازی (کیلوبایت): §after_kb"
+        echo "فضای آزادشده (کیلوبایت): §freed"
+        echo "Volume و دیتابیس و ایمیج Docker و فایل کاربر دست نخوردند."
+        echo "[mrm] deep cleanup complete freed_kb=§freed"
+    """)
+
+    private fun dockerLogBody(state: MaintenanceState): String =
+        if (state.mrmDockerLogLimit == true) shell("""
+            command -v docker >/dev/null 2>&1 || { echo "[mrm] docker not installed"; exit 11; }
+            backup=/var/backups/mrm/docker-daemon-original.json
+            marker=/etc/docker/daemon.json.mrm-applied
+            if [ -f "§backup" ]; then
+              cp -a "§backup" /etc/docker/daemon.json || exit 12
+            else
+              rm -f /etc/docker/daemon.json
+            fi
+            rm -f "§marker"
+            if ! systemctl restart docker; then
+              echo "[mrm] docker restart failed after removing log cap"
+              exit 13
+            fi
+            docker info >/dev/null 2>&1 || { echo "[mrm] docker not responding"; exit 13; }
+            echo "[mrm] docker log cap removed and previous daemon config restored"
+        """) else shell("""
+            command -v docker >/dev/null 2>&1 || { echo "[mrm] docker not installed"; exit 11; }
+            mkdir -p /etc/docker /var/backups/mrm || exit 12
+            backup=/var/backups/mrm/docker-daemon-original.json
+            marker=/etc/docker/daemon.json.mrm-applied
+            if [ ! -f "§backup" ] && [ -f /etc/docker/daemon.json ]; then
+              cp -a /etc/docker/daemon.json "§backup" || exit 12
+            fi
+            current_tmp=§(mktemp /tmp/mrm-docker-daemon.XXXXXX) || exit 12
+            if [ -f /etc/docker/daemon.json ]; then
+              cp -a /etc/docker/daemon.json "§current_tmp" || { rm -f "§current_tmp"; exit 12; }
+            fi
+            if command -v python3 >/dev/null 2>&1; then
+              if ! python3 - "§current_tmp" <<'PYEOF'
+            import json, sys
+            path = sys.argv[1]
+            try:
+                with open(path, encoding="utf-8") as handle:
+                    data = json.load(handle)
+                if not isinstance(data, dict):
+                    raise ValueError("daemon.json is not an object")
+            except FileNotFoundError:
+                data = {}
+            except Exception:
+                # An unreadable or invalid existing config is never
+                # guessed at or overwritten blindly.
+                if open(path, "rb").read().strip():
+                    raise SystemExit(14)
+                data = {}
+            data["log-driver"] = "json-file"
+            opts = data.get("log-opts")
+            if not isinstance(opts, dict):
+                opts = {}
+            opts["max-size"] = "10m"
+            opts["max-file"] = "3"
+            data["log-opts"] = opts
+            with open(path, "w", encoding="utf-8") as handle:
+                json.dump(data, handle, indent=2)
+                handle.write("\n")
+            PYEOF
+              then
+                rm -f "§current_tmp"
+                echo "[mrm] existing daemon.json is invalid; nothing changed"
+                exit 14
+              fi
+            elif [ -s /etc/docker/daemon.json ]; then
+              rm -f "§current_tmp"
+              echo "[mrm] python3 missing and daemon.json exists; refusing to merge blindly"
+              exit 14
+            else
+              printf '{\n  "log-driver": "json-file",\n  "log-opts": {\n    "max-size": "10m",\n    "max-file": "3"\n  }\n}\n' > "§current_tmp" || { rm -f "§current_tmp"; exit 12; }
+            fi
+            cp -a "§current_tmp" /etc/docker/daemon.json || { rm -f "§current_tmp"; exit 12; }
+            rm -f "§current_tmp"
+            : > "§marker"
+            if ! systemctl restart docker || ! docker info >/dev/null 2>&1; then
+              echo "[mrm] docker failed with log cap; rolling back"
+              if [ -f "§backup" ]; then
+                cp -a "§backup" /etc/docker/daemon.json
+              else
+                rm -f /etc/docker/daemon.json
+              fi
+              rm -f "§marker"
+              systemctl restart docker || true
+              exit 13
+            fi
+            echo "[mrm] docker log cap enabled and verified max-size=10m max-file=3"
+            echo "کانتینر موجود سقف تازه را بعد از ساخته‌شدن دوباره می‌گیرد."
+        """)
+
+    private fun conntrackBody(state: MaintenanceState): String =
+        if (state.mrmConntrackApplied == true) shell("""
+            config=/etc/sysctl.d/99-mrm-conntrack.conf
+            backup=/etc/sysctl.d/99-mrm-conntrack.conf.mrm-backup
+            if [ -L /etc/sysctl.d ] || [ -L "§config" ] || [ -L "§backup" ]; then
+              echo "[mrm] unsafe conntrack config or backup symlink"; exit 14
+            fi
+            rm -f "§config" || exit 11
+            old=§(sed -n 's/^net\.netfilter\.nf_conntrack_max=//p' "§backup" 2>/dev/null | head -n 1)
+            if [ -n "§old" ]; then
+              sysctl -w "net.netfilter.nf_conntrack_max=§old" || echo "[mrm] could not restore conntrack max"
+              rm -f "§backup"
+            else
+              echo "[mrm] previous conntrack value unknown; live value unchanged"
+            fi
+            echo "[mrm] conntrack ceiling restored"
+            sysctl -n net.netfilter.nf_conntrack_max 2>/dev/null || true
+        """) else shell("""
+            modprobe nf_conntrack 2>/dev/null || true
+            current=§(sysctl -n net.netfilter.nf_conntrack_max 2>/dev/null)
+            if [ -z "§current" ]; then
+              echo "[mrm] conntrack is not available on this kernel; nothing changed"
+              exit 11
+            fi
+            mem_kb=§(awk '/^MemTotal:/{print §2}' /proc/meminfo)
+            target=§((mem_kb / 16))
+            if [ "§target" -lt 65536 ]; then target=65536; fi
+            if [ "§target" -gt 1048576 ]; then target=1048576; fi
+            config=/etc/sysctl.d/99-mrm-conntrack.conf
+            backup=/etc/sysctl.d/99-mrm-conntrack.conf.mrm-backup
+            if [ -L /etc/sysctl.d ] || [ -L "§config" ] || [ -L "§backup" ]; then
+              echo "[mrm] unsafe conntrack config or backup symlink"; exit 14
+            fi
+            mkdir -p /etc/sysctl.d || exit 12
+            if [ ! -f "§backup" ]; then
+              printf 'net.netfilter.nf_conntrack_max=%s\n' "§current" > "§backup" || exit 12
+            fi
+            printf 'net.netfilter.nf_conntrack_max=%s\n' "§target" > "§config" || exit 12
+            if ! sysctl -p "§config"; then
+              echo "[mrm] conntrack apply failed; rolling back"
+              rm -f "§config"
+              sysctl -w "net.netfilter.nf_conntrack_max=§current" >/dev/null 2>&1 || true
+              exit 12
+            fi
+            hashsize=§((target / 4))
+            if [ -w /sys/module/nf_conntrack/parameters/hashsize ]; then
+              echo "§hashsize" > /sys/module/nf_conntrack/parameters/hashsize 2>/dev/null || true
+            fi
+            if [ "§(sysctl -n net.netfilter.nf_conntrack_max 2>/dev/null)" != "§target" ]; then
+              echo "[mrm] conntrack verification failed"
+              exit 13
+            fi
+            echo "[mrm] conntrack ceiling enabled and verified max=§target"
+        """)
+
+    private fun monitorSampleScript(): String = shell("""
+        #!/bin/bash
+        set -u
+        history=/var/lib/mrm/monitor/history.tsv
+        mkdir -p /var/lib/mrm/monitor
+        epoch=§(date +%s)
+        load=§(awk '{print §1}' /proc/loadavg 2>/dev/null)
+        mem_total=§(awk '/^MemTotal:/{print §2}' /proc/meminfo)
+        mem_avail=§(awk '/^MemAvailable:/{print §2}' /proc/meminfo)
+        disk_used=§(df -Pk / 2>/dev/null | awk 'NR==2 {gsub(/%/, "", §5); print §5}')
+        iface=§(ip route show default 2>/dev/null | awk '{for (i=1;i<=NF;i++) if (§i=="dev") {print §(i+1); exit}}')
+        rx=§(cat "/sys/class/net/§iface/statistics/rx_bytes" 2>/dev/null)
+        tx=§(cat "/sys/class/net/§iface/statistics/tx_bytes" 2>/dev/null)
+        printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "§epoch" "§load" "§mem_total" "§mem_avail" "§disk_used" "§iface" "§rx" "§tx" >> "§history"
+        # Keep at most 30 days of 5-minute samples.
+        tail -n 8640 "§history" > "§history.tmp" && mv "§history.tmp" "§history"
+    """)
+
+    private fun monitoringBody(state: MaintenanceState): String =
+        if (state.mrmMonitorApplied == true) shell("""
+            systemctl disable --now mrm-monitor.timer >/dev/null 2>&1 || true
+            rm -f /etc/systemd/system/mrm-monitor.timer /etc/systemd/system/mrm-monitor.service
+            systemctl daemon-reload >/dev/null 2>&1 || true
+            echo "[mrm] monitoring disabled; vnstat data and history kept"
+        """) else shell("""
+            echo "[mrm] monitoring setup started"
+            if ! command -v vnstat >/dev/null 2>&1; then
+              if command -v apt-get >/dev/null 2>&1; then
+                export DEBIAN_FRONTEND=noninteractive
+                apt-get update && apt-get -y install vnstat || exit 11
+              elif command -v dnf >/dev/null 2>&1; then
+                dnf -y install vnstat || exit 11
+              else
+                echo "[mrm] no apt/dnf for vnstat install"; exit 13
+              fi
+            fi
+            systemctl enable --now vnstat >/dev/null 2>&1 || \
+              echo "[mrm] vnstat service could not be enabled; traffic history may stay empty"
+            mkdir -p /usr/local/lib/mrm /var/lib/mrm/monitor || exit 12
+            printf '%s' '${Base64.getEncoder().encodeToString(monitorSampleScript().toByteArray(Charsets.UTF_8))}' | base64 -d > /usr/local/lib/mrm/monitor-sample.sh || exit 12
+            chmod 755 /usr/local/lib/mrm/monitor-sample.sh || exit 12
+            cat > /etc/systemd/system/mrm-monitor.service <<'EOF'
+            [Unit]
+            Description=MRM lightweight resource sample
+            After=network.target
+
+            [Service]
+            Type=oneshot
+            ExecStart=/usr/local/lib/mrm/monitor-sample.sh
+            EOF
+            cat > /etc/systemd/system/mrm-monitor.timer <<'EOF'
+            [Unit]
+            Description=MRM resource sample every 5 minutes
+
+            [Timer]
+            OnBootSec=2min
+            OnUnitActiveSec=5min
+            Persistent=true
+
+            [Install]
+            WantedBy=timers.target
+            EOF
+            systemctl daemon-reload || exit 12
+            systemctl enable --now mrm-monitor.timer || exit 12
+            /usr/local/lib/mrm/monitor-sample.sh || exit 13
+            if ! systemctl is-active --quiet mrm-monitor.timer; then
+              echo "[mrm] monitoring timer verification failed"
+              exit 13
+            fi
+            iface=§(ip route show default 2>/dev/null | awk '{for (i=1;i<=NF;i++) if (§i=="dev") {print §(i+1); exit}}')
+            if [ -n "§iface" ]; then
+              vnstat -i "§iface" --oneline b 2>/dev/null || true
+            fi
+            echo "[mrm] monitoring enabled and verified"
+        """)
+
+    private fun telegramAlertScript(): String = shell("""
+        #!/bin/bash
+        set -u
+        config=/etc/mrm/telegram.env
+        state_file=/var/lib/mrm/telegram-alert.state
+        [ -r "§config" ] || exit 0
+        . "§config"
+        [ -n "§{MRM_TELEGRAM_TOKEN:-}" ] && [ -n "§{MRM_TELEGRAM_CHAT:-}" ] || exit 0
+        mkdir -p /var/lib/mrm
+        now=§(date +%s)
+        alerts=""
+        keys=""
+        disk_used=§(df -Pk / 2>/dev/null | awk 'NR==2 {gsub(/%/, "", §5); print §5}')
+        case "§disk_used" in ''|*[!0-9]*) disk_used=0;; esac
+        if [ "§disk_used" -ge 90 ]; then
+          alerts="§alerts"§'\n'"دیسک سرور §disk_used٪ پر است."
+          keys="§keys disk"
+        fi
+        failed=§(systemctl --failed --no-legend --plain 2>/dev/null | awk '§1 ~ /\.service§/ {print §1}' | head -n 8)
+        if [ -n "§failed" ]; then
+          alerts="§alerts"§'\n'"سرویس خراب: §(printf '%s' "§failed" | tr '\n' ' ')"
+          keys="§keys failed-services"
+        fi
+        if command -v openssl >/dev/null 2>&1; then
+          cert_days=""
+          for cert_file in §(timeout 4 find /etc/letsencrypt/live /var/lib/pasarguard /etc/mrm/certs -maxdepth 4 -type f \( -name 'cert.pem' -o -name 'fullchain.pem' -o -name '*.crt' \) 2>/dev/null | head -n 30); do
+            cert_end=§(timeout 3 openssl x509 -in "§cert_file" -noout -enddate 2>/dev/null | sed 's/^notAfter=//')
+            [ -n "§cert_end" ] || continue
+            cert_epoch=§(date -d "§cert_end" +%s 2>/dev/null)
+            [ -n "§cert_epoch" ] || continue
+            days_left=§(( (cert_epoch - now) / 86400 ))
+            if [ -z "§cert_days" ] || [ "§days_left" -lt "§cert_days" ]; then
+              cert_days=§days_left
+            fi
+          done
+          if [ -n "§cert_days" ] && [ "§cert_days" -le 14 ]; then
+            alerts="§alerts"§'\n'"گواهی SSL تا §cert_days روز دیگر منقضی می‌شود."
+            keys="§keys cert-expiry"
+          fi
+        fi
+        if [ "§{1:-}" = "--test" ]; then
+          alerts=§'\n'"پیام تست هشدار MRM Server؛ هشدار تلگرام درست تنظیم شده است."
+          keys="test"
+        fi
+        [ -n "§alerts" ] || exit 0
+        # Anti-spam: the same alert key is sent at most once per
+        # 6 hours. The test message always goes through.
+        send=0
+        for key in §keys; do
+          if [ "§key" = test ]; then send=1; continue; fi
+          last=§(awk -v k="§key" '§1 == k {print §2}' "§state_file" 2>/dev/null | tail -n 1)
+          case "§last" in ''|*[!0-9]*) last=0;; esac
+          if [ §((now - last)) -ge 21600 ]; then send=1; fi
+        done
+        [ "§send" = 1 ] || exit 0
+        host_name=§(hostname 2>/dev/null)
+        text="هشدار MRM Server (§host_name):§alerts"
+        # Token travels in curl's config on stdin, never in argv.
+        escaped_text=§(printf '%s' "§text" | sed 's/\\/\\\\/g; s/"/\\"/g')
+        if printf 'url = "https://api.telegram.org/bot%s/sendMessage"\ndata-urlencode = "chat_id=%s"\ndata-urlencode = "text=%s"\n' \
+            "§MRM_TELEGRAM_TOKEN" "§MRM_TELEGRAM_CHAT" "§escaped_text" | \
+            curl -fsS --max-time 20 -K - >/dev/null; then
+          for key in §keys; do
+            [ "§key" = test ] && continue
+            printf '%s %s\n' "§key" "§now" >> "§state_file"
+          done
+          tail -n 100 "§state_file" > "§state_file.tmp" 2>/dev/null && \
+            mv "§state_file.tmp" "§state_file" 2>/dev/null || true
+          exit 0
+        fi
+        exit 1
+    """)
+
+    private fun telegramBody(state: MaintenanceState): String =
+        if (TelegramAlertConfig.isReady) shell("""
+            secret=/tmp/.mrm-telegram-secret
+            trap 'rm -f "§secret"' EXIT
+            if [ ! -f "§secret" ]; then
+              echo "[mrm] telegram secret payload missing; nothing changed"
+              exit 14
+            fi
+            mkdir -p /etc/mrm /usr/local/lib/mrm /var/lib/mrm || exit 12
+            install -m 600 "§secret" /etc/mrm/telegram.env || exit 12
+            rm -f "§secret"
+            trap - EXIT
+            printf '%s' '${Base64.getEncoder().encodeToString(telegramAlertScript().toByteArray(Charsets.UTF_8))}' | base64 -d > /usr/local/lib/mrm/telegram-alert.sh || exit 12
+            chmod 755 /usr/local/lib/mrm/telegram-alert.sh || exit 12
+            cat > /etc/systemd/system/mrm-telegram-alert.service <<'EOF'
+            [Unit]
+            Description=MRM Telegram server alert check
+            After=network-online.target
+            Wants=network-online.target
+
+            [Service]
+            Type=oneshot
+            ExecStart=/usr/local/lib/mrm/telegram-alert.sh
+            EOF
+            cat > /etc/systemd/system/mrm-telegram-alert.timer <<'EOF'
+            [Unit]
+            Description=MRM Telegram alert check every 5 minutes
+
+            [Timer]
+            OnBootSec=3min
+            OnUnitActiveSec=5min
+            Persistent=true
+
+            [Install]
+            WantedBy=timers.target
+            EOF
+            systemctl daemon-reload || exit 12
+            systemctl enable --now mrm-telegram-alert.timer || exit 12
+            if ! systemctl is-active --quiet mrm-telegram-alert.timer; then
+              echo "[mrm] telegram timer verification failed"
+              exit 13
+            fi
+            echo "[mrm] telegram alerts enabled and verified"
+        """) else if (state.mrmTelegramApplied == true) shell("""
+            systemctl disable --now mrm-telegram-alert.timer >/dev/null 2>&1 || true
+            rm -f /etc/systemd/system/mrm-telegram-alert.timer \
+              /etc/systemd/system/mrm-telegram-alert.service \
+              /usr/local/lib/mrm/telegram-alert.sh \
+              /etc/mrm/telegram.env \
+              /var/lib/mrm/telegram-alert.state
+            systemctl daemon-reload >/dev/null 2>&1 || true
+            echo "[mrm] telegram alerts disabled and token removed"
+        """) else shell("""
+            echo "[mrm] telegram token/chat not configured; nothing changed"
+            exit 14
+        """)
+
+    private fun telegramTestBody(): String = shell("""
+        if [ ! -x /usr/local/lib/mrm/telegram-alert.sh ] || [ ! -r /etc/mrm/telegram.env ]; then
+          echo "[mrm] telegram alerts are not configured"
+          exit 15
+        fi
+        if /usr/local/lib/mrm/telegram-alert.sh --test; then
+          echo "[mrm] telegram test message sent"
+        else
+          echo "[mrm] telegram test message failed"
+          exit 13
+        fi
+    """)
+
+    private fun earlyoomBody(state: MaintenanceState): String =
+        if (state.mrmEarlyoomApplied == true) shell("""
+            systemctl disable --now earlyoom >/dev/null 2>&1 || true
+            backup=/etc/default/earlyoom.mrm-backup
+            marker=/etc/default/earlyoom.mrm-applied
+            if [ -f "§backup" ]; then
+              cp -a "§backup" /etc/default/earlyoom || exit 12
+              rm -f "§backup"
+            else
+              rm -f /etc/default/earlyoom
+            fi
+            rm -f "§marker"
+            swap_config=/etc/sysctl.d/99-mrm-swappiness.conf
+            swap_backup=/etc/sysctl.d/99-mrm-swappiness.conf.mrm-backup
+            old=§(sed -n 's/^vm\.swappiness=//p' "§swap_backup" 2>/dev/null | head -n 1)
+            rm -f "§swap_config"
+            if [ -n "§old" ]; then
+              sysctl -w "vm.swappiness=§old" || echo "[mrm] could not restore swappiness"
+              rm -f "§swap_backup"
+            else
+              echo "[mrm] previous swappiness unknown; live value unchanged"
+            fi
+            if [ -f /var/lib/mrm/earlyoom-oomd-was-active ]; then
+              systemctl enable --now systemd-oomd >/dev/null 2>&1 || true
+              rm -f /var/lib/mrm/earlyoom-oomd-was-active
+            fi
+            echo "[mrm] earlyoom disabled and previous values restored"
+        """) else shell("""
+            echo "[mrm] earlyoom setup started"
+            if systemctl is-active --quiet earlyoom 2>/dev/null; then
+              echo "[mrm] earlyoom already active outside our config; nothing changed"
+              exit 15
+            fi
+            if ! command -v earlyoom >/dev/null 2>&1; then
+              if command -v apt-get >/dev/null 2>&1; then
+                export DEBIAN_FRONTEND=noninteractive
+                apt-get update && apt-get -y install earlyoom || exit 11
+              elif command -v dnf >/dev/null 2>&1; then
+                dnf -y install earlyoom || exit 11
+              else
+                echo "[mrm] no apt/dnf for earlyoom install"; exit 13
+              fi
+            fi
+            mkdir -p /etc/default /etc/sysctl.d /var/lib/mrm || exit 12
+            backup=/etc/default/earlyoom.mrm-backup
+            if [ ! -f "§backup" ] && [ -f /etc/default/earlyoom ]; then
+              cp -a /etc/default/earlyoom "§backup" || exit 12
+            fi
+            cat > /etc/default/earlyoom <<'EOF'
+            EARLYOOM_ARGS="-r 3600 -m 5,2 -s 10,5 --avoid '(^|/)(systemd|sshd|init|dbus-daemon|earlyoom)§' --prefer '(^|/)(node|python3|java|php|ruby)§'"
+            EOF
+            : > /etc/default/earlyoom.mrm-applied
+            if systemctl is-active --quiet systemd-oomd 2>/dev/null; then
+              : > /var/lib/mrm/earlyoom-oomd-was-active
+              systemctl disable --now systemd-oomd >/dev/null 2>&1 || \
+                echo "[mrm] systemd-oomd could not be disabled; both guards may run"
+            fi
+            if grep -q zram /proc/swaps 2>/dev/null; then
+              target=100
+            else
+              target=10
+            fi
+            current=§(sysctl -n vm.swappiness 2>/dev/null)
+            swap_config=/etc/sysctl.d/99-mrm-swappiness.conf
+            swap_backup=/etc/sysctl.d/99-mrm-swappiness.conf.mrm-backup
+            if [ ! -f "§swap_backup" ] && [ -n "§current" ]; then
+              printf 'vm.swappiness=%s\n' "§current" > "§swap_backup" || exit 12
+            fi
+            printf 'vm.swappiness=%s\n' "§target" > "§swap_config" || exit 12
+            sysctl -p "§swap_config" || exit 12
+            systemctl enable --now earlyoom || exit 12
+            if ! systemctl is-active --quiet earlyoom; then
+              echo "[mrm] earlyoom verification failed"
+              exit 13
+            fi
+            echo "[mrm] earlyoom enabled and verified swappiness=§target"
+        """)
+
+    private fun networkDiagnosticsBody(): String = shell("""
+        echo "[mrm] network diagnostics started"
+        iface=§(ip route show default 2>/dev/null | awk '{for (i=1;i<=NF;i++) if (§i=="dev") {print §(i+1); exit}}')
+        gateway=§(ip route show default 2>/dev/null | awk '{for (i=1;i<=NF;i++) if (§i=="via") {print §(i+1); exit}}')
+        echo "کارت شبکهٔ اصلی: §{iface:-نامعلوم}"
+        echo "دروازهٔ پیش‌فرض: §{gateway:-نامعلوم}"
+        if [ -n "§iface" ]; then
+          echo "MTU: §(cat "/sys/class/net/§iface/mtu" 2>/dev/null)"
+          echo "خطای ورودی/خروجی: §(cat "/sys/class/net/§iface/statistics/rx_errors" 2>/dev/null)/§(cat "/sys/class/net/§iface/statistics/tx_errors" 2>/dev/null)"
+          echo "drop ورودی/خروجی: §(cat "/sys/class/net/§iface/statistics/rx_dropped" 2>/dev/null)/§(cat "/sys/class/net/§iface/statistics/tx_dropped" 2>/dev/null)"
+          echo "صف فعلی: §(tc qdisc show dev "§iface" root 2>/dev/null | head -n 1)"
+          ip -s link show dev "§iface" 2>/dev/null || true
+        fi
+        echo "الگوریتم ازدحام: §(sysctl -n net.ipv4.tcp_congestion_control 2>/dev/null)"
+        echo "صف پیش‌فرض: §(sysctl -n net.core.default_qdisc 2>/dev/null)"
+        echo "retransmit کل TCP: §(awk '/^Tcp:/{getline; print §13}' /proc/net/snmp 2>/dev/null)"
+        echo "جدول اتصال: §(cat /proc/sys/net/netfilter/nf_conntrack_count 2>/dev/null) از §(cat /proc/sys/net/netfilter/nf_conntrack_max 2>/dev/null)"
+        if command -v ping >/dev/null 2>&1; then
+          for target in 1.1.1.1 8.8.8.8; do
+            result=§(timeout 8 ping -c 4 -W 2 "§target" 2>/dev/null | tail -n 2 | tr '\n' ' ')
+            echo "پینگ §target: §{result:-پاسخ نداد یا ICMP بسته است}"
+          done
+          mtu_ok=""
+          for payload in 1472 1400 1280 1200; do
+            if timeout 5 ping -c 1 -W 2 -M do -s "§payload" 1.1.1.1 >/dev/null 2>&1; then
+              mtu_ok=§((payload + 28))
+              break
+            fi
+          done
+          if [ -n "§mtu_ok" ]; then
+            echo "بزرگ‌ترین MTU آزمایشی موفق تا 1.1.1.1: §mtu_ok"
+          else
+            echo "MTU مسیر: با پینگ بدون تکه‌تکه شدن تأیید نشد (ممکن است ICMP بسته باشد)"
+          fi
+        else
+          echo "پینگ و MTU مسیر: ابزار ping پیدا نشد"
+        fi
+        if command -v curl >/dev/null 2>&1; then
+          speed=§(timeout 30 curl -fsS -o /dev/null -w '%{speed_download}' \
+            'https://speed.cloudflare.com/__down?bytes=10000000' 2>/dev/null)
+          case "§speed" in ''|*[!0-9.]*)
+            echo "سرعت دانلود آزمایشی: اندازه گرفته نشد"
+            ;;
+          *)
+            mbps=§(awk -v s="§speed" 'BEGIN {printf "%.1f", s * 8 / 1000000}')
+            echo "سرعت دانلود آزمایشی (۱۰ مگابایت): §mbps مگابیت بر ثانیه"
+            ;;
+          esac
+        elif command -v wget >/dev/null 2>&1; then
+          start=§(date +%s)
+          if timeout 30 wget -q -O /dev/null 'https://speed.cloudflare.com/__down?bytes=10000000' 2>/dev/null; then
+            elapsed=§((§(date +%s) - start))
+            if [ "§elapsed" -lt 1 ]; then elapsed=1; fi
+            mbps=§(awk -v e="§elapsed" 'BEGIN {printf "%.1f", 80 / e}')
+            echo "سرعت دانلود آزمایشی تقریبی (۱۰ مگابایت): §mbps مگابیت بر ثانیه"
+          else
+            echo "سرعت دانلود آزمایشی: اندازه گرفته نشد"
+          fi
+        else
+          echo "سرعت دانلود آزمایشی: curl یا wget پیدا نشد"
+        fi
+        echo "[mrm] network diagnostics complete"
+    """)
+
+    private fun rpsApplyScript(): String = shell("""
+        #!/bin/bash
+        set -u
+        iface=§(ip route show default 2>/dev/null | awk '{for (i=1;i<=NF;i++) if (§i=="dev") {print §(i+1); exit}}')
+        [ -n "§iface" ] || exit 0
+        cpus=§(nproc 2>/dev/null)
+        case "§cpus" in ''|*[!0-9]*) cpus=1;; esac
+        if [ "§cpus" -le 1 ]; then exit 0; fi
+        if [ "§cpus" -ge 32 ]; then
+          mask=ffffffff
+        else
+          mask=§(printf '%x' §(( (1 << cpus) - 1 )))
+        fi
+        for queue in /sys/class/net/"§iface"/queues/rx-*/rps_cpus; do
+          [ -e "§queue" ] || continue
+          echo "§mask" > "§queue" 2>/dev/null || true
+        done
+    """)
+
+    private fun rpsBody(state: MaintenanceState): String =
+        if (state.mrmRpsApplied == true) shell("""
+            systemctl disable --now mrm-rps.service >/dev/null 2>&1 || true
+            iface=§(ip route show default 2>/dev/null | awk '{for (i=1;i<=NF;i++) if (§i=="dev") {print §(i+1); exit}}')
+            backup=/var/backups/mrm/rps-previous.txt
+            restored=0
+            if [ -n "§iface" ] && [ -r "§backup" ]; then
+              while IFS='=' read -r queue mask; do
+                case "§queue" in rx-*) ;; *) continue;; esac
+                case "§mask" in *[!0-9a-fA-F,]*) continue;; esac
+                if [ -e "/sys/class/net/§iface/queues/§queue/rps_cpus" ]; then
+                  echo "§mask" > "/sys/class/net/§iface/queues/§queue/rps_cpus" 2>/dev/null && restored=1
+                fi
+              done < "§backup"
+            fi
+            if [ "§restored" = 0 ] && [ -n "§iface" ]; then
+              for queue in /sys/class/net/"§iface"/queues/rx-*/rps_cpus; do
+                [ -e "§queue" ] || continue
+                echo 0 > "§queue" 2>/dev/null || true
+              done
+              echo "[mrm] previous RPS mask unknown; RPS turned off"
+            fi
+            rm -f /etc/systemd/system/mrm-rps.service /usr/local/lib/mrm/rps-apply.sh
+            systemctl daemon-reload >/dev/null 2>&1 || true
+            echo "[mrm] RPS disabled and previous mask restored"
+        """) else shell("""
+            iface=§(ip route show default 2>/dev/null | awk '{for (i=1;i<=NF;i++) if (§i=="dev") {print §(i+1); exit}}')
+            if [ -z "§iface" ]; then
+              echo "[mrm] default interface not found; nothing changed"
+              exit 11
+            fi
+            cpus=§(nproc 2>/dev/null)
+            case "§cpus" in ''|*[!0-9]*) cpus=1;; esac
+            if [ "§cpus" -le 1 ]; then
+              echo "[mrm] single core server; RPS has no benefit"
+              exit 15
+            fi
+            mkdir -p /usr/local/lib/mrm /var/backups/mrm || exit 12
+            backup=/var/backups/mrm/rps-previous.txt
+            if [ ! -f "§backup" ]; then
+              : > "§backup" || exit 12
+              for queue in /sys/class/net/"§iface"/queues/rx-*/rps_cpus; do
+                [ -e "§queue" ] || continue
+                printf '%s=%s\n' "§(basename "§(dirname "§queue")")" "§(cat "§queue" 2>/dev/null)" >> "§backup"
+              done
+            fi
+            printf '%s' '${Base64.getEncoder().encodeToString(rpsApplyScript().toByteArray(Charsets.UTF_8))}' | base64 -d > /usr/local/lib/mrm/rps-apply.sh || exit 12
+            chmod 755 /usr/local/lib/mrm/rps-apply.sh || exit 12
+            cat > /etc/systemd/system/mrm-rps.service <<'EOF'
+            [Unit]
+            Description=MRM receive packet steering
+            After=network.target
+
+            [Service]
+            Type=oneshot
+            RemainAfterExit=yes
+            ExecStart=/usr/local/lib/mrm/rps-apply.sh
+
+            [Install]
+            WantedBy=multi-user.target
+            EOF
+            systemctl daemon-reload || exit 12
+            systemctl enable --now mrm-rps.service || exit 12
+            mask=§(cat /sys/class/net/"§iface"/queues/rx-0/rps_cpus 2>/dev/null)
+            case "§mask" in ''|0|00|00000000)
+              echo "[mrm] RPS verification failed"
+              exit 13;;
+            esac
+            echo "[mrm] RPS enabled and verified mask=§mask cpus=§cpus"
+        """)
+
+    private fun mssApplyScript(): String = shell("""
+        #!/bin/bash
+        set -u
+        apply_family() {
+          tool=§1
+          command -v "§tool" >/dev/null 2>&1 || return 0
+          "§tool" -t mangle -N MRM_MSS 2>/dev/null || true
+          if ! "§tool" -t mangle -C MRM_MSS -p tcp --tcp-flags SYN,RST SYN \
+              -j TCPMSS --clamp-mss-to-pmtu 2>/dev/null; then
+            "§tool" -t mangle -A MRM_MSS -p tcp --tcp-flags SYN,RST SYN \
+              -j TCPMSS --clamp-mss-to-pmtu || return 1
+          fi
+          for chain in FORWARD OUTPUT; do
+            if ! "§tool" -t mangle -C "§chain" -j MRM_MSS 2>/dev/null; then
+              "§tool" -t mangle -I "§chain" 1 -j MRM_MSS || return 1
+            fi
+          done
+        }
+        apply_family iptables || exit 1
+        apply_family ip6tables || true
+    """)
+
+    private fun mssBody(state: MaintenanceState): String =
+        if (state.mrmMssApplied == true) shell("""
+            systemctl disable --now mrm-mss-clamp.service >/dev/null 2>&1 || true
+            for tool in iptables ip6tables; do
+              command -v "§tool" >/dev/null 2>&1 || continue
+              for chain in FORWARD OUTPUT; do
+                while "§tool" -t mangle -C "§chain" -j MRM_MSS 2>/dev/null; do
+                  "§tool" -t mangle -D "§chain" -j MRM_MSS 2>/dev/null || break
+                done
+              done
+              "§tool" -t mangle -F MRM_MSS 2>/dev/null || true
+              "§tool" -t mangle -X MRM_MSS 2>/dev/null || true
+            done
+            rm -f /etc/systemd/system/mrm-mss-clamp.service /usr/local/lib/mrm/mss-clamp.sh
+            systemctl daemon-reload >/dev/null 2>&1 || true
+            echo "[mrm] MSS clamp disabled and app chain removed"
+        """) else shell("""
+            command -v iptables >/dev/null 2>&1 || {
+              echo "[mrm] iptables not found; nothing changed"
+              exit 11
+            }
+            mkdir -p /usr/local/lib/mrm || exit 12
+            printf '%s' '${Base64.getEncoder().encodeToString(mssApplyScript().toByteArray(Charsets.UTF_8))}' | base64 -d > /usr/local/lib/mrm/mss-clamp.sh || exit 12
+            chmod 755 /usr/local/lib/mrm/mss-clamp.sh || exit 12
+            cat > /etc/systemd/system/mrm-mss-clamp.service <<'EOF'
+            [Unit]
+            Description=MRM MSS clamp for tunnels
+            After=network.target
+
+            [Service]
+            Type=oneshot
+            RemainAfterExit=yes
+            ExecStart=/usr/local/lib/mrm/mss-clamp.sh
+
+            [Install]
+            WantedBy=multi-user.target
+            EOF
+            systemctl daemon-reload || exit 12
+            if ! systemctl enable --now mrm-mss-clamp.service; then
+              echo "[mrm] MSS clamp apply failed; removing app chain"
+              for chain in FORWARD OUTPUT; do
+                while iptables -t mangle -C "§chain" -j MRM_MSS 2>/dev/null; do
+                  iptables -t mangle -D "§chain" -j MRM_MSS 2>/dev/null || break
+                done
+              done
+              iptables -t mangle -F MRM_MSS 2>/dev/null || true
+              iptables -t mangle -X MRM_MSS 2>/dev/null || true
+              systemctl disable mrm-mss-clamp.service >/dev/null 2>&1 || true
+              exit 12
+            fi
+            if ! iptables -t mangle -S MRM_MSS 2>/dev/null | grep -q TCPMSS; then
+              echo "[mrm] MSS clamp verification failed"
+              exit 13
+            fi
+            echo "[mrm] MSS clamp enabled and verified"
+        """)
+
+    private fun qdiscApplyScript(kind: String): String = shell("""
+        #!/bin/bash
+        set -u
+        iface=§(ip route show default 2>/dev/null | awk '{for (i=1;i<=NF;i++) if (§i=="dev") {print §(i+1); exit}}')
+        [ -n "§iface" ] || exit 0
+        tc qdisc replace dev "§iface" root $kind 2>/dev/null || true
+    """)
+
+    private fun qdiscBody(task: MaintenanceTask): String {
+        if (task == MaintenanceTask.QDISC_RESTORE) return shell("""
+            backup=/var/backups/mrm/qdisc-previous.env
+            if [ ! -r "§backup" ]; then
+              echo "[mrm] no qdisc backup; nothing to restore"
+              exit 15
+            fi
+            iface=§(ip route show default 2>/dev/null | awk '{for (i=1;i<=NF;i++) if (§i=="dev") {print §(i+1); exit}}')
+            if [ -z "§iface" ]; then
+              echo "[mrm] default interface not found"
+              exit 11
+            fi
+            previous_kind=§(sed -n 's/^kind=//p' "§backup" | head -n 1)
+            previous_default=§(sed -n 's/^default_qdisc=//p' "§backup" | head -n 1)
+            current_kind=§(tc qdisc show dev "§iface" root 2>/dev/null | awk 'NR==1 {print §2}')
+            current_default=§(sysctl -n net.core.default_qdisc 2>/dev/null)
+            mkdir -p /var/backups/mrm || exit 12
+            printf 'kind=%s\ndefault_qdisc=%s\n' "§current_kind" "§current_default" \
+              > /var/backups/mrm/qdisc-last.env || exit 12
+            systemctl disable --now mrm-qdisc.service >/dev/null 2>&1 || true
+            rm -f /etc/systemd/system/mrm-qdisc.service /usr/local/lib/mrm/qdisc-apply.sh \
+              /etc/sysctl.d/99-mrm-qdisc.conf
+            case "§previous_kind" in
+              fq|fq_codel|cake|pfifo_fast|noqueue)
+                if ! tc qdisc replace dev "§iface" root "§previous_kind"; then
+                  echo "[mrm] previous qdisc could not be restored"
+                  exit 13
+                fi
+                ;;
+              *)
+                tc qdisc del dev "§iface" root 2>/dev/null || true
+                ;;
+            esac
+            if [ -n "§previous_default" ]; then
+              sysctl -w "net.core.default_qdisc=§previous_default" >/dev/null 2>&1 || true
+            fi
+            systemctl daemon-reload >/dev/null 2>&1 || true
+            mv /var/backups/mrm/qdisc-last.env "§backup"
+            echo "[mrm] qdisc restored to previous state kind=§previous_kind"
+        """)
+        val kind = if (task == MaintenanceTask.QDISC_CAKE) "cake" else "fq_codel"
+        return shell("""
+            iface=§(ip route show default 2>/dev/null | awk '{for (i=1;i<=NF;i++) if (§i=="dev") {print §(i+1); exit}}')
+            if [ -z "§iface" ]; then
+              echo "[mrm] default interface not found; nothing changed"
+              exit 11
+            fi
+            command -v tc >/dev/null 2>&1 || {
+              echo "[mrm] tc not found; nothing changed"
+              exit 11
+            }
+            current_kind=§(tc qdisc show dev "§iface" root 2>/dev/null | awk 'NR==1 {print §2}')
+            current_default=§(sysctl -n net.core.default_qdisc 2>/dev/null)
+            mkdir -p /usr/local/lib/mrm /var/backups/mrm /etc/sysctl.d || exit 12
+            backup=/var/backups/mrm/qdisc-previous.env
+            if [ ! -f "§backup" ]; then
+              printf 'kind=%s\ndefault_qdisc=%s\n' "§current_kind" "§current_default" > "§backup" || exit 12
+            fi
+            if ! tc qdisc replace dev "§iface" root $kind; then
+              echo "[mrm] qdisc $kind is not supported; previous qdisc kept"
+              exit 13
+            fi
+            printf 'net.core.default_qdisc=%s\n' "$kind" > /etc/sysctl.d/99-mrm-qdisc.conf || exit 12
+            sysctl -w net.core.default_qdisc=$kind >/dev/null 2>&1 || true
+            printf '%s' '${Base64.getEncoder().encodeToString(qdiscApplyScript(kind).toByteArray(Charsets.UTF_8))}' | base64 -d > /usr/local/lib/mrm/qdisc-apply.sh || exit 12
+            chmod 755 /usr/local/lib/mrm/qdisc-apply.sh || exit 12
+            cat > /etc/systemd/system/mrm-qdisc.service <<'EOF'
+            [Unit]
+            Description=MRM qdisc selection
+            After=network.target
+
+            [Service]
+            Type=oneshot
+            RemainAfterExit=yes
+            ExecStart=/usr/local/lib/mrm/qdisc-apply.sh
+
+            [Install]
+            WantedBy=multi-user.target
+            EOF
+            systemctl daemon-reload || exit 12
+            systemctl enable mrm-qdisc.service >/dev/null 2>&1 || \
+              echo "[mrm] qdisc active now but enable failed; it may not return after reboot"
+            applied_kind=§(tc qdisc show dev "§iface" root 2>/dev/null | awk 'NR==1 {print §2}')
+            if [ "§applied_kind" != "$kind" ]; then
+              echo "[mrm] qdisc verification failed kind=§applied_kind"
+              exit 13
+            fi
+            echo "[mrm] qdisc enabled and verified kind=$kind"
+        """)
+    }
+
     private fun aptMirrorBody(): String = shell("""
         export LC_ALL=C
         export DEBIAN_FRONTEND=noninteractive
@@ -2173,6 +3904,21 @@ object MaintenanceRun {
             MaintenanceTask.NET_PROFILE -> netProfileBody(state)
             MaintenanceTask.NOFILE_LIMIT -> nofileBody(state)
             MaintenanceTask.ZRAM -> zramBody(state)
+            MaintenanceTask.SERVER_HEALTH_REPORT -> healthReportBody()
+            MaintenanceTask.DISK_ANALYSIS -> diskAnalysisBody()
+            MaintenanceTask.DEEP_CLEANUP -> deepCleanupBody()
+            MaintenanceTask.DOCKER_LOG_LIMIT -> dockerLogBody(state)
+            MaintenanceTask.CONNTRACK -> conntrackBody(state)
+            MaintenanceTask.MONITORING -> monitoringBody(state)
+            MaintenanceTask.TELEGRAM_ALERTS -> telegramBody(state)
+            MaintenanceTask.TELEGRAM_ALERT_TEST -> telegramTestBody()
+            MaintenanceTask.EARLYOOM -> earlyoomBody(state)
+            MaintenanceTask.NETWORK_DIAGNOSTICS -> networkDiagnosticsBody()
+            MaintenanceTask.RPS -> rpsBody(state)
+            MaintenanceTask.MSS_CLAMP -> mssBody(state)
+            MaintenanceTask.QDISC_FQ_CODEL,
+            MaintenanceTask.QDISC_CAKE,
+            MaintenanceTask.QDISC_RESTORE -> qdiscBody(task)
             MaintenanceTask.APT_MIRROR -> aptMirrorBody()
             MaintenanceTask.APT_MIRROR_RESTORE -> aptMirrorRestoreBody()
             MaintenanceTask.AYENEH -> ayenehBody()
@@ -2461,14 +4207,27 @@ object MaintenanceRun {
     fun launchSpec(task: MaintenanceTask, state: MaintenanceState, sshPort: Int): LaunchSpec {
         val encoded = Base64.getEncoder()
             .encodeToString(script(task, state, sshPort).toByteArray(Charsets.UTF_8))
+        // Telegram setup is the one maintenance launch with a
+        // secret payload: token and chat id travel only on stdin
+        // into a 0600 temp file the root script installs and
+        // deletes. They never enter the command, the generated
+        // script or the log. Every other task keeps empty stdin.
+        val telegramSetup = task == MaintenanceTask.TELEGRAM_ALERTS &&
+            TelegramAlertConfig.isReady
+        val secretSetup = if (telegramSetup) {
+            " && ${stdinSecretFile("/tmp/.mrm-telegram-secret")}"
+        } else ""
         val setup = "${noSymlink(scriptPath(task))} && ${noSymlink(logPath(task))}" +
             " && ${noSymlink(statusPath(task))}" +
+            secretSetup +
             " && printf '%s' '$encoded' | base64 -d > ${scriptPath(task)}" +
             " && chmod 700 ${scriptPath(task)}" +
             " && : > ${logPath(task)} && chmod 600 ${logPath(task)}" +
             " && : > ${statusPath(task)} && chmod 600 ${statusPath(task)}"
-        // No secret payload: stdin stays empty.
-        return LaunchSpec(detachedLaunch(setup, scriptPath(task)))
+        val stdin = if (telegramSetup) {
+            TelegramAlertConfig.consumeStdin()
+        } else ByteArray(0)
+        return LaunchSpec(detachedLaunch(setup, scriptPath(task)), stdin)
     }
 
     fun pollCommand(task: MaintenanceTask): String =
@@ -2539,6 +4298,64 @@ object MaintenanceFeedback {
             task == MaintenanceTask.ZRAM && marker.contains("zram disabled") -> "zram خاموش و حذف شد"
             task == MaintenanceTask.ZRAM && marker.contains("kernel has no zram") -> "کرنل از zram پشتیبانی نمی‌کند"
             task == MaintenanceTask.ZRAM -> "در حال ساخت سواپ فشردهٔ zram"
+            task == MaintenanceTask.SERVER_HEALTH_REPORT &&
+                marker.contains("health report complete") -> "گزارش سلامت آماده شد"
+            task == MaintenanceTask.SERVER_HEALTH_REPORT -> "در حال گرفتن گزارش سلامت سرور"
+            task == MaintenanceTask.DISK_ANALYSIS &&
+                marker.contains("disk analysis complete") -> "تحلیل دیسک و پیش‌نمایش آماده شد"
+            task == MaintenanceTask.DISK_ANALYSIS -> "در حال اندازه‌گیری سهم فایل‌ها روی دیسک"
+            task == MaintenanceTask.DEEP_CLEANUP &&
+                marker.contains("deep cleanup complete") -> "پاک‌سازی عمیق تمام شد"
+            task == MaintenanceTask.DEEP_CLEANUP -> "در حال پاک‌سازی دسته‌های امن پیش‌نمایش"
+            task == MaintenanceTask.DOCKER_LOG_LIMIT &&
+                marker.contains("docker log cap enabled") -> "سقف لاگ Docker فعال و تأیید شد"
+            task == MaintenanceTask.DOCKER_LOG_LIMIT &&
+                marker.contains("docker log cap removed") -> "سقف لاگ Docker برداشته شد"
+            task == MaintenanceTask.DOCKER_LOG_LIMIT -> "در حال تنظیم سقف لاگ Docker و ری‌استارت آن"
+            task == MaintenanceTask.CONNTRACK &&
+                marker.contains("conntrack ceiling enabled") -> "جدول اتصال‌ها بزرگ و تأیید شد"
+            task == MaintenanceTask.CONNTRACK &&
+                marker.contains("conntrack ceiling restored") -> "جدول اتصال‌ها به مقدار قبلی برگشت"
+            task == MaintenanceTask.CONNTRACK -> "در حال تنظیم جدول اتصال‌ها"
+            task == MaintenanceTask.MONITORING &&
+                marker.contains("monitoring enabled") -> "پایش منابع و ترافیک فعال شد"
+            task == MaintenanceTask.MONITORING &&
+                marker.contains("monitoring disabled") -> "پایش منابع خاموش شد"
+            task == MaintenanceTask.MONITORING -> "در حال راه‌اندازی پایش منابع و vnStat"
+            task == MaintenanceTask.TELEGRAM_ALERTS &&
+                marker.contains("telegram alerts enabled") -> "هشدار تلگرام فعال شد"
+            task == MaintenanceTask.TELEGRAM_ALERTS &&
+                marker.contains("telegram alerts disabled") -> "هشدار تلگرام خاموش و توکن حذف شد"
+            task == MaintenanceTask.TELEGRAM_ALERTS -> "در حال تنظیم هشدار تلگرام"
+            task == MaintenanceTask.TELEGRAM_ALERT_TEST &&
+                marker.contains("telegram test message sent") -> "پیام تست تلگرام فرستاده شد"
+            task == MaintenanceTask.TELEGRAM_ALERT_TEST -> "در حال فرستادن پیام تست تلگرام"
+            task == MaintenanceTask.EARLYOOM &&
+                marker.contains("earlyoom enabled") -> "محافظ کمبود رم فعال و تأیید شد"
+            task == MaintenanceTask.EARLYOOM &&
+                marker.contains("earlyoom disabled") -> "محافظ کمبود رم خاموش شد"
+            task == MaintenanceTask.EARLYOOM -> "در حال راه‌اندازی محافظ کمبود رم"
+            task == MaintenanceTask.NETWORK_DIAGNOSTICS &&
+                marker.contains("network diagnostics complete") -> "تشخیص شبکه تمام شد"
+            task == MaintenanceTask.NETWORK_DIAGNOSTICS -> "در حال تشخیص شبکه و تست سرعت"
+            task == MaintenanceTask.RPS &&
+                marker.contains("RPS enabled") -> "RPS فعال و تأیید شد"
+            task == MaintenanceTask.RPS &&
+                marker.contains("RPS disabled") -> "RPS خاموش شد"
+            task == MaintenanceTask.RPS -> "در حال تنظیم پخش پردازش شبکه"
+            task == MaintenanceTask.MSS_CLAMP &&
+                marker.contains("MSS clamp enabled") -> "MSS clamp فعال و تأیید شد"
+            task == MaintenanceTask.MSS_CLAMP &&
+                marker.contains("MSS clamp disabled") -> "MSS clamp خاموش شد"
+            task == MaintenanceTask.MSS_CLAMP -> "در حال تنظیم MSS clamp"
+            (task == MaintenanceTask.QDISC_FQ_CODEL ||
+                task == MaintenanceTask.QDISC_CAKE) &&
+                marker.contains("qdisc enabled") -> "صف تازه فعال و تأیید شد"
+            task == MaintenanceTask.QDISC_RESTORE &&
+                marker.contains("qdisc restored") -> "صف قبلی برگشت"
+            task == MaintenanceTask.QDISC_FQ_CODEL ||
+                task == MaintenanceTask.QDISC_CAKE ||
+                task == MaintenanceTask.QDISC_RESTORE -> "در حال تغییر صف شبکه"
             task == MaintenanceTask.APT_MIRROR && marker.contains("mirror done") ->
                 "میرور عوض شد و آپدیت فهرست موفق بود"
             task == MaintenanceTask.APT_MIRROR && marker.contains("mirror unchanged") ->
@@ -2628,6 +4445,23 @@ object MaintenanceFeedback {
                 it.contains("ceiling removed") || it.contains("zram disabled") } -> 1f
             lines.any { it.contains("config removed") } -> 0.6f
             else -> 0.35f
+        }
+        if (task.isOptimizeTask && task != MaintenanceTask.BBR &&
+            task != MaintenanceTask.TIME_SYNC && !task.isDnsTask &&
+            task != MaintenanceTask.NET_PROFILE &&
+            task != MaintenanceTask.NOFILE_LIMIT &&
+            task != MaintenanceTask.ZRAM) return when {
+            lines.any {
+                it.contains("complete") || it.contains("enabled and verified") ||
+                    it.contains("disabled") || it.contains("restored") ||
+                    it.contains("test message sent") ||
+                    it.contains("ceiling enabled") ||
+                    it.contains("ceiling restored") ||
+                    it.contains("log cap enabled") ||
+                    it.contains("log cap removed")
+            } -> 1f
+            lines.any { it.contains("started") } -> 0.35f
+            else -> 0.15f
         }
         if (task == MaintenanceTask.APT_MIRROR) return when {
             lines.any { it.contains("mirror done") || it.contains("mirror unchanged") } -> 0.95f
@@ -2773,6 +4607,135 @@ object MaintenanceFeedback {
                     OptimizationOutcome.UNCHANGED
                 else -> OptimizationOutcome.UNVERIFIED
             }
+            MaintenanceTask.SERVER_HEALTH_REPORT,
+            MaintenanceTask.NETWORK_DIAGNOSTICS,
+            MaintenanceTask.TELEGRAM_ALERT_TEST -> OptimizationOutcome.VERIFIED
+            MaintenanceTask.DISK_ANALYSIS -> when {
+                after.diskPreviewEpochSeconds != null &&
+                    after.diskPreviewTotalKb != null -> OptimizationOutcome.VERIFIED
+                after.diskPreviewEpochSeconds != null -> OptimizationOutcome.PENDING
+                else -> OptimizationOutcome.UNCHANGED
+            }
+            MaintenanceTask.DEEP_CLEANUP -> when {
+                after.diskPreviewEpochSeconds == null -> OptimizationOutcome.VERIFIED
+                before?.diskPreviewEpochSeconds != null &&
+                    after.diskPreviewEpochSeconds == before.diskPreviewEpochSeconds ->
+                    OptimizationOutcome.UNCHANGED
+                else -> OptimizationOutcome.PENDING
+            }
+            MaintenanceTask.DOCKER_LOG_LIMIT ->
+                if (before?.mrmDockerLogLimit == true) when {
+                    after.mrmDockerLogLimit == false -> OptimizationOutcome.VERIFIED
+                    after.mrmDockerLogLimit == true -> OptimizationOutcome.UNCHANGED
+                    else -> OptimizationOutcome.UNVERIFIED
+                } else when {
+                    after.mrmDockerLogLimit == true &&
+                        after.dockerLogMaxSize == "10m" &&
+                        after.dockerLogMaxFile == 3 -> OptimizationOutcome.VERIFIED
+                    after.mrmDockerLogLimit == true -> OptimizationOutcome.PENDING
+                    after.mrmDockerLogLimit == false -> OptimizationOutcome.UNCHANGED
+                    else -> OptimizationOutcome.UNVERIFIED
+                }
+            MaintenanceTask.CONNTRACK ->
+                if (before?.mrmConntrackApplied == true) when {
+                    after.mrmConntrackApplied == false -> OptimizationOutcome.VERIFIED
+                    after.mrmConntrackApplied == true -> OptimizationOutcome.UNCHANGED
+                    else -> OptimizationOutcome.UNVERIFIED
+                } else when {
+                    after.mrmConntrackApplied == true &&
+                        after.conntrackMax ==
+                        OptimizeStageTwo.conntrackTarget(after.memTotalKb) ->
+                        OptimizationOutcome.VERIFIED
+                    after.mrmConntrackApplied == true -> OptimizationOutcome.PENDING
+                    after.mrmConntrackApplied == false -> OptimizationOutcome.UNCHANGED
+                    else -> OptimizationOutcome.UNVERIFIED
+                }
+            MaintenanceTask.MONITORING ->
+                if (before?.mrmMonitorApplied == true) when {
+                    after.mrmMonitorApplied == false -> OptimizationOutcome.VERIFIED
+                    after.mrmMonitorApplied == true -> OptimizationOutcome.UNCHANGED
+                    else -> OptimizationOutcome.UNVERIFIED
+                } else when {
+                    after.mrmMonitorApplied == true &&
+                        after.monitorLastEpochSeconds != null ->
+                        OptimizationOutcome.VERIFIED
+                    after.mrmMonitorApplied == true -> OptimizationOutcome.PENDING
+                    after.mrmMonitorApplied == false -> OptimizationOutcome.UNCHANGED
+                    else -> OptimizationOutcome.UNVERIFIED
+                }
+            MaintenanceTask.TELEGRAM_ALERTS ->
+                if (before?.mrmTelegramApplied == true &&
+                    after.mrmTelegramApplied == false) {
+                    OptimizationOutcome.VERIFIED
+                } else when {
+                    after.mrmTelegramApplied == true &&
+                        after.telegramTimerActive == true ->
+                        OptimizationOutcome.VERIFIED
+                    after.mrmTelegramApplied == true -> OptimizationOutcome.PENDING
+                    after.mrmTelegramApplied == false &&
+                        before?.mrmTelegramApplied == true ->
+                        OptimizationOutcome.VERIFIED
+                    after.mrmTelegramApplied == false -> OptimizationOutcome.UNCHANGED
+                    else -> OptimizationOutcome.UNVERIFIED
+                }
+            MaintenanceTask.EARLYOOM ->
+                if (before?.mrmEarlyoomApplied == true) when {
+                    after.mrmEarlyoomApplied == false -> OptimizationOutcome.VERIFIED
+                    after.mrmEarlyoomApplied == true -> OptimizationOutcome.UNCHANGED
+                    else -> OptimizationOutcome.UNVERIFIED
+                } else when {
+                    after.mrmEarlyoomApplied == true &&
+                        after.earlyoomActive == true &&
+                        after.swappiness ==
+                        OptimizeStageTwo.swappinessTarget(after.zramActive) ->
+                        OptimizationOutcome.VERIFIED
+                    after.mrmEarlyoomApplied == true -> OptimizationOutcome.PENDING
+                    after.mrmEarlyoomApplied == false -> OptimizationOutcome.UNCHANGED
+                    else -> OptimizationOutcome.UNVERIFIED
+                }
+            MaintenanceTask.RPS ->
+                if (before?.mrmRpsApplied == true) when {
+                    after.mrmRpsApplied == false -> OptimizationOutcome.VERIFIED
+                    after.mrmRpsApplied == true -> OptimizationOutcome.UNCHANGED
+                    else -> OptimizationOutcome.UNVERIFIED
+                } else when {
+                    after.mrmRpsApplied == true &&
+                        !after.rpsMask.isNullOrBlank() &&
+                        after.rpsMask.trim('0', ',').isNotEmpty() ->
+                        OptimizationOutcome.VERIFIED
+                    after.mrmRpsApplied == true -> OptimizationOutcome.PENDING
+                    after.mrmRpsApplied == false -> OptimizationOutcome.UNCHANGED
+                    else -> OptimizationOutcome.UNVERIFIED
+                }
+            MaintenanceTask.MSS_CLAMP ->
+                if (before?.mrmMssApplied == true) when {
+                    after.mrmMssApplied == false -> OptimizationOutcome.VERIFIED
+                    after.mrmMssApplied == true -> OptimizationOutcome.UNCHANGED
+                    else -> OptimizationOutcome.UNVERIFIED
+                } else when {
+                    after.mrmMssApplied == true -> OptimizationOutcome.VERIFIED
+                    after.mrmMssApplied == false -> OptimizationOutcome.UNCHANGED
+                    else -> OptimizationOutcome.UNVERIFIED
+                }
+            MaintenanceTask.QDISC_FQ_CODEL -> when {
+                after.qdiscKind == "fq_codel" &&
+                    after.mrmQdiscApplied == true -> OptimizationOutcome.VERIFIED
+                after.qdiscKind == "fq_codel" -> OptimizationOutcome.PENDING
+                after.qdiscKind != null -> OptimizationOutcome.UNCHANGED
+                else -> OptimizationOutcome.UNVERIFIED
+            }
+            MaintenanceTask.QDISC_CAKE -> when {
+                after.qdiscKind == "cake" &&
+                    after.mrmQdiscApplied == true -> OptimizationOutcome.VERIFIED
+                after.qdiscKind == "cake" -> OptimizationOutcome.PENDING
+                after.qdiscKind != null -> OptimizationOutcome.UNCHANGED
+                else -> OptimizationOutcome.UNVERIFIED
+            }
+            MaintenanceTask.QDISC_RESTORE -> when {
+                after.mrmQdiscApplied == false -> OptimizationOutcome.VERIFIED
+                after.mrmQdiscApplied == true -> OptimizationOutcome.UNCHANGED
+                else -> OptimizationOutcome.UNVERIFIED
+            }
             else -> if (task.isDnsTask) {
                 val wanted = DnsProviders.serversFor(task)
                 when {
@@ -2801,6 +4764,36 @@ object MaintenanceFeedback {
             MaintenanceTask.ZRAM -> if (before?.mrmZramApplied == true) {
                 "zram خاموش شد"
             } else "zram فعال شد"
+            MaintenanceTask.SERVER_HEALTH_REPORT -> "گزارش سلامت آماده شد"
+            MaintenanceTask.DISK_ANALYSIS -> "تحلیل دیسک آماده شد"
+            MaintenanceTask.DEEP_CLEANUP -> "پاک‌سازی عمیق انجام شد"
+            MaintenanceTask.DOCKER_LOG_LIMIT -> if (before?.mrmDockerLogLimit == true) {
+                "سقف لاگ Docker برداشته شد"
+            } else "سقف لاگ Docker گذاشته شد"
+            MaintenanceTask.CONNTRACK -> if (before?.mrmConntrackApplied == true) {
+                "جدول اتصال‌ها به مقدار قبلی برگشت"
+            } else "جدول اتصال‌ها بزرگ شد"
+            MaintenanceTask.MONITORING -> if (before?.mrmMonitorApplied == true) {
+                "پایش منابع خاموش شد"
+            } else "پایش منابع روشن شد"
+            MaintenanceTask.TELEGRAM_ALERTS ->
+                if (before?.mrmTelegramApplied == true) {
+                    "وضعیت هشدار تلگرام تأیید شد"
+                } else "هشدار تلگرام روشن شد"
+            MaintenanceTask.TELEGRAM_ALERT_TEST -> "پیام تست تلگرام فرستاده شد"
+            MaintenanceTask.EARLYOOM -> if (before?.mrmEarlyoomApplied == true) {
+                "محافظ کمبود رم خاموش شد"
+            } else "محافظ کمبود رم روشن شد"
+            MaintenanceTask.NETWORK_DIAGNOSTICS -> "تشخیص شبکه تمام شد"
+            MaintenanceTask.RPS -> if (before?.mrmRpsApplied == true) {
+                "RPS خاموش شد"
+            } else "RPS فعال شد"
+            MaintenanceTask.MSS_CLAMP -> if (before?.mrmMssApplied == true) {
+                "MSS clamp خاموش شد"
+            } else "MSS clamp فعال شد"
+            MaintenanceTask.QDISC_FQ_CODEL -> "صف fq_codel فعال شد"
+            MaintenanceTask.QDISC_CAKE -> "صف CAKE فعال شد"
+            MaintenanceTask.QDISC_RESTORE -> "صف قبلی برگشت"
             else -> if (task.isDnsTask) {
                 "DNS روی ${DnsProviders.labelFor(task)} تنظیم شد"
             } else "تغییر تأیید شد"

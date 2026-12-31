@@ -16,6 +16,8 @@ import com.mrm.server.model.updateHint
 import com.mrm.server.model.UpdateCountSnapshot
 import com.mrm.server.model.MaintenanceTask
 import com.mrm.server.model.DnsProviders
+import com.mrm.server.model.OptimizeStageTwo
+import com.mrm.server.model.TelegramAlertConfig
 import com.mrm.server.model.isDnsTask
 import com.mrm.server.model.OptimizationHint
 import com.mrm.server.model.OptimizationOutcome
@@ -71,7 +73,7 @@ class MaintenanceTest {
 
     @Test
     fun catalogCoversWholeStageWithHonestRisks() {
-        assertEquals(32, MaintenanceTask.entries.size)
+        assertEquals(47, MaintenanceTask.entries.size)
         for (task in MaintenanceTask.entries) {
             assertTrue(task.description.isNotBlank())
             assertTrue(task.risk.isNotBlank())
@@ -726,6 +728,369 @@ class MaintenanceTest {
         assertEquals(true, parsed.zramActive)
         assertEquals("lz4", parsed.zramAlgorithm)
         assertEquals(true, parsed.mrmZramApplied)
+    }
+
+    @Test
+    fun optimizeStageTwoBlockersAreHonest() {
+        val state = rootState()
+        // Deep cleanup never runs without a fresh preview.
+        assertNotNull(MaintenanceTask.DEEP_CLEANUP.blocker(state))
+        assertNull(
+            MaintenanceTask.DEEP_CLEANUP.blocker(
+                state.copy(
+                    diskPreviewEpochSeconds = 1_700_000_000,
+                    diskPreviewTotalKb = 1024,
+                    serverClockEpochSeconds = 1_700_000_100
+                )
+            )
+        )
+        assertNotNull(
+            MaintenanceTask.DEEP_CLEANUP.blocker(
+                state.copy(
+                    diskPreviewEpochSeconds = 1_700_000_000,
+                    serverClockEpochSeconds = 1_700_200_000
+                )
+            )
+        )
+        assertNotNull(
+            MaintenanceTask.DOCKER_LOG_LIMIT.blocker(
+                state.copy(dockerVersion = null)
+            )
+        )
+        TelegramAlertConfig.clear()
+        assertNotNull(MaintenanceTask.TELEGRAM_ALERTS.blocker(state))
+        assertNotNull(MaintenanceTask.TELEGRAM_ALERT_TEST.blocker(state))
+        assertNull(
+            MaintenanceTask.TELEGRAM_ALERT_TEST.blocker(
+                state.copy(mrmTelegramApplied = true)
+            )
+        )
+        // Qdisc choice must not fight the app's BBR + fq pairing.
+        assertNotNull(
+            MaintenanceTask.QDISC_CAKE.blocker(
+                state.copy(mrmBbrApplied = true, defaultInterface = "eth0")
+            )
+        )
+        assertNull(
+            MaintenanceTask.QDISC_FQ_CODEL.blocker(
+                state.copy(defaultInterface = "eth0")
+            )
+        )
+        assertNotNull(
+            MaintenanceTask.RPS.blocker(
+                state.copy(cpuCount = 1, defaultInterface = "eth0")
+            )
+        )
+        assertEquals(
+            OptimizationHint.RPS_SINGLE_CORE,
+            MaintenanceTask.RPS.optimizationHint(
+                state.copy(cpuCount = 1, defaultInterface = "eth0")
+            )
+        )
+        // Conntrack ceiling scales with RAM and is clamped.
+        assertEquals(65_536L, OptimizeStageTwo.conntrackTarget(512L * 1024))
+        assertEquals(262_144L, OptimizeStageTwo.conntrackTarget(4L * 1024 * 1024))
+        assertEquals(1_048_576L, OptimizeStageTwo.conntrackTarget(64L * 1024 * 1024))
+        assertEquals(100, OptimizeStageTwo.swappinessTarget(true))
+        assertEquals(10, OptimizeStageTwo.swappinessTarget(false))
+        for (task in listOf(
+            MaintenanceTask.SERVER_HEALTH_REPORT,
+            MaintenanceTask.DISK_ANALYSIS,
+            MaintenanceTask.DEEP_CLEANUP,
+            MaintenanceTask.DOCKER_LOG_LIMIT,
+            MaintenanceTask.CONNTRACK,
+            MaintenanceTask.MONITORING,
+            MaintenanceTask.TELEGRAM_ALERTS,
+            MaintenanceTask.TELEGRAM_ALERT_TEST,
+            MaintenanceTask.EARLYOOM,
+            MaintenanceTask.NETWORK_DIAGNOSTICS,
+            MaintenanceTask.RPS,
+            MaintenanceTask.MSS_CLAMP,
+            MaintenanceTask.QDISC_FQ_CODEL,
+            MaintenanceTask.QDISC_CAKE,
+            MaintenanceTask.QDISC_RESTORE
+        )) {
+            assertTrue("$task must be an optimize task", task.isOptimizeTask)
+            assertTrue(
+                "$task must need confirmation",
+                task.needsOptimizeConfirmation
+            )
+        }
+    }
+
+    @Test
+    fun optimizeStageTwoScriptsAreReversibleAndVerified() {
+        val state = rootState().copy(
+            memTotalKb = 4L * 1024 * 1024,
+            defaultInterface = "eth0",
+            cpuCount = 4
+        )
+        val health = MaintenanceRun.script(
+            MaintenanceTask.SERVER_HEALTH_REPORT, state, 22
+        )
+        assertTrue(health.contains("health report complete"))
+        assertTrue(health.contains("systemctl --failed"))
+        assertTrue(health.contains("openssl x509"))
+        assertTrue(health.contains("docker ps"))
+        val analysis = MaintenanceRun.script(
+            MaintenanceTask.DISK_ANALYSIS, state, 22
+        )
+        assertTrue(analysis.contains("disk-preview.env"))
+        assertTrue(analysis.contains("deleted_open_kb"))
+        assertFalse(analysis.contains("-delete"))
+        val cleanup = MaintenanceRun.script(
+            MaintenanceTask.DEEP_CLEANUP, state, 22
+        )
+        assertTrue(cleanup.contains("disk preview is stale"))
+        assertTrue(cleanup.contains("autoremove --purge"))
+        assertTrue(cleanup.contains("journalctl --vacuum-size=200M"))
+        assertFalse(cleanup.contains("--volumes"))
+        assertFalse(cleanup.contains("volume prune"))
+        assertFalse(cleanup.contains("docker system prune"))
+        val dockerLog = MaintenanceRun.script(
+            MaintenanceTask.DOCKER_LOG_LIMIT, state, 22
+        )
+        assertTrue(dockerLog.contains("\"max-size\""))
+        assertTrue(dockerLog.contains("10m"))
+        assertTrue(dockerLog.contains("rolling back"))
+        assertTrue(dockerLog.contains("docker-daemon-original.json"))
+        val dockerUndo = MaintenanceRun.script(
+            MaintenanceTask.DOCKER_LOG_LIMIT,
+            state.copy(mrmDockerLogLimit = true), 22
+        )
+        assertTrue(dockerUndo.contains("previous daemon config restored"))
+        val conntrack = MaintenanceRun.script(
+            MaintenanceTask.CONNTRACK, state, 22
+        )
+        assertTrue(conntrack.contains("99-mrm-conntrack.conf"))
+        assertTrue(conntrack.contains("conntrack ceiling enabled and verified"))
+        val monitoring = MaintenanceRun.script(
+            MaintenanceTask.MONITORING, state, 22
+        )
+        assertTrue(monitoring.contains("install vnstat"))
+        assertTrue(monitoring.contains("mrm-monitor.timer"))
+        assertTrue(monitoring.contains("OnUnitActiveSec=5min"))
+        val monitoringUndo = MaintenanceRun.script(
+            MaintenanceTask.MONITORING,
+            state.copy(mrmMonitorApplied = true), 22
+        )
+        assertTrue(monitoringUndo.contains("vnstat data and history kept"))
+        val earlyoom = MaintenanceRun.script(
+            MaintenanceTask.EARLYOOM, state, 22
+        )
+        assertTrue(earlyoom.contains("install earlyoom"))
+        assertTrue(earlyoom.contains("--avoid"))
+        assertTrue(earlyoom.contains("sshd"))
+        assertTrue(earlyoom.contains("99-mrm-swappiness.conf"))
+        assertTrue(earlyoom.contains("systemd-oomd"))
+        val diagnostics = MaintenanceRun.script(
+            MaintenanceTask.NETWORK_DIAGNOSTICS, state, 22
+        )
+        assertTrue(diagnostics.contains("network diagnostics complete"))
+        assertTrue(diagnostics.contains("speed.cloudflare.com"))
+        assertTrue(diagnostics.contains("-M do"))
+        assertTrue(diagnostics.contains("rx_dropped"))
+        val rps = MaintenanceRun.script(MaintenanceTask.RPS, state, 22)
+        assertTrue(rps.contains("mrm-rps.service"))
+        assertTrue(rps.contains("rps-previous.txt"))
+        assertTrue(rps.contains("RPS enabled and verified"))
+        val mss = MaintenanceRun.script(MaintenanceTask.MSS_CLAMP, state, 22)
+        assertTrue(mss.contains("MRM_MSS"))
+        assertTrue(mss.contains("TCPMSS"))
+        assertTrue(mss.contains("--clamp-mss-to-pmtu"))
+        val mssUndo = MaintenanceRun.script(
+            MaintenanceTask.MSS_CLAMP,
+            state.copy(mrmMssApplied = true), 22
+        )
+        assertTrue(mssUndo.contains("app chain removed"))
+        val cake = MaintenanceRun.script(MaintenanceTask.QDISC_CAKE, state, 22)
+        assertTrue(cake.contains("qdisc replace"))
+        assertTrue(cake.contains("cake"))
+        assertTrue(cake.contains("qdisc-previous.env"))
+        assertTrue(cake.contains("qdisc enabled and verified kind=cake"))
+        val fqCodel = MaintenanceRun.script(
+            MaintenanceTask.QDISC_FQ_CODEL, state, 22
+        )
+        assertTrue(fqCodel.contains("qdisc enabled and verified kind=fq_codel"))
+        val qdiscRestore = MaintenanceRun.script(
+            MaintenanceTask.QDISC_RESTORE,
+            state.copy(qdiscBackupPresent = true), 22
+        )
+        assertTrue(qdiscRestore.contains("qdisc restored to previous state"))
+    }
+
+    @Test
+    fun telegramTokenTravelsOnlyOnStdin() {
+        val state = rootState()
+        TelegramAlertConfig.botToken = "123456789:AAEabcdefghijklmnopqrstuvwxyz0123456789"
+        TelegramAlertConfig.chatId = "-1001234567890"
+        assertTrue(TelegramAlertConfig.isReady)
+        assertNull(MaintenanceTask.TELEGRAM_ALERTS.blocker(state))
+        val script = MaintenanceRun.script(
+            MaintenanceTask.TELEGRAM_ALERTS, state, 22
+        )
+        assertFalse(script.contains("AAEabcdefghijklmnopqrstuvwxyz"))
+        assertFalse(script.contains("-1001234567890"))
+        assertTrue(script.contains("telegram alerts enabled and verified"))
+        val launch = MaintenanceRun.launchSpec(
+            MaintenanceTask.TELEGRAM_ALERTS, state, sshPort = 22
+        )
+        assertFalse(launch.command.contains("AAEabcdefghijklmnopqrstuvwxyz"))
+        assertTrue(launch.command.contains("install -m 600 /dev/stdin"))
+        assertTrue(
+            launch.stdinText.contains(
+                "MRM_TELEGRAM_TOKEN=123456789:AAEabcdefghijklmnopqrstuvwxyz0123456789"
+            )
+        )
+        // Holder is cleared as soon as the launch captures it.
+        assertFalse(TelegramAlertConfig.isReady)
+        assertEquals("", TelegramAlertConfig.botToken)
+        // Anti-spam and test path live in the installed script,
+        // which the setup script carries base64-encoded.
+        val decoded = String(
+            java.util.Base64.getDecoder().decode(
+                Regex("printf '%s' '([A-Za-z0-9+/=]+)' \\| base64 -d > /usr/local/lib/mrm/telegram-alert.sh")
+                    .find(script)!!.groupValues[1]
+            ),
+            Charsets.UTF_8
+        )
+        assertTrue(decoded.contains("21600"))
+        assertTrue(decoded.contains("--test"))
+        assertTrue(decoded.contains("api.telegram.org"))
+        assertTrue(decoded.contains("curl"))
+        assertFalse(decoded.contains("AAEabcdefghijklmnopqrstuvwxyz"))
+        val test = MaintenanceRun.script(
+            MaintenanceTask.TELEGRAM_ALERT_TEST,
+            state.copy(mrmTelegramApplied = true), 22
+        )
+        assertTrue(test.contains("telegram test message sent"))
+        TelegramAlertConfig.clear()
+    }
+
+    @Test
+    fun optimizeStageTwoOutcomesUseFreshProbeEvidence() {
+        val before = rootState().copy(
+            memTotalKb = 4L * 1024 * 1024,
+            defaultInterface = "eth0"
+        )
+        assertEquals(
+            OptimizationOutcome.VERIFIED,
+            MaintenanceFeedback.result(
+                MaintenanceTask.DISK_ANALYSIS, true, before,
+                before.copy(
+                    diskPreviewEpochSeconds = 1_700_000_000,
+                    diskPreviewTotalKb = 2048
+                ), 5
+            ).optimizationOutcome
+        )
+        assertEquals(
+            OptimizationOutcome.VERIFIED,
+            MaintenanceFeedback.result(
+                MaintenanceTask.DEEP_CLEANUP, true,
+                before.copy(diskPreviewEpochSeconds = 1_700_000_000),
+                before, 5
+            ).optimizationOutcome
+        )
+        assertEquals(
+            OptimizationOutcome.VERIFIED,
+            MaintenanceFeedback.result(
+                MaintenanceTask.DOCKER_LOG_LIMIT, true, before,
+                before.copy(
+                    mrmDockerLogLimit = true,
+                    dockerLogMaxSize = "10m",
+                    dockerLogMaxFile = 3
+                ), 5
+            ).optimizationOutcome
+        )
+        assertEquals(
+            OptimizationOutcome.VERIFIED,
+            MaintenanceFeedback.result(
+                MaintenanceTask.CONNTRACK, true, before,
+                before.copy(
+                    mrmConntrackApplied = true,
+                    conntrackMax = 262_144
+                ), 5
+            ).optimizationOutcome
+        )
+        assertEquals(
+            OptimizationOutcome.VERIFIED,
+            MaintenanceFeedback.result(
+                MaintenanceTask.MONITORING, true, before,
+                before.copy(
+                    mrmMonitorApplied = true,
+                    monitorLastEpochSeconds = 1_700_000_000
+                ), 5
+            ).optimizationOutcome
+        )
+        assertEquals(
+            OptimizationOutcome.VERIFIED,
+            MaintenanceFeedback.result(
+                MaintenanceTask.TELEGRAM_ALERTS, true, before,
+                before.copy(
+                    mrmTelegramApplied = true,
+                    telegramTimerActive = true
+                ), 5
+            ).optimizationOutcome
+        )
+        assertEquals(
+            OptimizationOutcome.VERIFIED,
+            MaintenanceFeedback.result(
+                MaintenanceTask.EARLYOOM, true, before,
+                before.copy(
+                    mrmEarlyoomApplied = true,
+                    earlyoomActive = true,
+                    swappiness = 10,
+                    zramActive = false
+                ), 5
+            ).optimizationOutcome
+        )
+        assertEquals(
+            OptimizationOutcome.VERIFIED,
+            MaintenanceFeedback.result(
+                MaintenanceTask.QDISC_CAKE, true, before,
+                before.copy(qdiscKind = "cake", mrmQdiscApplied = true), 5
+            ).optimizationOutcome
+        )
+        // Probe parses the new stage-2 fields.
+        val parsed = MaintenanceProbe.parse(
+            "failed_service_names=docker.service,xray.service,\n" +
+                "cert_nearest_days=9\ncert_nearest_name=example.com\n" +
+                "oom_kills_7d=2\nssh_failed_24h=17\nexposed_port_count=1\n" +
+                "docker_published_ports=2097,8000,\ndisk_used_percent=91\n" +
+                "disk_preview_epoch=1700000000\ndisk_preview_total_kb=204800\n" +
+                "disk_preview_old_kernels_kb=102400\n" +
+                "disk_preview_rotated_logs_kb=51200\n" +
+                "disk_preview_coredump_kb=1024\n" +
+                "disk_preview_package_cache_kb=40960\n" +
+                "disk_preview_tmp_kb=2048\ndisk_preview_cache_kb=7168\n" +
+                "disk_preview_deleted_open_kb=8192\n" +
+                "mrm_docker_log=1\ndocker_log_max_size=10m\ndocker_log_max_file=3\n" +
+                "conntrack_max=262144\nconntrack_count=1234\nmrm_conntrack=1\n" +
+                "vnstat_installed=1\nvnstat_active=1\nmrm_monitor=1\n" +
+                "monitor_last_epoch=1700000000\ntraffic_today_bytes=1073741824\n" +
+                "traffic_month_bytes=10737418240\nmrm_telegram=1\ntelegram_timer=1\n" +
+                "earlyoom_installed=1\nearlyoom_active=1\nmrm_earlyoom=1\n" +
+                "swappiness=10\ndefault_interface=eth0\ninterface_mtu=1500\n" +
+                "interface_rx_errors=0\ninterface_tx_errors=0\n" +
+                "interface_rx_drops=3\ninterface_tx_drops=0\n" +
+                "tcp_retrans_segs=42\ncpu_count=4\nrps_mask=f\nmrm_rps=1\n" +
+                "mrm_mss=1\nqdisc_kind=cake\nmrm_qdisc=1\nqdisc_backup=1\n"
+        )
+        assertEquals(listOf("docker.service", "xray.service"), parsed.failedServiceNames)
+        assertEquals(9, parsed.certNearestDays)
+        assertEquals(2, parsed.oomKills7d)
+        assertEquals(17, parsed.sshFailed24h)
+        assertEquals(setOf(2097, 8000), parsed.dockerPublishedPorts)
+        assertEquals(204_800L, parsed.diskPreviewTotalKb)
+        assertEquals(true, parsed.mrmDockerLogLimit)
+        assertEquals(262_144L, parsed.conntrackMax)
+        assertEquals(10_737_418_240L, parsed.trafficMonthBytes)
+        assertEquals(true, parsed.mrmTelegramApplied)
+        assertEquals(true, parsed.earlyoomActive)
+        assertEquals("eth0", parsed.defaultInterface)
+        assertEquals(3L, parsed.interfaceRxDrops)
+        assertEquals("cake", parsed.qdiscKind)
+        assertEquals(true, parsed.qdiscBackupPresent)
     }
 
     @Test

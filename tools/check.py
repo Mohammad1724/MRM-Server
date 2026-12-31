@@ -513,8 +513,8 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=84" not in gradle or 'versionName="1.4.53"' not in gradle:
-    errors.append("1.4.53 version (versionCode 84, versionName 1.4.53) missing")
+if "versionCode=85" not in gradle or 'versionName="1.4.54"' not in gradle:
+    errors.append("1.4.54 version (versionCode 85, versionName 1.4.54) missing")
 # 1.4.38: update drawer per phone screenshots — the package
 # list is not shown in the drawer, operations run in workflow
 # order (آپدیت first, then آپگرید), and the difference between
@@ -769,6 +769,46 @@ for required in ("dns speed shecan 178.22.122.100",
                  "no DNS servers configured"):
     if required not in model_src:
         errors.append(f"1.4.53 fix element missing: {required}")
+# 1.4.54: optimize stage 2 complete, no XanMod — health report,
+# disk analysis + deep cleanup with preview, Docker log cap,
+# conntrack, monitoring + vnStat, Telegram alerts with test and
+# anti-spam, earlyoom + swappiness, network diagnostics, RPS,
+# MSS clamp and fq_codel/CAKE choice. Real status in each row,
+# every change reversible, token only via stdin.
+for required in ("OptimizeSection(", "سلامت و دیسک", "پایش و هشدار",
+                 "حافظه و اتصال", "شبکهٔ پیشرفته",
+                 "MaintenanceTask.SERVER_HEALTH_REPORT",
+                 "MaintenanceTask.DISK_ANALYSIS",
+                 "MaintenanceTask.DEEP_CLEANUP",
+                 "MaintenanceTask.DOCKER_LOG_LIMIT",
+                 "MaintenanceTask.CONNTRACK",
+                 "MaintenanceTask.MONITORING",
+                 "TelegramAlertMenu(", "MaintenanceTask.EARLYOOM",
+                 "MaintenanceTask.NETWORK_DIAGNOSTICS",
+                 "MaintenanceTask.RPS", "MaintenanceTask.MSS_CLAMP",
+                 "QdiscMenu(", "توکن ربات تلگرام", "فرستادن پیام تست"):
+    if required not in opt_seg_1449:
+        errors.append(f"1.4.54 optimize stage-2 element missing: {required}")
+for required in ("health report complete", "disk-preview.env",
+                 "deep cleanup complete", "docker log cap enabled",
+                 "max-size", "conntrack ceiling enabled",
+                 "mrm-monitor.timer", "vnstat", "telegram-alert.sh",
+                 "21600", "earlyoom enabled", "vm.swappiness",
+                 "network diagnostics complete", "mrm-rps.service",
+                 "MRM_MSS", "qdisc enabled", "fq_codel", "cake",
+                 "object TelegramAlertConfig", "consumeStdin",
+                 "stdinSecretFile(\"/tmp/.mrm-telegram-secret\")",
+                 "cert_nearest_days=", "oom_kills_7d=",
+                 "disk_preview_total_kb=", "conntrack_max=",
+                 "traffic_month_bytes=", "mrm_telegram=",
+                 "earlyoom_active=", "default_interface=",
+                 "rps_mask=", "mrm_mss=", "qdisc_kind="):
+    if required not in model_src:
+        errors.append(f"1.4.54 optimize stage-2 model element missing: {required}")
+for banned in ("XanMod", "xanmod", "docker system prune --volumes",
+               "volume prune"):
+    if banned in opt_seg_1449:
+        errors.append(f"1.4.54 banned optimize element back: {banned}")
 if "primary =" in opt_seg_1449 or "UpdateActionButton(" in opt_seg_1449:
     errors.append("1.4.49: orange primary optimization button is back")
 opt_sizes_1449 = {float(x) for x in re.findall(
@@ -1813,8 +1853,8 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=84" not in gradle or 'versionName="1.4.53"' not in gradle:
-    errors.append("1.4.53 version (versionCode 84, versionName 1.4.53) missing")
+if "versionCode=85" not in gradle or 'versionName="1.4.54"' not in gradle:
+    errors.append("1.4.54 version (versionCode 85, versionName 1.4.54) missing")
 # 1.4.38: update drawer per phone screenshots — the package
 # list is not shown in the drawer, operations run in workflow
 # order (آپدیت first, then آپگرید), and the difference between

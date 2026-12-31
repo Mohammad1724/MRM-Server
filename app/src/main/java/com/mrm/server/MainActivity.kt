@@ -3118,16 +3118,396 @@ private fun OptimizationActions(
                     dimmed = !enabled,
                     onClick = onTime
                 )
+            }
+        }
+        OptimizeSection("سلامت و دیسک") {
+            OptimizeTaskRow(
+                MaintenanceTask.SERVER_HEALTH_REPORT, state, checking, failed,
+                enabled, onTask,
+                info = "فقط خواندنی است: سرویس خراب، ری‌استارت لازم، " +
+                    "انقضای گواهی، پورت‌های بیرون از UFW و Docker، " +
+                    "کمبود رم و ورود ناموفق SSH با عدد واقعی گزارش می‌شود؛ " +
+                    "امتیاز ساختگی داده نمی‌شود.",
+                warning = (state?.failedServiceCount ?: 0) > 0 ||
+                    (state?.certNearestDays ?: 99) <= 14 ||
+                    (state?.exposedPortCount ?: 0) > 0,
+                good = state?.failedServiceCount == 0 &&
+                    (state.certNearestDays ?: 99) > 14
+            )
+            HorizontalDivider(color = LineSoft)
+            OptimizeTaskRow(
+                MaintenanceTask.DISK_ANALYSIS, state, checking, failed,
+                enabled, onTask,
+                info = "فقط اندازه می‌گیرد و پیش‌نمایش پاک‌سازی را ذخیره " +
+                    "می‌کند: کرنل قدیمی، لاگ چرخیده، coredump، کش‌ها، " +
+                    "فایل موقت و فایل حذف‌شدهٔ هنوز باز.",
+                warning = (state?.diskUsedPercent ?: 0) >= 90,
+                good = state?.diskPreviewTotalKb != null
+            )
+            HorizontalDivider(color = LineSoft)
+            OptimizeTaskRow(
+                MaintenanceTask.DEEP_CLEANUP, state, checking, failed,
+                enabled, onTask,
+                info = "فقط با پیش‌نمایش تازهٔ تحلیل دیسک و تأیید جدا " +
+                    "اجرا می‌شود. Volume و دیتابیس و ایمیج Docker و " +
+                    "فایل کاربر دست نمی‌خورند.",
+                warning = state?.diskPreviewEpochSeconds == null,
+                good = false
+            )
+            HorizontalDivider(color = LineSoft)
+            OptimizeTaskRow(
+                MaintenanceTask.DOCKER_LOG_LIMIT, state, checking, failed,
+                enabled, onTask,
+                info = "لاگ کانتینر تازه سقف ۱۰ مگابایت و ۳ فایل می‌گیرد " +
+                    "تا دیسک پر نشود. Docker ری‌استارت می‌شود و تنظیم " +
+                    "قبلی برای برگشت بکاپ می‌شود.",
+                good = state?.mrmDockerLogLimit == true
+            )
+        }
+        OptimizeSection("پایش و هشدار") {
+            OptimizeTaskRow(
+                MaintenanceTask.MONITORING, state, checking, failed,
+                enabled, onTask,
+                info = "هر ۵ دقیقه مصرف پردازنده، بار، رم، دیسک و شبکه " +
+                    "ثبت می‌شود و vnStat ترافیک روزانه و ماهانه را نگه " +
+                    "می‌دارد تا علت کندی بعداً معلوم باشد.",
+                good = state?.mrmMonitorApplied == true
+            )
+            HorizontalDivider(color = LineSoft)
+            TelegramAlertMenu(
+                state = state, checking = checking, failed = failed,
+                dimmed = !enabled, onTask = onTask
+            )
+        }
+        OptimizeSection("حافظه و اتصال") {
+            OptimizeTaskRow(
+                MaintenanceTask.CONNTRACK, state, checking, failed,
+                enabled, onTask,
+                info = "سقف جدول ردیابی اتصال متناسب با رم بالا می‌رود " +
+                    "تا با کاربر و Docker زیاد، اتصال تازه بی‌صدا دراپ " +
+                    "نشود. مقدار قبلی برای برگشت ذخیره می‌شود.",
+                warning = state?.conntrackMax != null &&
+                    state.conntrackCount != null &&
+                    state.conntrackCount > state.conntrackMax * 8 / 10,
+                good = state?.mrmConntrackApplied == true
+            )
+            HorizontalDivider(color = LineSoft)
+            OptimizeTaskRow(
+                MaintenanceTask.EARLYOOM, state, checking, failed,
+                enabled, onTask,
+                info = "قبل از فریز کامل سرور زیر فشار رم، پروسس " +
+                    "پرمصرف را محافظه‌کارانه می‌بندد تا SSH از دست " +
+                    "نرود. sshd و systemd محافظت می‌شوند و swappiness " +
+                    "متناسب با zram یا سواپ دیسکی تنظیم می‌شود.",
+                good = state?.mrmEarlyoomApplied == true &&
+                    state.earlyoomActive == true
+            )
+        }
+        OptimizeSection("شبکهٔ پیشرفته") {
+            OptimizeTaskRow(
+                MaintenanceTask.NETWORK_DIAGNOSTICS, state, checking, failed,
+                enabled, onTask,
+                info = "فقط خواندنی: MTU، خطا و drop، retransmit، صف، " +
+                    "جدول اتصال، پینگ، MTU مسیر و سرعت دانلود با فایل " +
+                    "آزمایشی ۱۰ مگابایتی اندازه گرفته می‌شود.",
+                warning = ((state?.interfaceRxDrops ?: 0) +
+                    (state?.interfaceTxDrops ?: 0)) > 0,
+                good = state?.defaultInterface != null &&
+                    (state.interfaceRxErrors ?: 0L) == 0L &&
+                    (state.interfaceTxErrors ?: 0L) == 0L
+            )
+            HorizontalDivider(color = LineSoft)
+            OptimizeTaskRow(
+                MaintenanceTask.RPS, state, checking, failed,
+                enabled, onTask,
+                info = "پردازش بسته‌های ورودی بین همهٔ هسته‌ها پخش " +
+                    "می‌شود تا یک هسته گلوگاه تانل‌ها نشود. ماسک قبلی " +
+                    "ذخیره و بعد از ری‌استارت هم اعمال می‌شود.",
+                warning = (state?.cpuCount ?: 0) == 1,
+                good = state?.mrmRpsApplied == true
+            )
+            HorizontalDivider(color = LineSoft)
+            OptimizeTaskRow(
+                MaintenanceTask.MSS_CLAMP, state, checking, failed,
+                enabled, onTask,
+                info = "MSS اتصال TCP عبوری و خروجی با اندازهٔ مسیر " +
+                    "هماهنگ می‌شود تا «وصل می‌شود ولی صفحه باز نمی‌شود» " +
+                    "در تانل‌ها کمتر شود. قانون در زنجیرهٔ جدای اپ است.",
+                good = state?.mrmMssApplied == true
+            )
+            HorizontalDivider(color = LineSoft)
+            QdiscMenu(
+                state = state, checking = checking, failed = failed,
+                dimmed = !enabled, onTask = onTask
+            )
+        }
+        SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 0) {
+            UpdateUnifiedRow(
+                title = "بررسی دوباره وضعیت",
+                subtitle = if (checking) {
+                    "در حال بررسی وضعیت اپتیمایز…"
+                } else "وضعیت همهٔ ابزارهای اپتیمایز از سرور تازه خوانده می‌شود",
+                icon = Icons.Default.Refresh,
+                enabled = enabled && !checking,
+                dimmed = !enabled || checking,
+                onClick = onRetry
+            )
+        }
+    }
+}
+
+/**
+ * Optimize stage 2 (1.4.54) sections in the same flat row
+ * language as stage 1: one section header, one card, hairline
+ * dividers, real status inside each action row, small «!» help
+ * beside every title and no chevron on anything that is not a
+ * menu. Nothing here looks tappable that is not.
+ */
+@Composable
+private fun OptimizeSection(
+    title: String,
+    content: @Composable () -> Unit
+) {
+    Column(Modifier.fillMaxWidth()) {
+        Text(
+            title, color = TextPrimary, fontSize = 13.sp, lineHeight = 18.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(start = 2.dp, bottom = 4.dp)
+        )
+        SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 0) {
+            content()
+        }
+    }
+}
+
+@Composable
+private fun OptimizeTaskRow(
+    task: MaintenanceTask,
+    state: MaintenanceState?,
+    checking: Boolean,
+    failed: Boolean,
+    enabled: Boolean,
+    onTask: (MaintenanceTask) -> Unit,
+    info: String,
+    warning: Boolean = false,
+    good: Boolean = false
+) {
+    UpdateUnifiedRow(
+        title = state?.let { task.actionLabel(it) } ?: task.label,
+        subtitle = when {
+            checking -> "در حال بررسی وضعیت…"
+            failed -> "بررسی انجام نشد؛ دوباره تلاش کن"
+            state == null -> "وضعیت بررسی نشده"
+            else -> task.stateLabel(state)
+        },
+        icon = taskIcon(task),
+        iconTone = if (good) SuccessGreen else null,
+        warning = warning,
+        info = info,
+        dimmed = !enabled,
+        onClick = { onTask(task) }
+    )
+}
+
+/**
+ * Telegram alerts (stage 2): one expandable row like the DNS
+ * menu. Token and chat id are entered here, validated on the
+ * phone and handed to the model holder only when the save
+ * button is tapped; they travel to the server on stdin and are
+ * never shown again. Test and disable rows appear only when
+ * alerts are really configured on the server.
+ */
+@Composable
+private fun TelegramAlertMenu(
+    state: MaintenanceState?,
+    checking: Boolean,
+    failed: Boolean,
+    dimmed: Boolean,
+    onTask: (MaintenanceTask) -> Unit
+) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    // Token/chat live in memory only, never in saved state.
+    var tokenText by remember { mutableStateOf("") }
+    var chatText by remember { mutableStateOf("") }
+    val tokenValid = TelegramAlertConfig.isValidToken(tokenText)
+    val chatValid = TelegramAlertConfig.isValidChatId(chatText)
+    Column(Modifier.fillMaxWidth()) {
+        UpdateUnifiedRow(
+            title = "هشدار تلگرام",
+            subtitle = when {
+                checking -> "در حال بررسی وضعیت هشدار…"
+                failed -> "بررسی انجام نشد؛ دوباره تلاش کن"
+                state == null -> "وضعیت بررسی نشده"
+                else -> MaintenanceTask.TELEGRAM_ALERTS.stateLabel(state)
+            },
+            icon = Icons.Default.NotificationsActive,
+            iconTone = if (state?.mrmTelegramApplied == true &&
+                state.telegramTimerActive == true
+            ) SuccessGreen else null,
+            warning = state?.mrmTelegramApplied == true &&
+                state.telegramTimerActive != true,
+            info = "دیسک پر، سرویس خراب و گواهی نزدیک انقضا هر ۵ " +
+                "دقیقه بررسی می‌شود و هشدار تکراری حداکثر هر ۶ ساعت " +
+                "یک بار می‌آید تا اسپم نشود. توکن فقط از راه stdin " +
+                "به سرور می‌رود و در لاگ دیده نمی‌شود.",
+            expanded = expanded,
+            dimmed = dimmed
+        ) { expanded = !expanded }
+        if (expanded) {
+            HorizontalDivider(color = LineSoft)
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                PasswordField(
+                    label = "توکن ربات تلگرام",
+                    value = tokenText,
+                    supporting = "توکن رباتی که خودت با BotFather ساخته‌ای",
+                    error = if (tokenText.isNotBlank() && !tokenValid) {
+                        "قالب توکن درست نیست"
+                    } else null,
+                    imeAction = ImeAction.Next,
+                    onChange = { tokenText = it }
+                )
+                Field(
+                    label = "شناسهٔ چت",
+                    value = chatText,
+                    placeholder = "123456789",
+                    supporting = "شناسهٔ عددی چت یا نام کاربری کانال با @",
+                    error = if (chatText.isNotBlank() && !chatValid) {
+                        "شناسهٔ چت معتبر نیست"
+                    } else null,
+                    keyboardType = KeyboardType.Text,
+                    imeAction = ImeAction.Done,
+                    ltr = true,
+                    onChange = { chatText = it }
+                )
+                OutlinedButton(
+                    onClick = {
+                        TelegramAlertConfig.botToken = tokenText.trim()
+                        TelegramAlertConfig.chatId = chatText.trim()
+                        tokenText = ""
+                        chatText = ""
+                        onTask(MaintenanceTask.TELEGRAM_ALERTS)
+                    },
+                    enabled = !dimmed && tokenValid && chatValid,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        if (state?.mrmTelegramApplied == true) {
+                            "به‌روزرسانی ربات و چت"
+                        } else "ذخیره و روشن کردن هشدار",
+                        color = TextPrimary, fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+            if (state?.mrmTelegramApplied == true) {
                 HorizontalDivider(color = LineSoft)
                 UpdateUnifiedRow(
-                    title = "بررسی دوباره وضعیت",
-                    subtitle = if (checking) {
-                        "در حال بررسی وضعیت اپتیمایز…"
-                    } else "وضعیت همهٔ ابزارهای اپتیمایز از سرور تازه خوانده می‌شود",
-                    icon = Icons.Default.Refresh,
-                    enabled = enabled && !checking,
-                    dimmed = !enabled || checking,
-                    onClick = onRetry
+                    title = "فرستادن پیام تست",
+                    subtitle = "با همان ربات و چت ذخیره‌شده روی سرور",
+                    icon = Icons.Default.Send,
+                    dimmed = dimmed,
+                    showChevron = false,
+                    onClick = { onTask(MaintenanceTask.TELEGRAM_ALERT_TEST) }
+                )
+                HorizontalDivider(color = LineSoft)
+                UpdateUnifiedRow(
+                    title = "خاموش کردن هشدار تلگرام",
+                    subtitle = "تایمر و اسکریپت و فایل توکن از سرور حذف می‌شوند",
+                    icon = Icons.Default.NotificationsOff,
+                    dimmed = dimmed,
+                    showChevron = false,
+                    onClick = {
+                        TelegramAlertConfig.clear()
+                        onTask(MaintenanceTask.TELEGRAM_ALERTS)
+                    }
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Qdisc choice (stage 2): one expandable row; current queue is
+ * the main row's subtitle, fq_codel and CAKE are their own
+ * action rows and restore appears only when a backup exists.
+ */
+@Composable
+private fun QdiscMenu(
+    state: MaintenanceState?,
+    checking: Boolean,
+    failed: Boolean,
+    dimmed: Boolean,
+    onTask: (MaintenanceTask) -> Unit
+) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth()) {
+        UpdateUnifiedRow(
+            title = "صف شبکه (fq_codel / CAKE)",
+            subtitle = when {
+                checking -> "در حال خواندن صف فعلی…"
+                failed -> "بررسی انجام نشد؛ دوباره تلاش کن"
+                state == null -> "وضعیت بررسی نشده"
+                state.qdiscKind != null -> "صف فعلی: ${state.qdiscKind}" +
+                    if (state.mrmQdiscApplied == true) "؛ تنظیم اپ است" else ""
+                state.defaultQdisc != null -> "صف پیش‌فرض: ${state.defaultQdisc}"
+                else -> "صف فعلی نامعلوم است"
+            },
+            icon = Icons.Default.Queue,
+            iconTone = if (state?.mrmQdiscApplied == true) {
+                SuccessGreen
+            } else null,
+            warning = state?.mrmBbrApplied == true,
+            info = "fq_codel و CAKE تأخیر زیر بار را برای ریله و تانل " +
+                "کم می‌کنند. صف قبلی برای برگشت ذخیره می‌شود. اگر " +
+                "BBR اپ فعال باشد، اول باید خاموش شود چون با صف fq " +
+                "کار می‌کند.",
+            expanded = expanded,
+            dimmed = dimmed
+        ) { expanded = !expanded }
+        if (expanded) {
+            HorizontalDivider(color = LineSoft)
+            UpdateUnifiedRow(
+                title = "انتخاب صف fq_codel",
+                subtitle = MaintenanceTask.QDISC_FQ_CODEL.stateLabel(
+                    state ?: MaintenanceState()
+                ),
+                icon = if (state?.qdiscKind == "fq_codel") {
+                    Icons.Default.CheckCircle
+                } else Icons.Default.Queue,
+                iconTone = if (state?.qdiscKind == "fq_codel") {
+                    SuccessGreen
+                } else null,
+                dimmed = dimmed,
+                showChevron = false,
+                onClick = { onTask(MaintenanceTask.QDISC_FQ_CODEL) }
+            )
+            HorizontalDivider(color = LineSoft)
+            UpdateUnifiedRow(
+                title = "انتخاب صف CAKE",
+                subtitle = MaintenanceTask.QDISC_CAKE.stateLabel(
+                    state ?: MaintenanceState()
+                ),
+                icon = if (state?.qdiscKind == "cake") {
+                    Icons.Default.CheckCircle
+                } else Icons.Default.Queue,
+                iconTone = if (state?.qdiscKind == "cake") {
+                    SuccessGreen
+                } else null,
+                dimmed = dimmed,
+                showChevron = false,
+                onClick = { onTask(MaintenanceTask.QDISC_CAKE) }
+            )
+            if (state?.qdiscBackupPresent == true) {
+                HorizontalDivider(color = LineSoft)
+                UpdateUnifiedRow(
+                    title = "برگشت به صف قبلی",
+                    subtitle = "صف قبل از انتخاب با این اپ برگردانده می‌شود",
+                    icon = Icons.Default.History,
+                    dimmed = dimmed,
+                    showChevron = false,
+                    onClick = { onTask(MaintenanceTask.QDISC_RESTORE) }
                 )
             }
         }
@@ -3261,6 +3641,25 @@ private fun OptimizationStatusCard(
         MaintenanceTask.NET_PROFILE -> state.mrmNetProfileApplied == true
         MaintenanceTask.NOFILE_LIMIT -> state.mrmNofileApplied == true
         MaintenanceTask.ZRAM -> state.zramActive == true
+        MaintenanceTask.SERVER_HEALTH_REPORT ->
+            state.failedServiceCount == 0 &&
+                (state.certNearestDays ?: 99) > 14 &&
+                (state.exposedPortCount ?: 0) == 0
+        MaintenanceTask.DISK_ANALYSIS -> state.diskPreviewTotalKb != null
+        MaintenanceTask.DOCKER_LOG_LIMIT -> state.mrmDockerLogLimit == true
+        MaintenanceTask.CONNTRACK -> state.mrmConntrackApplied == true
+        MaintenanceTask.MONITORING -> state.mrmMonitorApplied == true
+        MaintenanceTask.TELEGRAM_ALERTS,
+        MaintenanceTask.TELEGRAM_ALERT_TEST ->
+            state.mrmTelegramApplied == true &&
+                state.telegramTimerActive == true
+        MaintenanceTask.EARLYOOM ->
+            state.mrmEarlyoomApplied == true && state.earlyoomActive == true
+        MaintenanceTask.NETWORK_DIAGNOSTICS -> state.defaultInterface != null
+        MaintenanceTask.RPS -> state.mrmRpsApplied == true
+        MaintenanceTask.MSS_CLAMP -> state.mrmMssApplied == true
+        MaintenanceTask.QDISC_FQ_CODEL -> state.qdiscKind == "fq_codel"
+        MaintenanceTask.QDISC_CAKE -> state.qdiscKind == "cake"
         else -> task.isDnsTask && state.dnsServers.isNotEmpty()
     }
     val subtitle = when {
@@ -3335,6 +3734,9 @@ private fun OptimizationConfirmation(
             )
             OptimizationHint.ZRAM_EXTERNAL -> Triple("zram از قبل فعال است", blocker ?: "تنظیم خارج از اپ دست نمی‌خورد.", SuccessGreen)
             OptimizationHint.ZRAM_UNSUPPORTED -> Triple("کرنل از zram پشتیبانی نمی‌کند", blocker ?: "چیزی عوض نمی‌شود.", Warn)
+            OptimizationHint.EARLYOOM_EXTERNAL -> Triple("earlyoom از قبل فعال است", blocker ?: "تنظیم خارج از اپ دست نمی‌خورد.", SuccessGreen)
+            OptimizationHint.QDISC_ALREADY -> Triple("همین صف از قبل فعال است", "صف فعلی سرور همین انتخاب است؛ تغییری لازم نیست.", SuccessGreen)
+            OptimizationHint.RPS_SINGLE_CORE -> Triple("سرور فقط یک هسته دارد", blocker ?: "RPS روی یک هسته فایده‌ای ندارد.", Warn)
             OptimizationHint.NONE -> Triple("", "", Muted)
         }
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -3523,6 +3925,34 @@ private fun OptimizationOperationCard(
                         "سقف فایل باز روی سرور تأیید شد؛ سرویس در حال اجرا بعد از ری‌استارت خودش آن را می‌گیرد."
                     task == MaintenanceTask.ZRAM ->
                         "zram روی سرور فعال و تأیید شد و بعد از ری‌استارت هم برمی‌گردد."
+                    task == MaintenanceTask.SERVER_HEALTH_REPORT ->
+                        "گزارش از وضعیت واقعی سرور گرفته شد؛ جزئیاتش در لاگ همین صفحه است."
+                    task == MaintenanceTask.DISK_ANALYSIS ->
+                        "پیش‌نمایش پاک‌سازی ذخیره شد؛ حالا پاک‌سازی عمیق با همان عددها تأیید می‌گیرد."
+                    task == MaintenanceTask.DEEP_CLEANUP ->
+                        "پاک‌سازی انجام شد و پیش‌نمایش مصرف شد؛ فضای آزادشده در جزئیات فنی آمده است."
+                    task == MaintenanceTask.DOCKER_LOG_LIMIT ->
+                        "سقف لاگ Docker روی سرور تأیید شد؛ کانتینر موجود بعد از ساخته‌شدن دوباره آن را می‌گیرد."
+                    task == MaintenanceTask.CONNTRACK ->
+                        "سقف جدول اتصال‌ها روی سرور تأیید شد؛ مقدار قبلی برای برگشت ذخیره است."
+                    task == MaintenanceTask.MONITORING ->
+                        "پایش منابع و vnStat روی سرور تأیید شدند؛ ترافیک روزانه و ماهانه در ردیف پایش دیده می‌شود."
+                    task == MaintenanceTask.TELEGRAM_ALERTS ->
+                        "وضعیت هشدار تلگرام روی سرور تأیید شد؛ برای اطمینان پیام تست را بفرست."
+                    task == MaintenanceTask.TELEGRAM_ALERT_TEST ->
+                        "پیام تست فرستاده شد؛ اگر نرسید، شناسهٔ چت و دسترسی سرور به تلگرام را بررسی کن."
+                    task == MaintenanceTask.EARLYOOM ->
+                        "محافظ کمبود رم و swappiness روی سرور تأیید شدند."
+                    task == MaintenanceTask.NETWORK_DIAGNOSTICS ->
+                        "تشخیص شبکه از اندازه‌گیری واقعی سرور گرفته شد؛ جزئیاتش در لاگ همین صفحه است."
+                    task == MaintenanceTask.RPS ->
+                        "RPS روی کارت شبکهٔ اصلی تأیید شد و بعد از ری‌استارت هم برمی‌گردد."
+                    task == MaintenanceTask.MSS_CLAMP ->
+                        "قانون MSS clamp روی سرور تأیید شد و بعد از ری‌استارت هم برمی‌گردد."
+                    task == MaintenanceTask.QDISC_FQ_CODEL ||
+                        task == MaintenanceTask.QDISC_CAKE ||
+                        task == MaintenanceTask.QDISC_RESTORE ->
+                        "صف شبکه روی سرور تأیید شد؛ صف قبلی برای برگشت ذخیره است."
                     else -> "تغییر روی سرور تأیید شد."
                 }, color = Muted, fontSize = 12.sp, lineHeight = 19.sp)
                 null -> Unit
@@ -7188,6 +7618,21 @@ private fun taskIcon(task: MaintenanceTask): ImageVector = when (task) {
     MaintenanceTask.NET_PROFILE -> Icons.Default.Router
     MaintenanceTask.NOFILE_LIMIT -> Icons.Default.FolderOpen
     MaintenanceTask.ZRAM -> Icons.Default.Compress
+    MaintenanceTask.SERVER_HEALTH_REPORT -> Icons.Default.MonitorHeart
+    MaintenanceTask.DISK_ANALYSIS -> Icons.Default.PieChart
+    MaintenanceTask.DEEP_CLEANUP -> Icons.Default.DeleteSweep
+    MaintenanceTask.DOCKER_LOG_LIMIT -> Icons.Default.Article
+    MaintenanceTask.CONNTRACK -> Icons.Default.Hub
+    MaintenanceTask.MONITORING -> Icons.Default.Insights
+    MaintenanceTask.TELEGRAM_ALERTS -> Icons.Default.NotificationsActive
+    MaintenanceTask.TELEGRAM_ALERT_TEST -> Icons.Default.Send
+    MaintenanceTask.EARLYOOM -> Icons.Default.Bolt
+    MaintenanceTask.NETWORK_DIAGNOSTICS -> Icons.Default.NetworkCheck
+    MaintenanceTask.RPS -> Icons.Default.AccountTree
+    MaintenanceTask.MSS_CLAMP -> Icons.Default.AltRoute
+    MaintenanceTask.QDISC_FQ_CODEL,
+    MaintenanceTask.QDISC_CAKE -> Icons.Default.Queue
+    MaintenanceTask.QDISC_RESTORE -> Icons.Default.History
 }
 
 /**
