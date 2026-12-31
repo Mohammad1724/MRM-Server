@@ -364,8 +364,10 @@ internal fun LockScreen(
                 lockedOut -> Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier.clearAndSetSemantics {
+                        // clearAndSetSemantics is not a composable scope: ask the
+                        // context for the string instead of stringResource.
                         contentDescription =
-                            stringResource(R.string.lock_locked_out_desc)
+                            context.getString(R.string.lock_locked_out_desc)
                         liveRegion = LiveRegionMode.Polite
                     }
                 ) {
