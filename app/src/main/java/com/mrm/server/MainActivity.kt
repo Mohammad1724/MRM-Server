@@ -123,6 +123,7 @@ import com.mrm.server.ui.designsystem.mrmScreenTransition
 import com.mrm.server.ui.designsystem.MrmAppShapes
 import com.mrm.server.ui.designsystem.MrmBreakpoints
 import com.mrm.server.ui.files.FileManagerScreen
+import com.mrm.server.ui.terminal.TerminalScreen
 import com.mrm.server.ui.designsystem.MrmColors
 import com.mrm.server.ui.designsystem.MrmListCard
 import com.mrm.server.ui.designsystem.MrmShapes
@@ -180,7 +181,7 @@ import java.util.UUID
 // this file and the same roles were being re-declared in the terminal too.
 private val Bg = MrmAppColors.Background
 internal val Surface = MrmAppColors.Surface
-private val Raised = MrmAppColors.Raised
+internal val Raised = MrmAppColors.Raised
 private val Line = MrmAppColors.Border
 private val LineSoft = MrmAppColors.BorderSoft
 internal val TextPrimary = MrmAppColors.TextStrong
@@ -194,9 +195,9 @@ internal val Danger = MrmAppColors.Error
 private val DangerLine = MrmAppColors.ErrorBorder
 private val AccentButton = MrmAppColors.Accent
 private val SuccessGreen = MrmAppColors.Success
-private val TermText = MrmAppColors.TerminalText
+internal val TermText = MrmAppColors.TerminalText
 private val TermBg = MrmAppColors.TerminalBackground
-private val Mono = FontFamily.Monospace
+internal val Mono = FontFamily.Monospace
 private val LivingBg = MrmAppColors.Background
 private val LivingSurface = MrmAppColors.Surface
 private val LivingRaised = MrmAppColors.CardRaised
@@ -909,7 +910,7 @@ internal fun TextButton(
 }
 
 @Composable
-private fun SurfaceCard(
+internal fun SurfaceCard(
     modifier: Modifier = Modifier,
     contentPadding: Int = 12,
     plain: Boolean = false,
@@ -945,7 +946,7 @@ private fun AppHeaderTitle(
 
 /** One header shell; each page keeps its own actions and navigation callbacks. */
 @Composable
-private fun AppPageHeader(
+internal fun AppPageHeader(
     title: String,
     subtitle: String? = null,
     subtitleColor: Color = LivingMuted,
@@ -1562,7 +1563,7 @@ private fun AddServerScreen(
 }
 
 @Composable
-private fun chipColors() = FilterChipDefaults.filterChipColors(
+internal fun chipColors() = FilterChipDefaults.filterChipColors(
     containerColor = Surface, labelColor = Muted, iconColor = Muted,
     selectedContainerColor = AccentSoft, selectedLabelColor = Accent,
     selectedLeadingIconColor = Accent,
@@ -1572,7 +1573,7 @@ private fun chipColors() = FilterChipDefaults.filterChipColors(
 )
 
 @Composable
-private fun fieldColors() = OutlinedTextFieldDefaults.colors(
+internal fun fieldColors() = OutlinedTextFieldDefaults.colors(
     focusedTextColor = TextPrimary, unfocusedTextColor = TextPrimary,
     focusedBorderColor = Accent, unfocusedBorderColor = Line,
     focusedLabelColor = Accent, unfocusedLabelColor = Muted,
@@ -9172,152 +9173,6 @@ private fun ServicesLogsSection(
         )
     }
 }
-
-@Composable
-private fun TerminalScreen(
-    server: ServerProfile,
-    vault: CredentialVault,
-    onBack: () -> Unit,
-    backDescription: String = "برگشت به سرور"
-) {
-    var command by remember(server.id) { mutableStateOf("") }
-    // Terminal output is LTR; Persian notices must render in their own
-    // RTL paragraph. Mixing them into the LTR output reversed the intro
-    // sentence and the exit-code line on the phone.
-    // Phase 2 (CR-01): a command keeps running while the Activity rebuilds.
-    val terminalKey = "terminal:" + server.id
-    var output by rememberProcessState("$terminalKey:output") { "" }
-    var notice by rememberProcessState<String?>("$terminalKey:notice") {
-        "دستور را بنویس و اجرا کن. هر دستور یک اتصال SSH جدا می‌گیرد؛ برنامه‌های تعاملی و دستورهای طولانی اینجا پشتیبانی نمی‌شوند."
-    }
-    var running by rememberProcessState("$terminalKey:running") { false }
-    val ops = rememberOperationHost("terminal", server.id, OperationImpact.DESTRUCTIVE)
-    BackHandler(enabled = true) { if (!running) onBack() }
-
-    fun run(raw: String) {
-        val cmd = raw.trim()
-        if (cmd.isEmpty() || running) return
-        val password = vault.get(server.id)
-        if (password == null) {
-            notice = "رمز این سرور روی گوشی پیدا نشد؛ سرور را ویرایش و رمز را دوباره وارد کن."
-            return
-        }
-        running = true
-        output = "$ $cmd"
-        notice = PersianFormat.loading("در حال اجرا…")
-        val started = ops.launch("exec", "اجرای دستور") {
-            val result = JschSshClient().exec(server, password, cmd)
-            running = false
-            result.fold(
-                { r ->
-                    output = buildString {
-                        append("$ ").append(cmd).append('\n')
-                        if (r.stdout.isNotBlank()) append(r.stdout.trimEnd()).append('\n')
-                        if (r.stderr.isNotBlank()) append(r.stderr.trimEnd())
-                    }.take(12_000)
-                    notice = PersianFormat.exitCode(r.exitCode)
-                    // D3: the command reached the server and returned; a
-                    // non-zero exit is recorded as a failed operation.
-                    if (r.exitCode == 0) succeed() else fail(error = "کد خروج ${r.exitCode}")
-                },
-                { e ->
-                    output = "$ $cmd"
-                    notice = "اجرا نشد: ${PersianFormat.isolate(e.message ?: e.javaClass.simpleName)}"
-                    fail(e.message ?: "دستور اجرا نشد")
-                }
-            )
-        }
-        blockedByServerLock(started)?.let { message ->
-            running = false
-            notice = message
-        }
-    }
-
-    Column(
-        Modifier.fillMaxSize().imePadding().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        AppPageHeader(
-            title = "ترمینال پیشرفتهٔ ${PersianFormat.isolate(server.name)}",
-            subtitle = "اجرای واقعی دستور با ${PersianFormat.isolate("SSH")}؛ با احتیاط، مخصوصاً با کاربر ${PersianFormat.isolate("root")}",
-            subtitleColor = Danger,
-            onBack = onBack,
-            backEnabled = !running,
-            backDescription = backDescription
-        )
-        SurfaceCard(Modifier.fillMaxWidth().weight(1f), contentPadding = 12) {
-            Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                if (output.isNotEmpty()) {
-                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                        Text(
-                            output,
-                            color = TermText, fontSize = 12.sp, fontFamily = Mono, lineHeight = 18.sp,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
-                notice?.let {
-                    Text(it, color = TermText, fontSize = 12.sp)
-                }
-            }
-        }
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(
-                "زمان روشن بودن" to "uptime",
-                "فضای دیسک" to "df -h /",
-                "وضعیت رم" to "free -h",
-                "سرویس‌های خراب" to "systemctl --failed"
-            ).forEach { (label, preset) ->
-                FilterChip(
-                    selected = false, enabled = !running,
-                    onClick = { command = preset; run(preset) },
-                    // Isolate: in the RTL chip the trailing "/" of
-                    // "df -h /" is neutral and jumped to the left.
-                    label = { Text(label, fontSize = 12.sp, maxLines = 1, softWrap = false) }, colors = chipColors()
-                )
-            }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                OutlinedTextField(
-                    value = command, onValueChange = { command = it },
-                    // Persian label keeps an RTL paragraph inside the
-                    // LTR command field.
-                    label = {
-                        CompositionLocalProvider(
-                            LocalLayoutDirection provides LayoutDirection.Rtl
-                        ) { Text("دستور") }
-                    },
-                    placeholder = { Text("uname -a") },
-                    modifier = Modifier.weight(1f), colors = fieldColors(),
-                    shape = RoundedCornerShape(10.dp), singleLine = true,
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Done
-                    ),
-                    keyboardActions = KeyboardActions(onDone = { run(command) })
-                )
-            }
-            Button(
-                onClick = { run(command) }, enabled = !running && command.isNotBlank(),
-                modifier = Modifier.heightIn(min = 48.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Accent, contentColor = AccentInk,
-                    disabledContainerColor = Raised, disabledContentColor = Muted
-                )
-            ) {
-                if (running) {
-                    CircularProgressIndicator(Modifier.size(18.dp), color = Muted, strokeWidth = 2.dp)
-                } else {
-                    Text("اجرا", fontWeight = FontWeight.Bold)
-                }
-            }
-        }
-    }
-}
-
 /** Graphical catalog tile: icon in a tinted rounded square, green
  *  when installed. Panels and tunnels share it so both catalogs read
  *  as apps, not plain text rows. */
