@@ -4421,6 +4421,47 @@ for path in EXTRACTED_SCREENS:
     if f"import {fqcn}" not in main:
         errors.append(f"MainActivity must import the extracted {fqcn}")
 
+# A screen that moved to its own package must import the internal helpers it
+# borrows. Missing one is a compile error, not a silent warning, so the gate
+# checks it before CI does. Comments are stripped first: a name mentioned in prose
+# is not a dependency.
+def _code_only(source):
+    source = re.sub(r"/\*.*?\*/", "", source, flags=re.DOTALL)
+    return re.sub(r"//[^\n]*", "", source)
+
+_internal_decls = {}
+for _path in (root/"app/src/main/java/com/mrm/server").rglob("*.kt"):
+    _src = _path.read_text(encoding="utf-8")
+    _pkg = re.search(r"^package\s+([\w.]+)", _src, re.MULTILINE).group(1)
+    for _line in _src.splitlines():
+        if not _line.startswith("internal "):
+            continue
+        _m = re.match(r"internal (?:(?:suspend|inline|operator|infix|tailrec) )*"
+                      r"(?:data |sealed |abstract |open |enum )*"
+                      r"(?:class|object|interface|typealias|val|var|fun)\s+(?:<[^>]+>\s*)?"
+                      r"(?:[A-Za-z_][A-Za-z0-9_.<>?]*\.)?([A-Za-z_][A-Za-z0-9_]*)", _line)
+        if _m:
+            _internal_decls.setdefault(_m.group(1), _pkg)
+for _path in sorted((root/"app/src/main/java/com/mrm/server/ui").rglob("*.kt")):
+    _src = _path.read_text()
+    _pkg = re.search(r"^package\s+([\w.]+)", _src).group(1)
+    _code = _code_only(_src)
+    _explicit = {l.strip().split(".")[-1].split(" as ")[-1] for l in _src.splitlines()
+                 if l.startswith("import ") and not l.rstrip().endswith("*")}
+    _wild = [l.strip()[len("import "):].rstrip("*").rstrip(".") for l in _src.splitlines()
+             if l.startswith("import ") and l.rstrip().endswith("*")]
+    _local = {m.group(1) for m in re.finditer(r"^\s*(?:private |internal |public )?"
+                                              r"(?:val|var|fun|class|object|interface)\s+([A-Za-z_][A-Za-z0-9_]*)",
+                                              _src, re.MULTILINE)}
+    for _name, _decl_pkg in _internal_decls.items():
+        if _name in _local or _name in _explicit or _decl_pkg == _pkg:
+            continue
+        if not re.search(r"(?<![A-Za-z0-9_.])" + re.escape(_name) + r"(?![A-Za-z0-9_])", _code):
+            continue
+        if any(_decl_pkg == w or _decl_pkg.startswith(w + ".") for w in _wild):
+            continue
+        errors.append(f"{_path.relative_to(root)}: borrows {_name} from {_decl_pkg} without an import")
+
 # Warn-only: signing/keystore.enc is bot-committed on remote main and
 # may be absent in a local checkout; that must not fail local gates.
 if not (root/"signing/keystore.enc").exists():

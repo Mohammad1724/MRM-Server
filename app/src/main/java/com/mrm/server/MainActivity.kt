@@ -6632,7 +6632,7 @@ private enum class WizardStep { PRECHECK, FORM, CONFIRM, INSTALLING, RESULT }
  * appear in the remote process list. Marker/exit-code confirmation and
  * bounded polling stay with the callers, unchanged.
  */
-private suspend fun launchDetached(
+internal suspend fun launchDetached(
     server: ServerProfile, password: String, spec: LaunchSpec
 ): Result<SshResult> =
     JschSshClient().execWithStdin(server, password, spec.command, spec.stdin)

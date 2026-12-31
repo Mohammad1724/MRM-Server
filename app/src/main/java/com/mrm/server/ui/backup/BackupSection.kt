@@ -94,6 +94,7 @@ import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import com.mrm.server.launchDetached
 import com.mrm.server.Accent
 import com.mrm.server.AccentInk
 import com.mrm.server.BackupPassphraseFields
