@@ -127,6 +127,90 @@ enum class MaintenanceTask(
         "لاگ قدیمی پاک‌شده برنمی‌گردد.",
         "سقف با حذف فایل تنظیم ما برداشته می‌شود."
     ),
+    DNS_SHECAN(
+        "dns-shecan", "DNS شکن",
+        "DNS سرور روی شکن (178.22.122.100 و 185.51.200.2) تنظیم می‌شود؛ برای باز شدن سرویس‌هایی که به IP ایران محدودند. قبل از تغییر از وضعیت فعلی بکاپ گرفته می‌شود و بعد از تغییر، حل شدن یک نام واقعی تست می‌شود؛ اگر تست رد شود وضعیت قبلی خودکار برمی‌گردد.",
+        "اگر شکن از این سرور پاسخ ندهد، حل نام‌ها موقتاً خراب می‌شود تا برگشت خودکار انجام شود. ترافیک DNS به شکن می‌رود و شکن می‌تواند دامنه‌های پرسیده‌شده را ببیند.",
+        "کاملاً برگشت‌پذیر: «برگشت به DNS پیش‌فرض» وضعیت قبل از اولین تعویض اپ را برمی‌گرداند."
+    ),
+    DNS_403(
+        "dns-403", "DNS ‏403",
+        "DNS سرور روی 403.online ‏(10.202.10.202 و 10.202.10.102) تنظیم می‌شود؛ برای باز شدن سرویس‌هایی که به IP ایران محدودند. قبل از تغییر بکاپ گرفته می‌شود و بعد از تغییر حل شدن یک نام واقعی تست می‌شود؛ اگر تست رد شود وضعیت قبلی خودکار برمی‌گردد.",
+        "اگر 403 از این سرور پاسخ ندهد، حل نام‌ها موقتاً خراب می‌شود تا برگشت خودکار انجام شود. ترافیک DNS به 403 می‌رود و می‌تواند دامنه‌های پرسیده‌شده را ببیند.",
+        "کاملاً برگشت‌پذیر: «برگشت به DNS پیش‌فرض» وضعیت قبل از اولین تعویض اپ را برمی‌گرداند."
+    ),
+    DNS_ELECTRO(
+        "dns-electro", "DNS الکترو",
+        "DNS سرور روی الکترو (78.157.42.100 و 78.157.42.101) تنظیم می‌شود؛ برای باز شدن سرویس‌هایی که به IP ایران محدودند. قبل از تغییر بکاپ گرفته می‌شود و بعد از تغییر حل شدن یک نام واقعی تست می‌شود؛ اگر تست رد شود وضعیت قبلی خودکار برمی‌گردد.",
+        "اگر الکترو از این سرور پاسخ ندهد، حل نام‌ها موقتاً خراب می‌شود تا برگشت خودکار انجام شود. ترافیک DNS به الکترو می‌رود و می‌تواند دامنه‌های پرسیده‌شده را ببیند.",
+        "کاملاً برگشت‌پذیر: «برگشت به DNS پیش‌فرض» وضعیت قبل از اولین تعویض اپ را برمی‌گرداند."
+    ),
+    DNS_RADAR(
+        "dns-radar", "DNS رادار",
+        "DNS سرور روی رادار (10.202.10.10 و 10.202.10.11) تنظیم می‌شود؛ برای باز شدن سرویس‌هایی که به IP ایران محدودند. قبل از تغییر بکاپ گرفته می‌شود و بعد از تغییر حل شدن یک نام واقعی تست می‌شود؛ اگر تست رد شود وضعیت قبلی خودکار برمی‌گردد.",
+        "اگر رادار از این سرور پاسخ ندهد، حل نام‌ها موقتاً خراب می‌شود تا برگشت خودکار انجام شود. ترافیک DNS به رادار می‌رود و می‌تواند دامنه‌های پرسیده‌شده را ببیند.",
+        "کاملاً برگشت‌پذیر: «برگشت به DNS پیش‌فرض» وضعیت قبل از اولین تعویض اپ را برمی‌گرداند."
+    ),
+    DNS_BOGZAR(
+        "dns-bogzar", "DNS بگذر",
+        "DNS سرور روی بگذر (185.55.226.26 و 185.55.225.25) تنظیم می‌شود؛ برای باز شدن سرویس‌هایی که به IP ایران محدودند. قبل از تغییر بکاپ گرفته می‌شود و بعد از تغییر حل شدن یک نام واقعی تست می‌شود؛ اگر تست رد شود وضعیت قبلی خودکار برمی‌گردد.",
+        "اگر بگذر از این سرور پاسخ ندهد، حل نام‌ها موقتاً خراب می‌شود تا برگشت خودکار انجام شود. ترافیک DNS به بگذر می‌رود و می‌تواند دامنه‌های پرسیده‌شده را ببیند.",
+        "کاملاً برگشت‌پذیر: «برگشت به DNS پیش‌فرض» وضعیت قبل از اولین تعویض اپ را برمی‌گرداند."
+    ),
+    DNS_CLOUDFLARE(
+        "dns-cloudflare", "DNS کلادفلر",
+        "DNS سرور روی کلادفلر (1.1.1.1 و 1.0.0.1) تنظیم می‌شود؛ معمولاً سریع و پایدار است. قبل از تغییر بکاپ گرفته می‌شود و بعد از تغییر حل شدن یک نام واقعی تست می‌شود؛ اگر تست رد شود وضعیت قبلی خودکار برمی‌گردد.",
+        "اگر کلادفلر از این سرور پاسخ ندهد، حل نام‌ها موقتاً خراب می‌شود تا برگشت خودکار انجام شود. ترافیک DNS به کلادفلر می‌رود و می‌تواند دامنه‌های پرسیده‌شده را ببیند.",
+        "کاملاً برگشت‌پذیر: «برگشت به DNS پیش‌فرض» وضعیت قبل از اولین تعویض اپ را برمی‌گرداند."
+    ),
+    DNS_GOOGLE(
+        "dns-google", "DNS گوگل",
+        "DNS سرور روی گوگل (8.8.8.8 و 8.8.4.4) تنظیم می‌شود؛ پایدار و شناخته‌شده است. قبل از تغییر بکاپ گرفته می‌شود و بعد از تغییر حل شدن یک نام واقعی تست می‌شود؛ اگر تست رد شود وضعیت قبلی خودکار برمی‌گردد.",
+        "اگر گوگل از این سرور پاسخ ندهد، حل نام‌ها موقتاً خراب می‌شود تا برگشت خودکار انجام شود. ترافیک DNS به گوگل می‌رود و می‌تواند دامنه‌های پرسیده‌شده را ببیند.",
+        "کاملاً برگشت‌پذیر: «برگشت به DNS پیش‌فرض» وضعیت قبل از اولین تعویض اپ را برمی‌گرداند."
+    ),
+    DNS_QUAD9(
+        "dns-quad9", "DNS ‏Quad9",
+        "DNS سرور روی Quad9 ‏(9.9.9.9 و 149.112.112.112) تنظیم می‌شود؛ دامنه‌های بدافزار شناخته‌شده را مسدود می‌کند. قبل از تغییر بکاپ گرفته می‌شود و بعد از تغییر حل شدن یک نام واقعی تست می‌شود؛ اگر تست رد شود وضعیت قبلی خودکار برمی‌گردد.",
+        "اگر Quad9 از این سرور پاسخ ندهد، حل نام‌ها موقتاً خراب می‌شود تا برگشت خودکار انجام شود. ترافیک DNS به Quad9 می‌رود و می‌تواند دامنه‌های پرسیده‌شده را ببیند.",
+        "کاملاً برگشت‌پذیر: «برگشت به DNS پیش‌فرض» وضعیت قبل از اولین تعویض اپ را برمی‌گرداند."
+    ),
+    DNS_CUSTOM(
+        "dns-custom", "DNS دلخواه",
+        "DNS سرور روی آدرس‌هایی که خودت وارد کرده‌ای تنظیم می‌شود. قبل از تغییر بکاپ گرفته می‌شود و بعد از تغییر حل شدن یک نام واقعی تست می‌شود؛ اگر تست رد شود وضعیت قبلی خودکار برمی‌گردد.",
+        "اگر آدرس واردشده پاسخ ندهد، حل نام‌ها موقتاً خراب می‌شود تا برگشت خودکار انجام شود. فقط آدرس DNSای را بزن که به آن اعتماد داری؛ صاحبش دامنه‌های پرسیده‌شده را می‌بیند.",
+        "کاملاً برگشت‌پذیر: «برگشت به DNS پیش‌فرض» وضعیت قبل از اولین تعویض اپ را برمی‌گرداند."
+    ),
+    DNS_SPEED_TEST(
+        "dns-speed-test", "تست سرعت DNSها",
+        "سرعت پاسخ همهٔ DNSهای این صفحه و DNS فعلی سرور از خود سرور اندازه گرفته می‌شود؛ هیچ تنظیمی عوض نمی‌شود. نتیجهٔ هرکدام با زمان پاسخش در لاگ دیده می‌شود تا سریع‌ترین را خودت انتخاب کنی.",
+        "فقط چند پرس‌وجوی DNS فرستاده می‌شود؛ خطر خاصی ندارد.",
+        "چیزی عوض نمی‌شود که برگشت لازم داشته باشد."
+    ),
+    DNS_RESTORE(
+        "dns-restore", "برگشت به DNS پیش‌فرض",
+        "وضعیت DNS به همان چیزی برمی‌گردد که قبل از اولین تعویض با این اپ بود؛ فایل تنظیم اپ حذف و بکاپ قبلی برگردانده می‌شود و بعد حل شدن یک نام واقعی تست می‌شود.",
+        "اگر DNS قبلی دیگر پاسخ ندهد، حل نام‌ها خراب می‌شود؛ تست بعد از برگشت این را نشان می‌دهد و می‌توانی دوباره یک DNS دیگر انتخاب کنی.",
+        "برگشت‌پذیر: قبل از برگشت از وضعیت فعلی هم بکاپ تازه گرفته می‌شود."
+    ),
+    NET_PROFILE(
+        "net-profile", "پروفایل شبکهٔ سرور VPN",
+        "بافرهای TCP و UDP بزرگ‌تر می‌شوند (سقف ۶۴ مگابایت)، صف اتصال‌های ورودی و بک‌لاگ شبکه بیشتر می‌شود و keepalive اتصال‌های مرده را زودتر پیدا می‌کند؛ برای سروری که کاربر و تانل زیاد دارد. مقدارهای فعلی قبل از تغییر ذخیره می‌شوند.",
+        "بافر بزرگ‌تر روی لینک پرتأخیر کمک می‌کند ولی روی سرور کم‌رم، اتصال‌های زیاد می‌توانند رم بیشتری بگیرند؛ سقف‌ها فقط وقتی پر می‌شوند که واقعاً لازم باشد. اگر بد شد از همین‌جا خاموشش کن.",
+        "کاملاً برگشت‌پذیر: فایل تنظیم اپ حذف و مقدارهای قبلی ذخیره‌شده برگردانده می‌شوند."
+    ),
+    NOFILE_LIMIT(
+        "nofile-limit", "سقف فایل باز (nofile)",
+        "سقف تعداد فایل و سوکت باز برای سرویس‌ها و نشست‌ها به ۱٬۰۴۸٬۵۷۶ بالا می‌رود؛ پنل و تانل پرکاربر با سقف پیش‌فرض (اغلب ۱۰۲۴ یا ۴۰۹۶) به خطای «too many open files» می‌خورند. سقف کلی کرنل (fs.file-max) هم همان لحظه بالا می‌رود.",
+        "سرویس‌های در حال اجرا سقف تازه را فقط بعد از ری‌استارت خودشان می‌گیرند؛ این عملیات هیچ سرویسی را ری‌استارت نمی‌کند. سقف بالاتر یعنی یک سرویس خراب می‌تواند فایل باز بیشتری نگه دارد.",
+        "کاملاً برگشت‌پذیر: فایل‌های تنظیم اپ حذف و سقف کرنل به مقدار قبلی ذخیره‌شده برمی‌گردد؛ سرویس‌ها بعد از ری‌استارت خودشان سقف قبلی را می‌گیرند."
+    ),
+    ZRAM(
+        "zram", "سواپ فشردهٔ zram",
+        "یک سواپ فشرده داخل خود رم ساخته می‌شود (نصف رم، حداکثر ۸ گیگ) تا زیر فشار رم، پنل و تانل کشته نشوند؛ از سواپ روی دیسک خیلی سریع‌تر است و با اولویت بالاتر از سواپ دیسکی استفاده می‌شود. بعد از ری‌استارت هم خودکار برمی‌گردد.",
+        "zram بخشی از رم را برای دادهٔ فشرده نگه می‌دارد و کمی CPU می‌گیرد؛ جای رم واقعی را نمی‌گیرد. اگر سرور همین حالا zram دستی دارد، این اپ دستش نمی‌زند.",
+        "کاملاً برگشت‌پذیر: سواپ zram خاموش، سرویس راه‌اندازش حذف و دستگاه ریست می‌شود."
+    ),
     DOCKER_CLEANUP(
         "docker-cleanup", "پاک‌سازی داکر",
         "کانتینرهای متوقف، ایمیج‌های بی‌نام و کش ساخت پاک می‌شوند؛ ایمیج‌های در حال استفاده و Volumeها دست نمی‌خورند.",
@@ -153,11 +237,23 @@ enum class MaintenanceTask(
         APT_MIRROR_RESTORE -> "برگشت به میرور قبلی"
         AYENEH -> if (state.ayenehInstalled == true) "تست سرعت آینه" else "نصب و تست آینه"
         REBOOT -> "ری‌استارت"
+        NET_PROFILE -> if (state.mrmNetProfileApplied == true) {
+            "خاموش کردن پروفایل شبکه"
+        } else "فعال‌سازی پروفایل شبکه"
+        NOFILE_LIMIT -> if (state.mrmNofileApplied == true) {
+            "برداشتن سقف فایل باز"
+        } else "بالا بردن سقف فایل باز"
+        ZRAM -> if (state.mrmZramApplied == true) {
+            "خاموش کردن zram"
+        } else "فعال‌سازی zram"
         else -> label
     }
 
     /** Hard blocker text, or null when the task may run. */
     fun blocker(state: MaintenanceState): String? {
+        // The DNS speed test only sends queries; it changes
+        // nothing and needs no elevation.
+        if (this == DNS_SPEED_TEST) return null
         if (!state.canElevate) {
             return "کاربر SSH نه root است و نه sudo بدون رمز دارد؛ تغییر سیستم ممکن نیست."
         }
@@ -256,6 +352,22 @@ enum class MaintenanceTask(
                     "ابزار همگام‌سازی ساعت روی سرور پیدا نشد؛ تنظیم ساعت عوض نمی‌شود."
                 else -> null
             }
+            DNS_RESTORE ->
+                if (state.mrmDnsBackup != true) {
+                    "بکاپ DNS قبلی روی سرور پیدا نشد؛ چیزی برای برگرداندن نیست."
+                } else null
+            DNS_CUSTOM ->
+                if (DnsProviders.customServers.isEmpty()) {
+                    "آدرس DNS دلخواه وارد نشده یا معتبر نیست؛ اول در صفحهٔ اپتیمایز واردش کن."
+                } else null
+            ZRAM -> when {
+                state.mrmZramApplied == true -> null
+                state.zramActive == true ->
+                    "این سرور همین حالا zram دارد و تنظیمش مال این اپ نیست؛ برای جلوگیری از تغییر تنظیم دستی، از اینجا خاموش نمی‌شود."
+                state.zramAvailable == false ->
+                    "کرنل این سرور zram را پشتیبانی نمی‌کند؛ چیزی عوض نمی‌شود."
+                else -> null
+            }
             else -> null
         }
     }
@@ -344,6 +456,33 @@ enum class MaintenanceTask(
             state.timeSyncActive == false -> "همگام نیست"
             else -> "نامعلوم"
         }
+        DNS_SHECAN, DNS_403, DNS_ELECTRO, DNS_RADAR, DNS_BOGZAR,
+        DNS_CLOUDFLARE, DNS_GOOGLE, DNS_QUAD9, DNS_CUSTOM ->
+            DnsProviders.currentLabel(state)
+        DNS_SPEED_TEST -> "فعلی: ${DnsProviders.currentLabel(state)}"
+        DNS_RESTORE -> if (state.mrmDnsBackup == true) {
+            "بکاپ قبلی هست"
+        } else "بکاپی پیدا نشد"
+        NET_PROFILE -> when {
+            state.mrmNetProfileApplied == true -> "پروفایل شبکه فعال است"
+            state.tcpRmemMax != null -> "بافر فعلی TCP: ${PersianFormat.mib(state.tcpRmemMax)}"
+            else -> "نامعلوم"
+        }
+        NOFILE_LIMIT -> when {
+            state.mrmNofileApplied == true -> "سقف فایل باز بالا رفته است"
+            state.nofileSoftLimit != null ->
+                "سقف فعلی: ${PersianFormat.digits(state.nofileSoftLimit)}"
+            else -> "نامعلوم"
+        }
+        ZRAM -> when {
+            state.zramActive == true && state.zramSizeKb != null ->
+                "zram فعال است؛ ${PersianFormat.gib(state.zramSizeKb)}" +
+                    (state.zramAlgorithm?.let { "؛ $it" } ?: "")
+            state.zramActive == true -> "zram فعال است"
+            state.zramAvailable == false -> "zram پشتیبانی نمی‌شود"
+            state.zramAvailable == true -> "فعال نیست"
+            else -> "نامعلوم"
+        }
         JOURNAL -> PersianFormat.journalUsageLabel(state.journalUsage)?.let { "حجم فعلی $it" } ?: "نامعلوم"
         DOCKER_CLEANUP -> if (state.dockerVersion == null) "داکر نصب نیست" else "مقدار قابل پاک‌سازی معلوم نیست"
     }
@@ -402,6 +541,52 @@ enum class MaintenanceTask(
                 append("الگوریتم فعلی: ${state.congestionControl?.let { PersianFormat.isolate(it) } ?: "نامعلوم"}؛ صف فعلی: ${state.defaultQdisc?.let { PersianFormat.isolate(it) } ?: "نامعلوم"}.")
                 if (state.bbrAvailable == true) append("\nکرنل BBR را پشتیبانی می‌کند.")
                 if (state.bbrAvailable == null) append("\nپشتیبانی کرنل از BBR هنوز مشخص نشد؛ پیش از تغییر روی سرور بررسی می‌شود.")
+            }
+        }
+        DNS_SHECAN, DNS_403, DNS_ELECTRO, DNS_RADAR, DNS_BOGZAR,
+        DNS_CLOUDFLARE, DNS_GOOGLE, DNS_QUAD9, DNS_CUSTOM -> buildString {
+            append("DNS فعلی: ${DnsProviders.currentLabel(state)}.")
+            append("\nDNS تازه: ${DnsProviders.labelFor(this@MaintenanceTask)} " +
+                "(${DnsProviders.serversFor(this@MaintenanceTask).joinToString(" و ")})")
+            if (state.dnsResolvedManaged == true) {
+                append("\nاین سرور systemd-resolved دارد؛ تنظیم در فایل جدای اپ نوشته و سرویس ری‌استارت می‌شود.")
+            } else {
+                append("\nتنظیم در /etc/resolv.conf نوشته می‌شود؛ اگر ابزار دیگری آن را مدیریت کند ممکن است بعداً بازنویسی شود.")
+            }
+            append("\nقبل از تغییر بکاپ گرفته می‌شود و اگر تست حل نام رد شود، وضعیت قبلی خودکار برمی‌گردد.")
+        }
+        DNS_RESTORE ->
+            "وضعیت DNS قبل از اولین تعویض با این اپ برگردانده می‌شود؛ از وضعیت فعلی هم قبلش بکاپ تازه گرفته می‌شود."
+        DNS_SPEED_TEST ->
+            "سرعت پاسخ DNS فعلی و هر هشت DNS این صفحه از خود سرور اندازه گرفته می‌شود؛ هیچ تنظیمی عوض نمی‌شود."
+        NET_PROFILE -> buildString {
+            if (state.mrmNetProfileApplied == true) {
+                append("پروفایل شبکهٔ اپ فعال است؛ حذف آن مقدارهای قبلی ذخیره‌شده را برمی‌گرداند.")
+            } else {
+                append("بافر فعلی TCP: ${state.tcpRmemMax?.let { PersianFormat.mib(it) } ?: "نامعلوم"}؛ " +
+                    "صف اتصال فعلی: ${state.somaxconn?.let { PersianFormat.digits(it) } ?: "نامعلوم"}؛ " +
+                    "keepalive فعلی: ${state.tcpKeepaliveTime?.let { PersianFormat.digits(it) + " ثانیه" } ?: "نامعلوم"}.")
+                append("\nبعد از فعال‌سازی: بافر تا ۶۴ مگابایت، صف اتصال ۸۱۹۲، keepalive ‏۶۰۰ ثانیه.")
+            }
+        }
+        NOFILE_LIMIT -> buildString {
+            if (state.mrmNofileApplied == true) {
+                append("سقف فایل باز اپ فعال است؛ برداشتنش فایل‌های تنظیم را حذف می‌کند و سرویس‌ها بعد از ری‌استارت خودشان سقف قبلی را می‌گیرند.")
+            } else {
+                append("سقف فعلی سرویس‌ها: ${state.nofileSoftLimit?.let { PersianFormat.digits(it) } ?: "نامعلوم"}؛ " +
+                    "سقف کلی کرنل: ${state.fileMax?.let { PersianFormat.digits(it) } ?: "نامعلوم"}.")
+                append("\nبعد از اعمال: ۱٬۰۴۸٬۵۷۶ برای سرویس‌ها و نشست‌های تازه؛ سرویس در حال اجرا بعد از ری‌استارت خودش آن را می‌گیرد.")
+            }
+        }
+        ZRAM -> buildString {
+            if (state.mrmZramApplied == true) {
+                append("zram اپ فعال است؛ خاموش کردنش دادهٔ فشرده را به رم برمی‌گرداند و ممکن است چند ثانیه طول بکشد.")
+            } else {
+                append("رم سرور: ${state.memTotalKb?.let { PersianFormat.gib(it) } ?: "نامعلوم"}؛ " +
+                    "zram نصف رم و حداکثر ۸ گیگ ساخته می‌شود.")
+                if ((state.swapTotalKb ?: 0) > 0) {
+                    append("\nاین سرور همین حالا ${PersianFormat.gib(state.swapTotalKb)} سواپ دارد؛ zram با اولویت بالاتر کنارش می‌نشیند و آن را حذف نمی‌کند.")
+                }
             }
         }
         TIME_SYNC -> buildString {
@@ -498,13 +683,97 @@ val MaintenanceTask.isMirrorTask: Boolean
 val MaintenanceTask.needsMirrorConfirmation: Boolean
     get() = isMirrorTask
 
+val MaintenanceTask.isDnsTask: Boolean
+    get() = this == MaintenanceTask.DNS_SHECAN || this == MaintenanceTask.DNS_403 ||
+        this == MaintenanceTask.DNS_ELECTRO || this == MaintenanceTask.DNS_RADAR ||
+        this == MaintenanceTask.DNS_BOGZAR || this == MaintenanceTask.DNS_CLOUDFLARE ||
+        this == MaintenanceTask.DNS_GOOGLE || this == MaintenanceTask.DNS_QUAD9 ||
+        this == MaintenanceTask.DNS_CUSTOM || this == MaintenanceTask.DNS_SPEED_TEST ||
+        this == MaintenanceTask.DNS_RESTORE
+
 val MaintenanceTask.isOptimizeTask: Boolean
-    get() = this == MaintenanceTask.BBR || this == MaintenanceTask.TIME_SYNC
+    get() = this == MaintenanceTask.BBR || this == MaintenanceTask.TIME_SYNC ||
+        isDnsTask || this == MaintenanceTask.NET_PROFILE ||
+        this == MaintenanceTask.NOFILE_LIMIT || this == MaintenanceTask.ZRAM
+
+/**
+ * DNS providers offered on the optimize page (stage 1, 1.4.52).
+ * Iranian anti-sanction resolvers first, then the global ones.
+ * The custom entry is validated on the phone and held only in
+ * memory until its confirmation runs; an empty holder fails
+ * closed in the blocker instead of guessing an address.
+ */
+object DnsProviders {
+    val providers: List<Pair<MaintenanceTask, List<String>>> = listOf(
+        MaintenanceTask.DNS_SHECAN to listOf("178.22.122.100", "185.51.200.2"),
+        MaintenanceTask.DNS_403 to listOf("10.202.10.202", "10.202.10.102"),
+        MaintenanceTask.DNS_ELECTRO to listOf("78.157.42.100", "78.157.42.101"),
+        MaintenanceTask.DNS_RADAR to listOf("10.202.10.10", "10.202.10.11"),
+        MaintenanceTask.DNS_BOGZAR to listOf("185.55.226.26", "185.55.225.25"),
+        MaintenanceTask.DNS_CLOUDFLARE to listOf("1.1.1.1", "1.0.0.1"),
+        MaintenanceTask.DNS_GOOGLE to listOf("8.8.8.8", "8.8.4.4"),
+        MaintenanceTask.DNS_QUAD9 to listOf("9.9.9.9", "149.112.112.112")
+    )
+
+    @Volatile
+    var customServers: List<String> = emptyList()
+
+    fun serversFor(task: MaintenanceTask): List<String> =
+        if (task == MaintenanceTask.DNS_CUSTOM) customServers
+        else providers.firstOrNull { it.first == task }?.second.orEmpty()
+
+    fun labelFor(task: MaintenanceTask): String = when (task) {
+        MaintenanceTask.DNS_SHECAN -> "شکن"
+        MaintenanceTask.DNS_403 -> "403"
+        MaintenanceTask.DNS_ELECTRO -> "الکترو"
+        MaintenanceTask.DNS_RADAR -> "رادار"
+        MaintenanceTask.DNS_BOGZAR -> "بگذر"
+        MaintenanceTask.DNS_CLOUDFLARE -> "کلادفلر"
+        MaintenanceTask.DNS_GOOGLE -> "گوگل"
+        MaintenanceTask.DNS_QUAD9 -> "Quad9"
+        MaintenanceTask.DNS_CUSTOM -> "دلخواه"
+        else -> task.label
+    }
+
+    /** Provider whose servers match the live ones, or null. */
+    fun matchingTask(servers: List<String>): MaintenanceTask? {
+        if (servers.isEmpty()) return null
+        return providers.firstOrNull { (_, known) ->
+            servers.all { it in known }
+        }?.first
+    }
+
+    fun currentLabel(state: MaintenanceState): String {
+        val servers = state.dnsServers
+        if (servers.isEmpty()) return "نامعلوم"
+        val match = matchingTask(servers)
+        return if (match != null) {
+            "${labelFor(match)} (${servers.joinToString(" و ")})"
+        } else servers.joinToString(" و ")
+    }
+
+    private val ipv4 = Regex(
+        "^(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])" +
+            "(\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){3}$"
+    )
+
+    /** One or two IPv4 addresses separated by space, comma or newline. */
+    fun parseCustom(text: String): List<String> {
+        val parts = text.split(Regex("[\\s,،;]+"))
+            .map { it.trim() }.filter { it.isNotEmpty() }
+        if (parts.isEmpty() || parts.size > 2) return emptyList()
+        if (parts.any { !ipv4.matches(it) }) return emptyList()
+        return parts.distinct()
+    }
+}
 
 val MaintenanceTask.needsOptimizeConfirmation: Boolean
     get() = isOptimizeTask
 
-enum class OptimizationHint { NONE, BBR_EXTERNAL, BBR_UNSUPPORTED, BBR_UNSAFE, TIME_SYNCED, TIME_UNSUPPORTED }
+enum class OptimizationHint {
+    NONE, BBR_EXTERNAL, BBR_UNSUPPORTED, BBR_UNSAFE, TIME_SYNCED, TIME_UNSUPPORTED,
+    DNS_ALREADY, ZRAM_EXTERNAL, ZRAM_UNSUPPORTED
+}
 
 enum class OptimizationOutcome { VERIFIED, PENDING, UNCHANGED, UNVERIFIED, FAILED }
 
@@ -524,7 +793,18 @@ fun MaintenanceTask.optimizationHint(state: MaintenanceState?): OptimizationHint
             state.timeSyncAvailable == false -> OptimizationHint.TIME_UNSUPPORTED
             else -> OptimizationHint.NONE
         }
-        else -> OptimizationHint.NONE
+        MaintenanceTask.ZRAM -> when {
+            state.mrmZramApplied == true -> OptimizationHint.NONE
+            state.zramActive == true -> OptimizationHint.ZRAM_EXTERNAL
+            state.zramAvailable == false -> OptimizationHint.ZRAM_UNSUPPORTED
+            else -> OptimizationHint.NONE
+        }
+        else -> if (isDnsTask && this != MaintenanceTask.DNS_RESTORE &&
+            this != MaintenanceTask.DNS_SPEED_TEST &&
+            DnsProviders.serversFor(this).isNotEmpty() &&
+            state.dnsServers.isNotEmpty() &&
+            state.dnsServers.all { it in DnsProviders.serversFor(this) }
+        ) OptimizationHint.DNS_ALREADY else OptimizationHint.NONE
     }
 }
 
@@ -633,6 +913,23 @@ data class MaintenanceState(
     val ayenehPath: String? = null,
     val cargoAvailable: Boolean? = null,
     val gitAvailable: Boolean? = null,
+    val dnsServers: List<String> = emptyList(),
+    val dnsResolvedManaged: Boolean? = null,
+    val mrmDnsApplied: Boolean? = null,
+    val mrmDnsBackup: Boolean? = null,
+    val tcpRmemMax: Long? = null,
+    val somaxconn: Int? = null,
+    val tcpKeepaliveTime: Int? = null,
+    val mrmNetProfileApplied: Boolean? = null,
+    val nofileSoftLimit: Long? = null,
+    val fileMax: Long? = null,
+    val mrmNofileApplied: Boolean? = null,
+    val memTotalKb: Long? = null,
+    val zramAvailable: Boolean? = null,
+    val zramActive: Boolean? = null,
+    val zramSizeKb: Long? = null,
+    val zramAlgorithm: String? = null,
+    val mrmZramApplied: Boolean? = null,
     val listeningTcpPorts: Set<Int> = emptySet()
 ) {
     val canElevate: Boolean get() = isRoot == true || passwordlessSudo == true
@@ -1000,6 +1297,25 @@ object MaintenanceProbe {
         printf 'ayeneh_path=%s\n' "${'$'}ayeneh_path"
         if command -v cargo >/dev/null 2>&1 || [ -x /root/.cargo/bin/cargo ] || [ -x "${'$'}HOME/.cargo/bin/cargo" ]; then echo 'cargo_available=1'; else echo 'cargo_available=0'; fi
         if command -v git >/dev/null 2>&1; then echo 'git_available=1'; else echo 'git_available=0'; fi
+        dns_raw=${'$'}(resolvectl dns 2>/dev/null | grep -oE '([0-9]{1,3}\.){3}[0-9]{1,3}' | head -n 4 | tr '\n' ',')
+        if [ -z "${'$'}dns_raw" ]; then dns_raw=${'$'}(awk '/^[[:space:]]*nameserver[[:space:]]/{print ${'$'}2}' /etc/resolv.conf 2>/dev/null | head -n 4 | tr '\n' ','); fi
+        printf 'dns_servers=%s\n' "${'$'}dns_raw"
+        if systemctl is-active --quiet systemd-resolved 2>/dev/null; then echo 'dns_resolved=1'; else echo 'dns_resolved=0'; fi
+        if [ -f /etc/systemd/resolved.conf.d/99-mrm-dns.conf ] || [ -f /etc/resolv.conf.mrm-applied ]; then echo 'mrm_dns=1'; else echo 'mrm_dns=0'; fi
+        if [ -d /var/backups/mrm/dns-original ]; then echo 'mrm_dns_backup=1'; else echo 'mrm_dns_backup=0'; fi
+        printf 'tcp_rmem_max=%s\n' "${'$'}(sysctl -n net.core.rmem_max 2>/dev/null)"
+        printf 'somaxconn=%s\n' "${'$'}(sysctl -n net.core.somaxconn 2>/dev/null)"
+        printf 'tcp_keepalive=%s\n' "${'$'}(sysctl -n net.ipv4.tcp_keepalive_time 2>/dev/null)"
+        if [ -f /etc/sysctl.d/99-mrm-netprofile.conf ]; then echo 'mrm_netprofile=1'; else echo 'mrm_netprofile=0'; fi
+        printf 'nofile_soft=%s\n' "${'$'}(awk '/^Max open files/{print ${'$'}4}' /proc/1/limits 2>/dev/null)"
+        printf 'file_max=%s\n' "${'$'}(cat /proc/sys/fs/file-max 2>/dev/null)"
+        if [ -f /etc/systemd/system.conf.d/99-mrm-nofile.conf ]; then echo 'mrm_nofile=1'; else echo 'mrm_nofile=0'; fi
+        printf 'mem_total_kb=%s\n' "${'$'}(awk '/^MemTotal:/{print ${'$'}2}' /proc/meminfo 2>/dev/null)"
+        if [ -e /sys/block/zram0 ] || modinfo zram >/dev/null 2>&1; then echo 'zram_available=1'; else echo 'zram_available=0'; fi
+        zram_line=${'$'}(awk '${'$'}1 ~ /zram/ {print ${'$'}3; exit}' /proc/swaps 2>/dev/null)
+        if [ -n "${'$'}zram_line" ]; then echo 'zram_active=1'; printf 'zram_size_kb=%s\n' "${'$'}zram_line"; else echo 'zram_active=0'; echo 'zram_size_kb='; fi
+        printf 'zram_algo=%s\n' "${'$'}(sed -n 's/.*\[\([^]]*\)\].*/\1/p' /sys/block/zram0/comp_algorithm 2>/dev/null)"
+        if [ -f /etc/systemd/system/mrm-zram.service ]; then echo 'mrm_zram=1'; else echo 'mrm_zram=0'; fi
         printf 'ports=%s\n' "${'$'}(ss -tlnH 2>/dev/null | awk '{print ${'$'}4}' | sed 's/.*://' | sort -un | tr '\n' ',')"
     """.trimIndent()
 
@@ -1181,6 +1497,27 @@ object MaintenanceProbe {
             },
             cargoAvailable = bool("cargo_available"),
             gitAvailable = bool("git_available"),
+            dnsServers = values["dns_servers"].orEmpty().split(',')
+                .map { it.trim() }
+                .filter { it.matches(Regex("[0-9a-fA-F:.]{3,45}")) }
+                .take(4),
+            dnsResolvedManaged = bool("dns_resolved"),
+            mrmDnsApplied = bool("mrm_dns"),
+            mrmDnsBackup = bool("mrm_dns_backup"),
+            tcpRmemMax = values["tcp_rmem_max"]?.toLongOrNull()?.takeIf { it > 0 },
+            somaxconn = values["somaxconn"]?.toIntOrNull()?.takeIf { it > 0 },
+            tcpKeepaliveTime = values["tcp_keepalive"]?.toIntOrNull()?.takeIf { it > 0 },
+            mrmNetProfileApplied = bool("mrm_netprofile"),
+            nofileSoftLimit = values["nofile_soft"]?.toLongOrNull()?.takeIf { it > 0 },
+            fileMax = values["file_max"]?.toLongOrNull()?.takeIf { it > 0 },
+            mrmNofileApplied = bool("mrm_nofile"),
+            memTotalKb = values["mem_total_kb"]?.toLongOrNull()?.takeIf { it > 0 },
+            zramAvailable = bool("zram_available"),
+            zramActive = bool("zram_active"),
+            zramSizeKb = values["zram_size_kb"]?.toLongOrNull()?.takeIf { it > 0 },
+            zramAlgorithm = values["zram_algo"]?.trim()
+                ?.takeIf { it.matches(Regex("[a-z0-9_-]{1,32}")) },
+            mrmZramApplied = bool("mrm_zram"),
             listeningTcpPorts = values["ports"].orEmpty().split(',')
                 .mapNotNull { it.trim().toIntOrNull() }
                 .filter { it in 1..65535 }.toSet()
@@ -1234,6 +1571,328 @@ object MaintenanceRun {
           ln -s "§1" /var/backups/mrm/apt-mirror-latest || return 1
         }
     """)
+
+
+    // ---- Optimize stage 1 (1.4.52): DNS, network profile,
+    // nofile ceiling and zram. Same contract as BBR: own drop-in
+    // files only, previous values backed up before the first
+    // change, live verification after, automatic rollback when
+    // verification fails, and a removal path that restores the
+    // backed-up values instead of guessing defaults.
+
+    private fun dnsHelpers(): String = shell("""
+        dns_test() {
+          timeout 8 getent ahosts example.com >/dev/null 2>&1 || \
+            timeout 8 getent hosts example.com >/dev/null 2>&1
+        }
+        dns_snapshot() {
+          snap_dir="§1"
+          rm -rf "§snap_dir"; mkdir -p "§snap_dir" || return 1
+          if [ -L /etc/resolv.conf ]; then
+            readlink /etc/resolv.conf > "§snap_dir/resolv.symlink" || return 1
+          elif [ -f /etc/resolv.conf ]; then
+            cp -a /etc/resolv.conf "§snap_dir/resolv.conf" || return 1
+          fi
+          if [ -f /etc/systemd/resolved.conf.d/99-mrm-dns.conf ]; then
+            cp -a /etc/systemd/resolved.conf.d/99-mrm-dns.conf "§snap_dir/99-mrm-dns.conf" || return 1
+          fi
+          if [ -f /etc/resolv.conf.mrm-applied ]; then : > "§snap_dir/mrm-applied"; fi
+          date +%s > "§snap_dir/epoch"
+        }
+        dns_restore_snapshot() {
+          snap_dir="§1"
+          rm -f /etc/systemd/resolved.conf.d/99-mrm-dns.conf
+          if [ -f "§snap_dir/99-mrm-dns.conf" ]; then
+            mkdir -p /etc/systemd/resolved.conf.d
+            cp -a "§snap_dir/99-mrm-dns.conf" /etc/systemd/resolved.conf.d/99-mrm-dns.conf
+          fi
+          if [ -f "§snap_dir/resolv.symlink" ]; then
+            rm -f /etc/resolv.conf
+            ln -s "§(cat "§snap_dir/resolv.symlink")" /etc/resolv.conf
+          elif [ -f "§snap_dir/resolv.conf" ]; then
+            rm -f /etc/resolv.conf
+            cp -a "§snap_dir/resolv.conf" /etc/resolv.conf
+          fi
+          if [ -f "§snap_dir/mrm-applied" ]; then : > /etc/resolv.conf.mrm-applied; else rm -f /etc/resolv.conf.mrm-applied; fi
+          if systemctl is-active --quiet systemd-resolved 2>/dev/null; then
+            systemctl restart systemd-resolved >/dev/null 2>&1 || true
+          fi
+        }
+    """)
+
+    private fun dnsBody(task: MaintenanceTask): String {
+        val servers = DnsProviders.serversFor(task)
+        require(servers.isNotEmpty()) { "no DNS servers for $task" }
+        return dnsHelpers() + "\n" + shell("""
+            servers="${servers.joinToString(" ")}"
+            label="${DnsProviders.labelFor(task)}"
+            echo "[mrm] dns switch to §label (§servers)"
+            mkdir -p /var/backups/mrm || exit 12
+            if [ ! -d /var/backups/mrm/dns-original ]; then
+              dns_snapshot /var/backups/mrm/dns-original || exit 12
+              echo "[mrm] dns original backed up"
+            fi
+            snap=§(mktemp -d /tmp/mrm-dns.XXXXXX) || exit 12
+            dns_snapshot "§snap/current" || { rm -rf "§snap"; exit 12; }
+            applied=0
+            if systemctl is-active --quiet systemd-resolved 2>/dev/null; then
+              mkdir -p /etc/systemd/resolved.conf.d || applied=1
+              if [ "§applied" = 0 ]; then
+                printf '[Resolve]\nDNS=%s\nDomains=~.\n' "§servers" \
+                  > /etc/systemd/resolved.conf.d/99-mrm-dns.conf || applied=1
+              fi
+              rm -f /etc/resolv.conf.mrm-applied
+              if [ "§applied" = 0 ]; then
+                systemctl restart systemd-resolved || applied=1
+              fi
+            else
+              rm -f /etc/systemd/resolved.conf.d/99-mrm-dns.conf
+              if [ -L /etc/resolv.conf ]; then rm -f /etc/resolv.conf; fi
+              : > /etc/resolv.conf || applied=1
+              for ip in §servers; do
+                printf 'nameserver %s\n' "§ip" >> /etc/resolv.conf || applied=1
+              done
+              : > /etc/resolv.conf.mrm-applied
+            fi
+            sleep 1
+            if [ "§applied" != 0 ] || ! dns_test; then
+              echo "[mrm] dns test failed; rolling back"
+              dns_restore_snapshot "§snap/current"
+              rm -rf "§snap"
+              exit 13
+            fi
+            rm -rf "§snap"
+            echo "[mrm] dns applied §label §servers"
+        """)
+    }
+
+    private fun dnsRestoreBody(): String = dnsHelpers() + "\n" + shell("""
+        if [ ! -d /var/backups/mrm/dns-original ]; then
+          echo "[mrm] no dns backup; nothing to restore"; exit 15
+        fi
+        dns_snapshot /var/backups/mrm/dns-last || exit 12
+        dns_restore_snapshot /var/backups/mrm/dns-original
+        sleep 1
+        if ! dns_test; then
+          echo "[mrm] dns restore test failed; keeping restored state for inspection"
+          exit 13
+        fi
+        rm -rf /var/backups/mrm/dns-original
+        mv /var/backups/mrm/dns-last /var/backups/mrm/dns-original
+        echo "[mrm] dns restored to previous state"
+    """)
+
+    private fun dnsSpeedBody(): String = shell("""
+        current=§(resolvectl dns 2>/dev/null | grep -oE '([0-9]{1,3}\.){3}[0-9]{1,3}' | head -n 1)
+        if [ -z "§current" ]; then
+          current=§(awk '/^[[:space:]]*nameserver[[:space:]]/{print §2; exit}' /etc/resolv.conf 2>/dev/null)
+        fi
+        answered=0
+        test_one() {
+          name="§1"; ip="§2"
+          ms=""
+          if command -v dig >/dev/null 2>&1; then
+            out=§(dig +time=2 +tries=1 @§ip example.com A 2>/dev/null)
+            ms=§(printf '%s\n' "§out" | sed -n 's/.*Query time: \([0-9]*\) msec.*/\1/p' | head -n 1)
+          elif command -v nslookup >/dev/null 2>&1; then
+            start=§(date +%s%N)
+            if timeout 3 nslookup example.com §ip >/dev/null 2>&1; then
+              end=§(date +%s%N); ms=§(( (end - start) / 1000000 ))
+            fi
+          else
+            rtt=§(ping -c 1 -W 2 §ip 2>/dev/null | sed -n 's/.*time=\([0-9.]*\) ms.*/\1/p' | head -n 1)
+            if [ -n "§rtt" ]; then ms=§(printf '%.0f' "§rtt"); fi
+          fi
+          if [ -n "§ms" ]; then
+            echo "[mrm] dns speed §name §ip §{ms}ms"
+            answered=§((answered + 1))
+          else
+            echo "[mrm] dns speed §name §ip failed"
+          fi
+        }
+        if [ -n "§current" ]; then test_one current "§current"; fi
+        test_one shecan 178.22.122.100
+        test_one dns403 10.202.10.202
+        test_one electro 78.157.42.100
+        test_one radar 10.202.10.10
+        test_one bogzar 185.55.226.26
+        test_one cloudflare 1.1.1.1
+        test_one google 8.8.8.8
+        test_one quad9 9.9.9.9
+        if [ "§answered" = 0 ]; then
+          echo "[mrm] dns speed test: no resolver answered"; exit 13
+        fi
+        echo "[mrm] dns speed test complete"
+    """)
+
+    private fun netProfileBody(state: MaintenanceState): String =
+        if (state.mrmNetProfileApplied == true) shell("""
+            config=/etc/sysctl.d/99-mrm-netprofile.conf
+            backup=/etc/sysctl.d/99-mrm-netprofile.conf.mrm-backup
+            if [ -L /etc/sysctl.d ] || [ -L "§config" ] || [ -L "§backup" ]; then
+              echo "[mrm] unsafe net profile config or backup symlink"; exit 14
+            fi
+            rm -f "§config" || exit 11
+            echo "[mrm] net profile config removed"
+            if [ ! -f "§backup" ]; then
+              echo "[mrm] previous network values unknown; no live value changed; reboot may be needed"
+              exit 0
+            fi
+            while IFS='=' read -r key value; do
+              [ -n "§key" ] || continue
+              sysctl -w "§key=§value" >/dev/null 2>&1 || \
+                echo "[mrm] could not restore §key"
+            done < "§backup"
+            rm -f "§backup"
+            echo "[mrm] net profile disabled and previous values restored"
+            sysctl -n net.core.rmem_max
+        """) else shell("""
+            config=/etc/sysctl.d/99-mrm-netprofile.conf
+            backup=/etc/sysctl.d/99-mrm-netprofile.conf.mrm-backup
+            if [ -L /etc/sysctl.d ] || [ -L "§config" ] || [ -L "§backup" ]; then
+              echo "[mrm] unsafe net profile config or backup symlink"; exit 14
+            fi
+            if [ -e "§config" ]; then
+              echo "[mrm] unexpected net profile config"; exit 14
+            fi
+            mkdir -p /etc/sysctl.d || exit 12
+            keys="net.core.rmem_max net.core.wmem_max net.core.rmem_default net.core.wmem_default net.core.somaxconn net.core.netdev_max_backlog net.ipv4.tcp_rmem net.ipv4.tcp_wmem net.ipv4.tcp_max_syn_backlog net.ipv4.tcp_keepalive_time net.ipv4.tcp_keepalive_intvl net.ipv4.tcp_keepalive_probes net.ipv4.tcp_fin_timeout net.ipv4.ip_local_port_range net.ipv4.tcp_fastopen"
+            : > "§backup" || exit 12
+            for key in §keys; do
+              value=§(sysctl -n "§key" 2>/dev/null | tr '\t' ' ')
+              if [ -n "§value" ]; then
+                printf '%s=%s\n' "§key" "§value" >> "§backup"
+              fi
+            done
+            cat > "§config" <<'EOF'
+            net.core.rmem_max=67108864
+            net.core.wmem_max=67108864
+            net.core.rmem_default=262144
+            net.core.wmem_default=262144
+            net.core.somaxconn=8192
+            net.core.netdev_max_backlog=16384
+            net.ipv4.tcp_rmem=4096 87380 67108864
+            net.ipv4.tcp_wmem=4096 65536 67108864
+            net.ipv4.tcp_max_syn_backlog=8192
+            net.ipv4.tcp_keepalive_time=600
+            net.ipv4.tcp_keepalive_intvl=30
+            net.ipv4.tcp_keepalive_probes=5
+            net.ipv4.tcp_fin_timeout=15
+            net.ipv4.ip_local_port_range=1024 65535
+            net.ipv4.tcp_fastopen=3
+            EOF
+            if ! sysctl -p "§config"; then
+              echo "[mrm] net profile apply failed; rolling back"
+              rm -f "§config"
+              while IFS='=' read -r key value; do
+                [ -n "§key" ] || continue
+                sysctl -w "§key=§value" >/dev/null 2>&1 || true
+              done < "§backup"
+              rm -f "§backup"
+              exit 12
+            fi
+            if [ "§(sysctl -n net.core.rmem_max 2>/dev/null)" != 67108864 ] || \
+               [ "§(sysctl -n net.core.somaxconn 2>/dev/null)" != 8192 ]; then
+              echo "[mrm] net profile verification failed"
+              exit 13
+            fi
+            echo "[mrm] net profile enabled and verified"
+            sysctl -n net.core.rmem_max
+        """)
+
+    private fun nofileBody(state: MaintenanceState): String =
+        if (state.mrmNofileApplied == true) shell("""
+            rm -f /etc/systemd/system.conf.d/99-mrm-nofile.conf
+            rm -f /etc/security/limits.d/99-mrm-nofile.conf
+            backup=/etc/sysctl.d/99-mrm-nofile.conf.mrm-backup
+            old=§(sed -n 's/^fs\.file-max=//p' "§backup" 2>/dev/null | head -n 1)
+            rm -f /etc/sysctl.d/99-mrm-nofile.conf
+            if [ -n "§old" ]; then
+              sysctl -w "fs.file-max=§old" || echo "[mrm] could not restore fs.file-max"
+              rm -f "§backup"
+            else
+              echo "[mrm] previous fs.file-max unknown; live value unchanged"
+            fi
+            systemctl daemon-reexec >/dev/null 2>&1 || true
+            echo "[mrm] nofile ceiling removed; running services keep theirs until restart"
+        """) else shell("""
+            mkdir -p /etc/systemd/system.conf.d /etc/security/limits.d /etc/sysctl.d || exit 12
+            backup=/etc/sysctl.d/99-mrm-nofile.conf.mrm-backup
+            if [ ! -f "§backup" ]; then
+              printf 'fs.file-max=%s\n' "§(cat /proc/sys/fs/file-max 2>/dev/null)" > "§backup" || exit 12
+            fi
+            printf '[Manager]\nDefaultLimitNOFILE=1048576\n' \
+              > /etc/systemd/system.conf.d/99-mrm-nofile.conf || exit 12
+            printf '* soft nofile 1048576\n* hard nofile 1048576\nroot soft nofile 1048576\nroot hard nofile 1048576\n' \
+              > /etc/security/limits.d/99-mrm-nofile.conf || exit 12
+            printf 'fs.file-max=2097152\n' > /etc/sysctl.d/99-mrm-nofile.conf || exit 12
+            sysctl -w fs.file-max=2097152 || exit 12
+            systemctl daemon-reexec >/dev/null 2>&1 || \
+              echo "[mrm] daemon-reexec failed; new ceiling applies after reboot"
+            if [ "§(cat /proc/sys/fs/file-max 2>/dev/null)" != 2097152 ]; then
+              echo "[mrm] nofile verification failed"; exit 13
+            fi
+            echo "[mrm] nofile ceiling raised and verified; running services need their own restart"
+        """)
+
+    private fun zramBody(state: MaintenanceState): String =
+        if (state.mrmZramApplied == true) shell("""
+            systemctl disable mrm-zram.service >/dev/null 2>&1 || true
+            if grep -q zram /proc/swaps 2>/dev/null; then
+              swapoff /dev/zram0 || { echo "[mrm] zram swapoff failed"; exit 12; }
+            fi
+            rm -f /etc/systemd/system/mrm-zram.service
+            systemctl daemon-reload >/dev/null 2>&1 || true
+            if [ -e /sys/block/zram0/reset ]; then
+              echo 1 > /sys/block/zram0/reset 2>/dev/null || true
+            fi
+            echo "[mrm] zram disabled and removed"
+        """) else shell("""
+            if grep -q zram /proc/swaps 2>/dev/null; then
+              echo "[mrm] zram already active outside our config; nothing changed"; exit 15
+            fi
+            modprobe zram 2>/dev/null || true
+            if [ ! -e /sys/block/zram0 ]; then
+              echo "[mrm] kernel has no zram"; exit 11
+            fi
+            mem_kb=§(awk '/^MemTotal:/{print §2}' /proc/meminfo)
+            size_kb=§((mem_kb / 2))
+            if [ "§size_kb" -gt 8388608 ]; then size_kb=8388608; fi
+            if [ "§size_kb" -lt 262144 ]; then size_kb=262144; fi
+            size_bytes=§((size_kb * 1024))
+            algo=""
+            for candidate in lz4 zstd lzo-rle lzo; do
+              if grep -qw "§candidate" /sys/block/zram0/comp_algorithm 2>/dev/null; then
+                if echo "§candidate" > /sys/block/zram0/comp_algorithm 2>/dev/null; then
+                  algo="§candidate"; break
+                fi
+              fi
+            done
+            echo "§size_bytes" > /sys/block/zram0/disksize || exit 12
+            mkswap /dev/zram0 >/dev/null || exit 12
+            swapon -p 100 /dev/zram0 || exit 12
+            cat > /etc/systemd/system/mrm-zram.service <<EOF
+            [Unit]
+            Description=MRM compressed RAM swap (zram)
+            After=local-fs.target
+
+            [Service]
+            Type=oneshot
+            RemainAfterExit=yes
+            ExecStart=/bin/sh -c 'modprobe zram; echo §algo > /sys/block/zram0/comp_algorithm 2>/dev/null; echo §size_bytes > /sys/block/zram0/disksize; mkswap /dev/zram0; swapon -p 100 /dev/zram0'
+            ExecStop=/sbin/swapoff /dev/zram0
+
+            [Install]
+            WantedBy=multi-user.target
+            EOF
+            systemctl daemon-reload >/dev/null 2>&1 || true
+            systemctl enable mrm-zram.service >/dev/null 2>&1 || \
+              echo "[mrm] zram active now but enable failed; it will not return after reboot"
+            if ! grep -q zram /proc/swaps 2>/dev/null; then
+              echo "[mrm] zram verification failed"; exit 13
+            fi
+            echo "[mrm] zram enabled and verified size_kb=§size_kb algo=§algo"
+        """)
 
     private fun aptMirrorBody(): String = shell("""
         export LC_ALL=C
@@ -1472,6 +2131,16 @@ object MaintenanceRun {
                 else echo "[mrm] full-upgrade is apt-only"; exit 13; fi
                 if [ -f /var/run/reboot-required ]; then echo "[mrm] reboot required"; fi
             """.trimIndent()
+            MaintenanceTask.DNS_SHECAN, MaintenanceTask.DNS_403,
+            MaintenanceTask.DNS_ELECTRO, MaintenanceTask.DNS_RADAR,
+            MaintenanceTask.DNS_BOGZAR, MaintenanceTask.DNS_CLOUDFLARE,
+            MaintenanceTask.DNS_GOOGLE, MaintenanceTask.DNS_QUAD9,
+            MaintenanceTask.DNS_CUSTOM -> dnsBody(task)
+            MaintenanceTask.DNS_SPEED_TEST -> dnsSpeedBody()
+            MaintenanceTask.DNS_RESTORE -> dnsRestoreBody()
+            MaintenanceTask.NET_PROFILE -> netProfileBody(state)
+            MaintenanceTask.NOFILE_LIMIT -> nofileBody(state)
+            MaintenanceTask.ZRAM -> zramBody(state)
             MaintenanceTask.APT_MIRROR -> aptMirrorBody()
             MaintenanceTask.APT_MIRROR_RESTORE -> aptMirrorRestoreBody()
             MaintenanceTask.AYENEH -> ayenehBody()
@@ -1822,6 +2491,22 @@ object MaintenanceFeedback {
             task == MaintenanceTask.TIME_SYNC && marker.contains("could not be enabled") -> "سرویس همگام‌سازی روشن نشد"
             task == MaintenanceTask.TIME_SYNC && marker.contains("no timedatectl") -> "ابزار همگام‌سازی پیدا نشد"
             task == MaintenanceTask.TIME_SYNC -> "در حال روشن کردن همگام‌سازی ساعت"
+            task.isDnsTask && marker.contains("dns applied") -> "DNS تازه فعال و تست حل نام موفق شد"
+            task.isDnsTask && marker.contains("dns restored") -> "DNS قبلی برگشت و تست حل نام موفق شد"
+            task.isDnsTask && marker.contains("dns test failed") -> "تست حل نام رد شد؛ وضعیت قبلی برگشت"
+            task.isDnsTask && marker.contains("dns speed test complete") -> "تست سرعت DNSها تمام شد"
+            task.isDnsTask && marker.contains("dns speed") -> "در حال اندازه‌گیری سرعت پاسخ DNSها"
+            task.isDnsTask -> "در حال تعویض DNS و تست حل نام"
+            task == MaintenanceTask.NET_PROFILE && marker.contains("net profile enabled") -> "پروفایل شبکه فعال و تأیید شد"
+            task == MaintenanceTask.NET_PROFILE && marker.contains("net profile disabled") -> "پروفایل شبکه خاموش و مقدارهای قبلی برگشت"
+            task == MaintenanceTask.NET_PROFILE -> "در حال تغییر تنظیم شبکه"
+            task == MaintenanceTask.NOFILE_LIMIT && marker.contains("nofile ceiling raised") -> "سقف فایل باز بالا رفت و تأیید شد"
+            task == MaintenanceTask.NOFILE_LIMIT && marker.contains("nofile ceiling removed") -> "سقف فایل باز برداشته شد"
+            task == MaintenanceTask.NOFILE_LIMIT -> "در حال تغییر سقف فایل باز"
+            task == MaintenanceTask.ZRAM && marker.contains("zram enabled") -> "zram فعال و تأیید شد"
+            task == MaintenanceTask.ZRAM && marker.contains("zram disabled") -> "zram خاموش و حذف شد"
+            task == MaintenanceTask.ZRAM && marker.contains("kernel has no zram") -> "کرنل از zram پشتیبانی نمی‌کند"
+            task == MaintenanceTask.ZRAM -> "در حال ساخت سواپ فشردهٔ zram"
             task == MaintenanceTask.APT_MIRROR && marker.contains("mirror done") ->
                 "میرور عوض شد و آپدیت فهرست موفق بود"
             task == MaintenanceTask.APT_MIRROR && marker.contains("mirror unchanged") ->
@@ -1896,6 +2581,21 @@ object MaintenanceFeedback {
             lines.any { it.contains("waiting for synchronization") } -> 0.65f
             lines.any { it.contains("started") } -> 0.15f
             else -> null
+        }
+        if (task.isDnsTask) return when {
+            lines.any { it.contains("dns applied") || it.contains("dns restored") ||
+                it.contains("dns speed test complete") } -> 1f
+            lines.any { it.contains("dns speed") } -> 0.6f
+            lines.any { it.contains("dns switch") || it.contains("dns original backed up") } -> 0.45f
+            else -> 0.15f
+        }
+        if (task == MaintenanceTask.NET_PROFILE ||
+            task == MaintenanceTask.NOFILE_LIMIT ||
+            task == MaintenanceTask.ZRAM) return when {
+            lines.any { it.contains("verified") || it.contains("disabled and") ||
+                it.contains("ceiling removed") || it.contains("zram disabled") } -> 1f
+            lines.any { it.contains("config removed") } -> 0.6f
+            else -> 0.35f
         }
         if (task == MaintenanceTask.APT_MIRROR) return when {
             lines.any { it.contains("mirror done") || it.contains("mirror unchanged") } -> 0.95f
@@ -1998,7 +2698,59 @@ object MaintenanceFeedback {
                 after.timeSyncActive == false && after.timeSyncAvailable == true -> OptimizationOutcome.PENDING
                 else -> OptimizationOutcome.UNVERIFIED
             }
-            else -> null
+            MaintenanceTask.DNS_SPEED_TEST -> OptimizationOutcome.VERIFIED
+            MaintenanceTask.DNS_RESTORE -> when {
+                after.mrmDnsApplied == false -> OptimizationOutcome.VERIFIED
+                after.mrmDnsApplied == true -> OptimizationOutcome.UNCHANGED
+                else -> OptimizationOutcome.UNVERIFIED
+            }
+            MaintenanceTask.NET_PROFILE -> if (before?.mrmNetProfileApplied == true) when {
+                after.mrmNetProfileApplied == false -> OptimizationOutcome.VERIFIED
+                after.mrmNetProfileApplied == true -> OptimizationOutcome.UNCHANGED
+                else -> OptimizationOutcome.UNVERIFIED
+            } else when {
+                after.mrmNetProfileApplied == true &&
+                    after.tcpRmemMax == 67_108_864L -> OptimizationOutcome.VERIFIED
+                after.mrmNetProfileApplied == true -> OptimizationOutcome.PENDING
+                after.mrmNetProfileApplied == false -> OptimizationOutcome.UNCHANGED
+                else -> OptimizationOutcome.UNVERIFIED
+            }
+            MaintenanceTask.NOFILE_LIMIT -> if (before?.mrmNofileApplied == true) when {
+                after.mrmNofileApplied == false -> OptimizationOutcome.VERIFIED
+                after.mrmNofileApplied == true -> OptimizationOutcome.UNCHANGED
+                else -> OptimizationOutcome.UNVERIFIED
+            } else when {
+                after.mrmNofileApplied == true &&
+                    after.fileMax == 2_097_152L -> OptimizationOutcome.VERIFIED
+                after.mrmNofileApplied == true -> OptimizationOutcome.PENDING
+                after.mrmNofileApplied == false -> OptimizationOutcome.UNCHANGED
+                else -> OptimizationOutcome.UNVERIFIED
+            }
+            MaintenanceTask.ZRAM -> if (before?.mrmZramApplied == true) when {
+                after.mrmZramApplied == false && after.zramActive == false ->
+                    OptimizationOutcome.VERIFIED
+                after.mrmZramApplied == false && after.zramActive == true ->
+                    OptimizationOutcome.PENDING
+                after.mrmZramApplied == true -> OptimizationOutcome.UNCHANGED
+                else -> OptimizationOutcome.UNVERIFIED
+            } else when {
+                after.mrmZramApplied == true && after.zramActive == true ->
+                    OptimizationOutcome.VERIFIED
+                after.mrmZramApplied == true -> OptimizationOutcome.PENDING
+                after.mrmZramApplied == false && after.zramActive == false ->
+                    OptimizationOutcome.UNCHANGED
+                else -> OptimizationOutcome.UNVERIFIED
+            }
+            else -> if (task.isDnsTask) {
+                val wanted = DnsProviders.serversFor(task)
+                when {
+                    wanted.isNotEmpty() && after.dnsServers.isNotEmpty() &&
+                        after.dnsServers.all { it in wanted } ->
+                        OptimizationOutcome.VERIFIED
+                    after.dnsServers.isNotEmpty() -> OptimizationOutcome.UNCHANGED
+                    else -> OptimizationOutcome.UNVERIFIED
+                }
+            } else null
         }
     }
 
@@ -2006,14 +2758,32 @@ object MaintenanceFeedback {
         OptimizationOutcome.VERIFIED -> when (task) {
             MaintenanceTask.BBR -> if (before?.mrmBbrApplied == true) "BBR خاموش شد" else "BBR فعال شد"
             MaintenanceTask.TIME_SYNC -> "ساعت همگام شد"
-            else -> "تغییر تأیید شد"
+            MaintenanceTask.DNS_SPEED_TEST -> "تست سرعت DNSها تمام شد"
+            MaintenanceTask.DNS_RESTORE -> "DNS پیش‌فرض برگشت"
+            MaintenanceTask.NET_PROFILE -> if (before?.mrmNetProfileApplied == true) {
+                "پروفایل شبکه خاموش شد"
+            } else "پروفایل شبکه فعال شد"
+            MaintenanceTask.NOFILE_LIMIT -> if (before?.mrmNofileApplied == true) {
+                "سقف فایل باز برداشته شد"
+            } else "سقف فایل باز بالا رفت"
+            MaintenanceTask.ZRAM -> if (before?.mrmZramApplied == true) {
+                "zram خاموش شد"
+            } else "zram فعال شد"
+            else -> if (task.isDnsTask) {
+                "DNS روی ${DnsProviders.labelFor(task)} تنظیم شد"
+            } else "تغییر تأیید شد"
         }
         OptimizationOutcome.PENDING -> when (task) {
             MaintenanceTask.BBR -> "تنظیم حذف شد؛ BBR هنوز فعال است"
             MaintenanceTask.TIME_SYNC -> "NTP روشن شد؛ هنوز همگام نیست"
+            MaintenanceTask.ZRAM -> "تنظیم zram هست؛ فعال بودنش تأیید نشد"
             else -> "در انتظار تأیید"
         }
-        OptimizationOutcome.UNCHANGED -> if (task == MaintenanceTask.BBR) "تغییر BBR تأیید نشد" else "همگام‌سازی روشن نشد"
+        OptimizationOutcome.UNCHANGED -> when (task) {
+            MaintenanceTask.BBR -> "تغییر BBR تأیید نشد"
+            MaintenanceTask.TIME_SYNC -> "همگام‌سازی روشن نشد"
+            else -> if (task.isDnsTask) "DNS عوض نشد" else "تغییر تأیید نشد"
+        }
         OptimizationOutcome.UNVERIFIED -> if (result.unknown) "نتیجه هنوز معلوم نیست" else "نتیجه روی سرور تأیید نشد"
         OptimizationOutcome.FAILED -> "عملیات ناموفق بود"
         null -> if (result.succeeded) "عملیات تمام شد" else "عملیات ناموفق بود"

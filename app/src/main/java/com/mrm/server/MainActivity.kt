@@ -2682,6 +2682,7 @@ private fun ServerDetailScreen(
                                 },
                                 onBbr = { openTask(MaintenanceTask.BBR, start = true) },
                                 onTime = { openTask(MaintenanceTask.TIME_SYNC, start = true) },
+                                onTask = { task -> openTask(task, start = true) },
                                 onRetry = { maintenanceRefreshRequest++ }
                             )
                         }
@@ -2894,7 +2895,8 @@ private fun OptimizationActions(
     operationRunning: Boolean = false,
     operationSucceeded: Boolean? = null,
     onViewOperation: () -> Unit = {},
-    onBbr: () -> Unit, onTime: () -> Unit, onRetry: () -> Unit
+    onBbr: () -> Unit, onTime: () -> Unit, onRetry: () -> Unit,
+    onTask: (MaintenanceTask) -> Unit = {}
 ) {
     // 1.4.49: same flat row language as the update page. Status is
     // said once, inside the action row it belongs to; there are no
@@ -2972,7 +2974,11 @@ private fun OptimizationActions(
             )
             SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 0) {
                 operationTask?.let { op ->
-                    val operationLabel = if (op == MaintenanceTask.BBR) "BBR" else op.label
+                    val operationLabel = when {
+                        op == MaintenanceTask.BBR -> "BBR"
+                        op.isDnsTask -> "DNS"
+                        else -> op.label
+                    }
                     UpdateUnifiedRow(
                         title = when {
                             operationRunning -> "در حال انجام: $operationLabel…"
@@ -2983,9 +2989,7 @@ private fun OptimizationActions(
                         subtitle = if (operationRunning) {
                             "برای دیدن روند زنده بزن"
                         } else "برای دیدن نتیجه بزن",
-                        icon = if (op == MaintenanceTask.BBR) {
-                            Icons.Default.Speed
-                        } else Icons.Default.Schedule,
+                        icon = taskIcon(op),
                         iconTone = when {
                             operationRunning -> Warn
                             operationSucceeded == true -> SuccessGreen
@@ -3016,6 +3020,89 @@ private fun OptimizationActions(
                 )
                 HorizontalDivider(color = LineSoft)
                 UpdateUnifiedRow(
+                    title = state?.let { MaintenanceTask.NET_PROFILE.actionLabel(it) }
+                        ?: "پروفایل شبکهٔ سرور VPN",
+                    subtitle = when {
+                        checking -> "در حال بررسی وضعیت شبکه…"
+                        failed -> "بررسی انجام نشد؛ دوباره تلاش کن"
+                        state == null -> "وضعیت بررسی نشده"
+                        state.mrmNetProfileApplied == true ->
+                            "فعال است؛ بافر TCP تا ۶۴ مگابایت، صف اتصال ۸۱۹۲"
+                        state.tcpRmemMax != null ->
+                            "بافر فعلی TCP: ${PersianFormat.mib(state.tcpRmemMax)}؛ " +
+                                "صف اتصال: ${state.somaxconn?.let { PersianFormat.digits(it) } ?: "نامعلوم"}"
+                        else -> "وضعیت نامعلوم است"
+                    },
+                    icon = Icons.Default.Router,
+                    iconTone = if (state?.mrmNetProfileApplied == true) {
+                        SuccessGreen
+                    } else null,
+                    info = "بافرهای TCP و UDP و صف اتصال را برای سرور پرکاربر " +
+                        "بزرگ‌تر می‌کند و keepalive اتصال مرده را زودتر پیدا می‌کند. " +
+                        "مقدارهای قبلی ذخیره می‌شوند و از همین‌جا برگشت‌پذیر است.",
+                    dimmed = !enabled,
+                    onClick = { onTask(MaintenanceTask.NET_PROFILE) }
+                )
+                HorizontalDivider(color = LineSoft)
+                DnsMenu(
+                    state = state, checking = checking, failed = failed,
+                    dimmed = !enabled, onTask = onTask
+                )
+                HorizontalDivider(color = LineSoft)
+                UpdateUnifiedRow(
+                    title = state?.let { MaintenanceTask.NOFILE_LIMIT.actionLabel(it) }
+                        ?: "سقف فایل باز (nofile)",
+                    subtitle = when {
+                        checking -> "در حال بررسی سقف فایل باز…"
+                        failed -> "بررسی انجام نشد؛ دوباره تلاش کن"
+                        state == null -> "وضعیت بررسی نشده"
+                        state.mrmNofileApplied == true ->
+                            "فعال است؛ سقف ۱٬۰۴۸٬۵۷۶ برای سرویس‌های تازه"
+                        state.nofileSoftLimit != null ->
+                            "سقف فعلی: ${PersianFormat.digits(state.nofileSoftLimit)}؛ " +
+                                "پیشنهاد: ۱٬۰۴۸٬۵۷۶"
+                        else -> "وضعیت نامعلوم است"
+                    },
+                    icon = Icons.Default.FolderOpen,
+                    iconTone = if (state?.mrmNofileApplied == true) {
+                        SuccessGreen
+                    } else null,
+                    info = "سقف فایل و سوکت باز سرویس‌ها را بالا می‌برد تا پنل و " +
+                        "تانل پرکاربر به خطای too many open files نخورند. سرویس " +
+                        "در حال اجرا بعد از ری‌استارت خودش سقف تازه را می‌گیرد.",
+                    dimmed = !enabled,
+                    onClick = { onTask(MaintenanceTask.NOFILE_LIMIT) }
+                )
+                HorizontalDivider(color = LineSoft)
+                UpdateUnifiedRow(
+                    title = state?.let { MaintenanceTask.ZRAM.actionLabel(it) }
+                        ?: "سواپ فشردهٔ zram",
+                    subtitle = when {
+                        checking -> "در حال بررسی zram…"
+                        failed -> "بررسی انجام نشد؛ دوباره تلاش کن"
+                        state == null -> "وضعیت بررسی نشده"
+                        state.zramActive == true && state.mrmZramApplied == true ->
+                            "فعال است؛ ${PersianFormat.gib(state.zramSizeKb)}" +
+                                (state.zramAlgorithm?.let { "؛ $it" } ?: "")
+                        state.zramActive == true ->
+                            "zram دستی فعال است؛ تنظیمش دست نمی‌خورد"
+                        state.zramAvailable == false ->
+                            "کرنل از zram پشتیبانی نمی‌کند"
+                        state.memTotalKb != null ->
+                            "فعال نیست؛ نصف رم (${PersianFormat.gib(state.memTotalKb / 2)}) سواپ فشرده می‌شود"
+                        else -> "فعال نیست"
+                    },
+                    icon = Icons.Default.Compress,
+                    iconTone = if (state?.zramActive == true) SuccessGreen else null,
+                    warning = state?.zramAvailable == false,
+                    info = "سواپ فشرده داخل خود رم است؛ زیر فشار رم جلوی کشته شدن " +
+                        "پنل و تانل را می‌گیرد و از سواپ دیسکی خیلی سریع‌تر است. " +
+                        "بعد از ری‌استارت هم برمی‌گردد و از همین‌جا خاموش می‌شود.",
+                    dimmed = !enabled,
+                    onClick = { onTask(MaintenanceTask.ZRAM) }
+                )
+                HorizontalDivider(color = LineSoft)
+                UpdateUnifiedRow(
                     title = "همگام‌سازی ساعت",
                     subtitle = timeSubtitle,
                     icon = Icons.Default.Schedule,
@@ -3035,12 +3122,119 @@ private fun OptimizationActions(
                 UpdateUnifiedRow(
                     title = "بررسی دوباره وضعیت",
                     subtitle = if (checking) {
-                        "در حال بررسی وضعیت شبکه و ساعت…"
-                    } else "وضعیت شبکه و ساعت از سرور تازه خوانده می‌شود",
+                        "در حال بررسی وضعیت اپتیمایز…"
+                    } else "وضعیت همهٔ ابزارهای اپتیمایز از سرور تازه خوانده می‌شود",
                     icon = Icons.Default.Refresh,
                     enabled = enabled && !checking,
                     dimmed = !enabled || checking,
                     onClick = onRetry
+                )
+            }
+        }
+    }
+}
+
+/**
+ * DNS switcher (stage 1, 1.4.52): one expandable row like the
+ * «میرور» menu. Current DNS is the main row's subtitle; every
+ * provider is its own action row with its servers as subtitle,
+ * plus speed test, a custom address field and restore. Nothing
+ * here looks tappable that is not.
+ */
+@Composable
+private fun DnsMenu(
+    state: MaintenanceState?,
+    checking: Boolean,
+    failed: Boolean,
+    dimmed: Boolean,
+    onTask: (MaintenanceTask) -> Unit
+) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    var customText by rememberSaveable { mutableStateOf("") }
+    val customServers = DnsProviders.parseCustom(customText)
+    val currentTask = state?.let { DnsProviders.matchingTask(it.dnsServers) }
+    Column(Modifier.fillMaxWidth()) {
+        UpdateUnifiedRow(
+            title = "تعویض DNS",
+            subtitle = when {
+                checking -> "در حال خواندن DNS فعلی…"
+                failed -> "بررسی انجام نشد؛ دوباره تلاش کن"
+                state == null -> "وضعیت بررسی نشده"
+                state.dnsServers.isEmpty() -> "DNS فعلی نامعلوم است"
+                else -> "فعلی: ${DnsProviders.currentLabel(state)}"
+            },
+            icon = Icons.Default.Dns,
+            iconTone = if (state?.mrmDnsApplied == true) SuccessGreen else null,
+            info = "شکن و 403 و الکترو و رادار و بگذر برای باز شدن " +
+                "سرویس‌های محدود به IP ایران‌اند؛ کلادفلر و گوگل و Quad9 " +
+                "جهانی‌اند. قبل از تعویض بکاپ گرفته می‌شود، بعد از تعویض " +
+                "حل نام تست می‌شود و اگر رد شود وضعیت قبلی خودکار برمی‌گردد.",
+            expanded = expanded,
+            dimmed = dimmed
+        ) { expanded = !expanded }
+        if (expanded) {
+            DnsProviders.providers.forEach { (task, servers) ->
+                HorizontalDivider(color = LineSoft)
+                UpdateUnifiedRow(
+                    title = DnsProviders.labelFor(task),
+                    subtitle = servers.joinToString(" و ") +
+                        if (task == currentTask) "؛ فعلی" else "",
+                    icon = if (task == currentTask) {
+                        Icons.Default.CheckCircle
+                    } else Icons.Default.Dns,
+                    iconTone = if (task == currentTask) SuccessGreen else null,
+                    dimmed = dimmed,
+                    showChevron = false,
+                    onClick = { onTask(task) }
+                )
+            }
+            HorizontalDivider(color = LineSoft)
+            UpdateUnifiedRow(
+                title = "تست سرعت DNSها",
+                subtitle = "سرعت پاسخ هر هشت DNS و DNS فعلی از خود سرور؛ بدون تغییر تنظیم",
+                icon = Icons.Default.Speed,
+                dimmed = dimmed,
+                showChevron = false,
+                onClick = { onTask(MaintenanceTask.DNS_SPEED_TEST) }
+            )
+            HorizontalDivider(color = LineSoft)
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Field(
+                    label = "DNS دلخواه",
+                    value = customText,
+                    placeholder = "1.1.1.1 1.0.0.1",
+                    supporting = "یک یا دو آدرس IPv4 با فاصله جدا کن",
+                    error = if (customText.isNotBlank() && customServers.isEmpty()) {
+                        "آدرس معتبر نیست؛ یک یا دو IPv4 درست وارد کن"
+                    } else null,
+                    keyboardType = KeyboardType.Text,
+                    imeAction = ImeAction.Done,
+                    ltr = true,
+                    onChange = { customText = it }
+                )
+                OutlinedButton(
+                    onClick = {
+                        DnsProviders.customServers = customServers
+                        onTask(MaintenanceTask.DNS_CUSTOM)
+                    },
+                    enabled = !dimmed && customServers.isNotEmpty(),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("اعمال DNS دلخواه", color = TextPrimary, fontWeight = FontWeight.Bold)
+                }
+            }
+            if (state?.mrmDnsBackup == true) {
+                HorizontalDivider(color = LineSoft)
+                UpdateUnifiedRow(
+                    title = "برگشت به DNS پیش‌فرض",
+                    subtitle = "وضعیت قبل از اولین تعویض با این اپ برمی‌گردد",
+                    icon = Icons.Default.History,
+                    dimmed = dimmed,
+                    showChevron = false,
+                    onClick = { onTask(MaintenanceTask.DNS_RESTORE) }
                 )
             }
         }
@@ -3053,15 +3247,21 @@ private fun OptimizationStatusCard(
 ) {
     // Compact status for confirmation/result only; the optimize
     // list itself carries status inside its action rows (1.4.49).
-    val title = if (task == MaintenanceTask.BBR) "BBR" else "همگام‌سازی ساعت"
-    val icon = if (task == MaintenanceTask.BBR) {
-        Icons.Default.Speed
-    } else Icons.Default.Schedule
+    val title = when {
+        task == MaintenanceTask.BBR -> "BBR"
+        task == MaintenanceTask.TIME_SYNC -> "همگام‌سازی ساعت"
+        task.isDnsTask -> "DNS"
+        else -> task.label
+    }
+    val icon = taskIcon(task)
     val good = state != null && when (task) {
         MaintenanceTask.BBR -> state.bbrActive == true
         MaintenanceTask.TIME_SYNC ->
             state.timeSyncActive == true && state.ntpEnabled != false
-        else -> false
+        MaintenanceTask.NET_PROFILE -> state.mrmNetProfileApplied == true
+        MaintenanceTask.NOFILE_LIMIT -> state.mrmNofileApplied == true
+        MaintenanceTask.ZRAM -> state.zramActive == true
+        else -> task.isDnsTask && state.dnsServers.isNotEmpty()
     }
     val subtitle = when {
         checking -> "در حال بررسی وضعیت…"
@@ -3077,7 +3277,7 @@ private fun OptimizationStatusCard(
                 append("؛ پشتیبان مقدارهای قبلی پیدا نشد")
             }
         }
-        else -> buildString {
+        task == MaintenanceTask.TIME_SYNC -> buildString {
             append(task.stateLabel(state))
             val clock = PersianFormat.serverClock(
                 state.serverClockEpochSeconds, state.timezone
@@ -3090,6 +3290,7 @@ private fun OptimizationStatusCard(
                 }
             } else state.timezone?.let { append("؛ منطقهٔ زمانی $it") }
         }
+        else -> task.stateLabel(state)
     }
     SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 0) {
         UpdateUnifiedRow(
@@ -3100,6 +3301,7 @@ private fun OptimizationStatusCard(
             warning = failed ||
                 (task == MaintenanceTask.BBR && state?.bbrConfigUnsafe == true) ||
                 (task == MaintenanceTask.BBR && state?.bbrAvailable == false) ||
+                (task == MaintenanceTask.ZRAM && state?.zramAvailable == false) ||
                 (
                     task == MaintenanceTask.TIME_SYNC &&
                         state?.timeSyncActive == true && state.ntpEnabled == false
@@ -3126,6 +3328,13 @@ private fun OptimizationConfirmation(
             OptimizationHint.TIME_SYNCED -> Triple("ساعت همین حالا همگام است", if (state?.ntpEnabled == true)
                 "روشن بودن NTP و همگام بودن ساعت تأیید شد؛ تغییری لازم نیست." else "همگام بودن ساعت تأیید شد؛ تغییری لازم نیست.", SuccessGreen)
             OptimizationHint.TIME_UNSUPPORTED -> Triple("ابزار همگام‌سازی پیدا نشد", blocker ?: "تنظیم ساعت عوض نمی‌شود.", Warn)
+            OptimizationHint.DNS_ALREADY -> Triple(
+                "DNS همین حالا ${DnsProviders.labelFor(task)} است",
+                "سرور همین حالا از همین DNS استفاده می‌کند؛ تغییری لازم نیست.",
+                SuccessGreen
+            )
+            OptimizationHint.ZRAM_EXTERNAL -> Triple("zram از قبل فعال است", blocker ?: "تنظیم خارج از اپ دست نمی‌خورد.", SuccessGreen)
+            OptimizationHint.ZRAM_UNSUPPORTED -> Triple("کرنل از zram پشتیبانی نمی‌کند", blocker ?: "چیزی عوض نمی‌شود.", Warn)
             OptimizationHint.NONE -> Triple("", "", Muted)
         }
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -3149,7 +3358,12 @@ private fun OptimizationConfirmation(
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(taskIcon(task), null, tint = Accent, modifier = Modifier.size(24.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(PersianFormat.mixed(if (task == MaintenanceTask.BBR && state?.mrmBbrApplied == true) "تأیید حذف تنظیم BBR" else "تأیید تغییر تنظیم"),
+                Text(PersianFormat.mixed(when {
+                    task == MaintenanceTask.BBR && state?.mrmBbrApplied == true -> "تأیید حذف تنظیم BBR"
+                    task.isDnsTask && task != MaintenanceTask.DNS_SPEED_TEST -> "تأیید تعویض DNS"
+                    task == MaintenanceTask.DNS_SPEED_TEST -> "تأیید تست سرعت DNSها"
+                    else -> "تأیید تغییر تنظیم"
+                }),
                     color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 Text("هنوز هیچ تغییری انجام نشده است.", color = Muted, fontSize = 12.sp)
             }
@@ -3176,9 +3390,17 @@ private fun OptimizationConfirmation(
             colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = AccentInk,
                 disabledContainerColor = Raised, disabledContentColor = Muted)
         ) {
-            Text(if (task == MaintenanceTask.BBR && state?.mrmBbrApplied == true) "تأیید و حذف تنظیم BBR"
-                else if (task == MaintenanceTask.BBR) "تأیید و فعال‌سازی BBR" else "تأیید و روشن کردن NTP",
-                fontWeight = FontWeight.Bold)
+            Text(when {
+                task == MaintenanceTask.BBR && state?.mrmBbrApplied == true ->
+                    "تأیید و حذف تنظیم BBR"
+                task == MaintenanceTask.BBR -> "تأیید و فعال‌سازی BBR"
+                task == MaintenanceTask.TIME_SYNC -> "تأیید و روشن کردن NTP"
+                task == MaintenanceTask.DNS_SPEED_TEST -> "تأیید و شروع تست سرعت"
+                task == MaintenanceTask.DNS_RESTORE -> "تأیید و برگشت به DNS پیش‌فرض"
+                task.isDnsTask -> "تأیید و تعویض DNS"
+                state != null -> "تأیید و ${task.actionLabel(state)}"
+                else -> "تأیید و اجرا"
+            }, fontWeight = FontWeight.Bold)
         }
         OutlinedButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) {
             Text("لغو و برگشت", color = TextPrimary)
@@ -3203,7 +3425,13 @@ private fun OptimizationOperationCard(
     }
     val title = when {
         checking -> "در حال بررسی نتیجه"
-        running -> if (task == MaintenanceTask.BBR) "در حال تغییر تنظیم BBR" else "در حال همگام‌سازی ساعت"
+        running -> when {
+            task == MaintenanceTask.BBR -> "در حال تغییر تنظیم BBR"
+            task == MaintenanceTask.TIME_SYNC -> "در حال همگام‌سازی ساعت"
+            task == MaintenanceTask.DNS_SPEED_TEST -> "در حال تست سرعت DNSها"
+            task.isDnsTask -> "در حال تعویض DNS"
+            else -> "در حال انجام: ${task.label}"
+        }
         result != null -> MaintenanceFeedback.optimizationTitle(task, result, before)
         else -> task.label
     }
@@ -3252,22 +3480,51 @@ private fun OptimizationOperationCard(
         }
         if (result != null && !checking) {
             when (outcome) {
-                OptimizationOutcome.PENDING -> if (task == MaintenanceTask.BBR) UpdateNotice(
-                    "مقدار قبلی معلوم نیست", "فایل تنظیم اپ حذف شد، اما BBR هنوز فعال است. برای جلوگیری از تغییر تنظیمات دیگر، مقدار فعلی عوض نشد؛ ممکن است بعد از ری‌استارت خاموش شود."
-                ) else UpdateNotice(
-                    "روشن بودن با همگام بودن فرق دارد", "NTP روشن است ولی سرور هنوز همگام بودن ساعت را تأیید نکرده؛ ممکن است چند دقیقه طول بکشد. وضعیت را دوباره بررسی کن."
-                )
+                OptimizationOutcome.PENDING -> when (task) {
+                    MaintenanceTask.BBR -> UpdateNotice(
+                        "مقدار قبلی معلوم نیست", "فایل تنظیم اپ حذف شد، اما BBR هنوز فعال است. برای جلوگیری از تغییر تنظیمات دیگر، مقدار فعلی عوض نشد؛ ممکن است بعد از ری‌استارت خاموش شود."
+                    )
+                    MaintenanceTask.TIME_SYNC -> UpdateNotice(
+                        "روشن بودن با همگام بودن فرق دارد", "NTP روشن است ولی سرور هنوز همگام بودن ساعت را تأیید نکرده؛ ممکن است چند دقیقه طول بکشد. وضعیت را دوباره بررسی کن."
+                    )
+                    else -> UpdateNotice(
+                        "نتیجه هنوز کامل تأیید نشده", "تنظیم نوشته شد ولی وضعیت تازهٔ سرور هنوز آن را کامل نشان نمی‌دهد؛ وضعیت را دوباره بررسی کن."
+                    )
+                }
                 OptimizationOutcome.UNVERIFIED -> UpdateNotice("نتیجه قطعی نیست", if (result.unknown)
                     "نتیجهٔ عملیات هنوز معلوم نیست؛ کار ممکن است روی سرور ادامه داشته باشد." else
                     "عملیات پایان یافت، اما وضعیت تازهٔ سرور گرفته نشد یا تغییر قابل تأیید نبود.")
-                OptimizationOutcome.UNCHANGED -> UpdateNotice("تغییر دیده نشد", if (task == MaintenanceTask.BBR)
-                    "تنظیم یا مقدار مؤثر BBR تغییر نکرده است؛ جزئیات فنی را ببین." else "NTP هنوز روشن نیست؛ سرویس یا دسترسی سرور را بررسی کن.")
+                OptimizationOutcome.UNCHANGED -> UpdateNotice("تغییر دیده نشد", when {
+                    task == MaintenanceTask.BBR ->
+                        "تنظیم یا مقدار مؤثر BBR تغییر نکرده است؛ جزئیات فنی را ببین."
+                    task == MaintenanceTask.TIME_SYNC ->
+                        "NTP هنوز روشن نیست؛ سرویس یا دسترسی سرور را بررسی کن."
+                    task.isDnsTask ->
+                        "DNS فعلی عوض نشده است؛ اگر تست حل نام رد شده باشد، وضعیت قبلی خودکار برگشته است."
+                    else -> "وضعیت تازه همان قبلی است؛ جزئیات فنی را ببین."
+                })
                 OptimizationOutcome.FAILED -> UpdateNotice("عملیات ناموفق بود", "تنظیم تأیید نشد؛ جزئیات فنی را ببین. اگر تغییر ناقص بود، وضعیت تازه در همین صفحه دیده می‌شود.")
-                OptimizationOutcome.VERIFIED -> if (task == MaintenanceTask.BBR) Text(
-                    if (before?.mrmBbrApplied == true) "فایل تنظیم اپ حذف شد و مقدارهای قبلی برگشتند." else "BBR و صف fq فعال و روی سرور تأیید شدند.",
-                    color = Muted, fontSize = 12.sp, lineHeight = 19.sp
-                ) else Text("همگام بودن واقعی ساعت روی سرور تأیید شد؛ منطقهٔ زمانی تغییر نکرد.",
-                    color = Muted, fontSize = 12.sp, lineHeight = 19.sp)
+                OptimizationOutcome.VERIFIED -> Text(when {
+                    task == MaintenanceTask.BBR && before?.mrmBbrApplied == true ->
+                        "فایل تنظیم اپ حذف شد و مقدارهای قبلی برگشتند."
+                    task == MaintenanceTask.BBR ->
+                        "BBR و صف fq فعال و روی سرور تأیید شدند."
+                    task == MaintenanceTask.TIME_SYNC ->
+                        "همگام بودن واقعی ساعت روی سرور تأیید شد؛ منطقهٔ زمانی تغییر نکرد."
+                    task == MaintenanceTask.DNS_SPEED_TEST ->
+                        "سرعت پاسخ هر DNS در جزئیات فنی آمده است؛ سریع‌ترین را از فهرست انتخاب کن."
+                    task == MaintenanceTask.DNS_RESTORE ->
+                        "DNS به وضعیت قبل از اولین تعویض برگشت و حل نام روی سرور تأیید شد."
+                    task.isDnsTask ->
+                        "DNS تازه روی سرور تأیید شد و حل نام کار می‌کند."
+                    task == MaintenanceTask.NET_PROFILE ->
+                        "پروفایل شبکه روی سرور تأیید شد؛ مقدارهای قبلی برای برگشت ذخیره‌اند."
+                    task == MaintenanceTask.NOFILE_LIMIT ->
+                        "سقف فایل باز روی سرور تأیید شد؛ سرویس در حال اجرا بعد از ری‌استارت خودش آن را می‌گیرد."
+                    task == MaintenanceTask.ZRAM ->
+                        "zram روی سرور فعال و تأیید شد و بعد از ری‌استارت هم برمی‌گردد."
+                    else -> "تغییر روی سرور تأیید شد."
+                }, color = Muted, fontSize = 12.sp, lineHeight = 19.sp)
                 null -> Unit
             }
             if (state != null && !result.unknown) OptimizationStatusCard(task, state, false, false)
@@ -6921,6 +7178,16 @@ private fun taskIcon(task: MaintenanceTask): ImageVector = when (task) {
     MaintenanceTask.TIME_SYNC -> Icons.Default.Schedule
     MaintenanceTask.JOURNAL -> Icons.Default.Article
     MaintenanceTask.DOCKER_CLEANUP -> Icons.Default.DeleteSweep
+    MaintenanceTask.DNS_SHECAN, MaintenanceTask.DNS_403,
+    MaintenanceTask.DNS_ELECTRO, MaintenanceTask.DNS_RADAR,
+    MaintenanceTask.DNS_BOGZAR, MaintenanceTask.DNS_CLOUDFLARE,
+    MaintenanceTask.DNS_GOOGLE, MaintenanceTask.DNS_QUAD9,
+    MaintenanceTask.DNS_CUSTOM -> Icons.Default.Dns
+    MaintenanceTask.DNS_SPEED_TEST -> Icons.Default.Speed
+    MaintenanceTask.DNS_RESTORE -> Icons.Default.History
+    MaintenanceTask.NET_PROFILE -> Icons.Default.Router
+    MaintenanceTask.NOFILE_LIMIT -> Icons.Default.FolderOpen
+    MaintenanceTask.ZRAM -> Icons.Default.Compress
 }
 
 /**

@@ -15,6 +15,8 @@ import com.mrm.server.model.UpdateTaskHint
 import com.mrm.server.model.updateHint
 import com.mrm.server.model.UpdateCountSnapshot
 import com.mrm.server.model.MaintenanceTask
+import com.mrm.server.model.DnsProviders
+import com.mrm.server.model.isDnsTask
 import com.mrm.server.model.OptimizationHint
 import com.mrm.server.model.OptimizationOutcome
 import com.mrm.server.model.isOptimizeTask
@@ -69,7 +71,7 @@ class MaintenanceTest {
 
     @Test
     fun catalogCoversWholeStageWithHonestRisks() {
-        assertEquals(18, MaintenanceTask.entries.size)
+        assertEquals(32, MaintenanceTask.entries.size)
         for (task in MaintenanceTask.entries) {
             assertTrue(task.description.isNotBlank())
             assertTrue(task.risk.isNotBlank())
@@ -391,7 +393,26 @@ class MaintenanceTest {
             // not only their expected marker strings.
             MaintenanceRun.script(MaintenanceTask.APT_MIRROR, rootState(), 22),
             MaintenanceRun.script(MaintenanceTask.APT_MIRROR_RESTORE, rootState(), 22),
-            MaintenanceRun.script(MaintenanceTask.AYENEH, rootState(), 22))) {
+            MaintenanceRun.script(MaintenanceTask.AYENEH, rootState(), 22),
+            // 1.4.52 optimize stage 1 bodies.
+            MaintenanceRun.script(MaintenanceTask.DNS_SHECAN, rootState(), 22),
+            MaintenanceRun.script(MaintenanceTask.DNS_SPEED_TEST, rootState(), 22),
+            MaintenanceRun.script(MaintenanceTask.DNS_RESTORE, rootState(), 22),
+            MaintenanceRun.script(MaintenanceTask.NET_PROFILE, rootState(), 22),
+            MaintenanceRun.script(
+                MaintenanceTask.NET_PROFILE,
+                rootState().copy(mrmNetProfileApplied = true), 22
+            ),
+            MaintenanceRun.script(MaintenanceTask.NOFILE_LIMIT, rootState(), 22),
+            MaintenanceRun.script(
+                MaintenanceTask.NOFILE_LIMIT,
+                rootState().copy(mrmNofileApplied = true), 22
+            ),
+            MaintenanceRun.script(MaintenanceTask.ZRAM, rootState(), 22),
+            MaintenanceRun.script(
+                MaintenanceTask.ZRAM,
+                rootState().copy(mrmZramApplied = true), 22
+            ))) {
             val process = ProcessBuilder("bash", "-n").redirectErrorStream(true).start()
             process.outputStream.bufferedWriter().use { it.write(script) }
             val output = process.inputStream.bufferedReader().readText()
@@ -555,6 +576,156 @@ class MaintenanceTest {
                 .contains("rm -f /etc/systemd/journald.conf.d/99-mrm.conf")
         )
         assertEquals("خاموش کردن BBR", MaintenanceTask.BBR.actionLabel(applied))
+    }
+
+    @Test
+    fun optimizeStageOneDnsProvidersAndCustomParsing() {
+        assertEquals(8, DnsProviders.providers.size)
+        assertEquals(
+            listOf("178.22.122.100", "185.51.200.2"),
+            DnsProviders.serversFor(MaintenanceTask.DNS_SHECAN)
+        )
+        assertEquals(
+            listOf("9.9.9.9", "149.112.112.112"),
+            DnsProviders.serversFor(MaintenanceTask.DNS_QUAD9)
+        )
+        assertEquals(
+            MaintenanceTask.DNS_CLOUDFLARE,
+            DnsProviders.matchingTask(listOf("1.1.1.1", "1.0.0.1"))
+        )
+        assertNull(DnsProviders.matchingTask(listOf("8.8.8.8", "1.1.1.1")))
+        assertEquals(
+            listOf("1.1.1.1", "1.0.0.1"),
+            DnsProviders.parseCustom("1.1.1.1, 1.0.0.1")
+        )
+        assertTrue(DnsProviders.parseCustom("999.1.1.1").isEmpty())
+        assertTrue(DnsProviders.parseCustom("example.com").isEmpty())
+        assertTrue(DnsProviders.parseCustom("1.1.1.1 8.8.8.8 9.9.9.9").isEmpty())
+        assertTrue(MaintenanceTask.DNS_SHECAN.isDnsTask)
+        assertTrue(MaintenanceTask.DNS_SHECAN.isOptimizeTask)
+        assertTrue(MaintenanceTask.NET_PROFILE.needsOptimizeConfirmation)
+        assertTrue(MaintenanceTask.ZRAM.needsOptimizeConfirmation)
+        // Already on that DNS: explained, no pointless confirmation.
+        val onShecan = rootState().copy(
+            dnsServers = listOf("178.22.122.100", "185.51.200.2")
+        )
+        assertEquals(
+            OptimizationHint.DNS_ALREADY,
+            MaintenanceTask.DNS_SHECAN.optimizationHint(onShecan)
+        )
+        assertEquals(
+            OptimizationHint.NONE,
+            MaintenanceTask.DNS_GOOGLE.optimizationHint(onShecan)
+        )
+        // Custom DNS with nothing entered fails closed.
+        DnsProviders.customServers = emptyList()
+        assertNotNull(MaintenanceTask.DNS_CUSTOM.blocker(rootState()))
+        assertNotNull(MaintenanceTask.DNS_RESTORE.blocker(rootState()))
+        assertNull(
+            MaintenanceTask.DNS_RESTORE.blocker(
+                rootState().copy(mrmDnsBackup = true)
+            )
+        )
+    }
+
+    @Test
+    fun optimizeStageOneScriptsAreReversibleAndVerified() {
+        val dns = MaintenanceRun.script(MaintenanceTask.DNS_SHECAN, rootState(), 22)
+        assertTrue(dns.contains("178.22.122.100 185.51.200.2"))
+        assertTrue(dns.contains("/var/backups/mrm/dns-original"))
+        assertTrue(dns.contains("dns test failed; rolling back"))
+        assertTrue(dns.contains("99-mrm-dns.conf"))
+        val speed = MaintenanceRun.script(
+            MaintenanceTask.DNS_SPEED_TEST, rootState(), 22
+        )
+        assertTrue(speed.contains("dns speed shecan 178.22.122.100"))
+        assertTrue(speed.contains("dns speed quad9 9.9.9.9"))
+        assertFalse(speed.contains("resolv.conf.mrm-applied"))
+        val net = MaintenanceRun.script(MaintenanceTask.NET_PROFILE, rootState(), 22)
+        assertTrue(net.contains("net.core.rmem_max=67108864"))
+        assertTrue(net.contains("net.ipv4.tcp_keepalive_time=600"))
+        assertTrue(net.contains("99-mrm-netprofile.conf.mrm-backup"))
+        val netUndo = MaintenanceRun.script(
+            MaintenanceTask.NET_PROFILE,
+            rootState().copy(mrmNetProfileApplied = true), 22
+        )
+        assertTrue(netUndo.contains("previous values restored"))
+        val nofile = MaintenanceRun.script(
+            MaintenanceTask.NOFILE_LIMIT, rootState(), 22
+        )
+        assertTrue(nofile.contains("DefaultLimitNOFILE=1048576"))
+        assertTrue(nofile.contains("fs.file-max=2097152"))
+        val zram = MaintenanceRun.script(MaintenanceTask.ZRAM, rootState(), 22)
+        assertTrue(zram.contains("swapon -p 100 /dev/zram0"))
+        assertTrue(zram.contains("mrm-zram.service"))
+        assertTrue(zram.contains("zram already active outside our config"))
+        val zramUndo = MaintenanceRun.script(
+            MaintenanceTask.ZRAM,
+            rootState().copy(mrmZramApplied = true), 22
+        )
+        assertTrue(zramUndo.contains("swapoff /dev/zram0"))
+        assertTrue(zramUndo.contains("rm -f /etc/systemd/system/mrm-zram.service"))
+        // External zram is never touched, like external BBR.
+        val external = rootState().copy(zramActive = true, mrmZramApplied = false)
+        assertEquals(
+            OptimizationHint.ZRAM_EXTERNAL,
+            MaintenanceTask.ZRAM.optimizationHint(external)
+        )
+        assertNotNull(MaintenanceTask.ZRAM.blocker(external))
+    }
+
+    @Test
+    fun optimizeStageOneOutcomesUseFreshProbeEvidence() {
+        val before = rootState().copy(dnsServers = listOf("8.8.8.8"))
+        val afterDns = before.copy(
+            dnsServers = listOf("178.22.122.100", "185.51.200.2"),
+            mrmDnsApplied = true
+        )
+        assertEquals(
+            OptimizationOutcome.VERIFIED,
+            MaintenanceFeedback.result(
+                MaintenanceTask.DNS_SHECAN, true, before, afterDns, 5
+            ).optimizationOutcome
+        )
+        assertEquals(
+            OptimizationOutcome.UNCHANGED,
+            MaintenanceFeedback.result(
+                MaintenanceTask.DNS_SHECAN, true, before, before, 5
+            ).optimizationOutcome
+        )
+        val afterNet = before.copy(
+            mrmNetProfileApplied = true, tcpRmemMax = 67_108_864L
+        )
+        assertEquals(
+            OptimizationOutcome.VERIFIED,
+            MaintenanceFeedback.result(
+                MaintenanceTask.NET_PROFILE, true, before, afterNet, 5
+            ).optimizationOutcome
+        )
+        val afterZram = before.copy(mrmZramApplied = true, zramActive = true)
+        assertEquals(
+            OptimizationOutcome.VERIFIED,
+            MaintenanceFeedback.result(
+                MaintenanceTask.ZRAM, true, before, afterZram, 5
+            ).optimizationOutcome
+        )
+        // Probe parses the new stage-1 fields.
+        val parsed = MaintenanceProbe.parse(
+            "dns_servers=1.1.1.1,1.0.0.1,\ndns_resolved=1\nmrm_dns=1\n" +
+                "mrm_dns_backup=1\ntcp_rmem_max=67108864\nsomaxconn=8192\n" +
+                "tcp_keepalive=600\nmrm_netprofile=1\nnofile_soft=1048576\n" +
+                "file_max=2097152\nmrm_nofile=1\nmem_total_kb=4194304\n" +
+                "zram_available=1\nzram_active=1\nzram_size_kb=2097152\n" +
+                "zram_algo=lz4\nmrm_zram=1\n"
+        )
+        assertEquals(listOf("1.1.1.1", "1.0.0.1"), parsed.dnsServers)
+        assertEquals(true, parsed.mrmDnsApplied)
+        assertEquals(67_108_864L, parsed.tcpRmemMax)
+        assertEquals(8192, parsed.somaxconn)
+        assertEquals(1_048_576L, parsed.nofileSoftLimit)
+        assertEquals(true, parsed.zramActive)
+        assertEquals("lz4", parsed.zramAlgorithm)
+        assertEquals(true, parsed.mrmZramApplied)
     }
 
     @Test

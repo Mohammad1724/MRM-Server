@@ -513,8 +513,8 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=82" not in gradle or 'versionName="1.4.51"' not in gradle:
-    errors.append("1.4.51 version (versionCode 82, versionName 1.4.51) missing")
+if "versionCode=83" not in gradle or 'versionName="1.4.52"' not in gradle:
+    errors.append("1.4.52 version (versionCode 83, versionName 1.4.52) missing")
 # 1.4.38: update drawer per phone screenshots — the package
 # list is not shown in the drawer, operations run in workflow
 # order (آپدیت first, then آپگرید), and the difference between
@@ -731,8 +731,28 @@ for required in ("UpdateUnifiedRow(", "SuccessGreen", "info = ",
         errors.append(f"1.4.49 unified optimize element missing: {required}")
 if opt_seg_1449.count("UpdateUnifiedRow(") < 3:
     errors.append("1.4.49: optimize actions must be unified rows")
-if opt_seg_1449.count("info = ") != 2:
-    errors.append("1.4.49: BBR and time rows must each carry «!» help")
+if opt_seg_1449.count("info = ") < 6:
+    errors.append("1.4.49/1.4.52: every optimize row must carry «!» help")
+# 1.4.52: optimize stage 1 — DNS switcher (Shecan/403/Electro/
+# Radar/Bogzar/Cloudflare/Google/Quad9/custom, speed test,
+# restore), VPN network profile, nofile ceiling, zram. Real
+# status in each row, every change reversible, same flat rows.
+for required in ("DnsMenu(", "تعویض DNS", "تست سرعت DNSها",
+                 "برگشت به DNS پیش‌فرض", "DNS دلخواه",
+                 "MaintenanceTask.NET_PROFILE", "MaintenanceTask.NOFILE_LIMIT",
+                 "MaintenanceTask.ZRAM"):
+    if required not in opt_seg_1449:
+        errors.append(f"1.4.52 optimize stage-1 element missing: {required}")
+for required in ("object DnsProviders", "178.22.122.100", "10.202.10.202",
+                 "78.157.42.100", "10.202.10.10", "185.55.226.26",
+                 "1.1.1.1", "8.8.8.8", "9.9.9.9", "dns-original",
+                 "dns test failed; rolling back", "dns speed test complete",
+                 "99-mrm-netprofile.conf", "67108864",
+                 "99-mrm-nofile.conf", "1048576", "mrm-zram.service",
+                 "swapon -p 100", "dns_servers=", "zram_active=",
+                 "mrm_netprofile=", "mrm_nofile=", "mrm_zram="):
+    if required not in model_src:
+        errors.append(f"1.4.52 optimize stage-1 model element missing: {required}")
 if "primary =" in opt_seg_1449 or "UpdateActionButton(" in opt_seg_1449:
     errors.append("1.4.49: orange primary optimization button is back")
 opt_sizes_1449 = {float(x) for x in re.findall(
@@ -1777,8 +1797,8 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=82" not in gradle or 'versionName="1.4.51"' not in gradle:
-    errors.append("1.4.51 version (versionCode 82, versionName 1.4.51) missing")
+if "versionCode=83" not in gradle or 'versionName="1.4.52"' not in gradle:
+    errors.append("1.4.52 version (versionCode 83, versionName 1.4.52) missing")
 # 1.4.38: update drawer per phone screenshots — the package
 # list is not shown in the drawer, operations run in workflow
 # order (آپدیت first, then آپگرید), and the difference between

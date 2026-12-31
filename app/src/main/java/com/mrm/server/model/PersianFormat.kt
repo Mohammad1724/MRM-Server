@@ -238,6 +238,13 @@ object PersianFormat {
     }
 
     /** KiB from /proc and df, shown as GiB with one decimal with a middle dot (the Persian decimal glyph renders like a comma in this font). The decimal token is LTR-isolated so ۱·۴ never renders as ۴·۱. */
+    /** Byte count as whole mebibytes, for kernel buffer sizes. */
+    fun mib(bytes: Long?): String {
+        if (bytes == null || bytes < 0) return "—"
+        val mib = (bytes + 524_288) / 1_048_576
+        return "$RLM${isolate(digits(mib))} مگابایت"
+    }
+
     fun gib(kb: Long?): String {
         if (kb == null || kb < 0) return "—"
         // Divide before multiplying so huge KiB values cannot overflow.
