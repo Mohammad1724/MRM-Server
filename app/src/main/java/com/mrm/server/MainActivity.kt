@@ -116,6 +116,8 @@ import com.mrm.server.ui.dashboard.DashboardToolsCard
 import com.mrm.server.ui.designsystem.ConfirmationDialog
 import com.mrm.server.ui.designsystem.ErrorState
 import com.mrm.server.ui.designsystem.LoadingState
+import com.mrm.server.ui.designsystem.MrmAppColors
+import com.mrm.server.ui.designsystem.MrmAppShapes
 import com.mrm.server.ui.designsystem.MrmColors
 import com.mrm.server.ui.designsystem.MrmListCard
 import com.mrm.server.ui.designsystem.MrmShapes
@@ -166,38 +168,43 @@ import java.util.UUID
 // Action-first home (approved 2026-12-24) plus the graphical file
 // manager. The rest of the app keeps the navy/neon-orange system;
 // no purple glass returns.
-private val Bg = Color(0xFF060B18)
-private val Surface = Color(0xFF0D1730)
-private val Raised = Color(0xFF14213F)
-private val Line = Color(0xFF22335A)
-private val LineSoft = Color(0xFF18264A)
-private val TextPrimary = Color(0xFFF4F5F7)
-private val Muted = Color(0xFFB4C2DC)
-private val Faint = Color(0xFF93A5C4)
-private val Accent = Color(0xFFFF9A3C)
-private val AccentInk = Color(0xFF2A1503)
-private val AccentSoft = Color(0xFF33200E)
-private val Warn = Color(0xFFFFC65C)
-private val Danger = Color(0xFFF28B82)
-private val DangerLine = Color(0xFF7A3A3A)
-private val AccentButton = Color(0xFFFF9A3C)
-private val SuccessGreen = Color(0xFF63D68A)
-private val TermText = Color(0xFFC9D1D9)
-private val TermBg = Color(0xFF04070F)
+//
+// Phase A (UI audit): every colour below now comes from MrmAppColors in the
+// design system. The local names are kept so no call site changes, and the hex
+// values are unchanged, so this is a pure de-duplication: 26 literals lived in
+// this file and the same roles were being re-declared in the terminal too.
+private val Bg = MrmAppColors.Background
+private val Surface = MrmAppColors.Surface
+private val Raised = MrmAppColors.Raised
+private val Line = MrmAppColors.Border
+private val LineSoft = MrmAppColors.BorderSoft
+private val TextPrimary = MrmAppColors.TextStrong
+private val Muted = MrmAppColors.TextMuted
+private val Faint = MrmAppColors.TextQuiet
+private val Accent = MrmAppColors.Accent
+private val AccentInk = MrmAppColors.OnAccent
+private val AccentSoft = MrmAppColors.AccentContainer
+private val Warn = MrmAppColors.Warning
+private val Danger = MrmAppColors.Error
+private val DangerLine = MrmAppColors.ErrorBorder
+private val AccentButton = MrmAppColors.Accent
+private val SuccessGreen = MrmAppColors.Success
+private val TermText = MrmAppColors.TerminalText
+private val TermBg = MrmAppColors.TerminalBackground
 private val Mono = FontFamily.Monospace
-private val LivingBg = Color(0xFF060B18)
-private val LivingSurface = Color(0xFF0D1730)
-private val LivingRaised = Color(0xFF101D3A)
-private val LivingLine = Color(0xFF2E4470)
-private val LivingMuted = Color(0xFFB9C6DE)
-private val LivingBright = Color(0xFFFF9A3C)
-private val AppBackgroundTop = Color(0xFF0A1428)
-private val AppBackgroundBottom = LivingBg
+private val LivingBg = MrmAppColors.Background
+private val LivingSurface = MrmAppColors.Surface
+private val LivingRaised = MrmAppColors.CardRaised
+private val LivingLine = MrmAppColors.CardBorder
+private val LivingMuted = MrmAppColors.CardTextMuted
+private val LivingBright = MrmAppColors.Accent
+private val AppBackgroundTop = MrmAppColors.GradientTop
+private val AppBackgroundBottom = MrmAppColors.GradientBottom
 private val AppBackground = Brush.verticalGradient(
     listOf(AppBackgroundTop, AppBackgroundBottom)
 )
-private val AppControlShape = RoundedCornerShape(10.dp)
-private val AppCardShape = RoundedCornerShape(12.dp)
+private val AppControlShape = MrmAppShapes.Control
+private val AppCardShape = MrmAppShapes.Card
 private const val PROFILE_STORE_ID = "server_profiles_v1"
 
 /**
@@ -341,7 +348,7 @@ class MainActivity : FragmentActivity() {
                     outlineVariant = LineSoft,
                     error = Danger,
                     onError = Bg,
-                    errorContainer = Color(0xFF3A1D22),
+                    errorContainer = MrmAppColors.ErrorContainer,
                     onErrorContainer = Danger
                 ),
                 typography = appTypography(fontFamily),
@@ -762,8 +769,8 @@ private fun HorizontalDock(
     ) {
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                .background(Color(0xFF0D1730))
-                .border(1.dp, Color(0xFF2E4470), RoundedCornerShape(14.dp))
+                .background(MrmAppColors.Surface)
+                .border(1.dp, MrmAppColors.CardBorder, RoundedCornerShape(14.dp))
                 .padding(horizontal = 6.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
@@ -785,7 +792,7 @@ private fun HorizontalDock(
                 }
                 val itemBackground = when {
                     !active -> Color.Transparent
-                    enabled -> Color(0xFF14213F)
+                    enabled -> MrmAppColors.Raised
                     else -> LivingRaised
                 }
                 Column(
@@ -948,7 +955,7 @@ private fun AppPageHeader(
             Box(
                 Modifier.size(48.dp).clip(RoundedCornerShape(16.dp))
                     .background(AccentSoft)
-                    .border(1.dp, Color(0xFF8A5A24), RoundedCornerShape(16.dp)),
+                    .border(1.dp, MrmAppColors.WarningBorder, RoundedCornerShape(16.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(icon, null, tint = LivingBright, modifier = Modifier.size(25.dp))
@@ -2935,7 +2942,7 @@ private fun SheetTaskButton(
                 fontSize = 15.sp, fontWeight = FontWeight.Bold
             )
             Text(
-                subtitle, color = if (primary) AccentInk else Color(0xFFD6DBE3),
+                subtitle, color = if (primary) AccentInk else MrmAppColors.TextOnAccentSoft,
                 fontSize = 13.sp, lineHeight = 19.sp
             )
         }
@@ -5502,7 +5509,7 @@ private fun OperationCardShell(
             .border(
                 1.dp,
                 if (tone == Danger) DangerLine
-                else if (tone == Warn) Color(0xFF8A6220)
+                else if (tone == Warn) MrmAppColors.WarningLine
                 else LivingLine,
                 RoundedCornerShape(14.dp)
             )
@@ -5840,7 +5847,7 @@ private fun UpdateOverviewCard(
                 ) {
                     Text(
                         PersianFormat.digits(chipCount),
-                        color = Color(0xFF171204), fontSize = 12.sp,
+                        color = MrmAppColors.WarningInk, fontSize = 12.sp,
                         lineHeight = 16.sp, fontWeight = FontWeight.Bold
                     )
                 }
@@ -6002,8 +6009,8 @@ private fun UpdateActionButton(
 private fun UpdateNotice(title: String, detail: String) {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-            .background(Color(0xFF2A2010))
-            .border(1.dp, Color(0xFF8A6220), RoundedCornerShape(14.dp))
+            .background(MrmAppColors.WarningContainer)
+            .border(1.dp, MrmAppColors.WarningLine, RoundedCornerShape(14.dp))
             .padding(horizontal = 12.dp, vertical = 11.dp),
         horizontalArrangement = Arrangement.spacedBy(11.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -6018,7 +6025,7 @@ private fun UpdateNotice(title: String, detail: String) {
                 lineHeight = 18.sp, fontWeight = FontWeight.SemiBold
             )
             Text(
-                PersianFormat.mixed(detail), color = Color(0xFFEAD9B8),
+                PersianFormat.mixed(detail), color = MrmAppColors.WarningText,
                 fontSize = 12.sp, lineHeight = 17.sp
             )
         }
@@ -6101,7 +6108,7 @@ private fun UpdateConfirmation(
     }
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(LivingRaised)
-            .border(1.dp, Color(0xFF8A6220), RoundedCornerShape(14.dp)).padding(12.dp),
+            .border(1.dp, MrmAppColors.WarningLine, RoundedCornerShape(14.dp)).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -7003,7 +7010,7 @@ private fun MaintenanceSection(
                     )
                 } else Column(
                     Modifier.fillMaxWidth().clip(AppCardShape)
-                        .background(if (cardFailed) Color(0xFF2A1414) else Color(0xFF2A1C0C))
+                        .background(if (cardFailed) MrmAppColors.ErrorContainerDeep else MrmAppColors.WarningContainerDeep)
                         .border(
                             1.dp,
                             if (cardFailed) Danger else Accent,

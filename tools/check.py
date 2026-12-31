@@ -5,6 +5,55 @@ errors = []
 main = (root/"app/src/main/java/com/mrm/server/MainActivity.kt").read_text()
 dash_dir = root/"app/src/main/java/com/mrm/server/ui/dashboard"
 dash_src = "".join(f.read_text() for f in sorted(dash_dir.glob("*.kt"))) if dash_dir.exists() else ""
+
+tokens_src = (root/"app/src/main/java/com/mrm/server/ui/designsystem"/"MrmTokens.kt").read_text()
+
+
+def object_body(source, name):
+    """Text of `object <name> { ... }` so role names shared by two objects
+    (MrmColors.Error vs MrmAppColors.Error) can never shadow each other."""
+    start = source.index(f"object {name} {{")
+    depth = 0
+    for index in range(start, len(source)):
+        char = source[index]
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                return source[start:index]
+    return ""
+
+
+APP_COLORS = object_body(tokens_src, "MrmAppColors")
+ROLE_COLORS = object_body(tokens_src, "MrmColors")
+APP_SHAPES = object_body(tokens_src, "MrmAppShapes")
+
+
+def app_color(name):
+    """Resolve a MainActivity palette entry to its 0xFFrrggbb value.
+
+    Phase A moved every literal into MrmTokens (MrmAppColors), so a value is now
+    an alias -> token -> MrmColors role chain. Following the chain keeps the
+    contrast gates meaningful instead of silently returning None.
+    """
+    match = re.search(
+        rf'private val {name}\s*=\s*(?:MrmAppColors\.(\w+)|Color\((0xFF[0-9A-Fa-f]{{6}})\))',
+        main)
+    if not match:
+        return None
+    if match.group(2):
+        return match.group(2)
+    token_match = re.search(
+        rf'\bval {match.group(1)}\s*=\s*(?:MrmColors\.(\w+)|Color\((0xFF[0-9A-Fa-f]{{6}})\))',
+        APP_COLORS)
+    if not token_match:
+        return None
+    if token_match.group(2):
+        return token_match.group(2)
+    role_match = re.search(
+        rf'\bval {token_match.group(1)}\s*=\s*Color\((0xFF[0-9A-Fa-f]{{6}})\)', ROLE_COLORS)
+    return role_match.group(1) if role_match else None
 if "VerticalDock" in main:
     errors.append("vertical dock found; user direction is horizontal bottom dock only")
 if "HorizontalDock" not in main:
@@ -227,8 +276,8 @@ for banned in ("0xFF7C3AED", "0xFFA78BFA", "0xFF38BDF8", "GlassCard",
                "CosmicBackground", "DeepPurple", "Violet"):
     if banned in main:
         errors.append(f"pre-redesign purple/glass element returned: {banned}")
-for required in ("Color(0xFF060B18)", "Color(0xFF0D1730)", "Color(0xFF2E4470)",
-                 "Color(0xFFFF9A3C)", "AccentInk", "SurfaceCard", "chipColors()"):
+for required in ("MrmAppColors.Background", "MrmAppColors.Surface", "MrmAppColors.CardBorder",
+                 "MrmAppColors.Accent", "AccentInk", "SurfaceCard", "chipColors()"):
     if required not in main:
         errors.append(f"redesign token/component missing: {required}")
 
@@ -477,7 +526,7 @@ for required in ('inputData.getBoolean("manual", false)', "notify(serverId, NOTI
 for required in ("navigationBarsPadding()", "CorruptSecurityLockScreen",
                  "launchConfirmed", "pollBounded", "secureRandomPort",
                  "rememberSaveable", "vault.purgeServerSecrets(current.id)",
-                 "Color(0xFF93A5C4)", "private val TermBg",
+                 "MrmAppColors.TextQuiet", "private val TermBg = MrmAppColors.TerminalBackground",
                  'DetailRow("نسخه", versionName, ltr = true)',
                  "TunnelSetup.needsRemotePort(tunnel, role)"):
     if required not in main:
@@ -488,7 +537,7 @@ if ".random()" in main:
 # (pollBounded) and the drawer writes no manual gesture loop.
 if "while (true)" in main or "awaitFirstDown" in main:
     errors.append("install polling must be bounded (pollBounded)")
-if main.count("Color(0xFF04070F)") != 1:
+if app_color("TermBg") != "0xFF04070F":
     errors.append("terminal background must go through the TermBg token")
 if "پیش‌بررسی رد شد" in main or "حداقل ۸ حرف" in main:
     errors.append("stale copy: precheck wording / 8-char passphrase")
@@ -696,7 +745,7 @@ if "heightIn(min = 40.dp)" not in term_text or "heightIn(min = 44.dp)" in term_t
     errors.append("terminal controls must stay compact (40dp, user feedback)")
 if "NestedScrollConnection" not in term_text or "DragInteraction.Start" not in term_text or "firstVisibleItemIndex" not in term_text or "!listState.canScrollForward" not in term_text or "PointerEventPass.Initial" in term_text:
     errors.append("log scroll must stay isolated from the page scroller")
-if ".border(1.dp, Color(0xFF8A6220), RoundedCornerShape(14.dp)).padding(12.dp)" not in main:
+if ".border(1.dp, MrmAppColors.WarningLine, RoundedCornerShape(14.dp)).padding(12.dp)" not in main:
     errors.append("update confirmation must match the operation shell chrome")
 if "enabled = !nothingToInstall" in main:
     errors.append("upgrade row must never dead-tap (no disabled row)")
@@ -1023,7 +1072,7 @@ for required in ('"بکاپی پیدا نشد" to Warn', "نصب است؛ فعا
                  "usedOfTotal(server.ramUsedKb",
                  "usedOfTotal(server.diskUsedKb",
                  "RoundedCornerShape(14.dp))",
-                 "enabled -> Color(0xFF14213F)"):
+                 "enabled -> MrmAppColors.Raised"):
     if required not in main:
         errors.append(f"1.4.31 main element missing: {required}")
 tokens_1431 = (root/"app/src/main/java/com/mrm/server/ui/designsystem"
@@ -1399,7 +1448,7 @@ for required in (".navigationBarsPadding()",
                  "overview.kind != UpdateOverviewKind.UP_TO_DATE",
                  "latinPhrase",
                  "contentDescription = buildString",
-                 "Color(0xFFB4C2DC)", "Color(0xFFB9C6DE)"):
+                 "MrmAppColors.TextMuted", "MrmAppColors.CardTextMuted"):
     if required not in main and required not in dash_src:
         errors.append(f"1.4.13 UX element missing: {required}")
 # 1.4.41: the drawer is gone. Every dashboard tool opens its
@@ -1622,8 +1671,8 @@ for banned in ("0xFF7C3AED", "0xFFA78BFA", "0xFF38BDF8", "GlassCard",
                "CosmicBackground", "DeepPurple", "Violet"):
     if banned in main:
         errors.append(f"pre-redesign purple/glass element returned: {banned}")
-for required in ("Color(0xFF060B18)", "Color(0xFF0D1730)", "Color(0xFF2E4470)",
-                 "Color(0xFFFF9A3C)", "AccentInk", "SurfaceCard", "chipColors()"):
+for required in ("MrmAppColors.Background", "MrmAppColors.Surface", "MrmAppColors.CardBorder",
+                 "MrmAppColors.Accent", "AccentInk", "SurfaceCard", "chipColors()"):
     if required not in main:
         errors.append(f"redesign token/component missing: {required}")
 
@@ -1872,7 +1921,7 @@ for required in ('inputData.getBoolean("manual", false)', "notify(serverId, NOTI
 for required in ("navigationBarsPadding()", "CorruptSecurityLockScreen",
                  "launchConfirmed", "pollBounded", "secureRandomPort",
                  "rememberSaveable", "vault.purgeServerSecrets(current.id)",
-                 "Color(0xFF93A5C4)", "private val TermBg",
+                 "MrmAppColors.TextQuiet", "private val TermBg = MrmAppColors.TerminalBackground",
                  'DetailRow("نسخه", versionName, ltr = true)',
                  "TunnelSetup.needsRemotePort(tunnel, role)"):
     if required not in main:
@@ -1883,7 +1932,7 @@ if ".random()" in main:
 # (pollBounded) and the drawer writes no manual gesture loop.
 if "while (true)" in main or "awaitFirstDown" in main:
     errors.append("install polling must be bounded (pollBounded)")
-if main.count("Color(0xFF04070F)") != 1:
+if app_color("TermBg") != "0xFF04070F":
     errors.append("terminal background must go through the TermBg token")
 if "پیش‌بررسی رد شد" in main or "حداقل ۸ حرف" in main:
     errors.append("stale copy: precheck wording / 8-char passphrase")
@@ -2181,7 +2230,7 @@ for required in ('"بکاپی پیدا نشد" to Warn', "نصب است؛ فعا
                  "usedOfTotal(server.ramUsedKb",
                  "usedOfTotal(server.diskUsedKb",
                  "RoundedCornerShape(14.dp))",
-                 "enabled -> Color(0xFF14213F)"):
+                 "enabled -> MrmAppColors.Raised"):
     if required not in main:
         errors.append(f"1.4.31 main element missing: {required}")
 tokens_1431 = (root/"app/src/main/java/com/mrm/server/ui/designsystem"
@@ -2557,7 +2606,7 @@ for required in (".navigationBarsPadding()",
                  "overview.kind != UpdateOverviewKind.UP_TO_DATE",
                  "latinPhrase",
                  "contentDescription = buildString",
-                 "Color(0xFFB4C2DC)", "Color(0xFFB9C6DE)"):
+                 "MrmAppColors.TextMuted", "MrmAppColors.CardTextMuted"):
     if required not in main and required not in dash_src:
         errors.append(f"1.4.13 UX element missing: {required}")
 detail = main.split("private fun ServerDetailScreen", 1)[1].split(
@@ -2903,10 +2952,11 @@ if not re.search(r'widthIn\(\s*max\s*=\s*(?:12[0-9]|1[3-5][0-9]|160)\.dp\s*\)', 
 # be readable. These are the same tokens used by the button in both states.
 def contrast(foreground, background):
     def luminance(name):
-        match = re.search(rf'private val {name}\s*=\s*Color\(0xFF([0-9A-Fa-f]{{6}})\)', main)
-        if not match:
+        value = app_color(name)
+        if value is None:
             return None
-        rgb = [int(match.group(1)[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+        digits = value[-6:]   # 0xAARRGGBB -> RRGGBB
+        rgb = [int(digits[i:i + 2], 16) / 255 for i in (0, 2, 4)]
         linear = [v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4 for v in rgb]
         return .2126 * linear[0] + .7152 * linear[1] + .0722 * linear[2]
     fg, bg = luminance(foreground), luminance(background)
@@ -2921,13 +2971,15 @@ for foreground, background in (("Muted", "Raised"), ("AccentInk", "Accent")):
         errors.append(f"file upload contrast too low: {foreground} on {background}")
 
 # Shared UI foundation: one dark-navy page background and one header shell.
-for required in ("private val AppBackgroundTop = Color(0xFF0A1428)",
-                 "private val AppBackgroundBottom = LivingBg",
+for required in ("private val AppBackgroundTop = MrmAppColors.GradientTop",
+                 "private val AppBackgroundBottom = MrmAppColors.GradientBottom",
                  "private val AppBackground = Brush.verticalGradient(",
                  "listOf(AppBackgroundTop, AppBackgroundBottom)",
                  "background = AppBackgroundBottom"):
     if required not in main:
         errors.append(f"shared page background missing: {required}")
+if app_color("AppBackgroundTop") != "0xFF0A1428":
+    errors.append("the shared page background must stay the approved navy")
 if main.count("Brush.verticalGradient(") != 1 or "Brush.radialGradient(" in main:
     errors.append("page backgrounds must use the single shared gradient")
 if ".background(Bg)" in main or "Color(0xFF0D1117)" in main:
@@ -3015,8 +3067,8 @@ for required in ("fun DashboardResourceBar",
         errors.append(f"resource detail typography missing: {required}")
 
 # Shared controls: 10dp fields/buttons, 12dp ordinary cards and 48dp touch targets.
-for required in ("private val AppControlShape = RoundedCornerShape(10.dp)",
-                 "private val AppCardShape = RoundedCornerShape(12.dp)",
+for required in ("private val AppControlShape = MrmAppShapes.Control",
+                 "private val AppCardShape = MrmAppShapes.Card",
                  "small = AppControlShape", "medium = AppCardShape"):
     if required not in main:
         errors.append(f"shared control shape missing: {required}")
@@ -3053,7 +3105,7 @@ if re.search(r'\bshape\s*=\s*RoundedCornerShape\(\s*(?:15|999)\.dp\s*\)', main):
 # Bottom dock: disabled tabs stay legible but clearly differ from enabled tabs.
 dock = ui_function("HorizontalDock")
 for required in ("!enabled -> if (active) LivingMuted else Faint", "active -> LivingBright",
-                 "else -> LivingMuted", "!active -> Color.Transparent", "enabled -> Color(0xFF14213F)",
+                 "else -> LivingMuted", "!active -> Color.Transparent", "enabled -> MrmAppColors.Raised",
                  "else -> LivingRaised", "selected = active", "if (!enabled) disabled()",
                  "enabled = enabled", "role = Role.Tab", "onSelect(screen)",
                  "tint = itemColor", "color = itemColor", "icon, null"):
@@ -4180,6 +4232,35 @@ for call in host_calls:
 # release the server lock after a real read.
 if main.count("clearUnknownForServer()") < 4:
     errors.append("R9: every fresh server read must offer the recovery path (clearUnknownForServer)")
+
+# Phase A (UI audit): colour literals live in the design system only. The audit
+# found 42 of them split across MainActivity and the terminal, several a
+# different hex from the matching MrmColors role; a new screen must never add a
+# 43rd. MrmTokens.kt is the only allowed home.
+color_literals = []
+for source_path in (root/"app/src/main").rglob("*.kt"):
+    relative = source_path.relative_to(root).as_posix()
+    if relative.endswith("ui/designsystem/MrmTokens.kt"):
+        continue
+    for number, line in enumerate(source_path.read_text(encoding="utf-8").splitlines(), 1):
+        if "Color(0x" in line:
+            color_literals.append(f"{relative}:{number}")
+if color_literals:
+    errors.append("colour literals outside MrmTokens.kt: " + ", ".join(color_literals[:8]))
+if not APP_COLORS:
+    errors.append("the app colour layer (MrmAppColors) is missing from the design system")
+if not APP_SHAPES:
+    errors.append("the app shape layer (MrmAppShapes) is missing from the design system")
+# Every referenced token must exist: a typo here is a Kotlin compile error, which
+# no text gate would otherwise catch before CI.
+declared_tokens = set(re.findall(r'\bval (\w+)', APP_COLORS)) | set(re.findall(r'\bval (\w+)', APP_SHAPES))
+referenced_tokens = set()
+for source_path in (root/"app/src/main").rglob("*.kt"):
+    referenced_tokens |= set(re.findall(r'MrmApp(?:Colors|Shapes)\.(\w+)',
+                                        source_path.read_text(encoding="utf-8")))
+missing_tokens = sorted(referenced_tokens - declared_tokens)
+if missing_tokens:
+    errors.append("design-system references that do not exist: " + ", ".join(missing_tokens))
 
 # Warn-only: signing/keystore.enc is bot-committed on remote main and
 # may be absent in a local checkout; that must not fail local gates.

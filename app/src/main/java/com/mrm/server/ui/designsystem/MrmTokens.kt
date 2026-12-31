@@ -48,6 +48,73 @@ object MrmColors {
     val DisabledContainer = Color(0xFF14213F)
 }
 
+/**
+ * Phase A of the UI audit: the single home for every colour the running screens
+ * actually draw.
+ *
+ * This layer exists because the values below are **already** on screen, and the
+ * audit found them duplicated as literals inside `MainActivity` and the terminal
+ * (42 literals in two files, some of them a slightly different hex from the
+ * matching [MrmColors] role). Moving them here changes no pixel; it removes the
+ * duplication and puts every divergence in one place, which is what a later,
+ * explicitly approved phase needs in order to unify one value per role.
+ *
+ * Where a name matches a [MrmColors] role the value is the same and the token is
+ * aliased. Where the comment says "screens draw", the on-screen value differs
+ * from the design-system role on purpose-for-now, and unifying it is a visual
+ * change that must not ride along silently.
+ */
+object MrmAppColors {
+    // Identical to the design-system roles: aliased, never duplicated.
+    val Background = MrmColors.Background
+    val Surface = MrmColors.Surface
+    val Raised = MrmColors.ElevatedSurface
+    val Accent = MrmColors.Primary
+    val OnAccent = MrmColors.OnPrimary
+    val Warning = MrmColors.Warning
+    val TextQuiet = MrmColors.QuietText
+    val CardBorder = MrmColors.Border
+    val CardTextMuted = MrmColors.SecondaryText
+
+    // Screens draw these values; MrmColors holds the target role above.
+    /** Card outline as drawn today (MrmColors.Border is #2E4470). */
+    val Border = Color(0xFF22335A)
+    /** Inner divider as drawn today (MrmColors.BorderSoft is #24365E). */
+    val BorderSoft = Color(0xFF18264A)
+    /** Primary body text as drawn today (MrmColors.PrimaryText is #F4F5F6). */
+    val TextStrong = Color(0xFFF4F5F7)
+    /** Muted text as drawn today (MrmColors.SecondaryText is #B9C6DE). */
+    val TextMuted = Color(0xFFB4C2DC)
+    /** Accent container as drawn today (MrmColors.PrimaryContainer is #241503). */
+    val AccentContainer = Color(0xFF33200E)
+    /** Error as drawn today (MrmColors.Error is #E45D66). */
+    val Error = Color(0xFFF28B82)
+    /** Success as drawn today (MrmColors.Success is the brand orange). */
+    val Success = Color(0xFF63D68A)
+    /** The "living" card step as drawn today (MrmColors.ElevatedSurface is #14213F). */
+    val CardRaised = Color(0xFF101D3A)
+
+    // Status surfaces and their text/border pairs.
+    val ErrorBorder = Color(0xFF7A3A3A)
+    val ErrorContainer = Color(0xFF3A1D22)
+    val ErrorContainerDeep = Color(0xFF2A1414)
+    val WarningBorder = Color(0xFF8A5A24)
+    val WarningLine = Color(0xFF8A6220)
+    val WarningContainer = Color(0xFF2A2010)
+    val WarningContainerDeep = Color(0xFF2A1C0C)
+    val WarningInk = Color(0xFF171204)
+    val WarningText = Color(0xFFEAD9B8)
+    val SuccessBadge = Color(0xFF3DDC97)
+    val TextOnAccentSoft = Color(0xFFD6DBE3)
+
+    // Terminal and app background.
+    val TerminalBackground = Color(0xFF04070F)
+    val TerminalText = Color(0xFFC9D1D9)
+    val TerminalHighlight = Color(0xFF5A3405)
+    val GradientTop = Color(0xFF0A1428)
+    val GradientBottom = MrmColors.Background
+}
+
 object MrmSpacing {
     val Xxs = 4.dp
     val Xs = 8.dp
@@ -78,6 +145,12 @@ object MrmShapes {
 }
 
 /** Flat premium surfaces: depth from surface steps and borders, not shadow. */
+object MrmAppShapes {
+    /** Card radius as drawn today; MrmShapes.Card is the 14.dp target. */
+    val Card = RoundedCornerShape(12.dp)
+    val Control = MrmShapes.Control
+}
+
 object MrmElevation {
     val Flat = 0.dp
     val Card = 0.dp
