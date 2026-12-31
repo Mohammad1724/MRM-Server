@@ -94,6 +94,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.mrm.server.model.*
+import com.mrm.server.operation.OperationCenter
+import com.mrm.server.operation.OperationImpact
+import com.mrm.server.operation.OperationPhase
+import com.mrm.server.operation.OperationStart
+import com.mrm.server.operation.ProcessStateRegistry
+import com.mrm.server.operation.rememberOperationHost
+import com.mrm.server.operation.rememberProcessState
 import com.mrm.server.health.HealthScheduler
 import com.mrm.server.security.BiometricUnlock
 import com.mrm.server.security.CredentialVault
@@ -148,8 +155,11 @@ import com.mrm.server.ui.tunnels.TunnelMetaLine
 import com.mrm.server.ui.tunnels.TunnelServerCard
 import com.mrm.server.ui.tunnels.TunnelsEmptyState
 import com.mrm.server.ui.tunnels.TunnelsHeader
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.security.SecureRandom
 import java.util.UUID
 
@@ -283,6 +293,10 @@ class MainActivity : FragmentActivity() {
                 vault.put(HostKeys.vaultId(serverId), fingerprint)
             }
         )
+        // Phase 2 (CR-01): long operations are owned by the process, not by a
+        // composition. Install the foreground-service bridge once, before any
+        // screen can start an operation.
+        OperationCenter.install(applicationContext)
         // Screenshot/recents protection applies from the first frame.
         // Fresh installs (no stored settings) default it ON; a corrupt
         // entry also fails closed. Stored settings are never rewritten.
@@ -561,6 +575,11 @@ fun MrmServerApp(vault: CredentialVault) {
                                 // Panel/tunnel handovers whose ids embed
                                 // a panel/tunnel name must not orphan.
                                 vault.purgeServerSecrets(current.id)
+                                // Phase 2 (CR-01): the process-owned screen
+                                // and operation state of a deleted server must
+                                // not outlive it.
+                                OperationCenter.cancelServer(current.id)
+                                ProcessStateRegistry.clearForServer(current.id)
                                 // persist() re-resolves the selection to a
                                 // remaining server (or null if none remain).
                                 persist(servers.filterNot { it.id == current.id })
@@ -699,6 +718,26 @@ fun MrmServerApp(vault: CredentialVault) {
                 }
             }
         }
+    }
+}
+
+/**
+ * Phase 2.2.1 (R9): one wording for a start that the server-wide lock refused.
+ *
+ * Since every mutating operation now needs a server that is free of running or
+ * unresolved sensitive work, a refusal can reach screens that used to ignore the
+ * return value. Returning the message here keeps those screens from silently
+ * doing nothing, without touching their layout.
+ */
+private fun blockedByServerLock(start: OperationStart): String? {
+    if (start !is OperationStart.FamilyBusy) return null
+    val prior = start.snapshot
+    return if (prior.phase == OperationPhase.UNKNOWN) {
+        "وضعیت عملیات قبلی روی این سرور نامعلوم است (${PersianFormat.isolate(prior.title)})؛ " +
+            "اول «بررسی دوباره» را بزن تا قفل آزاد شود."
+    } else {
+        "یک عملیات حساس دیگر روی این سرور در حال اجراست (${PersianFormat.isolate(prior.title)})؛ " +
+            "تا پایانش صبر کن."
     }
 }
 
@@ -1166,10 +1205,14 @@ private fun AddServerScreen(
     }
     var confirmPinReset by remember { mutableStateOf(false) }
     var confirmDiscard by remember(initial?.id) { mutableStateOf(false) }
-    var submitted by remember { mutableStateOf(false) }
-    var testing by remember { mutableStateOf(false) }
-    var connectionError by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
+    // Phase 2 (CR-01): the connection test is owned by the process. Its
+    // spinner and its error must therefore live in the process registry,
+    // otherwise a rotation hides the result of a test that is still running.
+    val formKey = "add:" + (initial?.id ?: "new")
+    var submitted by rememberProcessState("$formKey:submitted") { false }
+    var testing by rememberProcessState("$formKey:testing") { false }
+    var connectionError by rememberProcessState<String?>("$formKey:error") { null }
+    val scope = rememberOperationHost("add", profileId, OperationImpact.READ_ONLY)
 
     fun currentProxy() = ProxyConfig(
         type = if (useProxy) proxyType else ProxyType.NONE,
@@ -1430,17 +1473,21 @@ private fun AddServerScreen(
                         profileId, name.trim(), host.trim(), port.trim().toInt(),
                         username.trim(), currentProxy()
                     )
-                    scope.launch {
+                    scope.launch("test", "بررسی اتصال و ورود به سرور") {
                         // One login both proves the credentials and fills
                         // the dashboard with real stats + panel detection.
                         val result = JschSshClient().fetchStats(profile, password)
                         testing = false
                         result.fold(
-                            { save(ServerStatus.ONLINE, checkedNowLabel(), it) },
+                            {
+                                succeed()
+                                save(ServerStatus.ONLINE, checkedNowLabel(), it)
+                            },
                             {
                                 connectionError =
                                     "سرور پاسخ نداد یا ورود رد شد. جزئیات فنی: " +
                                     (it.message ?: it.javaClass.simpleName)
+                                fail(it.message ?: "اتصال برقرار نشد")
                             }
                         )
                     }
@@ -1712,8 +1759,9 @@ private fun ServerDetailScreen(
     onSelectServer: (ServerProfile) -> Unit = {}
 ) {
     var confirmDelete by remember(server.id) { mutableStateOf(false) }
-    var refreshing by remember(server.id) { mutableStateOf(false) }
-    var refreshError by remember(server.id) { mutableStateOf<String?>(null) }
+    // Phase 2 (CR-01): a live stats refresh survives rotation.
+    var refreshing by rememberProcessState("detail:${server.id}:refreshing") { false }
+    var refreshError by rememberProcessState<String?>("detail:${server.id}:refreshError") { null }
     var maintenanceState by remember(server.id) { mutableStateOf<MaintenanceState?>(null) }
     var maintenanceChecking by remember(server.id) { mutableStateOf(false) }
     var maintenanceProbeFailed by remember(server.id) { mutableStateOf(false) }
@@ -1746,7 +1794,8 @@ private fun ServerDetailScreen(
             )
         )
     }
-    val scope = rememberCoroutineScope()
+    // Phase 2 (CR-01): the dashboard refresh is owned by the process.
+    val scope = rememberOperationHost("detail", server.id, OperationImpact.READ_ONLY)
     // 1.4.41: no drawer. Every dashboard tool opens its own
     // full-screen page (the drawer kept fighting scroll/back
     // gestures on the phone); the dock hides while it is open
@@ -1848,14 +1897,18 @@ private fun ServerDetailScreen(
         }
         refreshing = true
         refreshError = null
-        scope.launch {
+        scope.launch("refresh", "تازه‌سازی آمار سرور") {
             val result = JschSshClient().fetchStats(server, password)
             refreshing = false
             result.fold(
-                { onUpdated(server.withStats(it, checkedNowLabel())) },
+                {
+                    succeed()
+                    onUpdated(server.withStats(it, checkedNowLabel()))
+                },
                 {
                     // User-facing only (page-02): no raw exception text.
                     refreshError = "آمار تازه گرفته نشد؛ سرور پاسخ نداد یا ورود رد شد."
+                    fail(it.message ?: "آمار سرور گرفته نشد")
                 }
             )
         }
@@ -6391,27 +6444,33 @@ private fun MaintenanceSection(
     onUpdatesChange: (Int, Long) -> Unit = { _, _ -> },
     onStateChange: (MaintenanceState?) -> Unit = {}
 ) {
-    var state by remember(server.id) { mutableStateOf(initialState) }
+    // Phase 2 (CR-01): every piece of operation state below is owned by the
+    // process, not by this composition. A rotation, a window resize or a
+    // split-screen rebuild therefore re-reads the live operation instead of
+    // losing its progress, log and result while the server keeps working.
+    val maintKey = "maint:" + server.id
+    var state by rememberProcessState<MaintenanceState?>("$maintKey:state") { initialState }
     LaunchedEffect(initialState) {
         if (initialState != null && state == null) state = initialState
     }
-    var probing by remember(server.id) {
-        mutableStateOf(autoLoad && (focusTask?.needsUpdateConfirmation == true || focusTask?.needsOptimizeConfirmation == true || focusTask?.needsFirewallConfirmation == true || focusTask?.needsMirrorConfirmation == true))
+    var probing by rememberProcessState("$maintKey:probing") {
+        autoLoad && (focusTask?.needsUpdateConfirmation == true || focusTask?.needsOptimizeConfirmation == true || focusTask?.needsFirewallConfirmation == true || focusTask?.needsMirrorConfirmation == true)
     }
-    var confirm by remember(server.id) { mutableStateOf<MaintenanceTask?>(null) }
-    var running by remember(server.id) { mutableStateOf<MaintenanceTask?>(null) }
-    var status by remember(server.id) { mutableStateOf<String?>(null) }
-    var log by remember(server.id) { mutableStateOf("") }
-    var failed by remember(server.id) { mutableStateOf(false) }
-    var operationTask by remember(server.id) { mutableStateOf<MaintenanceTask?>(null) }
-    var operationBefore by remember(server.id) { mutableStateOf<MaintenanceState?>(null) }
-    var operationResult by remember(server.id) {
-        mutableStateOf<MaintenanceOperationResult?>(null)
-    }
-    var operationStartedAt by remember(server.id) { mutableStateOf(0L) }
-    var operationElapsed by remember(server.id) { mutableStateOf(0L) }
-    var checkingResult by remember(server.id) { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
+    var confirm by rememberProcessState<MaintenanceTask?>("$maintKey:confirm") { null }
+    var running by rememberProcessState<MaintenanceTask?>("$maintKey:running") { null }
+    var status by rememberProcessState<String?>("$maintKey:status") { null }
+    var log by rememberProcessState("$maintKey:log") { "" }
+    var failed by rememberProcessState("$maintKey:failed") { false }
+    var operationTask by rememberProcessState<MaintenanceTask?>("$maintKey:operationTask") { null }
+    var operationBefore by rememberProcessState<MaintenanceState?>("$maintKey:operationBefore") { null }
+    var operationResult by rememberProcessState<MaintenanceOperationResult?>("$maintKey:operationResult") { null }
+    var operationStartedAt by rememberProcessState("$maintKey:operationStartedAt") { 0L }
+    var operationElapsed by rememberProcessState("$maintKey:operationElapsed") { 0L }
+    var checkingResult by rememberProcessState("$maintKey:checkingResult") { false }
+    // Two families on purpose: a read-only probe must never block a real
+    // operation, and a second run must never start while one is in flight.
+    val ops = rememberOperationHost("maint-run", server.id, OperationImpact.IRREVERSIBLE)
+    val probes = rememberOperationHost("maint-probe", server.id, OperationImpact.READ_ONLY)
     LaunchedEffect(running, checkingResult, operationStartedAt) {
         while ((running != null || checkingResult) && operationStartedAt > 0L) {
             operationElapsed =
@@ -6522,18 +6581,32 @@ private fun MaintenanceSection(
             operationResult = null
             operationBefore = null
         }
-        scope.launch { probeNow(password, afterTask) }
+        probes.launch("probe", "بررسی وضعیت سرور", foreground = false) {
+            val fresh = probeNow(password, afterTask)
+            // D3: a probe that returned a parsed state really succeeded.
+            if (fresh != null) succeed() else fail("وضعیت سرور خوانده نشد")
+            // R9 (2.2): a trustworthy fresh state releases the UNKNOWN lock of
+            // the whole server, not just this family.
+            if (fresh != null) ops.clearUnknownForServer()
+        }
     }
 
     // Entry refreshes cached evidence. An explicit package-list refresh
     // already performs a fresh precheck in run(), so do not probe twice.
     LaunchedEffect(server.id) {
-        if (autoLoad && !(focusTask == MaintenanceTask.PACKAGE_REFRESH && focusStartPending)) probe()
+        // Phase 2 (CR-01): after a rebuild the operation is still owned by the
+        // process, so an automatic probe must not wipe its card or its status.
+        if (autoLoad && running == null &&
+            !(focusTask == MaintenanceTask.PACKAGE_REFRESH && focusStartPending)
+        ) probe()
     }
 
     fun run(task: MaintenanceTask) {
         val current = state ?: if (task == MaintenanceTask.PACKAGE_REFRESH) MaintenanceState() else return
         val password = sshPassword() ?: return
+        // A second tap (or a tap that races the Activity rebuild) must never
+        // re-run an irreversible task.
+        if (running != null) return
         running = task
         operationTask = task
         operationBefore = current
@@ -6543,7 +6616,11 @@ private fun MaintenanceSection(
         failed = false
         log = ""
         status = PersianFormat.loading("در حال گرفتن وضعیت تازهٔ قبل از شروع…")
-        scope.launch {
+        // The task is detached with nohup on the server, so it cannot be
+        // cancelled from here: offering a cancel button would only abandon
+        // the poller and lie about the state. The user gets an honest
+        // "unknown + recheck" instead, and the notification says so.
+        val started = ops.launch("run:" + task.name, "اجرای ${task.label}", cancellable = false) {
             val freshBefore = probeNow(password, afterTask = true)
             if (freshBefore == null) {
                 running = null
@@ -6554,6 +6631,7 @@ private fun MaintenanceSection(
                     task, false, current, null, operationElapsed
                 )
                 status = "عملیات شروع نشد، چون وضعیت تازهٔ سرور گرفته نشد."
+                fail("وضعیت تازهٔ سرور گرفته نشد")
                 return@launch
             }
             operationBefore = freshBefore
@@ -6576,6 +6654,7 @@ private fun MaintenanceSection(
                     task, false, freshBefore, freshBefore, operationElapsed
                 )
                 status = "عملیات شروع نشد: $freshBlocker"
+                fail("پیش‌نیاز عملیات برقرار نبود")
                 return@launch
             }
             status = PersianFormat.loading("${task.actionLabel(freshBefore)} شروع شد؛ روی سرور در حال انجام است…")
@@ -6591,15 +6670,35 @@ private fun MaintenanceSection(
                     task, false, freshBefore, null, operationElapsed
                 )
                 status = "شروع نشد: ${PersianFormat.isolate(launchFailureDetail(launched))}"
+                fail("اجرای detached روی سرور تأیید نشد")
                 return@launch
             }
             var polls = 0
+            var pollFailures = 0
+            var linkLost = false
             while (polls < 300) {
                 delay(2_000)
                 polls++
                 val poll = JschSshClient().exec(server, password, MaintenanceRun.pollCommand(task))
                 val progress = poll.getOrNull()
-                    ?.let { MaintenanceRun.parseProgress(it.stdout) } ?: continue
+                    ?.let { MaintenanceRun.parseProgress(it.stdout) }
+                if (progress == null) {
+                    // Phase 2: a dropped SSH link is reported as such instead
+                    // of being retried silently for ten minutes. After five
+                    // consecutive failures the real state is unknown, and the
+                    // user is told exactly that.
+                    pollFailures++
+                    if (pollFailures >= 5) {
+                        linkLost = true
+                        break
+                    }
+                    status = PersianFormat.loading(
+                        "ارتباط با سرور قطع شد؛ تلاش دوباره (" +
+                            PersianFormat.digits(pollFailures) + "/۵)…"
+                    )
+                    continue
+                }
+                pollFailures = 0
                 log = progress.logTail.takeLast(16_000)
                 operationElapsed =
                     ((System.currentTimeMillis() - operationStartedAt) / 1000).coerceAtLeast(0)
@@ -6624,6 +6723,10 @@ private fun MaintenanceSection(
                         if (task != MaintenanceTask.REBOOT && after != null && !task.isOptimizeTask && !task.isFirewallTask) {
                             status = "${task.actionLabel(current)} با موفقیت انجام شد."
                         }
+                        // D3: the detached script reported DONE (exit 0), so the
+                        // operation itself succeeded even when the following
+                        // verification could not re-read the server.
+                        succeed()
                         return@launch
                     }
                     PasarGuardInstall.InstallState.FAILED -> {
@@ -6641,6 +6744,7 @@ private fun MaintenanceSection(
                         )
                         failed = true
                         status = "${task.actionLabel(freshBefore)} ناموفق بود (کد خروج ${PersianFormat.isolate(PersianFormat.digits(progress.exitCode ?: -1))})؛ لاگ را ببین."
+                        fail(error = "کد خروج ${progress.exitCode ?: -1}")
                         return@launch
                     }
                     else -> status = PersianFormat.loading(
@@ -6650,10 +6754,31 @@ private fun MaintenanceSection(
             }
             running = null
             failed = true
+            operationElapsed =
+                ((System.currentTimeMillis() - operationStartedAt) / 1000).coerceAtLeast(0)
             operationResult = MaintenanceFeedback.result(
                 task, false, freshBefore, null, operationElapsed, unknown = true
             )
-            status = "نتیجه هنوز معلوم نیست؛ کار روی سرور ادامه دارد و لاگش در ${PersianFormat.isolate(MaintenanceRun.logPath(task))} است."
+            status = if (linkLost) {
+                "ارتباط با سرور قطع شد و وضعیت واقعی عملیات نامعلوم است؛ کار ممکن است روی سرور ادامه داشته باشد. با «بررسی دوباره» نتیجه را بگیر. لاگ: " +
+                    PersianFormat.isolate(MaintenanceRun.logPath(task))
+            } else {
+                "نتیجه هنوز معلوم نیست؛ کار روی سرور ادامه دارد و لاگش در ${PersianFormat.isolate(MaintenanceRun.logPath(task))} است."
+            }
+            // D3 + R9: the remote task may still be running; record UNKNOWN so
+            // the family stays locked until a fresh check resolves it.
+            markUnknown(status)
+        }
+        if (started is OperationStart.FamilyBusy) {
+            running = null
+            failed = true
+            // R9: distinguish "another operation is running" from "the previous
+            // one is unresolved" so the user gets the recovery instruction.
+            status = if (started.snapshot.phase == OperationPhase.UNKNOWN) {
+                "وضعیت عملیات قبلی روی این سرور نامعلوم است؛ اول «بررسی دوباره» را بزن تا وضعیت تعیین تکلیف شود."
+            } else {
+                "یک عملیات دیگر روی این سرور در حال اجراست؛ تا پایان آن صبر کن."
+            }
         }
     }
 
@@ -6661,9 +6786,17 @@ private fun MaintenanceSection(
         val previous = operationResult ?: return
         val password = sshPassword() ?: return
         checkingResult = true
-        scope.launch {
+        probes.launch("recheck", "بررسی دوبارهٔ نتیجه", foreground = false) {
             val after = probeNow(password, afterTask = true)
             checkingResult = false
+            if (after != null) {
+                // D3: a re-check that read the server is a successful operation,
+                // and R9: it resolves the UNKNOWN lock of the server.
+                succeed()
+                ops.clearUnknownForServer()
+            } else {
+                fail("وضعیت تازه خوانده نشد")
+            }
             if (after != null) {
                 val evidence = MaintenanceFeedback.optimizationOutcome(task, true, operationBefore, after)
                 val observed = evidence == OptimizationOutcome.VERIFIED || evidence == OptimizationOutcome.PENDING
@@ -7350,17 +7483,21 @@ private fun BackupSection(
     autoLoad: Boolean = false,
     onBusyChange: (Boolean) -> Unit = {}
 ) {
-    var state by remember(server.id) { mutableStateOf<BackupState?>(null) }
-    var probing by remember(server.id) { mutableStateOf(false) }
-    var busyOp by remember(server.id) { mutableStateOf<BackupOp?>(null) }
-    var transferring by remember(server.id) { mutableStateOf(false) }
-    var status by remember(server.id) { mutableStateOf<String?>(null) }
-    var log by remember(server.id) { mutableStateOf("") }
-    var failed by remember(server.id) { mutableStateOf(false) }
-    var scopeTargetId by remember(server.id) { mutableStateOf<String?>(null) }
-    var encrypt by remember(server.id) { mutableStateOf(true) }
-    var schedulePassphraseBaseline by remember(server.id) {
-        mutableStateOf(vault.get("backup_pass_${server.id}") ?: "")
+    // Phase 2 (CR-01): operation + transfer state is process-owned so a
+    // rotation, resize or split-screen rebuild keeps showing the live
+    // create/restore/schedule/upload/download instead of dropping it.
+    val backupKey = "backup:" + server.id
+    var state by rememberProcessState<BackupState?>("$backupKey:state") { null }
+    var probing by rememberProcessState("$backupKey:probing") { false }
+    var busyOp by rememberProcessState<BackupOp?>("$backupKey:busyOp") { null }
+    var transferring by rememberProcessState("$backupKey:transferring") { false }
+    var status by rememberProcessState<String?>("$backupKey:status") { null }
+    var log by rememberProcessState("$backupKey:log") { "" }
+    var failed by rememberProcessState("$backupKey:failed") { false }
+    var scopeTargetId by rememberProcessState<String?>("$backupKey:scopeTargetId") { null }
+    var encrypt by rememberProcessState("$backupKey:encrypt") { true }
+    var schedulePassphraseBaseline by rememberProcessState("$backupKey:passBaseline") {
+        vault.get("backup_pass_${server.id}") ?: ""
     }
     var passphrase by remember(server.id) { mutableStateOf(schedulePassphraseBaseline) }
     var passphraseConfirm by remember(server.id) { mutableStateOf("") }
@@ -7372,14 +7509,18 @@ private fun BackupSection(
     var restorePassphrase by remember(server.id) { mutableStateOf("") }
     var restoreAck by remember(server.id) { mutableStateOf(false) }
     var restoreError by remember(server.id) { mutableStateOf<String?>(null) }
-    var restoreTargetName by remember(server.id) { mutableStateOf<String?>(null) }
-    var transferTarget by remember(server.id) { mutableStateOf<String?>(null) }
+    var transferTarget by rememberProcessState<String?>("$backupKey:transferTarget") { null }
     var deleteFile by remember(server.id) { mutableStateOf<BackupFile?>(null) }
-    var scheduleChoice by remember(server.id) { mutableStateOf<BackupSchedule?>(null) }
-    var keepChoice by remember(server.id) { mutableStateOf<Int?>(null) }
-    var scheduleEncryptChoice by remember(server.id) { mutableStateOf<Boolean?>(null) }
+    var scheduleChoice by rememberProcessState<BackupSchedule?>("$backupKey:scheduleChoice") { null }
+    var keepChoice by rememberProcessState<Int?>("$backupKey:keepChoice") { null }
+    var scheduleEncryptChoice by rememberProcessState<Boolean?>("$backupKey:scheduleEncrypt") { null }
     var pendingDownload by remember(server.id) { mutableStateOf<BackupFile?>(null) }
-    val scope = rememberCoroutineScope()
+    var restoreTargetName by rememberProcessState<String?>("$backupKey:restoreTarget") { null }
+    // Three families: a probe never blocks a real operation, an operation is
+    // exclusive, and a transfer is exclusive but genuinely cancellable.
+    val ops = rememberOperationHost("backup-op", server.id, OperationImpact.REVERSIBLE)
+    val probes = rememberOperationHost("backup-probe", server.id, OperationImpact.READ_ONLY)
+    val transfers = rememberOperationHost("backup-transfer", server.id, OperationImpact.DESTRUCTIVE)
     val context = LocalContext.current
     val busy = busyOp != null || transferring || probing
     val backupOutlinedColors = ButtonDefaults.outlinedButtonColors(
@@ -7409,24 +7550,32 @@ private fun BackupSection(
             failed = false
             status = PersianFormat.loading("در حال بررسی بکاپ‌ها…")
         }
-        scope.launch {
+        probes.launch("probe", "بررسی بکاپ‌ها", foreground = false) {
             val result = JschSshClient().exec(server, password, BackupProbe.command)
             probing = false
             result.fold(
                 { r ->
                     state = BackupProbe.parse(r.stdout)
                     if (!afterOp) status = null
+                    // D3: a parsed backup state is a real success.
+                    succeed()
+                    // R9 (2.2): a trustworthy fresh backup state releases the
+                    // UNKNOWN lock of the whole server.
+                    ops.clearUnknownForServer()
                 },
                 { e ->
                     failed = true
                     status = "بررسی انجام نشد: ${PersianFormat.isolate(e.message ?: e.javaClass.simpleName)}"
+                    fail(e.message ?: "بررسی بکاپ‌ها انجام نشد")
                 }
             )
         }
     }
 
     LaunchedEffect(server.id) {
-        if (autoLoad && state == null) probe()
+        // Phase 2 (CR-01): never let the automatic probe overwrite a live
+        // operation or transfer status after a rebuild.
+        if (autoLoad && state == null && busyOp == null && !transferring) probe()
     }
 
     fun runOp(op: BackupOp, body: String, pass: String?, successMessage: String) {
@@ -7435,7 +7584,16 @@ private fun BackupSection(
         failed = false
         log = ""
         status = PersianFormat.loading("${op.label} در پس‌زمینهٔ سرور شروع شد…")
-        scope.launch {
+        // Detached on the server with nohup: cancelling the poller would only
+        // hide the truth, so this operation is not offered as cancellable.
+        val start = ops.launch(
+            "op:" + op.name,
+            op.label,
+            cancellable = false,
+            // R9 (2.2): only a restore overwrites the live server.
+            impact = if (op == BackupOp.RESTORE) OperationImpact.IRREVERSIBLE
+            else OperationImpact.REVERSIBLE
+        ) {
             val launched = launchDetached(
                 server, password, BackupRun.launchSpec(op, body, pass)
             )
@@ -7446,12 +7604,29 @@ private fun BackupSection(
                 return@launch
             }
             var polls = 0
+            var pollFailures = 0
+            var linkLost = false
             while (polls < 200) {
                 delay(3_000)
                 polls++
                 val poll = JschSshClient().exec(server, password, BackupRun.pollCommand(op))
                 val progress = poll.getOrNull()
-                    ?.let { BackupRun.parseProgress(it.stdout) } ?: continue
+                    ?.let { BackupRun.parseProgress(it.stdout) }
+                if (progress == null) {
+                    // Phase 2: a dropped link is reported instead of being
+                    // retried silently for ten minutes.
+                    pollFailures++
+                    if (pollFailures >= 5) {
+                        linkLost = true
+                        break
+                    }
+                    status = PersianFormat.loading(
+                        "ارتباط با سرور قطع شد؛ تلاش دوباره (" +
+                            PersianFormat.digits(pollFailures) + "/۵)…"
+                    )
+                    continue
+                }
+                pollFailures = 0
                 log = progress.logTail.takeLast(8_000)
                 when (progress.state) {
                     PasarGuardInstall.InstallState.DONE -> {
@@ -7459,6 +7634,8 @@ private fun BackupSection(
                         failed = false
                         status = successMessage
                         if (op == BackupOp.SCHEDULE) schedulePassphraseBaseline = pass.orEmpty()
+                        // D3: the detached job reported DONE (exit 0).
+                        succeed()
                         probe(afterOp = true)
                         return@launch
                     }
@@ -7466,6 +7643,7 @@ private fun BackupSection(
                         busyOp = null
                         failed = true
                         status = "${op.label} ناموفق بود (کد خروج ${PersianFormat.isolate(PersianFormat.digits(progress.exitCode ?: -1))})؛ لاگ پایین را ببین."
+                        fail(error = "کد خروج ${progress.exitCode ?: -1}")
                         probe(afterOp = true)
                         return@launch
                     }
@@ -7474,7 +7652,28 @@ private fun BackupSection(
             }
             busyOp = null
             failed = true
-            status = "هنوز تمام نشده؛ کار روی سرور ادامه دارد و لاگش در ${PersianFormat.isolate(BackupRun.logPath(op))} است."
+            status = if (linkLost) {
+                "ارتباط با سرور قطع شد و وضعیت واقعی نامعلوم است؛ کار ممکن است روی سرور ادامه داشته باشد. با «بررسی دوباره» نتیجه را بگیر. لاگ: " +
+                    PersianFormat.isolate(BackupRun.logPath(op))
+            } else {
+                "هنوز تمام نشده؛ کار روی سرور ادامه دارد و لاگش در ${PersianFormat.isolate(BackupRun.logPath(op))} است."
+            }
+            // D3 + R9: unknown outcome keeps the irreversible family locked
+            // until a fresh probe resolves it.
+            markUnknown(status)
+        }
+        if (start is OperationStart.FamilyBusy) {
+            busyOp = null
+            failed = true
+            status = if (start.snapshot.phase == OperationPhase.UNKNOWN) {
+                "وضعیت عملیات قبلی بکاپ نامعلوم است؛ اول «بررسی دوباره» را بزن تا وضعیت تعیین تکلیف شود."
+            } else {
+                "یک عملیات دیگر روی این سرور در حال اجراست؛ تا پایانش صبر کن."
+            }
+        } else if (start is OperationStart.AlreadyRunning) {
+            busyOp = null
+            failed = true
+            status = "همین عملیات از قبل در حال اجراست؛ تا پایانش صبر کن."
         }
     }
 
@@ -7492,14 +7691,40 @@ private fun BackupSection(
         transferring = true
         failed = false
         status = PersianFormat.loading("دانلود بکاپ…")
-        scope.launch {
+        // Phase 2 (transfer correctness): the archive is streamed into a
+        // private cache file first, the exact byte count is verified, and only
+        // then is it copied into the document the user picked. A failed or
+        // cancelled download therefore never leaves a truncated file under the
+        // final name; the empty placeholder document is deleted instead.
+        val temp = java.io.File(
+            context.cacheDir, "mrm-download-" + java.util.UUID.randomUUID().toString()
+        )
+        fun abort(message: String) {
+            transferring = false
+            transferTarget = null
+            failed = true
+            status = message
+            runCatching {
+                android.provider.DocumentsContract.deleteDocument(context.contentResolver, uri)
+            }
+        }
+        val start = transfers.launch(
+            "download:" + file.name,
+            "دانلود بکاپ",
+            onCancelled = { abort("دانلود لغو شد؛ فایل ناقص روی گوشی ذخیره نشد.") }
+        ) {
             var written = 0L
             val chunks = BackupRun.chunkCount(file.sizeBytes)
-            val error = runCatching {
-                context.contentResolver.openOutputStream(uri)?.use { out ->
+            var thrown: Throwable? = null
+            try {
+                temp.outputStream().use { out ->
                     for (index in 0 until chunks) {
                         status = PersianFormat.loading(
                             "دانلود بکاپ… بخش ${PersianFormat.digits(index + 1)} از ${PersianFormat.digits(chunks)}"
+                        )
+                        update(
+                            progress = (written.toFloat() / file.sizeBytes.coerceAtLeast(1L))
+                                .coerceIn(0f, 1f)
                         )
                         val result = JschSshClient().exec(
                             server, password, BackupRun.downloadChunkCommand(file.name, index)
@@ -7510,20 +7735,42 @@ private fun BackupSection(
                         out.write(bytes)
                         written += bytes.size
                     }
-                } ?: error("فایل مقصد باز نشد")
+                }
                 check(written == file.sizeBytes) {
                     "حجم دانلود کامل نیست: $written از ${file.sizeBytes}"
                 }
-            }.exceptionOrNull()
+                context.contentResolver.openOutputStream(uri)?.use { dest ->
+                    temp.inputStream().use { src -> src.copyTo(dest) }
+                } ?: error("فایل مقصد باز نشد")
+            } catch (cancelled: CancellationException) {
+                // A cancellation is never reported as a finished download.
+                throw cancelled
+            } catch (failure: Throwable) {
+                thrown = failure
+            } finally {
+                temp.delete()
+            }
+            val failure = thrown
             transferring = false
             transferTarget = null
-            if (error == null) {
+            if (failure == null) {
                 failed = false
                 status = "بکاپ دانلود شد (${file.sizeLabel}). جایی امن نگهش دار؛ کانفیگ‌ها رمز و کلید دارند."
+                // D3: byte count was verified and the copy into the picked
+                // document completed.
+                succeed()
             } else {
-                failed = true
-                status = "دانلود کامل نشد: ${PersianFormat.isolate(error.message ?: error.javaClass.simpleName)}"
+                fail(failure.message ?: "دانلود کامل نشد")
+                abort("دانلود کامل نشد: ${PersianFormat.isolate(failure.message ?: failure.javaClass.simpleName)}")
             }
+        }
+        if (start !is OperationStart.Started) {
+            temp.delete()
+            transferring = false
+            transferTarget = null
+            failed = true
+            status = blockedByServerLock(start)
+                ?: "یک انتقال دیگر روی این سرور در حال اجراست؛ تا پایانش صبر کن."
         }
     }
 
@@ -7541,8 +7788,22 @@ private fun BackupSection(
         transferring = true
         failed = false
         status = PersianFormat.loading("آپلود بکاپ…")
-        scope.launch {
-            val error = runCatching {
+        val start = transfers.launch(
+            "upload",
+            "آپلود بکاپ",
+            onCancelled = {
+                transferring = false
+                transferTarget = null
+                failed = true
+                // D4: never claim the temp file is gone unless the cleanup was
+                // confirmed; a cancelled transfer may leave /tmp/<name>.part.
+                status = "آپلود لغو شد؛ نسخهٔ ناقص ساخته نشد. اگر فایل موقت روی سرور مانده باشد، از مدیر فایل پاکش کن."
+            }
+        ) {
+            var stagedName: String? = null
+            var finalized = false
+            var thrown: Throwable? = null
+            try {
                 val displayName = context.contentResolver.query(
                     uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
                     null, null, null
@@ -7557,6 +7818,7 @@ private fun BackupSection(
                 )
                 val name = BackupNames.uploadName(displayName, stamp)
                     ?: error("فقط آرشیو tar.gz یا tar.gz.enc قبول می‌شود")
+                stagedName = name
                 val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
                     ?: error("فایل خوانده نشد")
                 check(bytes.isNotEmpty()) { "فایل خالی است" }
@@ -7570,6 +7832,7 @@ private fun BackupSection(
                     status = PersianFormat.loading(
                         "آپلود بکاپ… ${PersianFormat.digits(end * 100 / bytes.size)}٪"
                     )
+                    update(progress = (end.toFloat() / bytes.size).coerceIn(0f, 1f))
                     val chunk = android.util.Base64.encodeToString(
                         bytes.copyOfRange(offset, end), android.util.Base64.NO_WRAP
                     )
@@ -7579,25 +7842,60 @@ private fun BackupSection(
                     first = false
                     offset = end
                 }
-                val finalized = JschSshClient().exec(
+                // Phase 2: verify the staged byte count on the server before
+                // the archive is moved under its final name. A short transfer
+                // is refused instead of being finalized as a valid backup.
+                val stagedProbe = JschSshClient().exec(
+                    server, password, BackupRun.tempSizeCommand(name)
+                ).getOrThrow()
+                val stagedSize = parseSizeLine(stagedProbe.stdout)
+                check(stagedSize != null && stagedSize == bytes.size.toLong()) {
+                    "حجم آپلود روی سرور کامل نیست؛ نسخهٔ ناقص ساخته نشد"
+                }
+                val finalizeResult = JschSshClient().exec(
                     server, password, BackupRun.finalizeUploadCommand(name)
                 ).getOrThrow()
-                check(finalized.stdout.contains("done")) { "انتقال آرشیو به پوشهٔ بکاپ ناموفق بود" }
-                name
+                check(finalizeResult.stdout.contains("done")) { "انتقال آرشیو به پوشهٔ بکاپ ناموفق بود" }
+                finalized = true
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Throwable) {
+                thrown = failure
+            } finally {
+                // Runs on failure and on cancellation alike, so a half-written
+                // /tmp/<name>.part can never be stranded on the server.
+                val leftover = stagedName
+                if (!finalized && leftover != null) {
+                    withContext(NonCancellable) {
+                        runCatching {
+                            JschSshClient().exec(
+                                server, password, BackupRun.cleanupUploadCommand(leftover)
+                            )
+                        }
+                    }
+                }
             }
+            val failure = thrown
             transferring = false
             transferTarget = null
-            error.fold(
-                { name ->
-                    failed = false
-                    status = "آرشیو آپلود شد: ${PersianFormat.isolate(name)}؛ حالا در فهرست بکاپ‌هاست."
-                    probe(afterOp = true)
-                },
-                { e ->
-                    failed = true
-                    status = "آپلود کامل نشد: ${PersianFormat.isolate(e.message ?: e.javaClass.simpleName)}"
-                }
-            )
+            if (failure == null) {
+                failed = false
+                status = "آرشیو آپلود شد: ${PersianFormat.isolate(stagedName.orEmpty())}؛ حالا در فهرست بکاپ‌هاست."
+                // D3: staged size verified and the atomic rename reported done.
+                succeed()
+                probe(afterOp = true)
+            } else {
+                failed = true
+                status = "آپلود کامل نشد: ${PersianFormat.isolate(failure.message ?: failure.javaClass.simpleName)}"
+                fail(failure.message ?: "آپلود کامل نشد")
+            }
+        }
+        if (start !is OperationStart.Started) {
+            transferring = false
+            transferTarget = null
+            failed = true
+            status = blockedByServerLock(start)
+                ?: "یک انتقال دیگر روی این سرور در حال اجراست؛ تا پایانش صبر کن."
         }
     }
 
@@ -8200,7 +8498,7 @@ private fun BackupSection(
                         deleteFile = null
                         val password = sshPassword() ?: return@Button
                         transferring = true
-                        scope.launch {
+                        val started = ops.launch("delete:" + file.name, "حذف بکاپ", cancellable = false) {
                             val result = JschSshClient().exec(
                                 server, password, BackupRun.deleteCommand(file.name)
                             )
@@ -8209,13 +8507,21 @@ private fun BackupSection(
                                 {
                                     failed = false
                                     status = "بکاپ حذف شد."
+                                    // D3: the delete command exited 0.
+                                    succeed()
                                     probe(afterOp = true)
                                 },
                                 { e ->
                                     failed = true
                                     status = "حذف انجام نشد: ${PersianFormat.isolate(e.message ?: e.javaClass.simpleName)}"
+                                    fail(e.message ?: "حذف انجام نشد")
                                 }
                             )
+                        }
+                        blockedByServerLock(started)?.let { message ->
+                            transferring = false
+                            failed = true
+                            status = message
                         }
                     },
                     colors = ButtonDefaults.buttonColors(
@@ -8352,30 +8658,33 @@ private fun ServicesLogsSection(
     autoLoad: Boolean = false,
     onBusyChange: (Boolean) -> Unit = {}
 ) {
-    var services by remember(server.id) { mutableStateOf<List<ServiceUnit>?>(null) }
-    var loading by remember(server.id) { mutableStateOf(false) }
-    var busyOperation by remember(server.id) { mutableStateOf<Pair<String, ServiceAction>?>(null) }
-    var logBusyUnit by remember(server.id) { mutableStateOf<String?>(null) }
+    // Phase 2 (CR-01): service actions and log reads outlive the composition.
+    val servicesKey = "services:" + server.id
+    var services by rememberProcessState<List<ServiceUnit>?>("$servicesKey:list") { null }
+    var loading by rememberProcessState("$servicesKey:loading") { false }
+    var busyOperation by rememberProcessState<Pair<String, ServiceAction>?>("$servicesKey:busyOperation") { null }
+    var logBusyUnit by rememberProcessState<String?>("$servicesKey:logBusyUnit") { null }
     val busyUnit = busyOperation?.first
     val busyAction = busyOperation?.second
     val actionsBusy = busyUnit != null || logBusyUnit != null
     var query by remember(server.id) { mutableStateOf("") }
     var filter by remember(server.id) { mutableStateOf("all") }
     var confirm by remember(server.id) { mutableStateOf<Pair<ServiceUnit, ServiceAction>?>(null) }
-    var logTitle by remember(server.id) { mutableStateOf<String?>(null) }
-    var logText by remember(server.id) { mutableStateOf("") }
+    var logTitle by rememberProcessState<String?>("$servicesKey:logTitle") { null }
+    var logText by rememberProcessState("$servicesKey:logText") { "" }
     var logTarget by remember(server.id) { mutableStateOf<ServiceUnit?>(null) }
-    var logFailed by remember(server.id) { mutableStateOf(false) }
-    var actionSuccess by remember(server.id) { mutableStateOf<String?>(null) }
-    var status by remember(server.id) { mutableStateOf<String?>(null) }
-    var failed by remember(server.id) { mutableStateOf(false) }
+    var logFailed by rememberProcessState("$servicesKey:logFailed") { false }
+    var actionSuccess by rememberProcessState<String?>("$servicesKey:actionSuccess") { null }
+    var status by rememberProcessState<String?>("$servicesKey:status") { null }
+    var failed by rememberProcessState("$servicesKey:failed") { false }
     val serviceButtonColors = ButtonDefaults.outlinedButtonColors(
         contentColor = TextPrimary, disabledContentColor = Muted
     )
     val stopButtonColors = ButtonDefaults.outlinedButtonColors(
         contentColor = Danger, disabledContentColor = Muted
     )
-    val scope = rememberCoroutineScope()
+    val ops = rememberOperationHost("services", server.id, OperationImpact.REVERSIBLE)
+    val reads = rememberOperationHost("services-read", server.id, OperationImpact.READ_ONLY)
     BackHandler(enabled = loading || actionsBusy) { /* consume while busy */ }
     LaunchedEffect(loading, actionsBusy) { onBusyChange(loading || actionsBusy) }
     DisposableEffect(Unit) { onDispose { onBusyChange(false) } }
@@ -8388,30 +8697,37 @@ private fun ServicesLogsSection(
         if (!preserveActionFeedback) actionSuccess = null
         val pass = password() ?: return
         loading = true; failed = false
-        scope.launch {
+        reads.launch("load", "خواندن فهرست سرویس‌ها", foreground = false) {
             val result = JschSshClient().exec(server, pass, GraphicalActions.servicesCommand)
             loading = false
             result.fold(
                 { r ->
                     if (r.exitCode != 0) {
                         failed = true
+                        fail(error = "کد خروج ${r.exitCode}")
                         val detail = r.stderr.trim().take(300).ifBlank { r.stdout.trim().take(300) }
                         status = "سرویس‌ها گرفته نشد (${PersianFormat.exitCode(r.exitCode)})" +
                             if (detail.isNotBlank()) ": ${PersianFormat.isolate(detail)}" else ""
                         return@fold
                     }
                     services = GraphicalActions.parseServices(r.stdout)
+                    // D3: the list command exited 0 and was parsed.
+                    succeed()
                     status = if (services.isNullOrEmpty()) {
                         "سرویسی پیدا نشد؛ شاید این سرور systemd ندارد."
                     } else null
                 },
-                { e -> failed = true; status = "سرویس‌ها گرفته نشد: ${PersianFormat.isolate(e.message ?: e.javaClass.simpleName)}" }
+                { e ->
+                    failed = true
+                    status = "سرویس‌ها گرفته نشد: ${PersianFormat.isolate(e.message ?: e.javaClass.simpleName)}"
+                    fail(e.message ?: "فهرست سرویس‌ها گرفته نشد")
+                }
             )
         }
     }
 
     LaunchedEffect(server.id) {
-        if (autoLoad && services == null) load()
+        if (autoLoad && services == null && !actionsBusy) load()
     }
 
     fun showLog(unit: ServiceUnit?, retry: Boolean = false) {
@@ -8438,7 +8754,7 @@ private fun ServicesLogsSection(
         logBusyUnit = unit?.name ?: "system"
         failed = false
         status = null
-        scope.launch {
+        reads.launch("log", "خواندن لاگ سرویس", foreground = false) {
             val result = JschSshClient().exec(server, pass, GraphicalActions.logCommand(unit?.name))
             logBusyUnit = null
             result.fold(
@@ -8449,16 +8765,19 @@ private fun ServicesLogsSection(
                             "لاگ گرفته نشد (${PersianFormat.exitCode(r.exitCode)})" +
                                 if (detail.isNotBlank()) ": ${PersianFormat.isolate(detail)}" else ""
                         )
+                        fail(error = "کد خروج ${r.exitCode}")
                         return@fold
                     }
                     logTitle = unit?.name ?: "لاگ کل سیستم"
                     logText = (r.stdout.ifBlank { r.stderr }).takeLast(16_000)
                         .ifBlank { "لاگی برای نمایش نیست." }
                     logFailed = false
+                    succeed()
                 },
                 { e ->
                     val message = "لاگ گرفته نشد: ${PersianFormat.isolate(e.message ?: e.javaClass.simpleName)}"
                     reportFailure(message)
+                    fail(e.message ?: "لاگ سرویس گرفته نشد")
                 }
             )
         }
@@ -8469,7 +8788,7 @@ private fun ServicesLogsSection(
         val pass = password() ?: return
         busyOperation = unit.name to action; failed = false
         status = PersianFormat.loading("${action.label} ${unit.name}…")
-        scope.launch {
+        val started = ops.launch("act", "${action.label} ${unit.name}") {
             val result = JschSshClient().exec(
                 server, pass, GraphicalActions.actionCommand(unit.name, action)
             )
@@ -8478,16 +8797,28 @@ private fun ServicesLogsSection(
                 { r ->
                     if (r.exitCode == 0) {
                         actionSuccess = "${action.label} ${PersianFormat.isolate(unit.name)} انجام شد."
+                        // D3: the service command exited 0.
+                        succeed()
                         status = null
                         load(preserveActionFeedback = true)
                     } else {
                         failed = true
                         status = "انجام نشد (کد خروج ${PersianFormat.digits(r.exitCode)}): " +
                             PersianFormat.isolate(r.stderr.trim().take(300).ifBlank { r.stdout.trim().take(300) })
+                        fail(error = "کد خروج ${r.exitCode}")
                     }
                 },
-                { e -> failed = true; status = "انجام نشد: ${PersianFormat.isolate(e.message ?: e.javaClass.simpleName)}" }
+                { e ->
+                    failed = true
+                    status = "انجام نشد: ${PersianFormat.isolate(e.message ?: e.javaClass.simpleName)}"
+                    fail(e.message ?: "عملیات سرویس انجام نشد")
+                }
             )
+        }
+        blockedByServerLock(started)?.let { message ->
+            busyOperation = null
+            failed = true
+            status = message
         }
     }
 
@@ -8803,18 +9134,24 @@ private fun FileManagerScreen(
     onBackHome: () -> Unit
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
+    // Phase 2 (CR-01): listing, mutation and transfer families are separate so
+    // a refresh is never blocked by a transfer, and every launch survives an
+    // Activity rebuild instead of dying with the composition.
+    val reads = rememberOperationHost("files-read", server.id, OperationImpact.READ_ONLY)
+    val mutations = rememberOperationHost("files-op", server.id, OperationImpact.DESTRUCTIVE)
+    val transfers = rememberOperationHost("files-transfer", server.id, OperationImpact.DESTRUCTIVE)
+    val filesKey = "files:" + server.id
     var path by rememberSaveable(server.id) { mutableStateOf("~") }
-    var listing by remember(server.id) { mutableStateOf<RemoteListing?>(null) }
-    var loading by remember(server.id) { mutableStateOf(false) }
-    var busyLabel by remember(server.id) { mutableStateOf<String?>(null) }
-    var status by remember(server.id) { mutableStateOf<String?>(null) }
-    var failed by remember(server.id) { mutableStateOf(false) }
-    var loadFailure by remember(server.id) { mutableStateOf<Pair<String, String>?>(null) }
+    var listing by rememberProcessState<RemoteListing?>("$filesKey:listing") { null }
+    var loading by rememberProcessState("$filesKey:loading") { false }
+    var busyLabel by rememberProcessState<String?>("$filesKey:busyLabel") { null }
+    var status by rememberProcessState<String?>("$filesKey:status") { null }
+    var failed by rememberProcessState("$filesKey:failed") { false }
+    var loadFailure by rememberProcessState<Pair<String, String>?>("$filesKey:loadFailure") { null }
     var selected by remember(server.id) { mutableStateOf<RemoteEntry?>(null) }
-    var clipboardPath by remember(server.id) { mutableStateOf<String?>(null) }
-    var clipboardName by remember(server.id) { mutableStateOf<String?>(null) }
-    var clipboardMove by remember(server.id) { mutableStateOf(false) }
+    var clipboardPath by rememberProcessState<String?>("$filesKey:clipPath") { null }
+    var clipboardName by rememberProcessState<String?>("$filesKey:clipName") { null }
+    var clipboardMove by rememberProcessState("$filesKey:clipMove") { false }
     var search by remember(server.id) { mutableStateOf("") }
     var sortMode by remember(server.id) { mutableStateOf("name") }
     var showHidden by remember(server.id) { mutableStateOf(true) }
@@ -8826,18 +9163,20 @@ private fun FileManagerScreen(
     var renameEntry by remember(server.id) { mutableStateOf<RemoteEntry?>(null) }
     var renameText by remember(server.id) { mutableStateOf("") }
     var deleteEntry by remember(server.id) { mutableStateOf<RemoteEntry?>(null) }
-    var properties by remember(server.id) { mutableStateOf<RemoteProperties?>(null) }
-    var propertiesLoading by remember(server.id) { mutableStateOf(false) }
+    var properties by rememberProcessState<RemoteProperties?>("$filesKey:properties") { null }
+    var propertiesLoading by rememberProcessState("$filesKey:propertiesLoading") { false }
     var pasteConflict by remember(server.id) { mutableStateOf(false) }
     var pendingDownload by remember(server.id) { mutableStateOf<RemoteEntry?>(null) }
     var pendingUploadUri by remember(server.id) { mutableStateOf<android.net.Uri?>(null) }
     var pendingUploadName by remember(server.id) { mutableStateOf<String?>(null) }
     var pendingUploadSize by remember(server.id) { mutableStateOf<Long?>(null) }
     var uploadConflict by remember(server.id) { mutableStateOf(false) }
-    var transferLabel by remember(server.id) { mutableStateOf<String?>(null) }
-    var transferDone by remember(server.id) { mutableStateOf(0L) }
-    var transferTotal by remember(server.id) { mutableStateOf<Long?>(null) }
-    var cancelTransfer by remember(server.id) { mutableStateOf(false) }
+    var transferLabel by rememberProcessState<String?>("$filesKey:transferLabel") { null }
+    var transferDone by rememberProcessState("$filesKey:transferDone") { 0L }
+    var transferTotal by rememberProcessState<Long?>("$filesKey:transferTotal") { null }
+    // Read from the transfer's IO thread and from the notification action,
+    // so it must be process state, not composition state.
+    var cancelTransfer by rememberProcessState("$filesKey:cancelTransfer") { false }
     val busy = loading || busyLabel != null || transferLabel != null || propertiesLoading
 
     fun password(): String? = vault.get(server.id).also {
@@ -8856,7 +9195,7 @@ private fun FileManagerScreen(
             failed = false
             status = null
         }
-        scope.launch {
+        reads.launch("load", "باز کردن پوشه", foreground = false) {
             val direct = JschSshClient().exec(
                 server, pass, FileManager.listCommand(target, useSudo = false)
             )
@@ -8886,6 +9225,8 @@ private fun FileManagerScreen(
                 ) search = ""
                 listing = parsed
                 path = parsed.path
+                // D3: the directory listing was really read.
+                succeed()
                 if (!preserveStatus) status = null
             } else {
                 val message = "پوشه باز نشد؛ شاید وجود ندارد یا اجازهٔ خواندنش را نداری." +
@@ -8895,11 +9236,16 @@ private fun FileManagerScreen(
                 failed = true
                 status = message
                 loadFailure = target to message
+                fail(lastError ?: "پوشه باز نشد")
             }
         }
     }
 
-    LaunchedEffect(server.id) { load(path) }
+    LaunchedEffect(server.id) {
+        // Phase 2 (CR-01): a rebuild must not reset the status of a running
+        // transfer; the listing itself is process-scoped.
+        if (transferLabel == null && busyLabel == null) load(path)
+    }
 
     fun entryPath(entry: RemoteEntry): String =
         FileManager.joinExistingPath(listing?.path ?: path, entry.name)
@@ -8922,7 +9268,7 @@ private fun FileManagerScreen(
         busyLabel = label
         failed = false
         status = PersianFormat.loading("$label…")
-        scope.launch {
+        val started = mutations.launch("op", label) {
             val result = JschSshClient().exec(server, pass, command, timeoutMs)
             busyLabel = null
             result.fold(
@@ -8930,10 +9276,13 @@ private fun FileManagerScreen(
                     if (r.exitCode == 0) {
                         failed = false
                         status = success
+                        // D3: the operation command itself exited 0.
+                        succeed()
                         onSuccess()
                         load(listing?.path ?: path, preserveStatus = true)
                     } else {
                         failed = true
+                        fail(error = "کد خروج ${r.exitCode}")
                         status = when (r.exitCode) {
                             17 -> "انجام نشد؛ فایل یا پوشه‌ای با همین نام از قبل هست."
                             18 -> "انجام نشد؛ پوشه را نمی‌شود داخل خودش کپی یا جابه‌جا کرد."
@@ -8949,9 +9298,15 @@ private fun FileManagerScreen(
                 },
                 { e ->
                     failed = true
+                    fail(e.message ?: "انجام نشد")
                     status = "انجام نشد: ${PersianFormat.isolate(e.message ?: e.javaClass.simpleName)}"
                 }
             )
+        }
+        blockedByServerLock(started)?.let { message ->
+            busyLabel = null
+            failed = true
+            status = message
         }
     }
 
@@ -9002,7 +9357,7 @@ private fun FileManagerScreen(
         selected = null
         propertiesLoading = true
         failed = false
-        scope.launch {
+        reads.launch("properties", "خواندن مشخصات فایل", foreground = false) {
             val target = entryPath(entry)
             var result = JschSshClient().exec(
                 server, pass, FileManager.propertiesCommand(target, useSudo = false)
@@ -9021,9 +9376,12 @@ private fun FileManagerScreen(
             propertiesLoading = false
             if (parsed != null) {
                 properties = parsed
+                // D3: metadata was read successfully.
+                succeed()
             } else {
                 failed = true
                 status = "مشخصات گرفته نشد؛ فایل شاید حذف شده یا اجازه‌اش را نداری."
+                fail("مشخصات فایل خوانده نشد")
             }
         }
     }
@@ -9039,17 +9397,38 @@ private fun FileManagerScreen(
         transferTotal = entry.sizeBytes
         failed = false
         status = null
-        scope.launch {
-            val error = runCatching {
+        // Phase 2 (transfer correctness): a download is written to a private
+        // cache file first, the byte count is verified, and only then is it
+        // copied into the document the user picked. A failed or cancelled
+        // download never leaves a truncated file under the final name — the
+        // half-written destination document is deleted instead.
+        val temp = java.io.File(context.cacheDir, "mrm-download-" + UUID.randomUUID().toString())
+        fun abortDownload(message: String) {
+            transferLabel = null
+            cancelTransfer = false
+            failed = true
+            status = message
+            runCatching {
+                android.provider.DocumentsContract.deleteDocument(context.contentResolver, uri)
+            }
+        }
+        val start = transfers.launch(
+            "download:" + entry.name,
+            "دانلود ${entry.name}",
+            onCancelled = { abortDownload("دانلود لغو شد؛ فایل ناقص روی گوشی ذخیره نشد.") }
+        ) {
+            val session = this
+            var thrown: Throwable? = null
+            try {
                 val written = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    context.contentResolver.openOutputStream(uri)?.use { output ->
+                    temp.outputStream().use { output ->
                         if (useChunk) {
                             var written = 0L
                             val chunks = if (entry.sizeBytes == 0L) 0 else
                                 ((entry.sizeBytes + FileManager.DOWNLOAD_CHUNK_BYTES - 1) /
                                     FileManager.DOWNLOAD_CHUNK_BYTES).toInt()
                             for (index in 0 until chunks) {
-                                check(!cancelTransfer) { "انتقال لغو شد" }
+                                check(!cancelTransfer && !session.isCancelled) { "انتقال لغو شد" }
                                 val result = JschSshClient().exec(
                                     server, pass,
                                     FileManager.downloadChunkCommand(source, index, useSudo = true)
@@ -9067,29 +9446,55 @@ private fun FileManagerScreen(
                             JschSshClient().downloadFile(
                                 server, pass, source, output,
                                 onProgress = { transferDone = it },
-                                isCancelled = { cancelTransfer }
+                                isCancelled = { cancelTransfer || session.isCancelled }
                             ).getOrThrow()
                         }
-                    } ?: error("فایل مقصد روی گوشی باز نشد")
+                    } ?: error("فایل موقت روی گوشی ساخته نشد")
                 }
-                if (entry.kind != RemoteEntryKind.SYMLINK &&
-                    written != entry.sizeBytes
-                ) {
+                if (entry.kind != RemoteEntryKind.SYMLINK && written != entry.sizeBytes) {
                     error("حجم دانلود کامل نیست؛ فایل روی سرور شاید هم‌زمان تغییر کرده باشد")
                 }
-            }.exceptionOrNull()
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri)?.use { output ->
+                        temp.inputStream().use { input -> input.copyTo(output) }
+                    } ?: error("فایل مقصد روی گوشی باز نشد")
+                }
+            } catch (cancelled: CancellationException) {
+                // A cancellation is never shown as a finished download.
+                throw cancelled
+            } catch (failure: Throwable) {
+                thrown = failure
+            } finally {
+                temp.delete()
+            }
+            val failure = thrown
+            val wasCancelled = cancelTransfer || session.isCancelled
             transferLabel = null
-            if (error == null) {
+            cancelTransfer = false
+            if (failure == null) {
                 failed = false
                 status = "«${entry.name}» دانلود شد (${PersianFormat.bytes(entry.sizeBytes)})."
+                // D3: size verified and the copy into the picked document done.
+                succeed()
+            } else if (wasCancelled) {
+                // D2/D3: a real cancel is CANCELLED, not a failure.
+                finishAs(OperationPhase.CANCELLED, detail = "انتقال لغو شد")
+                abortDownload("دانلود لغو شد؛ فایل ناقص روی گوشی ذخیره نشد.")
             } else {
-                failed = true
-                status = if (cancelTransfer) {
-                    "دانلود لغو شد؛ فایل ناقص روی گوشی ممکن است مانده باشد."
-                } else {
-                    "دانلود کامل نشد: ${PersianFormat.isolate(error.message ?: error.javaClass.simpleName)}"
-                }
+                fail(failure.message ?: "دانلود کامل نشد")
+                abortDownload(
+                    "دانلود کامل نشد: " +
+                        PersianFormat.isolate(failure.message ?: failure.javaClass.simpleName)
+                )
             }
+        }
+        if (start !is OperationStart.Started) {
+            temp.delete()
+            transferLabel = null
+            cancelTransfer = false
+            failed = true
+            status = blockedByServerLock(start)
+                ?: "یک انتقال دیگر روی این سرور در حال اجراست؛ تا پایانش صبر کن."
         }
     }
 
@@ -9118,9 +9523,25 @@ private fun FileManagerScreen(
         transferTotal = size
         failed = false
         status = null
-        scope.launch {
-            val error = runCatching {
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val start = transfers.launch(
+            "upload",
+            "آپلود $name",
+            onCancelled = {
+                transferLabel = null
+                cancelTransfer = false
+                failed = true
+                // D4: the confirmed-cleanup claim only belongs to the failure
+                // path, which knows tempRemoved; a cancel may leave the temp file.
+                status = "آپلود لغو شد؛ نسخهٔ ناقص ساخته نشد. اگر فایل موقت روی سرور مانده باشد، از مدیر فایل پاکش کن."
+            }
+        ) {
+            val session = this
+            var uploadedBytes = 0L
+            var finalized = false
+            var tempRemoved = false
+            var thrown: Throwable? = null
+            try {
+                uploadedBytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     context.contentResolver.openInputStream(uri)?.use { input ->
                         if (useSudo) {
                             var total = 0L
@@ -9128,7 +9549,7 @@ private fun FileManagerScreen(
                             val readBuffer = ByteArray(FileManager.UPLOAD_CHUNK_BYTES)
                             var reading = true
                             while (reading) {
-                                check(!cancelTransfer) { "انتقال لغو شد" }
+                                check(!cancelTransfer && !session.isCancelled) { "انتقال لغو شد" }
                                 var filled = 0
                                 while (filled < readBuffer.size) {
                                     val read = input.read(
@@ -9176,53 +9597,94 @@ private fun FileManagerScreen(
                                 transferDone = total
                                 if (filled < readBuffer.size) reading = false
                             }
+                            total
                         } else {
                             JschSshClient().uploadFile(
                                 server, pass, tempPath, input,
                                 onProgress = { transferDone = it },
-                                isCancelled = { cancelTransfer }
+                                isCancelled = { cancelTransfer || session.isCancelled }
                             ).getOrThrow()
                         }
                     } ?: error("فایل روی گوشی خوانده نشد")
                 }
-                check(!cancelTransfer) { "انتقال لغو شد" }
-                val finalized = JschSshClient().exec(
-                    server, pass,
-                    FileManager.finalizeUploadCommand(
-                        tempPath, destination, name, conflict, useSudo
-                    )
+                check(!cancelTransfer && !session.isCancelled) { "انتقال لغو شد" }
+                check(uploadedBytes > 0L) { "فایلی برای آپلود خوانده نشد" }
+                // Phase 2: the staged byte count is verified before the temp
+                // file is renamed, so a short transfer can never become a
+                // truncated file under the final name.
+                val staged = JschSshClient().exec(
+                    server, pass, FileManager.tempSizeCommand(tempPath, useSudo)
                 ).getOrThrow()
-                check(finalized.exitCode == 0) {
-                    if (finalized.exitCode == 17) {
+                val remoteSize = parseSizeLine(staged.stdout)
+                check(remoteSize != null && remoteSize == uploadedBytes) {
+                    "حجم فایل روی سرور با فایل اصلی یکی نیست؛ نسخهٔ ناقص ساخته نشد"
+                }
+                val finalizedResult = JschSshClient().exec(
+                    server, pass,
+                    FileManager.finalizeUploadCommand(tempPath, destination, name, conflict, useSudo)
+                ).getOrThrow()
+                check(finalizedResult.exitCode == 0) {
+                    if (finalizedResult.exitCode == 17) {
                         "فایلی با همین نام از قبل هست"
                     } else {
                         "قرار دادن فایل در پوشهٔ مقصد ناموفق بود"
                     }
                 }
-            }.exceptionOrNull()
-            var tempRemoved = true
-            if (error != null) {
-                tempRemoved = JschSshClient().exec(
-                    server, pass, FileManager.removeTempCommand(tempPath, useSudo)
-                ).getOrNull()?.exitCode == 0
+                finalized = true
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Throwable) {
+                thrown = failure
+            } finally {
+                if (finalized) {
+                    tempRemoved = true
+                } else {
+                    // Also runs when cancelled, so a half-written temp file is
+                    // never stranded on the server.
+                    withContext(NonCancellable) {
+                        tempRemoved = runCatching {
+                            JschSshClient().exec(
+                                server, pass, FileManager.removeTempCommand(tempPath, useSudo)
+                            )
+                        }.getOrNull()?.exitCode == 0
+                    }
+                }
             }
+            val failure = thrown
+            val wasCancelled = cancelTransfer || session.isCancelled
             transferLabel = null
-            if (error == null) {
+            cancelTransfer = false
+            if (failure == null) {
                 failed = false
                 status = "«$name» آپلود شد."
+                // D3: staged size verified on the server and the atomic rename
+                // succeeded.
+                succeed()
                 load(destination, preserveStatus = true)
             } else {
                 failed = true
-                status = if (cancelTransfer) {
-                    if (tempRemoved) {
-                        "آپلود لغو شد و فایل موقت از سرور پاک شد."
-                    } else {
-                        "آپلود لغو شد؛ فایل موقت روی سرور ماند و باید دستی پاک شود."
-                    }
+                if (wasCancelled) {
+                    // D2/D3: a real cancel is CANCELLED, not a failure.
+                    finishAs(OperationPhase.CANCELLED, detail = "انتقال لغو شد")
                 } else {
-                    "آپلود کامل نشد: ${PersianFormat.isolate(error.message ?: error.javaClass.simpleName)}"
+                    fail(failure.message ?: "آپلود کامل نشد")
+                }
+                status = when {
+                    wasCancelled && tempRemoved ->
+                        "آپلود لغو شد و فایل موقت از سرور پاک شد."
+                    wasCancelled ->
+                        "آپلود لغو شد؛ فایل موقت روی سرور ماند و باید دستی پاک شود."
+                    else -> "آپلود کامل نشد: " +
+                        PersianFormat.isolate(failure.message ?: failure.javaClass.simpleName)
                 }
             }
+        }
+        if (start !is OperationStart.Started) {
+            transferLabel = null
+            cancelTransfer = false
+            failed = true
+            status = blockedByServerLock(start)
+                ?: "یک انتقال دیگر روی این سرور در حال اجراست؛ تا پایانش صبر کن."
         }
     }
 
@@ -9388,7 +9850,14 @@ private fun FileManagerScreen(
                     label = label,
                     doneBytes = transferDone,
                     totalBytes = transferTotal,
-                    onCancel = { cancelTransfer = true }
+                    onCancel = {
+                        // D2: same mechanism as the notification action — the
+                        // cooperative flag stops the blocking JSch loop at once,
+                        // and OperationCenter.cancel really cancels the job and
+                        // records CANCELLED instead of a late success.
+                        cancelTransfer = true
+                        transfers.cancelRunning()
+                    }
                 )
             }
 
@@ -9920,12 +10389,14 @@ private fun TerminalScreen(
     // Terminal output is LTR; Persian notices must render in their own
     // RTL paragraph. Mixing them into the LTR output reversed the intro
     // sentence and the exit-code line on the phone.
-    var output by remember(server.id) { mutableStateOf("") }
-    var notice by remember(server.id) {
-        mutableStateOf<String?>("دستور را بنویس و اجرا کن. هر دستور یک اتصال SSH جدا می‌گیرد؛ برنامه‌های تعاملی و دستورهای طولانی اینجا پشتیبانی نمی‌شوند.")
+    // Phase 2 (CR-01): a command keeps running while the Activity rebuilds.
+    val terminalKey = "terminal:" + server.id
+    var output by rememberProcessState("$terminalKey:output") { "" }
+    var notice by rememberProcessState<String?>("$terminalKey:notice") {
+        "دستور را بنویس و اجرا کن. هر دستور یک اتصال SSH جدا می‌گیرد؛ برنامه‌های تعاملی و دستورهای طولانی اینجا پشتیبانی نمی‌شوند."
     }
-    var running by remember(server.id) { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
+    var running by rememberProcessState("$terminalKey:running") { false }
+    val ops = rememberOperationHost("terminal", server.id, OperationImpact.DESTRUCTIVE)
     BackHandler(enabled = true) { if (!running) onBack() }
 
     fun run(raw: String) {
@@ -9939,7 +10410,7 @@ private fun TerminalScreen(
         running = true
         output = "$ $cmd"
         notice = PersianFormat.loading("در حال اجرا…")
-        scope.launch {
+        val started = ops.launch("exec", "اجرای دستور") {
             val result = JschSshClient().exec(server, password, cmd)
             running = false
             result.fold(
@@ -9950,12 +10421,20 @@ private fun TerminalScreen(
                         if (r.stderr.isNotBlank()) append(r.stderr.trimEnd())
                     }.take(12_000)
                     notice = PersianFormat.exitCode(r.exitCode)
+                    // D3: the command reached the server and returned; a
+                    // non-zero exit is recorded as a failed operation.
+                    if (r.exitCode == 0) succeed() else fail(error = "کد خروج ${r.exitCode}")
                 },
                 { e ->
                     output = "$ $cmd"
                     notice = "اجرا نشد: ${PersianFormat.isolate(e.message ?: e.javaClass.simpleName)}"
+                    fail(e.message ?: "دستور اجرا نشد")
                 }
             )
+        }
+        blockedByServerLock(started)?.let { message ->
+            running = false
+            notice = message
         }
     }
 
@@ -10379,12 +10858,14 @@ private fun PanelDetail(
     detected: Boolean,
     onStartWizard: () -> Unit
 ) {
-    var checking by remember(server.id, panel.id) { mutableStateOf(false) }
-    var precheck by remember(server.id, panel.id) { mutableStateOf<PanelPrecheck?>(null) }
-    var error by remember(server.id, panel.id) { mutableStateOf<String?>(null) }
+    // Phase 2 (CR-01): the precheck result survives a rebuild.
+    val detailKey = "panel-detail:" + server.id + ":" + panel.id
+    var checking by rememberProcessState("$detailKey:checking") { false }
+    var precheck by rememberProcessState<PanelPrecheck?>("$detailKey:precheck") { null }
+    var error by rememberProcessState<String?>("$detailKey:error") { null }
     var copied by remember(panel.id) { mutableStateOf(false) }
     var showCommand by remember(panel.id) { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
+    val ops = rememberOperationHost("panel-precheck", server.id, OperationImpact.READ_ONLY)
     BackHandler(enabled = checking) { /* consume while busy */ }
     val clipboard = LocalClipboardManager.current
 
@@ -10397,13 +10878,19 @@ private fun PanelDetail(
         }
         checking = true
         error = null
-        scope.launch {
+        ops.launch("precheck", "پیش‌بررسی پنل", foreground = false) {
             val result = JschSshClient().exec(server, password, PanelPrecheckProbe.command)
             checking = false
             result.fold(
-                { precheck = PanelPrecheckProbe.parse(it.stdout) },
-                { error = "پیش‌بررسی انجام نشد؛ سرور پاسخ نداد یا ورود رد شد. جزئیات فنی: " +
-                    (it.message ?: it.javaClass.simpleName) }
+                {
+                    precheck = PanelPrecheckProbe.parse(it.stdout)
+                    succeed()
+                },
+                {
+                    error = "پیش‌بررسی انجام نشد؛ سرور پاسخ نداد یا ورود رد شد. جزئیات فنی: " +
+                        (it.message ?: it.javaClass.simpleName)
+                    fail(it.message ?: "پیش‌بررسی انجام نشد")
+                }
             )
         }
     }
@@ -10516,12 +11003,15 @@ private fun PanelDetail(
  */
 @Composable
 private fun PasarGuardManageActions(server: ServerProfile, vault: CredentialVault) {
+    // Phase 2 (CR-01): manage actions are detached on the server; their
+    // progress must survive an Activity rebuild.
+    val manageKey = "pg-manage:" + server.id
     var confirm by remember(server.id) { mutableStateOf<PasarGuardAction?>(null) }
-    var running by remember(server.id) { mutableStateOf<PasarGuardAction?>(null) }
-    var status by remember(server.id) { mutableStateOf<String?>(null) }
-    var log by remember(server.id) { mutableStateOf("") }
-    var failed by remember(server.id) { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
+    var running by rememberProcessState<PasarGuardAction?>("$manageKey:running") { null }
+    var status by rememberProcessState<String?>("$manageKey:status") { null }
+    var log by rememberProcessState("$manageKey:log") { "" }
+    var failed by rememberProcessState("$manageKey:failed") { false }
+    val ops = rememberOperationHost("pg-manage", server.id, OperationImpact.REVERSIBLE)
     BackHandler(enabled = running != null) { /* consume while busy */ }
 
     fun sshPassword(): String? = vault.get(server.id).also {
@@ -10537,7 +11027,11 @@ private fun PasarGuardManageActions(server: ServerProfile, vault: CredentialVaul
         failed = false
         status = PersianFormat.loading("در حال گرفتن لاگ…")
         log = ""
-        scope.launch {
+        ops.launch(
+            "logs", "خواندن لاگ پنل", cancellable = false,
+            // Read-only: reading the log stays possible while an action runs.
+            exclusive = false, impact = OperationImpact.READ_ONLY
+        ) {
             val result = JschSshClient().exec(server, password, PasarGuardAction.LOGS.command)
             running = null
             result.fold(
@@ -10546,10 +11040,14 @@ private fun PasarGuardManageActions(server: ServerProfile, vault: CredentialVaul
                     failed = log.isBlank()
                     status = if (log.isBlank()) "لاگی برنگشت؛ شاید سرویس پنل بالا نیست."
                     else "آخرین لاگ پنل:"
+                    // D3: reading the log worked; an empty log is a real answer,
+                    // not a transport failure.
+                    succeed()
                 },
                 { e ->
                     failed = true
                     status = "لاگ گرفته نشد: ${PersianFormat.isolate(e.message ?: e.javaClass.simpleName)}"
+                    fail(e.message ?: "لاگ پنل گرفته نشد")
                 }
             )
         }
@@ -10561,12 +11059,20 @@ private fun PasarGuardManageActions(server: ServerProfile, vault: CredentialVaul
         failed = false
         status = "${action.label} در پس‌زمینهٔ سرور شروع شد…"
         log = ""
-        scope.launch {
+        val started = ops.launch(
+            "action:" + action.name,
+            action.label,
+            cancellable = false,
+            // R9 (2.2): an upgrade is not undoable; a restart or backup is.
+            impact = if (action == PasarGuardAction.UPDATE) OperationImpact.IRREVERSIBLE
+            else OperationImpact.REVERSIBLE
+        ) {
             val launched = launchDetached(server, password, PasarGuardManage.launchSpec(action))
             if (!launchConfirmed(launched)) {
                 running = null
                 failed = true
                 status = "شروع نشد: ${PersianFormat.isolate(launchFailureDetail(launched))}"
+                fail("اجرای detached روی سرور تأیید نشد")
                 return@launch
             }
             // Poll the on-server log until done/failed; closing the app
@@ -10583,6 +11089,8 @@ private fun PasarGuardManageActions(server: ServerProfile, vault: CredentialVaul
                     PasarGuardInstall.InstallState.DONE -> {
                         running = null
                         failed = false
+                        // D3: the detached action reported DONE (exit 0).
+                        succeed()
                         status = when (action) {
                             PasarGuardAction.BACKUP ->
                                 "بکاپ گرفته شد؛ فایلش روی سرور در ${PersianFormat.isolate("/var/lib/pasarguard/backups/")} است."
@@ -10596,6 +11104,7 @@ private fun PasarGuardManageActions(server: ServerProfile, vault: CredentialVaul
                         running = null
                         failed = true
                         status = "${action.label} ناموفق بود (کد خروج ${PersianFormat.isolate(PersianFormat.digits(progress.exitCode ?: -1))})؛ لاگ پایین را ببین."
+                        fail(error = "کد خروج ${progress.exitCode ?: -1}")
                         return@launch
                     }
                     else -> status = PersianFormat.loading("${action.label} در حال انجام است…")
@@ -10604,6 +11113,13 @@ private fun PasarGuardManageActions(server: ServerProfile, vault: CredentialVaul
             running = null
             failed = true
             status = "هنوز تمام نشده؛ کار روی سرور ادامه دارد و لاگش در ${PersianFormat.isolate(PasarGuardManage.logPath(action))} است."
+            // D3: the poll window ended without a terminal state.
+            markUnknown(status)
+        }
+        blockedByServerLock(started)?.let { message ->
+            running = null
+            failed = true
+            status = message
         }
     }
 
@@ -10815,23 +11331,33 @@ private fun PasarGuardWizard(
     onInstalled: (ServerProfile) -> Unit
 ) {
     val panel = PanelCatalog.byId("pasarguard")!!
-    var step by rememberWizardStep(server.id)
-    fun closeWizard() { step = WizardStep.PRECHECK; onClose() }
-    var precheck by remember(server.id) { mutableStateOf<PanelPrecheck?>(null) }
-    var checking by remember(server.id) { mutableStateOf(false) }
+    val wizardKey = "wizard:pasarguard:" + server.id
+    val savedStep = rememberWizardStep(server.id)
+    // Phase 2 (CR-01): INSTALLING must survive a rotation instead of dropping
+    // back to CONFIRM and hiding a running install. Only a real close (or
+    // leaving the wizard) resets the step and drops the wizard state.
+    var step by rememberProcessState("$wizardKey:step") { savedStep.value }
+    fun closeWizard() {
+        step = WizardStep.PRECHECK
+        savedStep.value = WizardStep.PRECHECK
+        ProcessStateRegistry.clearPrefix(wizardKey)
+        onClose()
+    }
+    var precheck by rememberProcessState<PanelPrecheck?>("$wizardKey:precheck") { null }
+    var checking by rememberProcessState("$wizardKey:checking") { false }
     var domain by remember(server.id) { mutableStateOf("") }
     var database by remember(server.id) { mutableStateOf(PasarGuardDatabase.TIMESCALEDB) }
     var adminUsername by remember(server.id) { mutableStateOf("") }
     var adminPassword by remember(server.id) { mutableStateOf("") }
     var confirmPassword by remember(server.id) { mutableStateOf("") }
     var submitted by remember(server.id) { mutableStateOf(false) }
-    var error by remember(server.id) { mutableStateOf<String?>(null) }
-    var progress by remember(server.id) {
-        mutableStateOf(PasarGuardInstall.InstallProgress(PasarGuardInstall.InstallState.NOT_STARTED, null, ""))
+    var error by rememberProcessState<String?>("$wizardKey:error") { null }
+    var progress by rememberProcessState("$wizardKey:progress") {
+        PasarGuardInstall.InstallProgress(PasarGuardInstall.InstallState.NOT_STARTED, null, "")
     }
-    var health by remember(server.id) { mutableStateOf<PasarGuardInstall.Health?>(null) }
-    var tempKey by remember(server.id) { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
+    var health by rememberProcessState<PasarGuardInstall.Health?>("$wizardKey:health") { null }
+    var tempKey by rememberProcessState<String?>("$wizardKey:tempKey") { null }
+    val ops = rememberOperationHost("wizard:pasarguard", server.id, OperationImpact.IRREVERSIBLE)
     val options = PasarGuardInstallOptions(domain.trim(), database, adminUsername.trim(), adminPassword)
     val errors = PasarGuardInstall.validate(options, confirmPassword)
     fun fieldError(key: String) = if (submitted) errors[key] else null
@@ -10845,13 +11371,23 @@ private fun PasarGuardWizard(
         val password = sshPassword() ?: return
         checking = true
         error = null
-        scope.launch {
+        ops.launch(
+            "precheck", "پیش‌بررسی نصب پنل", foreground = false,
+            // Read-only: never single-flighted against this family's install.
+            exclusive = false, impact = OperationImpact.READ_ONLY
+        ) {
             val result = JschSshClient().exec(server, password, PanelPrecheckProbe.command)
             checking = false
             result.fold(
-                { precheck = PanelPrecheckProbe.parse(it.stdout) },
-                { error = "پیش‌بررسی انجام نشد؛ سرور پاسخ نداد یا ورود رد شد. جزئیات فنی: " +
-                    (it.message ?: it.javaClass.simpleName) }
+                {
+                    precheck = PanelPrecheckProbe.parse(it.stdout)
+                    succeed()
+                },
+                {
+                    error = "پیش‌بررسی انجام نشد؛ سرور پاسخ نداد یا ورود رد شد. جزئیات فنی: " +
+                        (it.message ?: it.javaClass.simpleName)
+                    fail(it.message ?: "پیش‌بررسی انجام نشد")
+                }
             )
         }
     }
@@ -10868,7 +11404,10 @@ private fun PasarGuardWizard(
     }
 
     fun finishChecks(password: String) {
-        scope.launch {
+        ops.launch(
+            "finish", "بررسی وضعیت نصب", foreground = false,
+            exclusive = false, impact = OperationImpact.READ_ONLY
+        ) {
             JschSshClient().exec(server, password, PasarGuardInstall.healthCommand)
                 .onSuccess { health = PasarGuardInstall.parseHealth(it.stdout) }
             // One-time owner setup key (valid 5 minutes). The admin
@@ -10878,6 +11417,7 @@ private fun PasarGuardWizard(
                     tempKey = r.stdout.lineSequence().map { it.trim() }
                         .lastOrNull { it.length >= 16 && it.none(Char::isWhitespace) }
                 }
+            if (health != null) succeed() else markUnknown("وضعیت نصب از سرور خوانده نشد")
             onInstalled(server.copy(panel = "PasarGuard", panelChecked = true))
             step = WizardStep.RESULT
         }
@@ -10902,7 +11442,9 @@ private fun PasarGuardWizard(
         }
         step = WizardStep.INSTALLING
         progress = PasarGuardInstall.InstallProgress(PasarGuardInstall.InstallState.RUNNING, null, "")
-        scope.launch {
+        // Detached on the server: not cancellable from here, so no fake
+        // cancel button is offered for an irreversible install.
+        val started = ops.launch("install", "نصب پنل PasarGuard", cancellable = false) {
             val launched = launchDetached(server, password, PasarGuardInstall.launchSpec(options))
             if (!launchConfirmed(launched)) {
                 error = "نصب شروع نشد؛ سرور پاسخ نداد. جزئیات فنی: " +
@@ -10920,14 +11462,28 @@ private fun PasarGuardWizard(
                 onProgress = { progress = it }
             )
             when (final?.state) {
-                PasarGuardInstall.InstallState.DONE -> finishChecks(password)
-                PasarGuardInstall.InstallState.FAILED -> step = WizardStep.RESULT
+                PasarGuardInstall.InstallState.DONE -> {
+                    succeed()
+                    finishChecks(password)
+                }
+                PasarGuardInstall.InstallState.FAILED -> {
+                    fail("نصب روی سرور ناموفق بود")
+                    step = WizardStep.RESULT
+                }
                 else -> {
+                    // D3 + R9: no terminal state inside the poll window; the
+                    // install may still be running, so record UNKNOWN.
+                    markUnknown("نتیجهٔ نصب هنوز معلوم نیست")
                     error = "وضعیت نصب دیگر از سرور گرفته نشد یا انتظار بیش از حد طول کشید؛ نصب روی سرور ادامه دارد. لاگ کامل روی سرور در " + PersianFormat.isolate(PasarGuardInstall.LOG_PATH) + " است."
                     progress = progress.copy(state = PasarGuardInstall.InstallState.FAILED)
                     step = WizardStep.RESULT
                 }
             }
+        }
+        blockedByServerLock(started)?.let { message ->
+            error = message
+            progress = progress.copy(state = PasarGuardInstall.InstallState.FAILED)
+            step = WizardStep.CONFIRM
         }
     }
 
@@ -11152,10 +11708,18 @@ private fun ThreeXUiWizard(
     onInstalled: (ServerProfile) -> Unit
 ) {
     val panel = PanelCatalog.byId("3x-ui")!!
-    var step by rememberWizardStep(server.id)
-    fun closeWizard() { step = WizardStep.PRECHECK; onClose() }
-    var precheck by remember(server.id) { mutableStateOf<PanelPrecheck?>(null) }
-    var checking by remember(server.id) { mutableStateOf(false) }
+    val wizardKey = "wizard:3x-ui:" + server.id
+    val savedStep = rememberWizardStep(server.id)
+    // Phase 2 (CR-01): an in-flight install survives a rotation.
+    var step by rememberProcessState("$wizardKey:step") { savedStep.value }
+    fun closeWizard() {
+        step = WizardStep.PRECHECK
+        savedStep.value = WizardStep.PRECHECK
+        ProcessStateRegistry.clearPrefix(wizardKey)
+        onClose()
+    }
+    var precheck by rememberProcessState<PanelPrecheck?>("$wizardKey:precheck") { null }
+    var checking by rememberProcessState("$wizardKey:checking") { false }
     // Random port + secret path by default: a predictable panel address
     // is found by scanners within a day.
     var portText by remember(server.id) { mutableStateOf(secureRandomPort().toString()) }
@@ -11164,12 +11728,12 @@ private fun ThreeXUiWizard(
     var adminPassword by remember(server.id) { mutableStateOf("") }
     var confirmPassword by remember(server.id) { mutableStateOf("") }
     var submitted by remember(server.id) { mutableStateOf(false) }
-    var error by remember(server.id) { mutableStateOf<String?>(null) }
-    var progress by remember(server.id) {
-        mutableStateOf(PasarGuardInstall.InstallProgress(PasarGuardInstall.InstallState.NOT_STARTED, null, ""))
+    var error by rememberProcessState<String?>("$wizardKey:error") { null }
+    var progress by rememberProcessState("$wizardKey:progress") {
+        PasarGuardInstall.InstallProgress(PasarGuardInstall.InstallState.NOT_STARTED, null, "")
     }
-    var health by remember(server.id) { mutableStateOf<ThreeXUiInstall.Health?>(null) }
-    val scope = rememberCoroutineScope()
+    var health by rememberProcessState<ThreeXUiInstall.Health?>("$wizardKey:health") { null }
+    val ops = rememberOperationHost("wizard:3x-ui", server.id, OperationImpact.IRREVERSIBLE)
     val options = ThreeXUiInstallOptions(
         port = portText.trim().toIntOrNull() ?: -1,
         webBasePath = webBasePath,
@@ -11195,13 +11759,23 @@ private fun ThreeXUiWizard(
         val password = sshPassword() ?: return
         checking = true
         error = null
-        scope.launch {
+        ops.launch(
+            "precheck", "پیش‌بررسی نصب پنل", foreground = false,
+            // Read-only: never single-flighted against this family's install.
+            exclusive = false, impact = OperationImpact.READ_ONLY
+        ) {
             val result = JschSshClient().exec(server, password, PanelPrecheckProbe.command)
             checking = false
             result.fold(
-                { precheck = PanelPrecheckProbe.parse(it.stdout) },
-                { error = "پیش‌بررسی انجام نشد؛ سرور پاسخ نداد یا ورود رد شد. جزئیات فنی: " +
-                    (it.message ?: it.javaClass.simpleName) }
+                {
+                    precheck = PanelPrecheckProbe.parse(it.stdout)
+                    succeed()
+                },
+                {
+                    error = "پیش‌بررسی انجام نشد؛ سرور پاسخ نداد یا ورود رد شد. جزئیات فنی: " +
+                        (it.message ?: it.javaClass.simpleName)
+                    fail(it.message ?: "پیش‌بررسی انجام نشد")
+                }
             )
         }
     }
@@ -11218,9 +11792,13 @@ private fun ThreeXUiWizard(
     }
 
     fun finishChecks(password: String) {
-        scope.launch {
+        ops.launch(
+            "finish", "بررسی وضعیت نصب", foreground = false,
+            exclusive = false, impact = OperationImpact.READ_ONLY
+        ) {
             JschSshClient().exec(server, password, ThreeXUiInstall.healthCommand(options))
                 .onSuccess { health = ThreeXUiInstall.parseHealth(it.stdout) }
+            if (health != null) succeed() else markUnknown("وضعیت نصب از سرور خوانده نشد")
             onInstalled(server.copy(panel = "3x-ui", panelChecked = true))
             step = WizardStep.RESULT
         }
@@ -11250,7 +11828,7 @@ private fun ThreeXUiWizard(
         }
         step = WizardStep.INSTALLING
         progress = PasarGuardInstall.InstallProgress(PasarGuardInstall.InstallState.RUNNING, null, "")
-        scope.launch {
+        val started = ops.launch("install", "نصب پنل 3x-ui", cancellable = false) {
             val launched = launchDetached(server, password, ThreeXUiInstall.launchSpec(options))
             if (!launchConfirmed(launched)) {
                 error = "نصب شروع نشد؛ سرور پاسخ نداد. جزئیات فنی: " +
@@ -11266,14 +11844,28 @@ private fun ThreeXUiWizard(
                 onProgress = { progress = it }
             )
             when (final?.state) {
-                PasarGuardInstall.InstallState.DONE -> finishChecks(password)
-                PasarGuardInstall.InstallState.FAILED -> step = WizardStep.RESULT
+                PasarGuardInstall.InstallState.DONE -> {
+                    succeed()
+                    finishChecks(password)
+                }
+                PasarGuardInstall.InstallState.FAILED -> {
+                    fail("نصب روی سرور ناموفق بود")
+                    step = WizardStep.RESULT
+                }
                 else -> {
+                    // D3 + R9: no terminal state inside the poll window; the
+                    // install may still be running, so record UNKNOWN.
+                    markUnknown("نتیجهٔ نصب هنوز معلوم نیست")
                     error = "وضعیت نصب دیگر از سرور گرفته نشد یا انتظار بیش از حد طول کشید؛ نصب روی سرور ادامه دارد. لاگ کامل روی سرور در " + PersianFormat.isolate(ThreeXUiInstall.LOG_PATH) + " است."
                     progress = progress.copy(state = PasarGuardInstall.InstallState.FAILED)
                     step = WizardStep.RESULT
                 }
             }
+        }
+        blockedByServerLock(started)?.let { message ->
+            error = message
+            progress = progress.copy(state = PasarGuardInstall.InstallState.FAILED)
+            step = WizardStep.CONFIRM
         }
     }
 
@@ -11502,10 +12094,18 @@ private fun GenericPanelWizard(
     onClose: () -> Unit,
     onInstalled: (ServerProfile) -> Unit
 ) {
-    var step by rememberWizardStep(server.id, panel.id)
-    fun closeWizard() { step = WizardStep.PRECHECK; onClose() }
-    var precheck by remember(server.id, panel.id) { mutableStateOf<PanelPrecheck?>(null) }
-    var checking by remember(server.id, panel.id) { mutableStateOf(false) }
+    val wizardKey = "wizard:" + panel.id + ":" + server.id
+    val savedStep = rememberWizardStep(server.id, panel.id)
+    // Phase 2 (CR-01): an in-flight install survives a rotation.
+    var step by rememberProcessState("$wizardKey:step") { savedStep.value }
+    fun closeWizard() {
+        step = WizardStep.PRECHECK
+        savedStep.value = WizardStep.PRECHECK
+        ProcessStateRegistry.clearPrefix(wizardKey)
+        onClose()
+    }
+    var precheck by rememberProcessState<PanelPrecheck?>("$wizardKey:precheck") { null }
+    var checking by rememberProcessState("$wizardKey:checking") { false }
     var domain by remember(server.id, panel.id) { mutableStateOf("") }
     var email by remember(server.id, panel.id) { mutableStateOf("") }
     var portText by remember(server.id, panel.id) {
@@ -11524,19 +12124,15 @@ private fun GenericPanelWizard(
     var adminPassword by remember(server.id, panel.id) { mutableStateOf("") }
     var confirmPassword by remember(server.id, panel.id) { mutableStateOf("") }
     var submitted by remember(server.id, panel.id) { mutableStateOf(false) }
-    var error by remember(server.id, panel.id) { mutableStateOf<String?>(null) }
-    var progress by remember(server.id, panel.id) {
-        mutableStateOf(
-            PasarGuardInstall.InstallProgress(
-                PasarGuardInstall.InstallState.NOT_STARTED, null, ""
-            )
+    var error by rememberProcessState<String?>("$wizardKey:error") { null }
+    var progress by rememberProcessState("$wizardKey:progress") {
+        PasarGuardInstall.InstallProgress(
+            PasarGuardInstall.InstallState.NOT_STARTED, null, ""
         )
     }
-    var health by remember(server.id, panel.id) {
-        mutableStateOf<GenericPanelInstall.Health?>(null)
-    }
-    var handover by remember(server.id, panel.id) { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
+    var health by rememberProcessState<GenericPanelInstall.Health?>("$wizardKey:health") { null }
+    var handover by rememberProcessState<String?>("$wizardKey:handover") { null }
+    val ops = rememberOperationHost("wizard:" + panel.id, server.id, OperationImpact.IRREVERSIBLE)
     val options = GenericPanelInstallOptions(
         domain = domain.trim(),
         email = email.trim(),
@@ -11577,14 +12173,22 @@ private fun GenericPanelWizard(
         val password = sshPassword() ?: return
         checking = true
         error = null
-        scope.launch {
+        ops.launch(
+            "precheck", "پیش‌بررسی نصب پنل", foreground = false,
+            // Read-only: never single-flighted against this family's install.
+            exclusive = false, impact = OperationImpact.READ_ONLY
+        ) {
             val result = JschSshClient().exec(server, password, PanelPrecheckProbe.command)
             checking = false
             result.fold(
-                { precheck = PanelPrecheckProbe.parse(it.stdout) },
+                {
+                    precheck = PanelPrecheckProbe.parse(it.stdout)
+                    succeed()
+                },
                 {
                     error = "پیش‌بررسی انجام نشد؛ سرور پاسخ نداد یا ورود رد شد. جزئیات فنی: " +
                         (it.message ?: it.javaClass.simpleName)
+                    fail(it.message ?: "پیش‌بررسی انجام نشد")
                 }
             )
         }
@@ -11602,7 +12206,10 @@ private fun GenericPanelWizard(
     }
 
     fun finishChecks(password: String) {
-        scope.launch {
+        ops.launch(
+            "finish", "بررسی وضعیت نصب", foreground = false,
+            exclusive = false, impact = OperationImpact.READ_ONLY
+        ) {
             JschSshClient().exec(
                 server, password, GenericPanelInstall.healthCommand(panel, options)
             ).onSuccess { health = GenericPanelInstall.parseHealth(it.stdout) }
@@ -11632,6 +12239,7 @@ private fun GenericPanelWizard(
             } else {
                 error = "اطلاعات پنل روی گوشی ذخیره نشد؛ اگر لینک یا کلید محرمانه نمایش داده شد، همین‌جا کپی و امن نگهش دار."
             }
+            if (health != null) succeed() else markUnknown("وضعیت نصب از سرور خوانده نشد")
             onInstalled(server.copy(panel = panel.name, panelChecked = true))
             step = WizardStep.RESULT
         }
@@ -11651,7 +12259,7 @@ private fun GenericPanelWizard(
         progress = PasarGuardInstall.InstallProgress(
             PasarGuardInstall.InstallState.RUNNING, null, ""
         )
-        scope.launch {
+        val started = ops.launch("install", "نصب پنل " + panel.name, cancellable = false) {
             val launched = launchDetached(
                 server, password,
                 GenericPanelInstall.launchSpec(panel, options, server.host)
@@ -11671,9 +12279,18 @@ private fun GenericPanelWizard(
                 onProgress = { progress = it }
             )
             when (final?.state) {
-                PasarGuardInstall.InstallState.DONE -> finishChecks(password)
-                PasarGuardInstall.InstallState.FAILED -> step = WizardStep.RESULT
+                PasarGuardInstall.InstallState.DONE -> {
+                    succeed()
+                    finishChecks(password)
+                }
+                PasarGuardInstall.InstallState.FAILED -> {
+                    fail("نصب روی سرور ناموفق بود")
+                    step = WizardStep.RESULT
+                }
                 else -> {
+                    // D3 + R9: no terminal state inside the poll window; the
+                    // install may still be running, so record UNKNOWN.
+                    markUnknown("نتیجهٔ نصب هنوز معلوم نیست")
                     error = "وضعیت نصب دیگر از سرور گرفته نشد یا انتظار بیش از حد طول کشید؛ نصب روی سرور ادامه دارد. لاگ کامل روی سرور در " +
                         PersianFormat.isolate(GenericPanelInstall.logPath(panel)) + " است."
                     progress = progress.copy(
@@ -11682,6 +12299,11 @@ private fun GenericPanelWizard(
                     step = WizardStep.RESULT
                 }
             }
+        }
+        blockedByServerLock(started)?.let { message ->
+            error = message
+            progress = progress.copy(state = PasarGuardInstall.InstallState.FAILED)
+            step = WizardStep.CONFIRM
         }
     }
 
@@ -12325,15 +12947,15 @@ private fun TunnelManageActions(
     vault: CredentialVault,
     unit: String = TunnelInstall.unitName(tunnel)
 ) {
+    // Phase 2 (CR-01): manage actions survive an Activity rebuild.
+    val tunnelKey = "tunnel-manage:" + server.id + ":" + tunnel.id
     var confirm by remember(server.id, tunnel.id) {
         mutableStateOf<TunnelInstall.ManageAction?>(null)
     }
-    var running by remember(server.id, tunnel.id) {
-        mutableStateOf<TunnelInstall.ManageAction?>(null)
-    }
-    var output by remember(server.id, tunnel.id) { mutableStateOf("") }
-    var failed by remember(server.id, tunnel.id) { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
+    var running by rememberProcessState<TunnelInstall.ManageAction?>("$tunnelKey:running") { null }
+    var output by rememberProcessState("$tunnelKey:output") { "" }
+    var failed by rememberProcessState("$tunnelKey:failed") { false }
+    val ops = rememberOperationHost("tunnel-manage", server.id, OperationImpact.REVERSIBLE)
     BackHandler(enabled = running != null) { /* consume while busy */ }
 
     fun run(action: TunnelInstall.ManageAction) {
@@ -12345,7 +12967,7 @@ private fun TunnelManageActions(
         }
         running = action
         failed = false
-        scope.launch {
+        val started = ops.launch("action:" + action.name, "مدیریت تانل", cancellable = false) {
             val result = JschSshClient().exec(
                 server, password, TunnelInstall.manageCommand(tunnel, action, unit)
             )
@@ -12355,13 +12977,21 @@ private fun TunnelManageActions(
                     output = (exec.stdout + exec.stderr).trim()
                         .ifBlank { "انجام شد." }
                     failed = exec.exitCode != 0
+                    // D3: the manage command ran; its exit code is the verdict.
+                    if (exec.exitCode == 0) succeed() else fail(error = "کد خروج ${exec.exitCode}")
                 },
                 {
                     failed = true
                     output = "انجام نشد؛ سرور پاسخ نداد. جزئیات فنی: " +
                         (it.message ?: it.javaClass.simpleName)
+                    fail(it.message ?: "مدیریت تانل انجام نشد")
                 }
             )
+        }
+        blockedByServerLock(started)?.let { message ->
+            running = null
+            failed = true
+            output = message
         }
     }
 
@@ -12429,13 +13059,21 @@ private fun TunnelWizard(
     vault: CredentialVault,
     onClose: () -> Unit
 ) {
-    var step by rememberWizardStep(server.id, tunnel.id)
-    fun closeWizard() { step = WizardStep.PRECHECK; onClose() }
+    val wizardKey = "tunnel-wizard:" + tunnel.id + ":" + server.id
+    val savedStep = rememberWizardStep(server.id, tunnel.id)
+    // Phase 2 (CR-01): an in-flight install survives a rotation.
+    var step by rememberProcessState("$wizardKey:step") { savedStep.value }
+    fun closeWizard() {
+        step = WizardStep.PRECHECK
+        savedStep.value = WizardStep.PRECHECK
+        ProcessStateRegistry.clearPrefix(wizardKey)
+        onClose()
+    }
     var role by remember(server.id, tunnel.id) {
         mutableStateOf(TunnelSetup.defaultRole(tunnel))
     }
-    var precheck by remember(server.id, tunnel.id) { mutableStateOf<TunnelPrecheck?>(null) }
-    var checking by remember(server.id, tunnel.id) { mutableStateOf(false) }
+    var precheck by rememberProcessState<TunnelPrecheck?>("$wizardKey:precheck") { null }
+    var checking by rememberProcessState("$wizardKey:checking") { false }
     var portText by remember(server.id, tunnel.id) {
         mutableStateOf(tunnel.defaultPort.toString())
     }
@@ -12483,20 +13121,16 @@ private fun TunnelWizard(
     }
     var exitNode by remember(server.id, tunnel.id) { mutableStateOf(false) }
     var submitted by remember(server.id, tunnel.id) { mutableStateOf(false) }
-    var error by remember(server.id, tunnel.id) { mutableStateOf<String?>(null) }
-    var progress by remember(server.id, tunnel.id) {
-        mutableStateOf(
-            PasarGuardInstall.InstallProgress(
-                PasarGuardInstall.InstallState.NOT_STARTED, null, ""
-            )
+    var error by rememberProcessState<String?>("$wizardKey:error") { null }
+    var progress by rememberProcessState("$wizardKey:progress") {
+        PasarGuardInstall.InstallProgress(
+            PasarGuardInstall.InstallState.NOT_STARTED, null, ""
         )
     }
-    var health by remember(server.id, tunnel.id) {
-        mutableStateOf<TunnelInstall.Health?>(null)
-    }
-    var handover by remember(server.id, tunnel.id) { mutableStateOf<String?>(null) }
+    var health by rememberProcessState<TunnelInstall.Health?>("$wizardKey:health") { null }
+    var handover by rememberProcessState<String?>("$wizardKey:handover") { null }
     var copied by remember(server.id, tunnel.id) { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
+    val ops = rememberOperationHost("tunnel-wizard", server.id, OperationImpact.IRREVERSIBLE)
     val context = LocalContext.current
 
     val options = TunnelOptions(
@@ -12528,14 +13162,21 @@ private fun TunnelWizard(
         val password = sshPassword() ?: return
         checking = true
         error = null
-        scope.launch {
+        ops.launch(
+            "precheck", "پیش‌بررسی نصب تانل", foreground = false,
+            exclusive = false, impact = OperationImpact.READ_ONLY
+        ) {
             val result = JschSshClient().exec(server, password, TunnelPrecheckProbe.command)
             checking = false
             result.fold(
-                { precheck = TunnelPrecheckProbe.parse(it.stdout) },
+                {
+                    precheck = TunnelPrecheckProbe.parse(it.stdout)
+                    succeed()
+                },
                 {
                     error = "پیش‌بررسی انجام نشد؛ سرور پاسخ نداد یا ورود رد شد. جزئیات فنی: " +
                         (it.message ?: it.javaClass.simpleName)
+                    fail(it.message ?: "پیش‌بررسی تانل انجام نشد")
                 }
             )
         }
@@ -12553,7 +13194,10 @@ private fun TunnelWizard(
     }
 
     fun finishChecks(password: String) {
-        scope.launch {
+        ops.launch(
+            "finish", "بررسی وضعیت نصب تانل", foreground = false,
+            exclusive = false, impact = OperationImpact.READ_ONLY
+        ) {
             JschSshClient().exec(
                 server, password, TunnelInstall.healthCommand(tunnel, options)
             ).onSuccess { health = TunnelInstall.parseHealth(it.stdout) }
@@ -12571,6 +13215,8 @@ private fun TunnelWizard(
                     ).joinToString("\n")
                 )
             }.getOrDefault(false)
+            // D3: the tunnel health read is the evidence of a finished install.
+            if (health != null) succeed() else markUnknown("وضعیت نصب تانل خوانده نشد")
             if (saved) {
                 JschSshClient().exec(
                     server, password, TunnelInstall.deleteHandoverCommand(tunnel)
@@ -12596,7 +13242,7 @@ private fun TunnelWizard(
         progress = PasarGuardInstall.InstallProgress(
             PasarGuardInstall.InstallState.RUNNING, null, ""
         )
-        scope.launch {
+        val started = ops.launch("install", "نصب تانل " + tunnel.name, cancellable = false) {
             val launched = launchDetached(
                 server, password,
                 TunnelInstall.launchSpec(tunnel, options, server.host)
@@ -12616,9 +13262,18 @@ private fun TunnelWizard(
                 onProgress = { progress = it }
             )
             when (final?.state) {
-                PasarGuardInstall.InstallState.DONE -> finishChecks(password)
-                PasarGuardInstall.InstallState.FAILED -> step = WizardStep.RESULT
+                PasarGuardInstall.InstallState.DONE -> {
+                    succeed()
+                    finishChecks(password)
+                }
+                PasarGuardInstall.InstallState.FAILED -> {
+                    fail("نصب روی سرور ناموفق بود")
+                    step = WizardStep.RESULT
+                }
                 else -> {
+                    // D3 + R9: no terminal state inside the poll window; the
+                    // install may still be running, so record UNKNOWN.
+                    markUnknown("نتیجهٔ نصب هنوز معلوم نیست")
                     error = "وضعیت نصب دیگر از سرور گرفته نشد یا انتظار بیش از حد طول کشید؛ نصب روی سرور ادامه دارد. لاگ کامل روی سرور در " +
                         PersianFormat.isolate(TunnelInstall.logPath(tunnel)) + " است."
                     progress = progress.copy(
@@ -12627,6 +13282,11 @@ private fun TunnelWizard(
                     step = WizardStep.RESULT
                 }
             }
+        }
+        blockedByServerLock(started)?.let { message ->
+            error = message
+            progress = progress.copy(state = PasarGuardInstall.InstallState.FAILED)
+            step = WizardStep.CONFIRM
         }
     }
 
@@ -13127,11 +13787,13 @@ private fun HealthSection(
     var history by remember(server.id) {
         mutableStateOf(HealthHistoryCodec.decode(vault.get(HealthKeys.history(server.id))))
     }
-    var snapshot by remember(server.id) { mutableStateOf<HealthSnapshot?>(null) }
-    var checking by remember(server.id) { mutableStateOf(false) }
-    var status by remember(server.id) { mutableStateOf<String?>(null) }
-    var failed by remember(server.id) { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
+    // Phase 2 (CR-01): a health check survives an Activity rebuild.
+    val healthKey = "health:" + server.id
+    var snapshot by rememberProcessState<HealthSnapshot?>("$healthKey:snapshot") { null }
+    var checking by rememberProcessState("$healthKey:checking") { false }
+    var status by rememberProcessState<String?>("$healthKey:status") { null }
+    var failed by rememberProcessState("$healthKey:failed") { false }
+    val ops = rememberOperationHost("health", server.id, OperationImpact.READ_ONLY)
     BackHandler(enabled = checking) { /* consume while busy */ }
     LaunchedEffect(checking) { onBusyChange(checking) }
     DisposableEffect(Unit) { onDispose { onBusyChange(false) } }
@@ -13146,7 +13808,7 @@ private fun HealthSection(
         checking = true
         failed = false
         status = PersianFormat.loading("در حال بررسی سلامت سرور…")
-        scope.launch {
+        ops.launch("check", "بررسی سلامت سرور", foreground = false) {
             val settings = HealthSettingsCodec.decode(vault.get(HealthKeys.SETTINGS))
             val now = System.currentTimeMillis() / 1000
             val started = System.nanoTime()
@@ -13178,6 +13840,16 @@ private fun HealthSection(
                     .joinToString(",") { it.fingerprint }
             )
             status = null
+            // D3: a parsed snapshot is the real success condition; an
+            // unreachable server is a real failure.
+            if (snap != null) {
+                succeed()
+                // R9 (2.2): the health probe reads real server state, so it is a
+                // valid recovery path for an UNKNOWN destructive operation.
+                ops.clearUnknownForServer()
+            } else {
+                fail("سرور برای بررسی سلامت پاسخ نداد")
+            }
             if (snap != null) {
                 onUpdated(
                     server.withStats(snap.stats, checkedNowLabel()).copy(

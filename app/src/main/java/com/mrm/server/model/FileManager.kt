@@ -650,6 +650,27 @@ object FileManager {
         return privileged(script, useSudo)
     }
 
+    /**
+     * Phase 2 (CR-01 file-transfer correctness): reports the byte size of an
+     * upload temp file. The upload path compares it with the local byte count
+     * before finalizing, so a truncated transfer can never be renamed into the
+     * destination name — the temp file is deleted instead.
+     */
+    fun tempSizeCommand(path: String, useSudo: Boolean): String {
+        val normalized = requireNotNull(normalizePath(path)) { "invalid temp path" }
+        require(baseName(normalized).startsWith(".mrm-upload-")) {
+            "refusing to measure a non-upload temp file"
+        }
+        val script = """
+            p=${shellQuote(normalized)}
+            ${expandHome("p")}
+            [ -f "${'$'}p" ] || exit 20
+            s=${'$'}(stat -c %s -- "${'$'}p" 2>/dev/null) || exit 21
+            printf 'size=%s\n' "${'$'}s"
+        """.trimIndent()
+        return privileged(script, useSudo)
+    }
+
     fun removeTempCommand(path: String, useSudo: Boolean): String {
         val normalized = requireNotNull(normalizePath(path)) { "invalid temp path" }
         require(baseName(normalized).startsWith(".mrm-upload-")) {

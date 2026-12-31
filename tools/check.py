@@ -2817,7 +2817,10 @@ for banned in ("apt-get update", "apt-get install", "apt-get upgrade"):
 # so a cached count cannot sit beside the fresh home count.
 for required in ("در حال انجام:", "نمایش لاگ کامل", "آپدیت‌های آماده: قبل",
                  "از فهرست آپدیت خارج شدند", "تازه به فهرست آپدیت اضافه شدند",
-                 "if (autoLoad && !(focusTask == MaintenanceTask.PACKAGE_REFRESH && focusStartPending)) probe()", "probeNow(password, afterTask = true)",
+                 # Phase 2 (CR-01): the entry probe is now also gated on
+                 # "no operation running" (so a rebuild cannot wipe a live
+                 # operation), but it must still skip PACKAGE_REFRESH.
+                 "autoLoad && running == null", "!(focusTask == MaintenanceTask.PACKAGE_REFRESH && focusStartPending)", "probeNow(password, afterTask = true)",
                  "MaintenanceFeedback.phase(task, log)"):
     if required not in main:
         errors.append(f"1.3.1 maintenance feedback UI missing: {required}")
@@ -3138,7 +3141,10 @@ if "onRefresh" not in update_confirmation or "if (onRefresh != null) Button" not
     errors.append("empty update confirmation must offer a direct list refresh")
 if "برگشت به فهرست دکمه‌ها" not in home:
     errors.append("confirmation must not repeat the bottom back button")
-for required in ("mutableStateOf(autoLoad && (focusTask?.needsUpdateConfirmation == true || focusTask?.needsOptimizeConfirmation == true || focusTask?.needsFirewallConfirmation == true || focusTask?.needsMirrorConfirmation == true))",
+# Phase 2: the probe's initial state moved into the process-scoped registry
+# (CR-01) but must still be derived from the focus task's confirmations.
+for required in ("rememberProcessState(\"$maintKey:probing\")",
+                 "autoLoad && (focusTask?.needsUpdateConfirmation == true || focusTask?.needsOptimizeConfirmation == true || focusTask?.needsFirewallConfirmation == true || focusTask?.needsMirrorConfirmation == true)",
                  "if (!probing) probe()", "confirmation.updateHint(current) == UpdateTaskHint.NONE && !probing && !failed",
                  "onRefresh = onRefreshTask", "onRefreshTask = { openTask(MaintenanceTask.PACKAGE_REFRESH, start = true) }"):
     if required not in main:
@@ -4080,6 +4086,100 @@ curl() {
                 errors.append('Outline handover must be separated from logs and kept root-only')
     except (ValueError, OSError) as error:
         errors.append(f'installer/panel Bash regression check failed: {error}')
+
+# --- Phase 2.2 (R3/R9): Android compatibility and cross-family safety ---
+gradle = (root/"app/build.gradle.kts").read_text()
+manifest = (root/"app/src/main/AndroidManifest.xml").read_text()
+service_src = (root/"app/src/main/java/com/mrm/server/operation/OperationService.kt").read_text()
+registry_src = (root/"app/src/main/java/com/mrm/server/operation/OperationRegistry.kt").read_text()
+center_src = (root/"app/src/main/java/com/mrm/server/operation/OperationCenter.kt").read_text()
+impact_src = (root/"app/src/main/java/com/mrm/server/operation/OperationImpact.kt").read_text()
+
+sdk = {}
+for key in ("compileSdk", "minSdk", "targetSdk"):
+    found = re.search(rf"\b{key}\s*=\s*(\d+)", gradle)
+    if found:
+        sdk[key] = int(found.group(1))
+for key in ("compileSdk", "minSdk", "targetSdk"):
+    if key not in sdk:
+        errors.append(f"gradle: {key} must be declared explicitly")
+if sdk.get("minSdk", 0) < 26:
+    errors.append("gradle: a foreground-service notification with a cancel action needs minSdk>=26")
+if sdk.get("targetSdk") != sdk.get("compileSdk"):
+    errors.append("gradle: targetSdk must match compileSdk so the API-35 behaviour is compiled in")
+
+# The declared service type, the permissions and the runtime type must agree.
+if 'android:name=".operation.OperationService"' not in manifest:
+    errors.append("manifest: OperationService is not declared")
+elif not re.search(r'android:name="\.operation\.OperationService".*?android:foregroundServiceType="dataSync"', manifest, re.DOTALL):
+    errors.append("manifest: OperationService must declare foregroundServiceType=dataSync (Android 14+)")
+if 'android.permission.FOREGROUND_SERVICE"' not in manifest:
+    errors.append("manifest: FOREGROUND_SERVICE permission missing")
+if 'android.permission.FOREGROUND_SERVICE_DATA_SYNC' not in manifest:
+    errors.append("manifest: FOREGROUND_SERVICE_DATA_SYNC permission missing for a dataSync service")
+if "ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC" not in service_src:
+    errors.append("runtime foreground type must match the manifest dataSync declaration")
+
+# Android 15: targetSdk 35 + dataSync => the 6h/24h shared quota applies, and
+# the ONLY callback that reports it is Service.onTimeout(int, int) (API 35).
+# Phase 2.2.1: the single-argument onTimeout(int) is the SHORT_SERVICE callback of
+# API 34 and must never be counted as dataSync coverage.
+if sdk.get("targetSdk", 0) >= 35 and 'android:foregroundServiceType="dataSync"' in manifest:
+    if "override fun onTimeout(startId: Int, fgsType: Int)" not in service_src:
+        errors.append("Android 15 dataSync quota: Service.onTimeout(startId, fgsType) must be implemented")
+    if service_src.count("handleForegroundTimeout()") < 3:
+        errors.append("both timeout callbacks must route to the shared safe shutdown")
+    if "runCatching { OperationCenter.onForegroundTimeout() }" not in service_src:
+        errors.append("a failing state update must never keep the service past its deadline")
+    if "OperationCenter.onForegroundTimeout()" not in service_src:
+        errors.append("a foreground timeout must record UNKNOWN instead of dropping the operation state")
+    if "fun onForegroundTimeout()" not in center_src:
+        errors.append("OperationCenter.onForegroundTimeout() is missing")
+    # The 40 lines of the handler must stay free of SSH, sleeps and blocking work.
+    if "private fun handleForegroundTimeout()" in service_src:
+        handler = service_src.split("private fun handleForegroundTimeout()", 1)[1][:600]
+        for banned in ("Jsch", "Ssh", "Thread.sleep", "runBlocking", "delay(", "exec("):
+            if banned in handler:
+                errors.append(f"foreground timeout handler must not run blocking work before stopping: {banned}")
+    else:
+        errors.append("handleForegroundTimeout() is missing")
+if "override fun onTimeout(startId: Int)" in service_src and "SHORT_SERVICE" not in service_src:
+    errors.append("the single-argument onTimeout is the API 34 SHORT_SERVICE callback and must be documented as such")
+
+# Android 12+ background start rejection must degrade once, never in a loop.
+if "ForegroundServiceStartNotAllowedException" not in service_src:
+    errors.append("the Android 12+ background-start rejection must be documented at the call site")
+if service_src.count("refusedId = lastAttemptId") < 2:
+    errors.append("a rejected start must be recorded once per operation (no retry storm)")
+
+# R9 cross-family: every host states its impact and the registry checks the server.
+if "fun keepsServerLocked(" not in registry_src or "keepsServerLocked(now, unknownTtlMillis)" not in registry_src:
+    errors.append("R9: the registry must enforce a server-wide lock for sensitive operations")
+if "impact.isSensitive" not in registry_src:
+    errors.append("R9: the server lock must be driven by OperationImpact.isSensitive")
+if "impact.requiresCleanServer" not in registry_src:
+    errors.append("R9: destructive and reversible work must also require a clean server")
+if "val requiresCleanServer: Boolean" not in impact_src:
+    errors.append("R9: OperationImpact must declare requiresCleanServer")
+if "get() = this != READ_ONLY" not in impact_src:
+    errors.append("R9: every mutating impact class must require a clean server; read-only is the exemption")
+# Phase 2.2.1: widening the lock is only safe if a refusal is never silent.
+if "private fun blockedByServerLock(start: OperationStart): String?" not in main:
+    errors.append("R9: a refused start must be reported to the user, not swallowed")
+if main.count("blockedByServerLock(") < 15:
+    errors.append("R9: every mutating launch must surface a refused start (blockedByServerLock)")
+if "fun clearUnknownForServer(" not in center_src:
+    errors.append("R9: a fresh check must be able to release the server-wide lock")
+host_calls = re.findall(r"rememberOperationHost\(([^)]*)\)", main)
+if not host_calls:
+    errors.append("R9: no operation host found in MainActivity")
+for call in host_calls:
+    if "OperationImpact." not in call:
+        errors.append(f"R9: rememberOperationHost without an explicit OperationImpact: {call}")
+# maint probe, maintenance re-check, backup probe and health check must all
+# release the server lock after a real read.
+if main.count("clearUnknownForServer()") < 4:
+    errors.append("R9: every fresh server read must offer the recovery path (clearUnknownForServer)")
 
 # Warn-only: signing/keystore.enc is bot-committed on remote main and
 # may be absent in a local checkout; that must not fail local gates.
