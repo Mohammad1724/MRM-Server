@@ -513,8 +513,15 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=85" not in gradle or 'versionName="1.4.54"' not in gradle:
-    errors.append("1.4.54 version (versionCode 85, versionName 1.4.54) missing")
+if "versionCode=86" not in gradle or 'versionName="1.4.55"' not in gradle:
+    errors.append("1.4.55 version (versionCode 86, versionName 1.4.55) missing")
+# 1.4.55: MSS clamp apply script must stay readable in the
+# generated script (heredoc), not hidden as base64 — the
+# stage-2 test asserts the literal --clamp-mss-to-pmtu rule.
+if "encodeToString(mssApplyScript" in model_src:
+    errors.append("1.4.55 MSS apply script hidden as base64 again")
+if "cat > /usr/local/lib/mrm/mss-clamp.sh <<'MRM_MSS_EOF'" not in model_src:
+    errors.append("1.4.55 MSS heredoc missing")
 # 1.4.38: update drawer per phone screenshots — the package
 # list is not shown in the drawer, operations run in workflow
 # order (آپدیت first, then آپگرید), and the difference between
@@ -1853,8 +1860,15 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=85" not in gradle or 'versionName="1.4.54"' not in gradle:
-    errors.append("1.4.54 version (versionCode 85, versionName 1.4.54) missing")
+if "versionCode=86" not in gradle or 'versionName="1.4.55"' not in gradle:
+    errors.append("1.4.55 version (versionCode 86, versionName 1.4.55) missing")
+# 1.4.55: MSS clamp apply script must stay readable in the
+# generated script (heredoc), not hidden as base64 — the
+# stage-2 test asserts the literal --clamp-mss-to-pmtu rule.
+if "encodeToString(mssApplyScript" in model_src:
+    errors.append("1.4.55 MSS apply script hidden as base64 again")
+if "cat > /usr/local/lib/mrm/mss-clamp.sh <<'MRM_MSS_EOF'" not in model_src:
+    errors.append("1.4.55 MSS heredoc missing")
 # 1.4.38: update drawer per phone screenshots — the package
 # list is not shown in the drawer, operations run in workflow
 # order (آپدیت first, then آپگرید), and the difference between

@@ -3523,7 +3523,9 @@ object MaintenanceRun {
               exit 11
             }
             mkdir -p /usr/local/lib/mrm || exit 12
-            printf '%s' '${Base64.getEncoder().encodeToString(mssApplyScript().toByteArray(Charsets.UTF_8))}' | base64 -d > /usr/local/lib/mrm/mss-clamp.sh || exit 12
+            cat > /usr/local/lib/mrm/mss-clamp.sh <<'MRM_MSS_EOF'
+        """) + "\n" + mssApplyScript() + "\n" + shell("""
+            MRM_MSS_EOF
             chmod 755 /usr/local/lib/mrm/mss-clamp.sh || exit 12
             cat > /etc/systemd/system/mrm-mss-clamp.service <<'EOF'
             [Unit]
