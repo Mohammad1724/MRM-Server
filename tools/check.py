@@ -513,8 +513,8 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=83" not in gradle or 'versionName="1.4.52"' not in gradle:
-    errors.append("1.4.52 version (versionCode 83, versionName 1.4.52) missing")
+if "versionCode=84" not in gradle or 'versionName="1.4.53"' not in gradle:
+    errors.append("1.4.53 version (versionCode 84, versionName 1.4.53) missing")
 # 1.4.38: update drawer per phone screenshots — the package
 # list is not shown in the drawer, operations run in workflow
 # order (آپدیت first, then آپگرید), and the difference between
@@ -753,6 +753,22 @@ for required in ("object DnsProviders", "178.22.122.100", "10.202.10.202",
                  "mrm_netprofile=", "mrm_nofile=", "mrm_zram="):
     if required not in model_src:
         errors.append(f"1.4.52 optimize stage-1 model element missing: {required}")
+# 1.4.53: three red MaintenanceTest fixes — the DNS speed test is
+# not exempt from the elevation blocker (its detached script
+# self-elevates), DNS script generation fails closed instead of
+# throwing on an empty custom address, no recursive delete on an
+# absolute path, and the speed script names every resolver it
+# measures exactly as its log lines start.
+for banned in ("if (this == DNS_SPEED_TEST) return null",
+               'require(servers.isNotEmpty())',
+               "rm -rf /var/backups/mrm/dns-original"):
+    if banned in model_src:
+        errors.append(f"1.4.53 red-test cause is back: {banned}")
+for required in ("dns speed shecan 178.22.122.100",
+                 "dns speed quad9 9.9.9.9",
+                 "no DNS servers configured"):
+    if required not in model_src:
+        errors.append(f"1.4.53 fix element missing: {required}")
 if "primary =" in opt_seg_1449 or "UpdateActionButton(" in opt_seg_1449:
     errors.append("1.4.49: orange primary optimization button is back")
 opt_sizes_1449 = {float(x) for x in re.findall(
@@ -1797,8 +1813,8 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=83" not in gradle or 'versionName="1.4.52"' not in gradle:
-    errors.append("1.4.52 version (versionCode 83, versionName 1.4.52) missing")
+if "versionCode=84" not in gradle or 'versionName="1.4.53"' not in gradle:
+    errors.append("1.4.53 version (versionCode 84, versionName 1.4.53) missing")
 # 1.4.38: update drawer per phone screenshots — the package
 # list is not shown in the drawer, operations run in workflow
 # order (آپدیت first, then آپگرید), and the difference between

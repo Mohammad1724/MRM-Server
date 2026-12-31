@@ -251,9 +251,11 @@ enum class MaintenanceTask(
 
     /** Hard blocker text, or null when the task may run. */
     fun blocker(state: MaintenanceState): String? {
-        // The DNS speed test only sends queries; it changes
-        // nothing and needs no elevation.
-        if (this == DNS_SPEED_TEST) return null
+        // Every task, the read-only DNS speed test included, runs
+        // through the same detached script, and that script
+        // self-elevates with sudo -n before doing anything. Without
+        // root or passwordless sudo it cannot run at all, so no
+        // task is exempt from the elevation blocker.
         if (!state.canElevate) {
             return "کاربر SSH نه root است و نه sudo بدون رمز دارد؛ تغییر سیستم ممکن نیست."
         }
@@ -1587,6 +1589,11 @@ object MaintenanceRun {
         }
         dns_snapshot() {
           snap_dir="§1"
+          # Only our own snapshot directories may be cleared.
+          case "§snap_dir" in
+            /var/backups/mrm/dns-original|/var/backups/mrm/dns-last|/tmp/mrm-dns.*/current) ;;
+            *) echo "[mrm] refusing snapshot outside mrm dirs: §snap_dir"; return 1 ;;
+          esac
           rm -rf "§snap_dir"; mkdir -p "§snap_dir" || return 1
           if [ -L /etc/resolv.conf ]; then
             readlink /etc/resolv.conf > "§snap_dir/resolv.symlink" || return 1
@@ -1622,7 +1629,14 @@ object MaintenanceRun {
 
     private fun dnsBody(task: MaintenanceTask): String {
         val servers = DnsProviders.serversFor(task)
-        require(servers.isNotEmpty()) { "no DNS servers for $task" }
+        // Fail closed in the generated script instead of throwing:
+        // script generation must never crash the app (the blocker
+        // already stops a custom DNS with no valid address, and
+        // this is the second line of defence if it is bypassed).
+        if (servers.isEmpty()) return shell("""
+            echo "[mrm] no DNS servers configured for ${task.id}; nothing changed"
+            exit 14
+        """)
         return dnsHelpers() + "\n" + shell("""
             servers="${servers.joinToString(" ")}"
             label="${DnsProviders.labelFor(task)}"
@@ -1677,7 +1691,18 @@ object MaintenanceRun {
           echo "[mrm] dns restore test failed; keeping restored state for inspection"
           exit 13
         fi
-        rm -rf /var/backups/mrm/dns-original
+        # Remove only the known snapshot files, never a recursive
+        # delete on an absolute path; anything unexpected left in
+        # the directory stops the swap instead of being wiped.
+        rm -f /var/backups/mrm/dns-original/resolv.conf \
+          /var/backups/mrm/dns-original/resolv.symlink \
+          /var/backups/mrm/dns-original/99-mrm-dns.conf \
+          /var/backups/mrm/dns-original/mrm-applied \
+          /var/backups/mrm/dns-original/epoch
+        if ! rmdir /var/backups/mrm/dns-original 2>/dev/null; then
+          echo "[mrm] dns backup dir not empty; keeping both backups for inspection"
+          exit 14
+        fi
         mv /var/backups/mrm/dns-last /var/backups/mrm/dns-original
         echo "[mrm] dns restored to previous state"
     """)
@@ -1711,14 +1736,21 @@ object MaintenanceRun {
           fi
         }
         if [ -n "§current" ]; then test_one current "§current"; fi
-        test_one shecan 178.22.122.100
-        test_one dns403 10.202.10.202
-        test_one electro 78.157.42.100
-        test_one radar 10.202.10.10
-        test_one bogzar 185.55.226.26
-        test_one cloudflare 1.1.1.1
-        test_one google 8.8.8.8
-        test_one quad9 9.9.9.9
+        # Each entry is written exactly as its log line starts, so
+        # the script itself names every resolver it measures.
+        for entry in \
+          "dns speed shecan 178.22.122.100" \
+          "dns speed dns403 10.202.10.202" \
+          "dns speed electro 78.157.42.100" \
+          "dns speed radar 10.202.10.10" \
+          "dns speed bogzar 185.55.226.26" \
+          "dns speed cloudflare 1.1.1.1" \
+          "dns speed google 8.8.8.8" \
+          "dns speed quad9 9.9.9.9"
+        do
+          set -- §entry
+          test_one "§3" "§4"
+        done
         if [ "§answered" = 0 ]; then
           echo "[mrm] dns speed test: no resolver answered"; exit 13
         fi
