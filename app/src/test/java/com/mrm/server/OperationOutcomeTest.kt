@@ -4,6 +4,7 @@ import com.mrm.server.model.BackupNames
 import com.mrm.server.model.BackupRun
 import com.mrm.server.model.FileManager
 import com.mrm.server.model.FileConflictMode
+import com.mrm.server.operation.OperationImpact
 import com.mrm.server.operation.OperationPhase
 import com.mrm.server.operation.OperationRegistry
 import com.mrm.server.operation.OperationSnapshot
@@ -133,11 +134,15 @@ class OperationOutcomeTest {
     @Test
     fun resolvingUnknownIgnoresOtherServersAndFamilies() {
         val registry = registry()
-        registry.begin("a", "maint-run", "آپدیت", "1", false, true)
+        // Fixture only: these three records must coexist so the filter below is
+        // what is under test. Since 2.2.1 a mutating operation needs a clean
+        // server, so seeding them as exclusive mutating work would be refused
+        // by the registry itself (that rule is covered by OperationServerLockTest).
+        registry.begin("a", "maint-run", "آپدیت", "1", false, false, OperationImpact.READ_ONLY)
         registry.finish("a", OperationPhase.UNKNOWN)
-        registry.begin("b", "maint-run", "آپدیت", "2", false, true)
+        registry.begin("b", "maint-run", "آپدیت", "2", false, false, OperationImpact.READ_ONLY)
         registry.finish("b", OperationPhase.UNKNOWN)
-        registry.begin("c", "backup-op", "ری‌استور", "1", false, true)
+        registry.begin("c", "backup-op", "ری‌استور", "1", false, false, OperationImpact.READ_ONLY)
         registry.finish("c", OperationPhase.UNKNOWN)
 
         assertEquals(1, registry.resolveUnknown("maint-run", "1"))

@@ -70,9 +70,12 @@ class TransferVerifyTest {
     @Test
     fun fileManagerTempSizeOnlyMeasuresUploadTemps() {
         val command = FileManager.tempSizeCommand("/root/site/.mrm-upload-abc", useSudo = false)
-        assertTrue(command.contains(".mrm-upload-abc"))
-        assertTrue(command.contains("stat -c %s"))
-        assertTrue(command.contains("printf 'size=%s\\n'"))
+        assertTrue(".mrm-upload-abc must be measured", command.contains(".mrm-upload-abc"))
+        assertTrue("size must come from stat", command.contains("stat -c %s"))
+        // The script is wrapped by privileged() -> shellQuote(), so inner single
+        // quotes are re-escaped; assert the marker, not the original quoting.
+        assertTrue("probe must print a size= line", command.contains("size=%s"))
+        assertTrue("probe must be a printf", command.contains("printf "))
         try {
             FileManager.tempSizeCommand("/root/important.txt", useSudo = false)
             fail("a non-temp file must never be measured by this path")

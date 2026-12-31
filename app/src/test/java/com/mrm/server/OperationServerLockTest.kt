@@ -30,7 +30,10 @@ class OperationServerLockTest {
     private fun OperationRegistry.start(
         id: String,
         family: String,
-        server: String? = "A",
+        // Must match the id shape used everywhere below (`maint:1:...`): the
+        // resolveUnknown* calls take the same server id, and a mismatch made
+        // three tests resolve nothing and then fail on the still-locked server.
+        server: String? = "1",
         impact: OperationImpact
     ) = begin(id, family, "title", server, false, true, impact)
 
