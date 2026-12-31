@@ -46,4 +46,23 @@
     <string name="settings_no_server">هنوز سروری اضافه نشده است.</string>
     <string name="settings_not_checked">بررسی نشده</string>
     <string name="settings_history_summary">%1$s مشکل · %2$s بررسی</string>
+    <!-- Lock screen -->
+    <string name="lock_unlock_save_failed">تنظیمات امنیتی ذخیره نشد و اپ قفل می‌ماند. فضای گوشی را بررسی کن و دوباره تلاش کن.</string>
+    <string name="lock_pin_length_invalid">PIN باید چهار تا هشت رقم باشد.</string>
+    <string name="lock_wrong_pin_wait">PIN اشتباه بود؛ %1$s ثانیه صبر کن و دوباره تلاش کن.</string>
+    <string name="lock_wrong_pin_attempts">PIN اشتباه است؛ دوباره تلاش کن. بعد از %1$s تلاش اشتباه، ورود مدتی بسته می‌شود.</string>
+    <string name="lock_wrong_pin">PIN اشتباه است؛ دوباره تلاش کن.</string>
+    <string name="lock_attempt_limit_save_failed">ذخیرهٔ محدودیت تلاش ناموفق بود.</string>
+    <string name="lock_recovery_title">بازیابی PIN</string>
+    <string name="lock_recovery_body">تنها راه بازیابی، پاک‌کردن داده‌های این اپ از تنظیمات اندروید است. با این کار سرورها و رمزهای ذخیره‌شده روی گوشی حذف می‌شوند و باید سرورها را دوباره اضافه کنی؛ خود سرورها دست نمی‌خورند. راه دیگری برای دورزدن PIN وجود ندارد.</string>
+    <string name="lock_understood">فهمیدم</string>
+    <string name="lock_locked_title">MRM Server قفل است</string>
+    <string name="lock_prompt">برای دیدن سرورها و رمزها PIN را وارد کن.</string>
+    <string name="lock_pin_hint">PIN چهار تا هشت رقمی است.</string>
+    <string name="lock_locked_out_desc">به‌خاطر تلاش‌های اشتباه، ورود با PIN و اثر انگشت موقتاً بسته است.</string>
+    <string name="lock_locked_out_wait">به‌خاطر تلاش‌های اشتباه، ورود با PIN و اثر انگشت موقتاً بسته است؛ %1$s ثانیه دیگر تلاش کن.</string>
+    <string name="lock_biometric_unavailable">اثر انگشت روی این گوشی در دسترس نیست؛ با PIN وارد شو.</string>
+    <string name="lock_unlock">باز کردن</string>
+    <string name="lock_unlock_biometric">باز کردن با اثر انگشت</string>
+    <string name="lock_forgot_pin">PIN را فراموش کرده‌ام</string>
 </resources>

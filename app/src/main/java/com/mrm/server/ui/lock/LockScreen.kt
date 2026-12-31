@@ -1,5 +1,6 @@
 package com.mrm.server.ui.lock
 
+import com.mrm.server.R
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -62,6 +63,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -236,7 +238,7 @@ internal fun LockScreen(
         if (onSecurityChange(PinLock.clearAttempts(security))) {
             onUnlocked()
         } else {
-            pinError = "تنظیمات امنیتی ذخیره نشد و اپ قفل می‌ماند. فضای گوشی را بررسی کن و دوباره تلاش کن."
+            pinError = context.getString(R.string.lock_unlock_save_failed)
         }
     }
     fun tryPin() {
@@ -245,7 +247,7 @@ internal fun LockScreen(
         // The Done key can fire below the minimum length; that is an
         // incomplete entry, not a wrong PIN, and must not spend an attempt.
         if (pin.length !in PinLock.MIN_LENGTH..PinLock.MAX_LENGTH) {
-            pinError = "PIN باید چهار تا هشت رقم باشد."
+            pinError = context.getString(R.string.lock_pin_length_invalid)
             return
         }
         if (PinLock.verify(pin, security.pinSalt, security.pinHash)) {
@@ -260,15 +262,14 @@ internal fun LockScreen(
             if (wait > 0) biometricError = null
             pinError = when {
                 wait > 0 -> PersianFormat.mixed(
-                    "PIN اشتباه بود؛ ${PersianFormat.digits(wait.toInt())} ثانیه صبر کن و دوباره تلاش کن."
+                    context.getString(R.string.lock_wrong_pin_wait, PersianFormat.digits(wait.toInt()))
                 )
                 failed >= 3 -> PersianFormat.mixed(
-                    "PIN اشتباه است؛ دوباره تلاش کن. بعد از " +
-                        "${PersianFormat.digits(5)} تلاش اشتباه، ورود مدتی بسته می‌شود."
+                    context.getString(R.string.lock_wrong_pin_attempts, PersianFormat.digits(5))
                 )
-                else -> PersianFormat.mixed("PIN اشتباه است؛ دوباره تلاش کن.")
+                else -> PersianFormat.mixed(context.getString(R.string.lock_wrong_pin))
             }
-            if (!saved) pinError += " ذخیرهٔ محدودیت تلاش ناموفق بود."
+            if (!saved) pinError += " " + context.getString(R.string.lock_attempt_limit_save_failed)
         }
     }
     // Offer biometrics immediately when enabled — but never while the
@@ -288,19 +289,16 @@ internal fun LockScreen(
             containerColor = MrmColors.ElevatedSurface,
             titleContentColor = MrmColors.PrimaryText,
             textContentColor = MrmColors.SecondaryText,
-            title = { Text("بازیابی PIN", fontWeight = FontWeight.Bold, fontSize = 18.sp) },
+            title = { Text(stringResource(R.string.lock_recovery_title), fontWeight = FontWeight.Bold, fontSize = 18.sp) },
             text = {
                 Text(
-                    "تنها راه بازیابی، پاک‌کردن داده‌های این اپ از تنظیمات اندروید است. " +
-                        "با این کار سرورها و رمزهای ذخیره‌شده روی گوشی حذف می‌شوند و باید " +
-                        "سرورها را دوباره اضافه کنی؛ خود سرورها دست نمی‌خورند. " +
-                        "راه دیگری برای دورزدن PIN وجود ندارد.",
+                    stringResource(R.string.lock_recovery_body),
                     fontSize = 13.sp, lineHeight = 20.sp
                 )
             },
             confirmButton = {
                 TextButton(onClick = { showForgottenPin = false }) {
-                    Text("فهمیدم", color = Accent, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Text(stringResource(R.string.lock_understood), color = Accent, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                 }
             }
         )
@@ -318,10 +316,10 @@ internal fun LockScreen(
         )
         Spacer(Modifier.height(16.dp))
         Box(Modifier.semantics { heading() }) {
-            AppHeaderTitle(PersianFormat.mixed("MRM Server قفل است"), centered = true)
+            AppHeaderTitle(PersianFormat.mixed(stringResource(R.string.lock_locked_title)), centered = true)
         }
         Text(
-            "برای دیدن سرورها و رمزها PIN را وارد کن.",
+            stringResource(R.string.lock_prompt),
             color = Muted, fontSize = 13.sp, textAlign = TextAlign.Center,
             modifier = Modifier.widthIn(max = 440.dp)
         )
@@ -339,7 +337,7 @@ internal fun LockScreen(
             isError = pinError != null,
             supportingText = {
                 Text(
-                    pinError ?: PersianFormat.mixed("PIN چهار تا هشت رقمی است."),
+                    pinError ?: PersianFormat.mixed(stringResource(R.string.lock_pin_hint)),
                     color = if (pinError != null) Danger else Muted
                 )
             },
@@ -367,14 +365,18 @@ internal fun LockScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier.clearAndSetSemantics {
                         contentDescription =
-                            "به‌خاطر تلاش‌های اشتباه، ورود با PIN و اثر انگشت موقتاً بسته است."
+                            stringResource(R.string.lock_locked_out_desc)
                         liveRegion = LiveRegionMode.Polite
                     }
                 ) {
                     Text(
                         PersianFormat.mixed(
-                            "به‌خاطر تلاش‌های اشتباه، ورود با PIN و اثر انگشت موقتاً بسته است؛ " +
-                                "${PersianFormat.digits((security.lockedUntilEpochSeconds - nowSeconds).coerceAtLeast(1).toInt())} ثانیه دیگر تلاش کن."
+                            stringResource(
+                                R.string.lock_locked_out_wait,
+                                PersianFormat.digits(
+                                    (security.lockedUntilEpochSeconds - nowSeconds).coerceAtLeast(1).toInt()
+                                )
+                            )
                         ),
                         color = Warn, fontSize = 13.sp, textAlign = TextAlign.Center
                     )
@@ -384,7 +386,7 @@ internal fun LockScreen(
                     textAlign = TextAlign.Center
                 )
                 security.biometricEnabled && !biometricAvailable -> Text(
-                    "اثر انگشت روی این گوشی در دسترس نیست؛ با PIN وارد شو.",
+                    stringResource(R.string.lock_biometric_unavailable),
                     color = Muted, fontSize = 13.sp, textAlign = TextAlign.Center
                 )
             }
@@ -400,7 +402,7 @@ internal fun LockScreen(
                 disabledContainerColor = Raised, disabledContentColor = Faint
             )
         ) {
-            Text("باز کردن", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+            Text(stringResource(R.string.lock_unlock), fontWeight = FontWeight.Bold, fontSize = 15.sp)
         }
         if (security.biometricEnabled && biometricAvailable) {
             Spacer(Modifier.height(8.dp))
@@ -424,7 +426,7 @@ internal fun LockScreen(
             ) {
                 Icon(Icons.Default.Fingerprint, null, tint = LocalContentColor.current)
                 Spacer(Modifier.width(8.dp))
-                Text("باز کردن با اثر انگشت", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                Text(stringResource(R.string.lock_unlock_biometric), fontWeight = FontWeight.Bold, fontSize = 15.sp)
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -433,7 +435,7 @@ internal fun LockScreen(
             modifier = Modifier.heightIn(min = 48.dp)
         ) {
             Text(
-                "PIN را فراموش کرده‌ام", color = Accent,
+                stringResource(R.string.lock_forgot_pin), color = Accent,
                 fontSize = 13.sp, fontWeight = FontWeight.SemiBold
             )
         }

@@ -3449,7 +3449,7 @@ for required in ("isError = pinError != null", "supportingText =", "pinError = n
 # PIN lockout (no auto-prompt, disabled button); the forgotten-PIN recovery
 # guidance stays reachable from the lock screen itself.
 for required in ("pin.length !in PinLock.MIN_LENGTH..PinLock.MAX_LENGTH",
-                 "PIN را فراموش کرده‌ام", "showForgottenPin",
+                 "R.string.lock_forgot_pin", "showForgottenPin",
                  "enabled = !lockedOut", "!lockedOut && security.biometricEnabled"):
     if required not in lock_ui:
         errors.append(f"lock page-01 fix missing: {required}")
@@ -4530,6 +4530,7 @@ for _path in (root/"app/src/main/java").rglob("*.kt"):
 # translated without reading Kotlin.
 STRINGS_MIGRATED = (
     "app/src/main/java/com/mrm/server/ui/settings/SettingsScreen.kt",
+    "app/src/main/java/com/mrm/server/ui/lock/LockScreen.kt",
 )
 # The resource file and the code must agree in both directions: an unknown id will
 # not compile, and an unused entry is text nobody reads.
