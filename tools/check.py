@@ -3529,7 +3529,8 @@ if "MaterialTheme.typography" in err_card:
     errors.append("dashboard refresh-error card must use the dashboard type scale")
 if dash_src.count("FontFamily.Monospace") != 1:
     errors.append("dashboard percent must not use Monospace (host label only)")
-if "ANIMATOR_DURATION_SCALE" not in dash_src:
+# Phase D: the setting is read once, in MrmMotion; every animation asks it.
+if "mrmMotionEnabled()" not in dash_src:
     errors.append("dashboard resource bars must honour the system animator scale")
 header_src = dash_src.split("fun DashboardHeader", 1)[1]
 if "heading()" not in header_src or "maxLines = 2" not in header_src:
@@ -3568,7 +3569,7 @@ if upd.count("private fun UpdateOperationCard(") != 1 or \
     errors.append("update/mirror operation cards must stay single wrappers over the shared shell")
 radar_src = (root/"app/src/main/java/com/mrm/server/ui/update"
              /"UpdateRadar.kt").read_text()
-if "radius = 4.5f" not in radar_src or "ANIMATOR_DURATION_SCALE" not in radar_src:
+if "radius = 4.5f" not in radar_src or "mrmMotionEnabled()" not in radar_src:
     errors.append("radar labels must stay in the dial and honour reduce-motion")
 terminal_src = (root/"app/src/main/java/com/mrm/server/ui/update"
                 /"RawLogTerminal.kt").read_text()
@@ -4328,6 +4329,29 @@ for source_path in (root/"app/src/main").rglob("*.kt"):
         if match and int(match.group(1)) not in ALLOWED_FONT_SIZES:
             errors.append(
                 f"{relative}:{index + 1} font size outside the type scale: {match.group(1)}sp")
+
+# Phase D (motion): one motion vocabulary, one reduce-motion gate.
+# Reading the setting outside MrmMotion means an animation can quietly ignore
+# "remove animations", which is what the three shimmer bars used to do.
+motion_src = (root/"app/src/main/java/com/mrm/server/ui/designsystem/MrmMotion.kt")
+if not motion_src.exists():
+    errors.append("the motion system (MrmMotion.kt) is missing")
+else:
+    motion_text = motion_src.read_text()
+    for required in ("object MrmMotion", "const val Fast", "const val Base", "const val Slow",
+                     "fun mrmMotionEnabled()", "fun mrmDuration(", "fun mrmScreenTransition("):
+        if required not in motion_text:
+            errors.append(f"motion system missing: {required}")
+for source_path in (root/"app/src/main").rglob("*.kt"):
+    if source_path.name == "MrmMotion.kt":
+        continue
+    if "ANIMATOR_DURATION_SCALE" in source_path.read_text(encoding="utf-8"):
+        errors.append(f"{source_path.name}: the reduce-motion setting must only be read in MrmMotion.kt")
+# The screen change must be the shared transition, not an ad-hoc animation.
+if "mrmScreenTransition(motionEnabled)" not in main:
+    errors.append("screen changes must use mrmScreenTransition so reduce-motion is honoured")
+if "AnimatedContent(" not in main:
+    errors.append("screen changes must animate through AnimatedContent")
 
 # Warn-only: signing/keystore.enc is bot-committed on remote main and
 # may be absent in a local checkout; that must not fail local gates.

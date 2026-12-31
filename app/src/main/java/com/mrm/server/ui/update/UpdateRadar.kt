@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mrm.server.model.MaintenanceFeedback
 import com.mrm.server.model.PersianFormat
+import com.mrm.server.ui.designsystem.mrmMotionEnabled
 import com.mrm.server.ui.designsystem.MrmColors
 import com.mrm.server.ui.designsystem.MrmShapes
 import kotlinx.coroutines.delay
@@ -160,12 +161,8 @@ private fun RadarStat(value: String, label: String, modifier: Modifier, accent: 
 private fun RadarDial(radar: MaintenanceFeedback.Radar, running: Boolean, failed: Boolean) {
     // Respect the system animator scale (reduce-motion): a static
     // arm and instant progress when animations are off.
-    val context = LocalContext.current
-    val animatorScale = remember {
-        Settings.Global.getFloat(
-            context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f
-        )
-    }
+    // Phase D (motion): one place reads the system setting (MrmMotion).
+    val animatorScale = if (mrmMotionEnabled()) 1f else 0f
     val sweep = if (running && animatorScale > 0f) {
         val transition = rememberInfiniteTransition(label = "radarSweep")
         val angle by transition.animateFloat(

@@ -75,6 +75,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mrm.server.model.PersianFormat
+import com.mrm.server.ui.designsystem.mrmMotionEnabled
 import com.mrm.server.ui.designsystem.MrmAppColors
 import com.mrm.server.ui.designsystem.MrmColors
 import com.mrm.server.ui.designsystem.MrmShapes
@@ -108,12 +109,8 @@ fun RawLogTerminal(log: String, command: String?, running: Boolean) {
         lines.withIndex().filter { query.isBlank() || it.value.contains(query, ignoreCase = true) }
     }
     // Respect the system animator scale for the blinking cursor.
-    val context = LocalContext.current
-    val animatorScale = remember {
-        Settings.Global.getFloat(
-            context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f
-        )
-    }
+    // Phase D (motion): one place reads the system setting (MrmMotion).
+    val animatorScale = if (mrmMotionEnabled()) 1f else 0f
     val listState = rememberLazyListState()
     // The log owns every drag that starts on it: the list scrolls
     // itself first (this connection returns Zero mid-list), and

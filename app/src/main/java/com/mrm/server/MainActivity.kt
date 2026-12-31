@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -117,6 +118,8 @@ import com.mrm.server.ui.designsystem.ConfirmationDialog
 import com.mrm.server.ui.designsystem.ErrorState
 import com.mrm.server.ui.designsystem.LoadingState
 import com.mrm.server.ui.designsystem.MrmAppColors
+import com.mrm.server.ui.designsystem.mrmMotionEnabled
+import com.mrm.server.ui.designsystem.mrmScreenTransition
 import com.mrm.server.ui.designsystem.MrmAppShapes
 import com.mrm.server.ui.designsystem.MrmColors
 import com.mrm.server.ui.designsystem.MrmListCard
@@ -533,7 +536,18 @@ fun MrmServerApp(vault: CredentialVault) {
         // Keep every screen title below the phone status bar.
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                when (screen) {
+                // Phase D (motion): one purposeful transition for every screen
+                // change. The system's "remove animations" setting turns it into
+                // the instant cut the app had before, so nothing is animated for
+                // a user who asked for no motion. The when block reads no state
+                // besides the destination, so only the destination is animated.
+                val motionEnabled = mrmMotionEnabled()
+                AnimatedContent(
+                    targetState = screen,
+                    transitionSpec = { mrmScreenTransition(motionEnabled) },
+                    label = "screen"
+                ) { activeScreen ->
+                    when (activeScreen) {
                     Screen.SERVERS -> ServersScreen(
                         servers,
                         onAdd = { screen = Screen.ADD },
@@ -709,6 +723,7 @@ fun MrmServerApp(vault: CredentialVault) {
                         servers, vault, security, onSecurityChange = { saveSecurity(it) },
                         onBack = { moreOrigin = false; screen = Screen.MORE }
                     )
+                    }
                 }
             }
             // Horizontal bottom dock ONLY (flat bar, hairline top border). It hides
@@ -4624,14 +4639,15 @@ private fun OptimizationOperationCard(
             )
             Box(Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(99.dp)).background(Raised)) {
                 if (progress != null) Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).fillMaxHeight().align(Alignment.CenterStart)
-                    .clip(RoundedCornerShape(99.dp)).background(Accent)) else {
+                    .clip(RoundedCornerShape(99.dp)).background(Accent)) else if (mrmMotionEnabled()) {
                     val transition = rememberInfiniteTransition(label = "optimizationProgress")
                     val slide by transition.animateFloat(initialValue = 0f, targetValue = 1f,
                         animationSpec = infiniteRepeatable(tween(1_100, easing = LinearEasing), RepeatMode.Restart), label = "optimizationProgressSlide")
                     Box(Modifier.fillMaxWidth(0.3f).fillMaxHeight().align(
                         androidx.compose.ui.BiasAlignment(horizontalBias = 1f - 2f * slide, verticalBias = 0f)
                     ).clip(RoundedCornerShape(99.dp)).background(Accent))
-                }
+                } else Box(Modifier.fillMaxWidth(0.3f).fillMaxHeight().align(Alignment.Center)
+                    .clip(RoundedCornerShape(99.dp)).background(Accent))
             }
         }
         if (result != null && !checking) {
@@ -5900,14 +5916,20 @@ private fun UpdateOverviewCard(
 /** Indeterminate running bar: no invented percentage. */
 @Composable
 private fun UpdateRunningBar() {
-    val transition = rememberInfiniteTransition(label = "updateRunning")
-    val slide by transition.animateFloat(
-        initialValue = 0f, targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            tween(1_100, easing = LinearEasing), RepeatMode.Restart
-        ),
-        label = "updateRunningSlide"
-    )
+    // Phase D (motion): the sweeping segment is decorative; with reduced motion
+    // it sits still in the middle instead of looping forever.
+    val slide = if (mrmMotionEnabled()) {
+        val transition = rememberInfiniteTransition(label = "updateRunning")
+        transition.animateFloat(
+            initialValue = 0f, targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                tween(1_100, easing = LinearEasing), RepeatMode.Restart
+            ),
+            label = "updateRunningSlide"
+        ).value
+    } else {
+        0.5f
+    }
     Box(
         Modifier.fillMaxWidth().height(6.dp)
             .clip(RoundedCornerShape(99.dp)).background(Raised)
@@ -7091,7 +7113,7 @@ private fun MaintenanceSection(
                                         .clip(RoundedCornerShape(99.dp))
                                         .background(Accent)
                                 )
-                            } else {
+                            } else if (mrmMotionEnabled()) {
                                 val transition = rememberInfiniteTransition(
                                     label = "taskProgress"
                                 )
@@ -7111,6 +7133,14 @@ private fun MaintenanceSection(
                                                 verticalBias = 0f
                                             )
                                         )
+                                        .clip(RoundedCornerShape(99.dp))
+                                        .background(Accent)
+                                )
+                            } else {
+                                // Reduced motion: a still segment, never a loop.
+                                Box(
+                                    Modifier.fillMaxWidth(0.3f).fillMaxHeight()
+                                        .align(Alignment.Center)
                                         .clip(RoundedCornerShape(99.dp))
                                         .background(Accent)
                                 )
