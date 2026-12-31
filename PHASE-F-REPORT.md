@@ -1,0 +1,126 @@
+# گزارش فاز F — معماری و QA (گام اول)
+
+> شاخه: `arena/5f754438-mrm-server` · PR: **#11**
+> CI: **سبز** — Run `53024295239` → `gates OK` + **۲۱۰ تست، ۰ شکست، ۰ skip** + `assembleRelease` + **`assembleDebugAndroidTest` (کامپایل تست‌های UI)**
+
+---
+
+## ۱. خلاصه اقدامات
+
+1. **`FileManagerScreen`** (۱٬۲۵۴ خط) از `MainActivity.kt` به `ui/files/FileManagerScreen.kt` منتقل شد. `MainActivity` از **۱۵٬۰۶۷ → ۱۳٬۸۱۳** خط رسید.
+2. **۱۲ نماد** که این صفحه از بقیهٔ فایل قرض می‌گرفت از `private` به `internal` رفتند (۶ alias رنگ + ۶ کنترل مشترک). هیچ تغییر رفتاری رخ نداد.
+3. **`app/src/androidTest`** ساخته شد: اولین ۴ تست UI پروژه، روی همان کلاس نقصی که تست واحد نمی‌بیند (اندازه‌گیری واقعی کنترل در font scale و density مختلف).
+4. **۸ گیت** تازه/اصلاح‌شده تا استخراج و زیرساخت تست از دست نروند.
+
+---
+
+## ۲. اندازه‌گیری قبل از تغییر
+
+| سنجه | مقدار قبل |
+|---|---|
+| خطوط `MainActivity.kt` | ۱۵٬۰۶۷ |
+| اعلان‌های top-level در آن فایل | ۱۴۴ |
+| وابستگی `FileManagerScreen` به بقیهٔ همان فایل | **۱۲** (اندازه‌گیری‌شده، نه حدس) |
+| `app/src/androidTest` | وجود نداشت |
+| تست UI/دستگاهی | ۰ |
+
+`FileManagerScreen` کم‌وابسته‌ترین صفحه بود: بزرگ‌ترین صفحه‌ای که با کمترین سطح تماس قابل جدا شدن است.
+
+---
+
+## ۳. اصلاحات انجام‌شده
+
+**استخراج صفحه:**
+- بدنهٔ تابع **بایت‌به‌بایت** یکسان است؛ تنها تفاوت `private fun` → `internal fun` است (شاهد: تست خودکار `body verbatim: True` در حین کار).
+- ۱۲ نماد به `internal` رفتند: `Surface, TextPrimary, Muted, Accent, AccentInk, Danger, blockedByServerLock, Button, OutlinedButton, TextButton, Field, DetailRow`.
+- `MainActivity` حالا `import com.mrm.server.ui.files.FileManagerScreen` دارد و همان نقطهٔ فراخوانی قبلی دست‌نخورده است.
+
+**تست‌های دستگاهی (`SharedControlTest`):**
+| تست | چه چیزی را تضمین می‌کند |
+|---|---|
+| `outlinedButtonKeepsItsTouchTargetAndClick` | هدف لمسی ≥ ۴۸dp + کلیک واقعی |
+| `buttonGrowsInsteadOfClippingAtLargeFontScale` | در font scale = ۲ دکمه **بلندتر** می‌شود (قفل فاز E) |
+| `fieldShowsItsLabelAndValue` | برچسب و مقدار فیلد هر دو رندر می‌شوند |
+| `fingerSizedDockItemsKeepTheirMinimum` | ۴۸dp در density = ۳× هم حفظ می‌شود |
+
+**گیت‌ها:** استخراج سالم می‌ماند (یک تعریف، در فایل خودش، بدون بازگشت به `MainActivity`)، بودجهٔ خط `MainActivity ≤ ۱۳۸۵۰`، وجود `androidTest` + `AndroidJUnitRunner` + هارنس Compose + گام `assembleDebugAndroidTest` در CI. گیت‌های موجودی که متن `MainActivity` را می‌خواندند به دو-منبعی شدن (`ui_source`) منتقل شدند و گیت «APK باید release باشد» طوری اصلاح شد که `assembleDebugAndroidTest` (APK تست، نه APK دیباگ) را رد نکند.
+
+---
+
+## ۴. فایل‌های تغییرکرده
+
+| فایل | تغییر |
+|---|---|
+| `ui/files/FileManagerScreen.kt` | **جدید** — ۱٬۴۵۱ خط (۱٬۲۵۴ بدنه + ۱۹۰ import + توضیح) |
+| `MainActivity.kt` | −۱٬۲۵۴ خط، ۱۲ نماد `internal`، یک `import` |
+| `app/src/androidTest/java/com/mrm/server/SharedControlTest.kt` | **جدید** — ۴ تست |
+| `app/build.gradle.kts` | `testInstrumentationRunner` + ۳ وابستگی **فقط-تست** |
+| `.github/workflows/build-apk.yml` | گام `Compile instrumented UI tests` |
+| `tools/check.py` | ۸ گیت تازه/اصلاح‌شده |
+
+---
+
+## ۵. مسیر قرمز شدن CI (صادقانه)
+
+این استخراج چهار بار CI را قرمز کرد و هر بار علت واقعی از لاگ CI استخراج شد:
+
+| Run | خطا | ریشه |
+|---|---|---|
+| `53021840681` | `Unresolved reference: FileManager, CredentialVault, JschSshClient, MrmColors…` | اسکریپت import، نام‌های موجود در **زیرپکیج‌ها** را با پیشوند `com.mrm.server.` وارد کرده بود |
+| `53022752330` | `Unresolved reference: rememberSaveable, rememberLauncherForActivityResult, withContext, blockedByServerLock` | فیلتر «فقط importهای استفاده‌شده» برخی نمادها را جا انداخت |
+| `53023110952` | `Unresolved reference: blockedByServerLock` | هم‌پکیج بودن، نیاز به import صریح ندارد مگر از پکیج دیگر — که این‌جا همین‌طور است |
+| `53023468163` | ✅ سبز | — |
+
+درس ثبت‌شده: بازسازی import با حدس، سه دور CI سوخت؛ راه‌حل نهایی، حل قطعی نام→پکیج از خود سورس و حمل مجموعهٔ کامل importهای `MainActivity` بود (import بلااستفاده فقط warning است).
+
+---
+
+## ۶. نتایج تست‌ها
+
+| مورد | نتیجه |
+|---|---|
+| `python3 tools/check.py` | `gates OK` |
+| `:app:testReleaseUnitTest` | **۲۱۰ تست، ۰ شکست، ۰ skip** |
+| `:app:assembleRelease` | موفق |
+| `:app:assembleDebugAndroidTest` | موفق (کامپایل تست‌های UI) |
+| تست‌های دستگاهی **اجرا** | ❌ اجرا نشده — job امولاتور وجود ندارد |
+
+---
+
+## ۷. وضعیت Build
+
+هر دو APK ساخته می‌شوند: `release` (محصول) و `debugAndroidTest` (APK تست). وابستگی‌های تازه فقط در کانفیگ تست هستند (`androidTestImplementation`, `debugImplementation`)، پس در APK نهایی هیچ چیزی اضافه نمی‌شود.
+
+---
+
+## ۸. بررسی Regression
+
+- **رفتار صفحهٔ فایل‌ها:** بدنه بایت‌به‌بایت یکسان است؛ تنها تفاوت سطح دسترسی. ۲۱۰ تست واحد سبز و هر دو APK ساخته می‌شوند.
+- **گیت‌های موجود:** همه سبز؛ آن‌هایی که متن `MainActivity` را می‌خواندند حالا دو فایل را می‌خوانند (سخت‌گیری کم نشد).
+- **گیت بودجهٔ خط:** اگر کسی صفحه را به `MainActivity` برگرداند، CI قرمز می‌شود.
+- **وابستگی‌های تست:** در release شریک نیستند.
+
+---
+
+## ۹. میزان پیشرفت
+
+| فاز | وضعیت |
+|---|---|
+| ۰ پایهٔ اجرایی | ✅ |
+| A رنگ | ✅ |
+| B دسترس‌پذیری | ✅ |
+| C تایپوگرافی | ✅ |
+| D حرکت | ✅ |
+| E واکنش‌گرایی | ✅ |
+| **F معماری + QA (گام ۱)** | ✅ **استخراج صفحهٔ اول + زیرساخت androidTest** |
+| F گام‌های بعد | ⏳ استخراج صفحه‌های بعدی، اجرای تست‌های دستگاهی روی دستگاه |
+
+از ۲۳ مشکل ممیزی: **H4 (شکاف QA) اکنون نیمه‌بسته** — زیرساخت و ۴ تست UI وجود دارد، اما اجرای دستگاهی هنوز انجام نشده.
+
+---
+
+## ۱۰. پیشنهاد فاز بعدی
+
+1. **گام ۲ فاز F:** استخراج صفحهٔ دوم (`TerminalScreen`، ۲۲۳ خط — کوچک و مستقل) و سپس `TunnelsScreen`/`SettingsScreen`، تا `MainActivity` مرحله‌به‌مرحله به یک فایل ناوبری+Home برسد. هر صفحه: یک Commit، بودجهٔ خط به‌روزشده.
+2. **اجرای واقعی تست‌های دستگاهی:** یا روی گوشی خودتان با `./gradlew :app:connectedDebugAndroidTest`، یا با افزودن یک job امولاتور (هزینهٔ CI بیشتر — نیازمند تأیید شما).
+3. **جابه‌جایی ۱٬۸۱۹ رشتهٔ فارسی inline به `strings.xml`** — بزرگ‌ترین کار باقی‌ماندهٔ دسترس‌پذیری/بین‌الملل‌سازی؛ پیشنهاد می‌کنم بعد از پایان استخراج صفحه‌ها انجام شود.
