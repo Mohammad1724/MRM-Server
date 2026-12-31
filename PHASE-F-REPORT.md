@@ -1,4 +1,4 @@
-# گزارش فاز F — معماری و QA (گام ۱ تا ۷)
+# گزارش فاز F — معماری و QA (گام ۱ تا ۸)
 
 > شاخه: `arena/5f754438-mrm-server` · PR: **#11**
 > CI: **سبز** در هر چهار گام — Runهای `53024295239` (گام ۱)، `53026068029`، `53026914379`، `53027948462` → هر بار `gates OK` + **۲۱۰ تست، ۰ شکست، ۰ skip** + `assembleRelease` + **`assembleDebugAndroidTest`**
@@ -230,6 +230,36 @@
 
 ---
 
+## گام ۸ — خانوادهٔ بهینه‌سازی/آپدیت و `AddServerScreen`
+
+| فایل | خطوط بدنه | مقصد |
+|---|---|---|
+| `OptimizationActions` | ۳۶۷ | `ui/optimize/OptimizationActions.kt` |
+| `OptimizationOperationCard` | ۱۷۸ | `ui/optimize/OptimizationOperationCard.kt` |
+| `UpdateOverviewCard` | ۲۰۶ | `ui/update/UpdateOverviewCard.kt` |
+| `OperationCardShell` | ۱۶۴ | `ui/update/OperationCardShell.kt` |
+| `AddServerScreen` | ۳۵۲ | `ui/servers/AddServerScreen.kt` |
+
+**نتیجهٔ تجمعی فاز F:** `MainActivity` از **۱۵٬۰۶۷** → **۵٬۰۵۲** خط (**−۱۰٬۰۱۵ خط، ۶۶٪ کوچک‌تر**؛ ۸۷ اعلان باقی مانده). **۲۵ فایل مستخرج**، همه بایت‌به‌بایت یکسان، CI سبز (`53041106372`، ۲۱۰ تست).
+
+### درسی که این دور گران تمام شد: «صفحه» از «تابع» بزرگ‌تر است
+
+سه گیت که یک صفحه را با بدنهٔ یک تابع می‌سنجیدند شکستند:
+- شمارش `title = "میرور"` که به `MirrorMenu` رفته بود؛
+- عناصر مرحلهٔ ۱ و ۲ بهینه‌سازی که در `DnsMenu`/`TelegramAlertMenu`/`QdiscMenu` هستند؛
+- قاب کارت عملیات که به فایل خودش منتقل شد.
+
+راه‌حل، **تضعیف گیت نبود**: هر گیت یک «حوزهٔ صفحه» صریح گرفت
+(`UpdateActions + MirrorMenu + UpdateUnavailableCard` و `OptimizationActions + DnsMenu + TelegramAlertMenu + QdiscMenu`). گیت‌های حضوری و ممنوعیت هر دو روی همان حوزه می‌مانند، پس سخت‌گیری نه‌کم شد و نه با ریختن همه‌چیز در یک مجموعه، یک ممنوعیت تصادفی پاس شد.
+
+سه import کهنه هم به پکیج‌های جدید اشاره داده شدند (`OptimizationActions`, `OptimizationOperationCard`, `UpdateOverviewCard`).
+
+### وضعیت باقی‌ماندهٔ `MainActivity` (۵٬۰۵۲ خط — ۸۷ اعلان)
+
+بزرگ‌ترین بلوک‌های باقی‌مانده دیگر از ۲۰۰ خط عبور نمی‌کنند: `UfwRulesMenu` (۱۸۹)، `PasarGuardManageActions` (۱۷۲)، `PanelDetail` (۱۴۲)، `UpdateActions` (۱۳۴)، `SshLoginAlertMenu` (۱۲۱)، `FirewallActions` (۱۱۸). بقیه: `MrmServerApp` (ناوبری)، داک، کنترل‌های مشترک، دیالوگ‌ها و مدل‌های نمایشی که **باید بمانند**.
+
+---
+
 ## ۵. مسیر قرمز شدن CI (صادقانه)
 
 این استخراج چهار بار CI را قرمز کرد و هر بار علت واقعی از لاگ CI استخراج شد:
@@ -282,7 +312,7 @@
 | C تایپوگرافی | ✅ |
 | D حرکت | ✅ |
 | E واکنش‌گرایی | ✅ |
-| **F معماری + QA (گام ۱ تا ۷)** | ✅ **۲۰ فایل مستخرج (۸٬۵۴۴ خط) + زیرساخت androidTest؛ `MainActivity` ۵۸٪ کوچک‌تر** |
+| **F معماری + QA (گام ۱ تا ۸)** | ✅ **۲۵ فایل مستخرج + زیرساخت androidTest؛ `MainActivity` ۶۶٪ کوچک‌تر (۱۵٬۰۶۷ → ۵٬۰۵۲)** |
 | F گام‌های بعد | ⏳ `ServerDetailScreen` / `PanelsScreen` / `MoreScreen`، اجرای تست‌های دستگاهی روی دستگاه، انتقال رشته‌ها به `strings.xml` |
 
 از ۲۳ مشکل ممیزی: **H4 (شکاف QA) اکنون نیمه‌بسته** — زیرساخت و ۴ تست UI وجود دارد، اما اجرای دستگاهی هنوز انجام نشده.
@@ -291,6 +321,6 @@
 
 ## ۱۰. پیشنهاد فاز بعدی
 
-1. **گام ۸ فاز F:** `OptimizationActions` (۳۶۵) + خانوادهٔ آپدیت (`UpdateOverviewCard`, `OptimizationOperationCard`, `OperationCardShell`) + `AddServerScreen` (۳۵۰). بعد `PanelDetail`/`PasarGuardManageActions`/`UfwRulesMenu`. بودجهٔ خط پله‌به‌پله سخت‌تر می‌شود.
+1. **گام ۹ فاز F (پایانی):** بلوک‌های <۲۰۰ خط باقی‌مانده در دو دسته: خانوادهٔ فایروال (`UfwRulesMenu`, `FirewallActions`, `Fail2banIgnoreMenu`, `SshLoginAlertMenu`, `TelegramAlertMenu`) → `ui/firewall/`، و خانوادهٔ پنل (`PanelDetail`, `PasarGuardManageActions`, `UpdateActions`, `UpdateOperationCard`, `UpdateConfirmation`) → پکیج‌های مربوطه. بعد از آن `MainActivity` عملاً فایل ناوبری+Home+کنترل‌های مشترک می‌شود و فاز F بسته می‌شود.
 2. **اجرای واقعی تست‌های دستگاهی:** یا روی گوشی خودتان با `./gradlew :app:connectedDebugAndroidTest`، یا با افزودن یک job امولاتور (هزینهٔ CI بیشتر — نیازمند تأیید شما).
 3. **جابه‌جایی ۱٬۸۱۹ رشتهٔ فارسی inline به `strings.xml`** — بزرگ‌ترین کار باقی‌ماندهٔ دسترس‌پذیری/بین‌الملل‌سازی؛ پیشنهاد می‌کنم بعد از پایان استخراج صفحه‌ها انجام شود.
