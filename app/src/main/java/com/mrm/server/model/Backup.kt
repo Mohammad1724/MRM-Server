@@ -683,19 +683,82 @@ object BackupRun {
             "printf '%s' '$base64Chunk' | base64 -d $redirect /tmp/$name.part && echo ok"
     }
 
-    /** Move a fully uploaded archive into the backup dir, root-owned. */
-    fun finalizeUploadCommand(name: String): String {
+    /** Byte size of the staged upload, so a truncated archive is never finalized. */
+    fun tempSizeCommand(name: String): String {
         require(BackupNames.isValid(name)) { "invalid backup name" }
         return "if [ -L /tmp/$name.part ]; then echo symlink; exit 12; fi; " +
-            "if [ ! -s /tmp/$name.part ]; then echo empty; exit 11; fi; " +
-            "if [ -e $BACKUP_DIR/$name ] || [ -L $BACKUP_DIR/$name ] || [ -e $BACKUP_DIR/$name.sha256 ] || [ -L $BACKUP_DIR/$name.sha256 ] || sudo -n test -e $BACKUP_DIR/$name 2>/dev/null || sudo -n test -L $BACKUP_DIR/$name 2>/dev/null || sudo -n test -e $BACKUP_DIR/$name.sha256 2>/dev/null || sudo -n test -L $BACKUP_DIR/$name.sha256 2>/dev/null; then echo exists; exit 12; fi; " +
-            "mkdir -p $BACKUP_DIR 2>/dev/null; " +
-            "if install -m 600 /tmp/$name.part $BACKUP_DIR/$name 2>/dev/null; then " +
-            "(cd $BACKUP_DIR && sha256sum $name > .$name.sha256.part && mv .$name.sha256.part $name.sha256) || exit 13; " +
-            "chmod 600 $BACKUP_DIR/$name.sha256 && rm -f /tmp/$name.part && echo done;" +
-            " else sudo -n mkdir -p $BACKUP_DIR && sudo -n chmod 700 $BACKUP_DIR" +
-            " && sudo -n install -m 600 /tmp/$name.part $BACKUP_DIR/$name" +
-            " && sudo -n sh -c 'cd \"$1\" && sha256sum \"$2\" > \".$2.sha256.part\" && mv \".$2.sha256.part\" \"$2.sha256\" && chmod 600 \"$2.sha256\"' _ $BACKUP_DIR $name" +
-            " && rm -f /tmp/$name.part && echo done; fi"
+            "if [ ! -f /tmp/$name.part ]; then echo missing; exit 20; fi; " +
+            "printf 'size=%s\\n' \"\$(stat -c %s /tmp/$name.part)\""
     }
+
+    /** Deletes a staged upload after a failed or cancelled transfer. */
+    fun cleanupUploadCommand(name: String): String {
+        require(BackupNames.isValid(name)) { "invalid backup name" }
+        return "rm -f /tmp/$name.part && echo cleaned"
+    }
+
+    /**
+     * Move a fully uploaded archive into the backup dir, root-owned.
+     *
+     * Phase 2.1 (D5): /tmp and the backup directory are usually different
+     * filesystems, so `install` there is a *copy* — an interruption used to be
+     * able to leave a truncated file under the final backup name. The archive is
+     * now copied into a hidden staging name **inside the destination
+     * directory**, its byte count is verified there, and only then renamed with
+     * `mv`, which is atomic because both names are on the same filesystem.
+     * Failure at any step removes the staging file, and the staging name never
+     * matches the backup listing/retention patterns (`mrm-backup-*.tar.gz`).
+     */
+    fun finalizeUploadCommand(name: String): String {
+        require(BackupNames.isValid(name)) { "invalid backup name" }
+        return """
+            part=/tmp/$name.part
+            final=$BACKUP_DIR/$name
+            side=$BACKUP_DIR/$name.sha256
+            stage=$BACKUP_DIR/.$name.staging
+            size_of() { stat -c %s -- "${'$'}1" 2>/dev/null; }
+            if [ -L "${'$'}part" ]; then echo symlink; exit 12; fi
+            if [ ! -s "${'$'}part" ]; then echo empty; exit 11; fi
+            if [ -e "${'$'}final" ] || [ -L "${'$'}final" ] || [ -e "${'$'}side" ] || [ -L "${'$'}side" ] ||
+               sudo -n test -e "${'$'}final" 2>/dev/null || sudo -n test -L "${'$'}final" 2>/dev/null ||
+               sudo -n test -e "${'$'}side" 2>/dev/null || sudo -n test -L "${'$'}side" 2>/dev/null; then
+              echo exists; exit 12
+            fi
+            if mkdir -p "$BACKUP_DIR" 2>/dev/null && install -m 600 "${'$'}part" "${'$'}stage" 2>/dev/null; then
+              want=${'$'}(size_of "${'$'}part") || { rm -f "${'$'}stage"; exit 23; }
+              got=${'$'}(size_of "${'$'}stage") || { rm -f "${'$'}stage"; exit 23; }
+              if [ "${'$'}want" != "${'$'}got" ]; then rm -f "${'$'}stage"; echo partial; exit 14; fi
+              if mv -f "${'$'}stage" "${'$'}final"; then
+                (cd "$BACKUP_DIR" && sha256sum "$name" > ".$name.sha256.part" && mv ".$name.sha256.part" "$name.sha256") || exit 13
+                chmod 600 "${'$'}side" || exit 13
+                rm -f "${'$'}part"
+                echo done
+                exit 0
+              fi
+              rm -f "${'$'}stage"
+              exit 23
+            fi
+            ok=1
+            sudo -n mkdir -p "$BACKUP_DIR" && sudo -n chmod 700 "$BACKUP_DIR" || ok=0
+            [ "${'$'}ok" = 1 ] && { sudo -n install -m 600 "${'$'}part" "${'$'}stage" || ok=0; }
+            if [ "${'$'}ok" = 1 ]; then
+              want=${'$'}(size_of "${'$'}part")
+              got=${'$'}(sudo -n stat -c %s -- "${'$'}stage" 2>/dev/null)
+              [ -n "${'$'}want" ] && [ "${'$'}want" = "${'$'}got" ] || ok=0
+            fi
+            [ "${'$'}ok" = 1 ] && { sudo -n mv -f "${'$'}stage" "${'$'}final" || ok=0; }
+            if [ "${'$'}ok" = 1 ]; then
+              sudo -n sh -c 'cd "${'$'}1" && sha256sum "${'$'}2" > ".${'$'}2.sha256.part" && mv ".${'$'}2.sha256.part" "${'$'}2.sha256" && chmod 600 "${'$'}2.sha256"' _ "$BACKUP_DIR" "$name" || ok=0
+            fi
+            if [ "${'$'}ok" = 1 ]; then
+              rm -f "${'$'}part"
+              echo done
+            else
+              sudo -n rm -f "${'$'}stage" 2>/dev/null
+              echo failed
+              exit 15
+            fi
+        """.trimIndent()
+    }
+
 }

@@ -8,7 +8,9 @@ import com.mrm.server.model.ServerProfile
 import com.mrm.server.model.ServerStats
 import com.mrm.server.model.ServerStatsParser
 import com.mrm.server.model.ServerStatsProbe
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import com.jcraft.jsch.ChannelExec
 import com.jcraft.jsch.ChannelSftp
@@ -266,11 +268,11 @@ class JschSshClient : SshClient {
   onProgress: (Long) -> Unit,
   isCancelled: () -> Boolean
  ): Result<Long> = withContext(Dispatchers.IO) {
-  runCatching {
-   val session = openSession(profile, password)
-   session.timeout = 60_000
+  try {
+   val opened = openSession(profile, password)
    try {
-    val channel = session.openChannel("sftp") as ChannelSftp
+    opened.timeout = 60_000
+    val channel = opened.openChannel("sftp") as ChannelSftp
     channel.connect(15_000)
     try {
      var transferred = 0L
@@ -285,9 +287,16 @@ class JschSshClient : SshClient {
      })
      output.flush()
      if (isCancelled()) error("انتقال لغو شد")
-     transferred
+     Result.success(transferred)
     } finally { channel.disconnect() }
-   } finally { session.disconnect() }
+   } finally { runCatching { opened.disconnect() } }
+  } catch (cancelled: CancellationException) {
+   // Phase 2 (M-05/CR-01): a cancellation is neither a normal failure
+   // nor a success. Rethrow so structured concurrency keeps working;
+   // the finally blocks above already closed the channel and session.
+   throw cancelled
+  } catch (failure: Throwable) {
+   Result.failure(failure)
   }
  }
 
@@ -299,11 +308,11 @@ class JschSshClient : SshClient {
   onProgress: (Long) -> Unit,
   isCancelled: () -> Boolean
  ): Result<Long> = withContext(Dispatchers.IO) {
-  runCatching {
-   val session = openSession(profile, password)
-   session.timeout = 60_000
+  try {
+   val opened = openSession(profile, password)
    try {
-    val channel = session.openChannel("sftp") as ChannelSftp
+    opened.timeout = 60_000
+    val channel = opened.openChannel("sftp") as ChannelSftp
     channel.connect(15_000)
     try {
      var transferred = 0L
@@ -317,9 +326,13 @@ class JschSshClient : SshClient {
       override fun end() = Unit
      }, ChannelSftp.OVERWRITE)
      if (isCancelled()) error("انتقال لغو شد")
-     transferred
+     Result.success(transferred)
     } finally { channel.disconnect() }
-   } finally { session.disconnect() }
+   } finally { runCatching { opened.disconnect() } }
+  } catch (cancelled: CancellationException) {
+   throw cancelled
+  } catch (failure: Throwable) {
+   Result.failure(failure)
   }
  }
 
@@ -331,10 +344,10 @@ class JschSshClient : SshClient {
   timeoutMs: Long
  ): Result<SshResult> =
   withContext(Dispatchers.IO) {
-   runCatching {
-    val session = openSession(profile, password)
+   try {
+    val opened = openSession(profile, password)
     try {
-     val channel = session.openChannel("exec") as ChannelExec
+     val channel = opened.openChannel("exec") as ChannelExec
      channel.setCommand(command)
      if (stdin != null) channel.setInputStream(ByteArrayInputStream(stdin))
      val out = BoundedOutputStream(MAX_OUTPUT_BYTES)
@@ -345,17 +358,27 @@ class JschSshClient : SshClient {
       val deadline = System.currentTimeMillis() + timeoutMs.coerceAtLeast(1_000)
       while (!channel.isClosed) {
        check(System.currentTimeMillis() < deadline) { "پاسخ سرور بیش از حد طول کشید" }
-       Thread.sleep(50)
+       // Phase 2: delay() is a cancellation point, so cancelling the
+       // operation (or losing the screen) aborts this wait instead of
+       // pinning an IO thread on Thread.sleep for the whole timeout.
+       delay(POLL_INTERVAL_MS)
       }
-      SshResult(channel.exitStatus, out.text(), err.text())
+      Result.success(SshResult(channel.exitStatus, out.text(), err.text()))
      } finally { channel.disconnect() }
-    } finally { session.disconnect() }
+    } finally { runCatching { opened.disconnect() } }
+   } catch (cancelled: CancellationException) {
+    throw cancelled
+   } catch (failure: Throwable) {
+    Result.failure(failure)
    }
   }
 
  companion object {
   /** Per-stream cap: a chatty/hostile server must not OOM the phone. */
   private const val MAX_OUTPUT_BYTES = 2 * 1024 * 1024
+
+  /** Poll cadence while an exec channel is open; short enough to feel live. */
+  private const val POLL_INTERVAL_MS = 50L
  }
 }
 

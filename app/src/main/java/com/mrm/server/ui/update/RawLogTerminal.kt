@@ -75,14 +75,17 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mrm.server.model.PersianFormat
+import com.mrm.server.ui.designsystem.MrmAppColors
 import com.mrm.server.ui.designsystem.MrmColors
 import com.mrm.server.ui.designsystem.MrmShapes
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private val TermBg = Color(0xFF04070F)
-private val TermText = Color(0xFFC9D1D9)
-private val HitMint = Color(0xFF3DDC97)
+// Phase A (UI audit): the terminal palette lives in the design system so the
+// same navy/ink is not re-declared per file.
+private val TermBg = MrmAppColors.TerminalBackground
+private val TermText = MrmAppColors.TerminalText
+private val HitMint = MrmAppColors.SuccessBadge
 
 /**
  * Raw-log mockup 1 (user-picked): a live terminal window over the
@@ -450,7 +453,7 @@ private fun colorizeLogLine(line: String, query: String): AnnotatedString =
                 val at = line.indexOf(query, from, ignoreCase = true)
                 if (at < 0) break
                 addStyle(
-                    SpanStyle(background = Color(0xFF5A3405), color = MrmColors.PrimaryText),
+                    SpanStyle(background = MrmAppColors.TerminalHighlight, color = MrmAppColors.TextStrong),
                     at, at + query.length
                 )
                 from = at + query.length

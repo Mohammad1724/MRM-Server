@@ -170,16 +170,39 @@ class BackupTest {
 
     @Test
     fun restoreScript_usesStagedUpload_andGuardsEmpty() {
-        // Uploads land in a staged .part file first; an empty staged
-        // file must never be promoted into the backup dir.
+        // Phase 2.1 rewrite: /tmp and /var/backups/mrm are usually different
+        // filesystems, so a direct install() is a *copy* that an interruption
+        // could truncate under the final backup name. The archive is staged
+        // inside the destination, its byte count is verified there, and only
+        // then atomically renamed. These assertions pin exactly that contract.
         val finalize = BackupRun.finalizeUploadCommand("mrm-backup-a.tar.gz")
-        assertTrue(finalize.contains("sha256sum mrm-backup-a.tar.gz"))
-        assertTrue(finalize.contains("chmod 600 /var/backups/mrm/mrm-backup-a.tar.gz.sha256"))
-        assertTrue(finalize.contains("[ ! -s /tmp/mrm-backup-a.tar.gz.part ]"))
         assertTrue(
-            finalize.indexOf("[ ! -s /tmp/mrm-backup-a.tar.gz.part ]") <
-                finalize.indexOf("install -m 600")
+            "staging name must live in the destination directory",
+            finalize.contains("stage=/var/backups/mrm/.mrm-backup-a.tar.gz.staging")
         )
+        assertTrue("symlink probe", finalize.contains("if [ -L \"\$part\" ]"))
+        assertTrue("empty staged file is refused", finalize.contains("if [ ! -s \"\$part\" ]"))
+        assertTrue(
+            "guards run before anything is installed",
+            finalize.indexOf("if [ ! -s \"\$part\" ]") < finalize.indexOf("install -m 600")
+        )
+        assertTrue(
+            "the staged copy must never be installed straight to the final name",
+            !finalize.contains("install -m 600 \"\$part\" \"\$final\"")
+        )
+        assertTrue(
+            "byte count is compared before promotion",
+            finalize.contains("if [ \"\$want\" != \"\$got\" ]")
+        )
+        assertTrue(
+            "verification happens before the rename",
+            finalize.indexOf("if [ \"\$want\" != \"\$got\" ]") <
+                finalize.indexOf("mv -f \"\$stage\" \"\$final\"")
+        )
+        assertTrue("promotion is an atomic rename", finalize.contains("mv -f \"\$stage\" \"\$final\""))
+        assertTrue("checksum is written for the final name", finalize.contains("sha256sum \"mrm-backup-a.tar.gz\""))
+        assertTrue("sidecar is chmod 600", finalize.contains("chmod 600 \"\$side\""))
+        assertTrue("a rejected staging file is removed", finalize.contains("rm -f \"\$stage\""))
         // Restore likewise refuses an empty source file and an archive
         // with no entries, before any safety backup or service stop.
         val body = BackupRun.restoreBody(

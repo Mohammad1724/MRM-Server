@@ -62,14 +62,105 @@ jobs:
           fi
           keytool -list -keystore "$KEYSTORE" -alias mrm-server -storepass:env ANDROID_KEYSTORE_PASSWORD > /dev/null
           echo "ANDROID_KEYSTORE_PATH=$KEYSTORE" >> "$GITHUB_ENV"
-      - name: Unit tests and release APK
+      # Split in two steps so a red run names the failing task (tests vs APK).
+      # Output is teed to a log so the failure step below can surface the real
+      # compiler/test error as a check annotation: the run log itself is not
+      # always reachable from automation.
+      - name: Unit tests
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: mrm-server
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew :app:testReleaseUnitTest :app:assembleRelease
+          set -o pipefail
+          ./gradlew :app:testReleaseUnitTest --console=plain 2>&1 | tee gradle-tests.log
+      # Emits a check notice with the real executed-test count: the run log is
+      # not reachable from automation, and "all tests passed" is only useful if
+      # the number of tests that actually ran is visible.
+      - name: Test summary
+        if: always()
+        run: |
+          python3 - <<'PYANN'
+          import glob
+          import xml.etree.ElementTree as ET
+
+          total = failed = skipped = 0
+          classes = 0
+          for path in glob.glob("app/build/test-results/**/*.xml", recursive=True):
+              try:
+                  root = ET.parse(path).getroot()
+              except Exception:
+                  continue
+              classes += 1
+              for case in root.iter("testcase"):
+                  total += 1
+                  if case.find("failure") is not None or case.find("error") is not None:
+                      failed += 1
+                  if case.find("skipped") is not None:
+                      skipped += 1
+          print("::notice::Unit tests executed: %d in %d classes, failed: %d, skipped: %d"
+                % (total, classes, failed, skipped))
+          PYANN
+      - name: Release APK
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: mrm-server
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          set -o pipefail
+          ./gradlew :app:assembleRelease --console=plain 2>&1 | tee gradle-assemble.log
+      - name: Publish build errors as annotations
+        if: failure()
+        run: |
+          python3 - <<'PYANN'
+          import glob, html, os, re
+          import xml.etree.ElementTree as ET
+
+          seen = []
+
+          def add(msg):
+              msg = " ".join(str(msg).split())[:400]
+              if msg and msg not in seen:
+                  seen.append(msg)
+
+          for log in ("gradle-tests.log", "gradle-assemble.log"):
+              if not os.path.exists(log):
+                  continue
+              with open(log, encoding="utf-8", errors="replace") as handle:
+                  for line in handle:
+                      if re.search(r"(^e: |error: |FAILED|Execution failed|Caused by:)", line):
+                          add(line)
+
+          for path in glob.glob("app/build/test-results/**/*.xml", recursive=True):
+              try:
+                  root = ET.parse(path).getroot()
+              except Exception:
+                  continue
+              for case in root.iter("testcase"):
+                  for failure in case.findall("failure"):
+                      detail = failure.get("message") or (failure.text or "")
+                      add("TEST FAIL %s#%s: %s" % (
+                          (case.get("classname") or "?").split(".")[-1],
+                          case.get("name") or "?",
+                          html.unescape(detail)[:300],
+                      ))
+
+          if not seen:
+              add("Gradle failed without a matching error line; inspect the step log.")
+
+          for msg in seen[:10]:
+              print("::error::" + msg.replace("%", "%25").replace("\r", "%0D"))
+          PYANN
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs
+          path: |
+            gradle-tests.log
+            gradle-assemble.log
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
           name: MRM-Server-release-APK

@@ -228,3 +228,16 @@ fun stdinSecretFile(path: String): String =
 
 /** Synchronous guard: refuse to follow a pre-planted symlink at [path]. */
 fun noSymlink(path: String): String = "[ ! -L $path ]"
+
+/**
+ * Parses the `size=<bytes>` line emitted by the upload temp-file probes.
+ * Returns null when the server did not report a usable size, so a caller can
+ * treat "unknown" differently from "zero".
+ */
+fun parseSizeLine(stdout: String): Long? =
+    stdout.lineSequence()
+        .firstOrNull { it.startsWith("size=") }
+        ?.removePrefix("size=")
+        ?.trim()
+        ?.toLongOrNull()
+        ?.takeIf { it >= 0 }
