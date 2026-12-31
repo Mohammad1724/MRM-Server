@@ -4313,6 +4313,22 @@ for required in ("fun aFamilyLockNeverLeaksToAnotherServer()",
     if required not in h6_test:
         errors.append(f"H6: missing regression test {required}")
 
+# Phase C (typography): the font-size vocabulary is closed. The audit measured
+# 438 literal sizes collapsing onto eight values (11..20sp); a ninth would mean
+# a new step invented on one screen, so it has to be a deliberate edit here.
+# Line heights are NOT forced to one value per size: the home tool row and other
+# components pin their own (see the gates that require lineHeight = 20.sp /
+# 16.sp), and collapsing them is a visual decision that needs a device pass.
+ALLOWED_FONT_SIZES = {11, 12, 13, 14, 15, 16, 18, 20}
+for source_path in (root/"app/src/main").rglob("*.kt"):
+    lines = source_lines(source_path)
+    relative = source_path.relative_to(root).as_posix()
+    for index, line in enumerate(lines):
+        match = re.search(r'fontSize\s*=\s*(\d+)\.sp', line)
+        if match and int(match.group(1)) not in ALLOWED_FONT_SIZES:
+            errors.append(
+                f"{relative}:{index + 1} font size outside the type scale: {match.group(1)}sp")
+
 # Warn-only: signing/keystore.enc is bot-committed on remote main and
 # may be absent in a local checkout; that must not fail local gates.
 if not (root/"signing/keystore.enc").exists():
