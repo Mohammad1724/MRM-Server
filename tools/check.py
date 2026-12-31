@@ -513,8 +513,15 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=88" not in gradle or 'versionName="1.4.57"' not in gradle:
-    errors.append("1.4.57 version (versionCode 88, versionName 1.4.57) missing")
+if "versionCode=89" not in gradle or 'versionName="1.4.58"' not in gradle:
+    errors.append("1.4.58 version (versionCode 89, versionName 1.4.58) missing")
+# 1.4.58: Fail2banIgnoreMenu must not dereference nullable
+# MaintenanceState after isNullOrEmpty() on a safe-call chain
+# (no smart cast) — that broke compilation at MainActivity:3785.
+if "state?.mrmFail2banIgnoreIps.isNullOrEmpty()" in main:
+    errors.append("1.4.58 nullable state deref after isNullOrEmpty returned")
+if "val ignoreIps = state?.mrmFail2banIgnoreIps.orEmpty()" not in main:
+    errors.append("1.4.58 ignoreIps local missing")
 # 1.4.57: the single-quote Char literal in ipList must stay
 # '\'' — the doubled-backslash form broke compilation at
 # Maintenance.kt:2703 and cascaded to 2711 and EOF (6513).
@@ -1901,8 +1908,15 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=88" not in gradle or 'versionName="1.4.57"' not in gradle:
-    errors.append("1.4.57 version (versionCode 88, versionName 1.4.57) missing")
+if "versionCode=89" not in gradle or 'versionName="1.4.58"' not in gradle:
+    errors.append("1.4.58 version (versionCode 89, versionName 1.4.58) missing")
+# 1.4.58: Fail2banIgnoreMenu must not dereference nullable
+# MaintenanceState after isNullOrEmpty() on a safe-call chain
+# (no smart cast) — that broke compilation at MainActivity:3785.
+if "state?.mrmFail2banIgnoreIps.isNullOrEmpty()" in main:
+    errors.append("1.4.58 nullable state deref after isNullOrEmpty returned")
+if "val ignoreIps = state?.mrmFail2banIgnoreIps.orEmpty()" not in main:
+    errors.append("1.4.58 ignoreIps local missing")
 # 1.4.57: the single-quote Char literal in ipList must stay
 # '\'' — the doubled-backslash form broke compilation at
 # Maintenance.kt:2703 and cascaded to 2711 and EOF (6513).

@@ -3776,13 +3776,14 @@ private fun Fail2banIgnoreMenu(
                 Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                if (state?.mrmFail2banIgnoreIps.isNullOrEmpty()) {
+                val ignoreIps = state?.mrmFail2banIgnoreIps.orEmpty()
+                if (ignoreIps.isEmpty()) {
                     Text(
                         "معافیت اپ ثبت نشده است.",
                         color = Muted, fontSize = 12.sp, lineHeight = 17.sp
                     )
                 } else {
-                    state.mrmFail2banIgnoreIps.forEach { existing ->
+                    ignoreIps.forEach { existing ->
                         Row(
                             Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
