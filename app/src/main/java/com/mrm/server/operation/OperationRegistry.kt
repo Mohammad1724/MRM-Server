@@ -81,6 +81,9 @@ data class OperationSnapshot(
      * were about. The UNKNOWN window is bounded by [unknownTtlMillis] so a
      * forgotten operation can never lock a family forever; a fresh, successful
      * check resolves it earlier via [OperationRegistry.resolveUnknown].
+     *
+     * This answers only "does *this record* still lock its family"; callers must
+     * also match the server, because a lock describes one server's state.
      */
     fun keepsFamilyLocked(nowMillis: Long, unknownTtlMillis: Long): Boolean {
         if (isRunning) return true
@@ -176,8 +179,15 @@ class OperationRegistry(
             // R9: a sibling that ended UNKNOWN keeps the family locked until a
             // fresh check resolves it (or the bounded window expires).
             val now = clock()
+            // Phase B/H6: the lock is scoped to the same server. A lock exists
+            // because *that server's* state is unknown; an unresolved upgrade on
+            // server A says nothing about server B, so the same family must stay
+            // startable there. Before this, the family alone matched and one
+            // server's UNKNOWN blocked the same action on every server, which
+            // contradicts the refusal message shown to the user.
             val busy = _snapshots.value.values.firstOrNull {
-                it.family == family && it.keepsFamilyLocked(now, unknownTtlMillis)
+                it.family == family && it.serverId == serverId &&
+                    it.keepsFamilyLocked(now, unknownTtlMillis)
             }
             if (busy != null) return@synchronized OperationStart.FamilyBusy(busy)
         }

@@ -262,6 +262,41 @@ class OperationServerLockTest {
     }
 
     @Test
+    fun aFamilyLockNeverLeaksToAnotherServer() {
+        // H6: the same family on a *different* server must stay startable. The
+        // lock exists because server A's state is unknown; that says nothing
+        // about server B, and the refusal message already speaks per server.
+        val registry = registry()
+        registry.start("maint:A:run:update", "maint-run", server = "A", impact = OperationImpact.IRREVERSIBLE)
+        registry.finish("maint:A:run:update", OperationPhase.UNKNOWN)
+
+        val otherServer = registry.start(
+            "maint:B:run:update", "maint-run", server = "B", impact = OperationImpact.IRREVERSIBLE
+        )
+        assertTrue(otherServer is OperationStart.Started)
+
+        // The server whose state is unknown still refuses the same family.
+        val sameServer = registry.start(
+            "maint:A:run:reboot", "maint-run", server = "A", impact = OperationImpact.IRREVERSIBLE
+        )
+        assertTrue(sameServer is OperationStart.FamilyBusy)
+    }
+
+    @Test
+    fun operationsWithoutAServerStillLockTheirOwnFamily() {
+        // serverId is nullable; two local operations must keep excluding each
+        // other instead of silently becoming independent.
+        val registry = registry()
+        registry.start("local:run", "local-run", server = null, impact = OperationImpact.IRREVERSIBLE)
+        registry.finish("local:run", OperationPhase.UNKNOWN)
+
+        val again = registry.start(
+            "local:run:2", "local-run", server = null, impact = OperationImpact.IRREVERSIBLE
+        )
+        assertTrue(again is OperationStart.FamilyBusy)
+    }
+
+    @Test
     fun theSameOperationIdCannotBeStartedTwiceUnderAServerLock() {
         val registry = registry()
         registry.start("backup:1:op:restore", "backup-op", impact = OperationImpact.IRREVERSIBLE)

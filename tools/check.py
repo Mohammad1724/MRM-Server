@@ -4302,6 +4302,17 @@ for source_path in (root/"app/src/main").rglob("*.kt"):
         if re.search(r'Icon\([^)]*,\s*null', block):
             errors.append(f"{relative}: an IconButton wraps an unnamed icon")
 
+# H6 (found while fixing the first CI run): the family lock describes ONE
+# server's unknown state. Matching the family alone blocked the same action on
+# every other server, which the refusal message never claimed.
+if "it.family == family && it.serverId == serverId &&" not in registry_src:
+    errors.append("H6: the family lock must be scoped to the same server")
+h6_test = (root/"app/src/test/java/com/mrm/server/OperationServerLockTest.kt").read_text()
+for required in ("fun aFamilyLockNeverLeaksToAnotherServer()",
+                 "fun operationsWithoutAServerStillLockTheirOwnFamily()"):
+    if required not in h6_test:
+        errors.append(f"H6: missing regression test {required}")
+
 # Warn-only: signing/keystore.enc is bot-committed on remote main and
 # may be absent in a local checkout; that must not fail local gates.
 if not (root/"signing/keystore.enc").exists():
