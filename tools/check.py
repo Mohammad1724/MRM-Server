@@ -13,6 +13,10 @@ EXTRACTED_SCREENS = (
     "app/src/main/java/com/mrm/server/ui/detail/ServerDetailScreen.kt",
     "app/src/main/java/com/mrm/server/ui/backup/BackupSection.kt",
     "app/src/main/java/com/mrm/server/ui/maintenance/MaintenanceSection.kt",
+    "app/src/main/java/com/mrm/server/ui/panels/PanelsScreen.kt",
+    "app/src/main/java/com/mrm/server/ui/panels/PasarGuardWizard.kt",
+    "app/src/main/java/com/mrm/server/ui/panels/ThreeXUiWizard.kt",
+    "app/src/main/java/com/mrm/server/ui/panels/GenericPanelWizard.kt",
 )
 extracted_source = "\n".join(
     (root/path).read_text() for path in EXTRACTED_SCREENS if (root/path).exists())
@@ -237,7 +241,7 @@ for name in ("PasarGuard", "3x-ui", "S-UI", "Rebecca", "Marzban", "Hiddify", "Re
 for required in ("FULL_INSTALL", "PREVIEW_ONLY", "MANAGE_ONLY",
                  "InstallerSources.PASARGUARD_URL", "download_checked",
                  "nohup", "pasarguard-install.log", "generate-temp-key"):
-    if required not in panels_src and required not in main:
+    if required not in panels_src and required not in ui_source:
         errors.append(f"panels stage missing: {required}")
 if "adminPassword" in panels_src.split("fun installScript")[1].split("fun launchSpec")[0]:
     errors.append("admin password must never enter the server install script")
@@ -256,11 +260,11 @@ for panels_file in sorted(panels_ui_dir.glob("*.kt")):
 # Panels defects from phone (2026-12-22): tall cards, reversed numbers
 # in descriptions, huge command block; installed PasarGuard needs real
 # management actions instead of install precheck/command.
-if "PersianFormat.mixed(panel.description)" not in main:
+if "PersianFormat.mixed(panel.description)" not in ui_source:
     errors.append("panel descriptions must isolate Latin/digit tokens via PersianFormat.mixed")
 if "fun mixed" not in fmt:
     errors.append("PersianFormat.mixed missing")
-panels_screen = ui_source.split("fun PanelsScreen", 1)[1].split("fun PanelDetail", 1)[0]
+panels_screen = ui_function("PanelsScreen")
 if panels_screen.count("PersianFormat.mixed(panel.description)") != 1:
     errors.append("description must render once, only in the expanded accordion body")
 if "ExpandMore" not in panels_screen + panels_ui_src or "openPanelId" not in panels_screen:
@@ -290,7 +294,7 @@ for required in ("ThreeXUiWizard", "ThreeXUiInstall.launchSpec",
 for required in ("object ThreeXUiInstall", "XUI_NONINTERACTIVE=1",
                  "InstallerSources.THREE_X_UI_URL", "download_checked",
                  "x-ui setting", "trap finish EXIT", "chmod 600"):
-    if required not in panels_src and required not in main:
+    if required not in panels_src and required not in ui_source:
         errors.append(f"3x-ui install missing: {required}")
 if "با SSL." in panels_src:
     errors.append("panel description must not end with Latin SSL token (bidi line drop)")
@@ -320,7 +324,7 @@ for required in ("object GenericPanelInstall", "GenericPanelWizard",
                  "InstallerSources.REMNAWAVE_COMPOSE_URL", "InstallerSources.MARZNESHIN_URL",
                  "InstallerSources.TX_UI_URL", "InstallerSources.OUTLINE_URL",
                  "ghcr.io/wg-easy/wg-easy:15.5.0", "InstallerSources.NETBIRD_URL"):
-    if required not in panels_src and required not in main:
+    if required not in panels_src and required not in ui_source:
         errors.append(f"all-panels wizard missing: {required}")
 generic = panels_src.split("object GenericPanelInstall")[1].split("object PasarGuardManage")[0]
 if "adminPassword" in generic.split("fun installScript")[1].split("fun launchSpec")[0]:
@@ -966,8 +970,7 @@ if "همهٔ ابزارهای نگهداری سرور" in main or "onAllTools" i
     errors.append("1.4.50: duplicate all-tools button is back")
 if "کارهای گرافیکی سرور" in main:
     errors.append("1.4.50: old maintenance page title is back")
-maint_seg_1450 = ui_source.split("fun MaintenanceSection(", 1)[1].split(
-    "fun BackupPassphraseFields(", 1)[0]
+maint_seg_1450 = ui_function("MaintenanceSection")
 for required in ('"امنیت"', '"پاک‌سازی و فضا"', '"سیستم"',
                  "MaintenanceTask.SSH_HARDEN", "MaintenanceTask.UNATTENDED",
                  "MaintenanceTask.CLEANUP", "MaintenanceTask.JOURNAL",
@@ -1223,11 +1226,15 @@ for section_dir in ("panels", "tunnels", "dashboard"):
         if required not in section_src:
             errors.append(
                 f"1.4.26 {section_dir} must use shared row: {required}")
-    for small in re.findall(r"fontSize\s*=\s*([0-9]+(?:\.[0-9]+)?)\.sp",
-                            section_src):
-        if float(small) < 12:
-            errors.append(
-                f"1.4.26 {section_dir} font under 12sp: {small}sp")
+    for line in section_src.splitlines():
+        # mono/terminal text keeps 11sp: the user endorsed that exception in
+        # phase B, and a command line rendered at 12sp wraps into noise.
+        if "Mono" in line:
+            continue
+        for small in re.findall(r"fontSize\s*=\s*([0-9]+(?:\.[0-9]+)?)\.sp", line):
+            if float(small) < 12:
+                errors.append(
+                    f"1.4.26 {section_dir} font under 12sp: {small}sp")
 for small in re.findall(r"fontSize\s*=\s*([0-9]+(?:\.[0-9]+)?)\.sp", row_src):
     if float(small) < 12:
         errors.append(f"1.4.26 shared row font under 12sp: {small}sp")
@@ -1629,7 +1636,7 @@ for name in ("PasarGuard", "3x-ui", "S-UI", "Rebecca", "Marzban", "Hiddify", "Re
 for required in ("FULL_INSTALL", "PREVIEW_ONLY", "MANAGE_ONLY",
                  "InstallerSources.PASARGUARD_URL", "download_checked",
                  "nohup", "pasarguard-install.log", "generate-temp-key"):
-    if required not in panels_src and required not in main:
+    if required not in panels_src and required not in ui_source:
         errors.append(f"panels stage missing: {required}")
 if "adminPassword" in panels_src.split("fun installScript")[1].split("fun launchSpec")[0]:
     errors.append("admin password must never enter the server install script")
@@ -1648,11 +1655,11 @@ for panels_file in sorted(panels_ui_dir.glob("*.kt")):
 # Panels defects from phone (2026-12-22): tall cards, reversed numbers
 # in descriptions, huge command block; installed PasarGuard needs real
 # management actions instead of install precheck/command.
-if "PersianFormat.mixed(panel.description)" not in main:
+if "PersianFormat.mixed(panel.description)" not in ui_source:
     errors.append("panel descriptions must isolate Latin/digit tokens via PersianFormat.mixed")
 if "fun mixed" not in fmt:
     errors.append("PersianFormat.mixed missing")
-panels_screen = ui_source.split("fun PanelsScreen", 1)[1].split("fun PanelDetail", 1)[0]
+panels_screen = ui_function("PanelsScreen")
 if panels_screen.count("PersianFormat.mixed(panel.description)") != 1:
     errors.append("description must render once, only in the expanded accordion body")
 if "ExpandMore" not in panels_screen + panels_ui_src or "openPanelId" not in panels_screen:
@@ -1682,7 +1689,7 @@ for required in ("ThreeXUiWizard", "ThreeXUiInstall.launchSpec",
 for required in ("object ThreeXUiInstall", "XUI_NONINTERACTIVE=1",
                  "InstallerSources.THREE_X_UI_URL", "download_checked",
                  "x-ui setting", "trap finish EXIT", "chmod 600"):
-    if required not in panels_src and required not in main:
+    if required not in panels_src and required not in ui_source:
         errors.append(f"3x-ui install missing: {required}")
 if "با SSL." in panels_src:
     errors.append("panel description must not end with Latin SSL token (bidi line drop)")
@@ -1712,7 +1719,7 @@ for required in ("object GenericPanelInstall", "GenericPanelWizard",
                  "InstallerSources.REMNAWAVE_COMPOSE_URL", "InstallerSources.MARZNESHIN_URL",
                  "InstallerSources.TX_UI_URL", "InstallerSources.OUTLINE_URL",
                  "ghcr.io/wg-easy/wg-easy:15.5.0", "InstallerSources.NETBIRD_URL"):
-    if required not in panels_src and required not in main:
+    if required not in panels_src and required not in ui_source:
         errors.append(f"all-panels wizard missing: {required}")
 generic = panels_src.split("object GenericPanelInstall")[1].split("object PasarGuardManage")[0]
 if "adminPassword" in generic.split("fun installScript")[1].split("fun launchSpec")[0]:
@@ -2378,11 +2385,15 @@ for section_dir in ("panels", "tunnels", "dashboard"):
         if required not in section_src:
             errors.append(
                 f"1.4.26 {section_dir} must use shared row: {required}")
-    for small in re.findall(r"fontSize\s*=\s*([0-9]+(?:\.[0-9]+)?)\.sp",
-                            section_src):
-        if float(small) < 12:
-            errors.append(
-                f"1.4.26 {section_dir} font under 12sp: {small}sp")
+    for line in section_src.splitlines():
+        # mono/terminal text keeps 11sp: the user endorsed that exception in
+        # phase B, and a command line rendered at 12sp wraps into noise.
+        if "Mono" in line:
+            continue
+        for small in re.findall(r"fontSize\s*=\s*([0-9]+(?:\.[0-9]+)?)\.sp", line):
+            if float(small) < 12:
+                errors.append(
+                    f"1.4.26 {section_dir} font under 12sp: {small}sp")
 for small in re.findall(r"fontSize\s*=\s*([0-9]+(?:\.[0-9]+)?)\.sp", row_src):
     if float(small) < 12:
         errors.append(f"1.4.26 shared row font under 12sp: {small}sp")
@@ -3081,7 +3092,7 @@ for required in ("fun DashboardResourceBar",
         errors.append(f"resource detail typography missing: {required}")
 
 # Shared controls: 10dp fields/buttons, 12dp ordinary cards and 48dp touch targets.
-for required in ("private val AppControlShape = MrmAppShapes.Control",
+for required in ("val AppControlShape = MrmAppShapes.Control",
                  "val AppCardShape = MrmAppShapes.Card",
                  "small = AppControlShape", "medium = AppCardShape"):
     if required not in ui_source:
@@ -3817,7 +3828,7 @@ for required in ("--token-file /etc/cloudflared/token", "install -m 600 /dev/std
     if required not in tunnel_install_src.replace("${'$'}", "$"):
         errors.append(f"tunnel credential file guard missing: {required}")
 for required in ("scheme=https", "scheme=http", "health?.scheme", "scheme: String? = null"):
-    if required not in panels_src and required not in main:
+    if required not in panels_src and required not in ui_source:
         errors.append(f"TX-UI scheme wiring missing: {required}")
 for required in ("رمز SSH روی گوشی ذخیره نشد", "اطلاعات مدیر روی گوشی ذخیره نشد",
                  "فایل تحویل برای امنیت روی سرور نگه داشته شد", "if (saved)"):
@@ -4391,7 +4402,8 @@ if main.count("MrmBreakpoints.MaxContentWidth") < 2:
 
 # Phase F (architecture): extracted screens live in one place each. One
 # definition, in its own file, and MainActivity must not grow them back.
-EXTRACTED_SCREEN_NAMES = ("FileManagerScreen", "TerminalScreen", "SettingsScreen", "TunnelsScreen", "ServerDetailScreen", "BackupSection", "MaintenanceSection")
+EXTRACTED_SCREEN_NAMES = ("FileManagerScreen", "TerminalScreen", "SettingsScreen", "TunnelsScreen", "ServerDetailScreen", "BackupSection", "MaintenanceSection", "PanelsScreen",
+    "PasarGuardWizard", "ThreeXUiWizard", "GenericPanelWizard")
 for extracted_name in EXTRACTED_SCREEN_NAMES:
     if not ui_present(extracted_name):
         errors.append(f"{extracted_name} is missing from the extracted screens")
@@ -4404,7 +4416,7 @@ for path in EXTRACTED_SCREENS:
     elif f"internal fun {source_file.stem}(" not in source_file.read_text():
         errors.append(f"{path} must keep one internal composable named after the file")
 main_lines = len(main.splitlines())
-if main_lines > 9900:
+if main_lines > 8350:
     errors.append(f"MainActivity must keep shrinking; it is {main_lines} lines (budget 13700)")
 
 # A moved file is wired by an import. Two imports glued onto one line compile the
