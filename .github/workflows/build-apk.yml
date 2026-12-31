@@ -62,14 +62,49 @@ jobs:
           fi
           keytool -list -keystore "$KEYSTORE" -alias mrm-server -storepass:env ANDROID_KEYSTORE_PASSWORD > /dev/null
           echo "ANDROID_KEYSTORE_PATH=$KEYSTORE" >> "$GITHUB_ENV"
-      - name: Unit tests and release APK
+      # Split in two steps so a red run names the failing task (tests vs APK).
+      # Output is teed to a log so the failure step below can surface the real
+      # compiler/test error as a check annotation: the run log itself is not
+      # always reachable from automation.
+      - name: Unit tests
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: mrm-server
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew :app:testReleaseUnitTest :app:assembleRelease
+          set -o pipefail
+          ./gradlew :app:testReleaseUnitTest --console=plain 2>&1 | tee gradle-tests.log
+      - name: Release APK
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: mrm-server
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          set -o pipefail
+          ./gradlew :app:assembleRelease --console=plain 2>&1 | tee gradle-assemble.log
+      - name: Publish build errors as annotations
+        if: failure()
+        run: |
+          : > build-errors.txt
+          for f in gradle-tests.log gradle-assemble.log; do
+            [ -f "$f" ] || continue
+            grep -E "(^e: |error: |FAILED|Execution failed|Caused by:)" "$f" >> build-errors.txt || true
+          done
+          sort -u build-errors.txt | head -40 | while IFS= read -r line; do
+            escaped=$(printf '%s' "$line" | sed -e 's/%/%25/g' -e 's/\r/%0D/g')
+            echo "::error::$escaped"
+          done
+          [ -s build-errors.txt ] || echo "::error::Gradle failed without a matching error line; inspect the step log."
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs
+          path: |
+            gradle-tests.log
+            gradle-assemble.log
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
           name: MRM-Server-release-APK
