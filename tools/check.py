@@ -17,6 +17,8 @@ EXTRACTED_SCREENS = (
     "app/src/main/java/com/mrm/server/ui/panels/PasarGuardWizard.kt",
     "app/src/main/java/com/mrm/server/ui/panels/ThreeXUiWizard.kt",
     "app/src/main/java/com/mrm/server/ui/panels/GenericPanelWizard.kt",
+    "app/src/main/java/com/mrm/server/ui/tunnels/TunnelWizard.kt",
+    "app/src/main/java/com/mrm/server/ui/services/ServicesLogsSection.kt",
 )
 extracted_source = "\n".join(
     (root/path).read_text() for path in EXTRACTED_SCREENS if (root/path).exists())
@@ -4403,7 +4405,8 @@ if main.count("MrmBreakpoints.MaxContentWidth") < 2:
 # Phase F (architecture): extracted screens live in one place each. One
 # definition, in its own file, and MainActivity must not grow them back.
 EXTRACTED_SCREEN_NAMES = ("FileManagerScreen", "TerminalScreen", "SettingsScreen", "TunnelsScreen", "ServerDetailScreen", "BackupSection", "MaintenanceSection", "PanelsScreen",
-    "PasarGuardWizard", "ThreeXUiWizard", "GenericPanelWizard")
+    "PasarGuardWizard", "ThreeXUiWizard", "GenericPanelWizard",
+    "TunnelWizard", "ServicesLogsSection")
 for extracted_name in EXTRACTED_SCREEN_NAMES:
     if not ui_present(extracted_name):
         errors.append(f"{extracted_name} is missing from the extracted screens")
@@ -4416,7 +4419,7 @@ for path in EXTRACTED_SCREENS:
     elif f"internal fun {source_file.stem}(" not in source_file.read_text():
         errors.append(f"{path} must keep one internal composable named after the file")
 main_lines = len(main.splitlines())
-if main_lines > 8350:
+if main_lines > 7150:
     errors.append(f"MainActivity must keep shrinking; it is {main_lines} lines (budget 13700)")
 
 # A moved file is wired by an import. Two imports glued onto one line compile the
