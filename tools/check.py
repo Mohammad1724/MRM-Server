@@ -9,6 +9,7 @@ EXTRACTED_SCREENS = (
     "app/src/main/java/com/mrm/server/ui/files/FileManagerScreen.kt",
     "app/src/main/java/com/mrm/server/ui/terminal/TerminalScreen.kt",
     "app/src/main/java/com/mrm/server/ui/settings/SettingsScreen.kt",
+    "app/src/main/java/com/mrm/server/ui/tunnels/TunnelsScreen.kt",
 )
 extracted_source = "\n".join(
     (root/path).read_text() for path in EXTRACTED_SCREENS if (root/path).exists())
@@ -1222,7 +1223,7 @@ for small in re.findall(r"fontSize\s*=\s*([0-9]+(?:\.[0-9]+)?)\.sp", row_src):
 for required in ("showDivider = panelIndex != visiblePanels.lastIndex",
                  "showDivider = tunnelIndex != visibleTunnels.lastIndex",
                  "MrmListCard {"):
-    if required not in main:
+    if required not in ui_source:
         errors.append(f"1.4.26 row wiring missing: {required}")
 # 1.4.25: «بیشتر» rebuilt on the user's design system in ui/more:
 # three flat 14dp group cards 24dp apart, 56dp rows, 22dp icons,
@@ -1328,7 +1329,7 @@ for required in ("TunnelsHeader(", "TunnelServerCard(", "TunnelFilterRow(",
                  "TunnelCard(", "TunnelMetaLine(", "TunnelsEmptyState(",
                  "TunnelFilter.INSTALLED", "TunnelFilter.INSTALLABLE",
                  "precheck == null", "LoadingState(", "ErrorState("):
-    if required not in main:
+    if required not in ui_source:
         errors.append(f"1.4.20 tunnels wiring missing: {required}")
 for banned in ("Brush.verticalGradient", "Brush.radialGradient", "Glass",
                "203.0.113", "198.51.100", "192.0.2",
@@ -2380,7 +2381,7 @@ for small in re.findall(r"fontSize\s*=\s*([0-9]+(?:\.[0-9]+)?)\.sp", row_src):
 for required in ("showDivider = panelIndex != visiblePanels.lastIndex",
                  "showDivider = tunnelIndex != visibleTunnels.lastIndex",
                  "MrmListCard {"):
-    if required not in main:
+    if required not in ui_source:
         errors.append(f"1.4.26 row wiring missing: {required}")
 # 1.4.25: «بیشتر» rebuilt on the user's design system in ui/more:
 # three flat 14dp group cards 24dp apart, 56dp rows, 22dp icons,
@@ -2486,7 +2487,7 @@ for required in ("TunnelsHeader(", "TunnelServerCard(", "TunnelFilterRow(",
                  "TunnelCard(", "TunnelMetaLine(", "TunnelsEmptyState(",
                  "TunnelFilter.INSTALLED", "TunnelFilter.INSTALLABLE",
                  "precheck == null", "LoadingState(", "ErrorState("):
-    if required not in main:
+    if required not in ui_source:
         errors.append(f"1.4.20 tunnels wiring missing: {required}")
 for banned in ("Brush.verticalGradient", "Brush.radialGradient", "Glass",
                "203.0.113", "198.51.100", "192.0.2",
@@ -2848,7 +2849,7 @@ if "current.host != server.host" not in worker_src3:
 for required in ("آنلاین", "fun CatalogTile", "panelIcon(panel.id)",
                  "tunnelIcon(tunnel.category)", "روی این سرور فعال است",
                  "روی این سرور نصب است"):
-    if required not in main:
+    if required not in ui_source:
         errors.append(f"1.2.2 screenshot fix missing: {required}")
 if "مرتب‌سازی: $label" in main:
     errors.append("sort chips must use short labels so they cannot clip")
@@ -4392,7 +4393,7 @@ if main.count("MrmBreakpoints.MaxContentWidth") < 2:
 
 # Phase F (architecture): extracted screens live in one place each. One
 # definition, in its own file, and MainActivity must not grow them back.
-EXTRACTED_SCREEN_NAMES = ("FileManagerScreen", "TerminalScreen", "SettingsScreen")
+EXTRACTED_SCREEN_NAMES = ("FileManagerScreen", "TerminalScreen", "SettingsScreen", "TunnelsScreen")
 for extracted_name in EXTRACTED_SCREEN_NAMES:
     if not ui_present(extracted_name):
         errors.append(f"{extracted_name} is missing from the extracted screens")
@@ -4405,7 +4406,7 @@ for path in EXTRACTED_SCREENS:
     elif f"internal fun {source_file.stem}(" not in source_file.read_text():
         errors.append(f"{path} must keep one internal composable named after the file")
 main_lines = len(main.splitlines())
-if main_lines > 13400:
+if main_lines > 13150:
     errors.append(f"MainActivity must keep shrinking; it is {main_lines} lines (budget 13700)")
 
 # Warn-only: signing/keystore.enc is bot-committed on remote main and
