@@ -10,3 +10,7 @@ local.properties
 # tools/fetch_vazirmatn.py; never commit the generated files.
 app/src/main/res/font/vazirmatn_*.ttf
 app/src/main/assets/licenses/Vazirmatn-OFL.txt
+
+# Python bytecode from tools/ (py_compile, pycache)
+__pycache__/
+*.pyc
