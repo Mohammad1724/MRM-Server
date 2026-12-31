@@ -3,6 +3,19 @@ import pathlib, re, shutil, subprocess, sys, tempfile, textwrap
 root = pathlib.Path(__file__).resolve().parent.parent
 errors = []
 main = (root/"app/src/main/java/com/mrm/server/MainActivity.kt").read_text()
+
+extracted_ui = root/"app/src/main/java/com/mrm/server/ui/files/FileManagerScreen.kt"
+extracted_source = extracted_ui.read_text() if extracted_ui.exists() else ""
+ui_source = main + "\n" + extracted_source
+
+def ui_function(name):
+    match = re.search(rf'^(?:private|internal) fun {re.escape(name)}\b.*?(?=^(?:private|internal) fun |\Z)',
+                      ui_source, re.MULTILINE | re.DOTALL)
+    return match.group(0) if match else ""
+
+def ui_present(name):
+    return bool(ui_function(name))
+
 dash_dir = root/"app/src/main/java/com/mrm/server/ui/dashboard"
 dash_src = "".join(f.read_text() for f in sorted(dash_dir.glob("*.kt"))) if dash_dir.exists() else ""
 
@@ -38,7 +51,7 @@ def app_color(name):
     contrast gates meaningful instead of silently returning None.
     """
     match = re.search(
-        rf'private val {name}\s*=\s*(?:MrmAppColors\.(\w+)|Color\((0xFF[0-9A-Fa-f]{{6}})\))',
+        rf'(?:private|internal) val {name}\s*=\s*(?:MrmAppColors\.(\w+)|Color\((0xFF[0-9A-Fa-f]{{6}})\))',
         main)
     if not match:
         return None
@@ -1267,7 +1280,7 @@ for required in ("FilesHeader(", "FileDiskBar(", "FileSearchBar(",
                  "ConfirmationDialog(", "برگشتی ندارد",
                  "uploadLauncher.launch(arrayOf(\"*/*\"))",
                  "downloadLauncher.launch(entry.name)"):
-    if required not in main:
+    if required not in ui_source:
         errors.append(f"1.4.22 files wiring missing: {required}")
 for banned in ("Brush.verticalGradient", "Brush.radialGradient", "Glass",
                "203.0.113", "198.51.100", "192.0.2", "192.168.1.100",
@@ -1278,7 +1291,7 @@ for banned in ("Brush.verticalGradient", "Brush.radialGradient", "Glass",
 for required in ("hostLabel = \"${server.host}:${server.port}\"",
                  "countLabel = currentListing?.let",
                  "پوشه · ", "FileDiskBar("):
-    if required not in main:
+    if required not in ui_source:
         errors.append(f"1.4.24 compact files top wiring missing: {required}")
 # 1.4.21: tunnels installed outside MRM (BackPack's own units) are
 # detected from the real unit list; manage actions use that unit.
@@ -2425,7 +2438,7 @@ for required in ("FilesHeader(", "FileDiskBar(", "FileSearchBar(",
                  "ConfirmationDialog(", "برگشتی ندارد",
                  "uploadLauncher.launch(arrayOf(\"*/*\"))",
                  "downloadLauncher.launch(entry.name)"):
-    if required not in main:
+    if required not in ui_source:
         errors.append(f"1.4.22 files wiring missing: {required}")
 for banned in ("Brush.verticalGradient", "Brush.radialGradient", "Glass",
                "203.0.113", "198.51.100", "192.0.2", "192.168.1.100",
@@ -2436,7 +2449,7 @@ for banned in ("Brush.verticalGradient", "Brush.radialGradient", "Glass",
 for required in ("hostLabel = \"${server.host}:${server.port}\"",
                  "countLabel = currentListing?.let",
                  "پوشه · ", "FileDiskBar("):
-    if required not in main:
+    if required not in ui_source:
         errors.append(f"1.4.24 compact files top wiring missing: {required}")
 # 1.4.21: tunnels installed outside MRM (BackPack's own units) are
 # detected from the real unit list; manage actions use that unit.
@@ -2730,12 +2743,12 @@ if 'listOf("uptime", "df -h /", "free -h"' in main:
 # living-core home was replaced by the action-first home in 1.3.0.)
 for required in ("fun ToolGroupRow", "fun MoreScreen", "fun ResourcesSummary",
                  "updatesAvailable", "بسته آماده است",
-                 "fun FileManagerScreen",
+                 "FileManagerScreen",
                  "چسباندن", "پوشهٔ تازه",
                  "combinedClickable",
                  "CreateDocument", "OpenDocument",
                  "downloadFile", "uploadFile", "cancelTransfer"):
-    if required not in main:
+    if required not in ui_source:
         errors.append(f"living-core/file-manager UI missing: {required}")
 for label in ("ابزار سرور", "پنل‌ها", "تانل‌ها", "فایل‌ها", "بیشتر", "آپدیت و آپگرید", "فایروال و Fail2Ban"):
     if f'"{label}"' not in main:
@@ -2934,7 +2947,7 @@ if "UPDATE_AND_UPGRADE" not in maint_new:
 
 # UI regression (1.4.22): upload lives in the files action bar; the
 # launcher wiring and busy/listing gating stay in FileManagerScreen.
-file_ui = main.split("private fun FileManagerScreen", 1)[1]
+file_ui = ui_function("FileManagerScreen")
 if 'onUpload = { uploadLauncher.launch(arrayOf("*/*")) }' not in file_ui:
     errors.append("file upload action missing from UI")
 if "enabled = !busy && currentListing != null" not in file_ui:
@@ -2987,11 +3000,6 @@ if ".background(Bg)" in main or "Color(0xFF0D1117)" in main:
 root_ui = main.split("fun MrmServerApp", 1)[1].split("private fun HorizontalDock", 1)[0]
 if "fillMaxSize().background(AppBackground)" not in root_ui:
     errors.append("root page background must use the shared gradient")
-
-def ui_function(name):
-    match = re.search(rf'^private fun {re.escape(name)}\b.*?(?=^private fun |\Z)',
-                      main, re.MULTILINE | re.DOTALL)
-    return match.group(0) if match else ""
 
 for name in ("CorruptSecurityLockScreen", "LockScreen"):
     if ".background(AppBackground)" not in ui_function(name):
@@ -4217,9 +4225,9 @@ if "val requiresCleanServer: Boolean" not in impact_src:
 if "get() = this != READ_ONLY" not in impact_src:
     errors.append("R9: every mutating impact class must require a clean server; read-only is the exemption")
 # Phase 2.2.1: widening the lock is only safe if a refusal is never silent.
-if "private fun blockedByServerLock(start: OperationStart): String?" not in main:
+if "internal fun blockedByServerLock(start: OperationStart): String?" not in ui_source:
     errors.append("R9: a refused start must be reported to the user, not swallowed")
-if main.count("blockedByServerLock(") < 15:
+if ui_source.count("blockedByServerLock(") < 15:
     errors.append("R9: every mutating launch must surface a refused start (blockedByServerLock)")
 if "fun clearUnknownForServer(" not in center_src:
     errors.append("R9: a fresh check must be able to release the server-wide lock")
@@ -4374,6 +4382,20 @@ elif "val MaxContentWidth" not in breakpoints.read_text():
     errors.append("MrmBreakpoints must declare MaxContentWidth")
 if main.count("MrmBreakpoints.MaxContentWidth") < 2:
     errors.append("the content column and the bottom dock must both respect MaxContentWidth")
+
+# Phase F (architecture): the file manager is extracted, not duplicated. One
+# definition, in its own file, and MainActivity must not grow it back.
+extracted_screen = root/"app/src/main/java/com/mrm/server/ui/files/FileManagerScreen.kt"
+if not extracted_screen.exists():
+    errors.append("FileManagerScreen must live in ui/files/FileManagerScreen.kt")
+else:
+    if "internal fun FileManagerScreen(" not in extracted_screen.read_text():
+        errors.append("the extracted screen must stay one internal composable")
+if re.search(r'fun FileManagerScreen\b', main):
+    errors.append("FileManagerScreen must not be re-inlined into MainActivity")
+main_lines = len(main.splitlines())
+if main_lines > 13850:
+    errors.append(f"MainActivity must keep shrinking; it is {main_lines} lines (budget 13850)")
 
 # Warn-only: signing/keystore.enc is bot-committed on remote main and
 # may be absent in a local checkout; that must not fail local gates.
