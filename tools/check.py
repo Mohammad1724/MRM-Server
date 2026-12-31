@@ -513,8 +513,8 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=86" not in gradle or 'versionName="1.4.55"' not in gradle:
-    errors.append("1.4.55 version (versionCode 86, versionName 1.4.55) missing")
+if "versionCode=87" not in gradle or 'versionName="1.4.56"' not in gradle:
+    errors.append("1.4.56 version (versionCode 87, versionName 1.4.56) missing")
 # 1.4.55: MSS clamp apply script must stay readable in the
 # generated script (heredoc), not hidden as base64 — the
 # stage-2 test asserts the literal --clamp-mss-to-pmtu rule.
@@ -522,6 +522,40 @@ if "encodeToString(mssApplyScript" in model_src:
     errors.append("1.4.55 MSS apply script hidden as base64 again")
 if "cat > /usr/local/lib/mrm/mss-clamp.sh <<'MRM_MSS_EOF'" not in model_src:
     errors.append("1.4.55 MSS heredoc missing")
+# 1.4.56: firewall stage 1 — unified flat rows like optimize,
+# UFW rule manager with SSH/panel guard, Fail2Ban recidive +
+# banned/unban/ignoreip, SSH rate limit and successful-login
+# Telegram alert. Docker UFW bypass closing and IP whitelisting
+# are deliberately not built in this stage.
+for required in ("private fun FirewallActions(", "private fun UfwRulesMenu(",
+                 "private fun Fail2banBannedMenu(",
+                 "private fun Fail2banIgnoreMenu(",
+                 "private fun SshLoginAlertMenu(",
+                 "قانون‌های فایروال، مسدودی ورود و هشدار SSH",
+                 "مدیر قانون‌های UFW", "IPهای مسدود", "معافیت IP خودت",
+                 "هشدار تلگرام ورود موفق SSH", "بررسی دوباره وضعیت"):
+    if required not in main:
+        errors.append(f"1.4.56 firewall page element missing: {required}")
+for required in ("UFW_RULE_ALLOW", "UFW_RULE_DENY", "UFW_RULE_DELETE",
+                 "SSH_RATE_LIMIT", "FAIL2BAN_RECIDIVE", "FAIL2BAN_UNBAN",
+                 "FAIL2BAN_IGNORE_IP", "SSH_LOGIN_ALERT",
+                 "protectedFirewallPorts", "ufw insert 1 limit",
+                 "mrm-recidive.local", "mrm-ignore.local",
+                 "ssh-login-alert.sh", "Accepted (password|publickey",
+                 "isFirewallTask", "needsFirewallConfirmation"):
+    if required not in model_src:
+        errors.append(f"1.4.56 firewall model element missing: {required}")
+for banned in ("DOCKER-USER", "ufw-docker", "allow from"):
+    if banned in model_src:
+        errors.append(f"1.4.56 stage-2 firewall feature built early: {banned}")
+firewall_src = main.split("private fun FirewallActions(", 1)[1].split(
+    "private fun TelegramAlertMenu(", 1)[0]
+if "SheetTaskButton" in firewall_src:
+    errors.append("1.4.56 giant firewall task button returned")
+firewall_sizes = {float(x) for x in re.findall(
+    r"fontSize\s*=\s*([0-9]+(?:\.[0-9]+)?)\.sp", firewall_src)}
+if firewall_sizes and min(firewall_sizes) < 12:
+    errors.append(f"1.4.56 firewall font under 12sp: {sorted(firewall_sizes)}")
 # 1.4.38: update drawer per phone screenshots — the package
 # list is not shown in the drawer, operations run in workflow
 # order (آپدیت first, then آپگرید), and the difference between
@@ -1333,7 +1367,7 @@ for required in ("usedOfTotal", "latinPhrase", "نصب است",
                  "زمان سپری‌شده", "مدت اجرا", "Icons.Default.Warning",
                  "برگشت به فهرست دکمه‌ها", "animated.coerceAtLeast(0.02f)",
                  "سرور به‌روز است · آخرین بررسی ذخیره شده",
-                 "primary = true", "heightIn(min = 52.dp)"):
+                 "heightIn(min = 52.dp)"):
     if required not in main and required not in dash_src:
         errors.append(f"1.4.14 UX element missing: {required}")
 for banned in ("هنوز هیچ بسته‌ای نصب نشده است", "تأیید آپگرید کامل\"" ):
@@ -1860,8 +1894,8 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in main:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=86" not in gradle or 'versionName="1.4.55"' not in gradle:
-    errors.append("1.4.55 version (versionCode 86, versionName 1.4.55) missing")
+if "versionCode=87" not in gradle or 'versionName="1.4.56"' not in gradle:
+    errors.append("1.4.56 version (versionCode 87, versionName 1.4.56) missing")
 # 1.4.55: MSS clamp apply script must stay readable in the
 # generated script (heredoc), not hidden as base64 — the
 # stage-2 test asserts the literal --clamp-mss-to-pmtu rule.
@@ -1869,6 +1903,40 @@ if "encodeToString(mssApplyScript" in model_src:
     errors.append("1.4.55 MSS apply script hidden as base64 again")
 if "cat > /usr/local/lib/mrm/mss-clamp.sh <<'MRM_MSS_EOF'" not in model_src:
     errors.append("1.4.55 MSS heredoc missing")
+# 1.4.56: firewall stage 1 — unified flat rows like optimize,
+# UFW rule manager with SSH/panel guard, Fail2Ban recidive +
+# banned/unban/ignoreip, SSH rate limit and successful-login
+# Telegram alert. Docker UFW bypass closing and IP whitelisting
+# are deliberately not built in this stage.
+for required in ("private fun FirewallActions(", "private fun UfwRulesMenu(",
+                 "private fun Fail2banBannedMenu(",
+                 "private fun Fail2banIgnoreMenu(",
+                 "private fun SshLoginAlertMenu(",
+                 "قانون‌های فایروال، مسدودی ورود و هشدار SSH",
+                 "مدیر قانون‌های UFW", "IPهای مسدود", "معافیت IP خودت",
+                 "هشدار تلگرام ورود موفق SSH", "بررسی دوباره وضعیت"):
+    if required not in main:
+        errors.append(f"1.4.56 firewall page element missing: {required}")
+for required in ("UFW_RULE_ALLOW", "UFW_RULE_DENY", "UFW_RULE_DELETE",
+                 "SSH_RATE_LIMIT", "FAIL2BAN_RECIDIVE", "FAIL2BAN_UNBAN",
+                 "FAIL2BAN_IGNORE_IP", "SSH_LOGIN_ALERT",
+                 "protectedFirewallPorts", "ufw insert 1 limit",
+                 "mrm-recidive.local", "mrm-ignore.local",
+                 "ssh-login-alert.sh", "Accepted (password|publickey",
+                 "isFirewallTask", "needsFirewallConfirmation"):
+    if required not in model_src:
+        errors.append(f"1.4.56 firewall model element missing: {required}")
+for banned in ("DOCKER-USER", "ufw-docker", "allow from"):
+    if banned in model_src:
+        errors.append(f"1.4.56 stage-2 firewall feature built early: {banned}")
+firewall_src = main.split("private fun FirewallActions(", 1)[1].split(
+    "private fun TelegramAlertMenu(", 1)[0]
+if "SheetTaskButton" in firewall_src:
+    errors.append("1.4.56 giant firewall task button returned")
+firewall_sizes = {float(x) for x in re.findall(
+    r"fontSize\s*=\s*([0-9]+(?:\.[0-9]+)?)\.sp", firewall_src)}
+if firewall_sizes and min(firewall_sizes) < 12:
+    errors.append(f"1.4.56 firewall font under 12sp: {sorted(firewall_sizes)}")
 # 1.4.38: update drawer per phone screenshots — the package
 # list is not shown in the drawer, operations run in workflow
 # order (آپدیت first, then آپگرید), and the difference between
@@ -2443,7 +2511,7 @@ for required in ("usedOfTotal", "latinPhrase", "نصب است",
                  "زمان سپری‌شده", "مدت اجرا", "Icons.Default.Warning",
                  "برگشت به فهرست دکمه‌ها", "animated.coerceAtLeast(0.02f)",
                  "سرور به‌روز است · آخرین بررسی ذخیره شده",
-                 "primary = true", "heightIn(min = 52.dp)"):
+                 "heightIn(min = 52.dp)"):
     if required not in main and required not in dash_src:
         errors.append(f"1.4.14 UX element missing: {required}")
 for banned in ("هنوز هیچ بسته‌ای نصب نشده است", "تأیید آپگرید کامل\"" ):
@@ -3008,7 +3076,7 @@ for required in ("fun openTask(task: MaintenanceTask, start: Boolean = false)",
                  "openTask(MaintenanceTask.FULL_UPGRADE, start = true)",
                  "focusStartPending = sheetFocus.startPending", "onFocusConsumed",
                  "if (!focusStartPending || focusStarted || running != null)",
-                 "if (task.needsUpdateConfirmation || task.needsOptimizeConfirmation || task.needsMirrorConfirmation)", "confirm = task", "UpdateConfirmation(",
+                 "if (task.needsUpdateConfirmation || task.needsOptimizeConfirmation || task.needsFirewallConfirmation || task.needsMirrorConfirmation)", "confirm = task", "UpdateConfirmation(",
                  "UpdateOperationCard(", "UpdateOverviewCard(\n            overview,"):
     if required not in main:
         errors.append(f"update drawer safe navigation/confirmation missing: {required}")
@@ -3042,7 +3110,7 @@ if "onRefresh" not in update_confirmation or "if (onRefresh != null) Button" not
     errors.append("empty update confirmation must offer a direct list refresh")
 if "برگشت به فهرست دکمه‌ها" not in home:
     errors.append("confirmation must not repeat the bottom back button")
-for required in ("mutableStateOf(autoLoad && (focusTask?.needsUpdateConfirmation == true || focusTask?.needsOptimizeConfirmation == true || focusTask?.needsMirrorConfirmation == true))",
+for required in ("mutableStateOf(autoLoad && (focusTask?.needsUpdateConfirmation == true || focusTask?.needsOptimizeConfirmation == true || focusTask?.needsFirewallConfirmation == true || focusTask?.needsMirrorConfirmation == true))",
                  "if (!probing) probe()", "confirmation.updateHint(current) == UpdateTaskHint.NONE && !probing && !failed",
                  "onRefresh = onRefreshTask", "onRefreshTask = { openTask(MaintenanceTask.PACKAGE_REFRESH, start = true) }"):
     if required not in main:

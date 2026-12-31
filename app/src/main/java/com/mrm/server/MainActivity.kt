@@ -1762,8 +1762,7 @@ private fun ServerDetailScreen(
         when (sheet) {
             ToolSheet.UPDATE -> op?.isUpdateTask == true || op?.isMirrorTask == true
             ToolSheet.OPTIMIZE -> op?.isOptimizeTask == true
-            ToolSheet.FIREWALL -> op == MaintenanceTask.FAIL2BAN ||
-                op == MaintenanceTask.UFW
+            ToolSheet.FIREWALL -> op?.isFirewallTask == true
             else -> false
         }
     fun closeToolSheet(afterClose: () -> Unit = {}) {
@@ -2383,7 +2382,10 @@ private fun ServerDetailScreen(
                                 .replace("فعال است", "فعال")
                                 .replace("روشن است", "روشن")
                             "Fail2Ban ${short(MaintenanceTask.FAIL2BAN.stateLabel(it))} · " +
-                                "فایروال ${short(MaintenanceTask.UFW.stateLabel(it))}"
+                                "فایروال ${short(MaintenanceTask.UFW.stateLabel(it))}" +
+                                if (it.allBannedIps.isNotEmpty()) {
+                                    " · ${PersianFormat.digits(it.allBannedIps.size)} IP مسدود"
+                                } else ""
                         } ?: checkingStatus("بررسی فایروال و Fail2Ban…").first,
                         dashboardTone(
                             firewallOpStatus?.second
@@ -2478,43 +2480,43 @@ private fun ServerDetailScreen(
                         .verticalScroll(sheetScroll)
                         .navigationBarsPadding()
                         .padding(
-                            start = if ((sheet == ToolSheet.UPDATE || sheet == ToolSheet.OPTIMIZE) && !taskPageVisible) 16.dp else 12.dp,
-                            end = if ((sheet == ToolSheet.UPDATE || sheet == ToolSheet.OPTIMIZE) && !taskPageVisible) 16.dp else 12.dp,
-                            top = if ((sheet == ToolSheet.UPDATE || sheet == ToolSheet.OPTIMIZE) && !taskPageVisible) 12.dp else 8.dp,
+                            start = if ((sheet == ToolSheet.UPDATE || sheet == ToolSheet.OPTIMIZE || sheet == ToolSheet.FIREWALL) && !taskPageVisible) 16.dp else 12.dp,
+                            end = if ((sheet == ToolSheet.UPDATE || sheet == ToolSheet.OPTIMIZE || sheet == ToolSheet.FIREWALL) && !taskPageVisible) 16.dp else 12.dp,
+                            top = if ((sheet == ToolSheet.UPDATE || sheet == ToolSheet.OPTIMIZE || sheet == ToolSheet.FIREWALL) && !taskPageVisible) 12.dp else 8.dp,
                             bottom = 24.dp
                         ),
                     verticalArrangement = Arrangement.spacedBy(
-                        if ((sheet == ToolSheet.UPDATE || sheet == ToolSheet.OPTIMIZE) && !taskPageVisible) 12.dp else 8.dp
+                        if ((sheet == ToolSheet.UPDATE || sheet == ToolSheet.OPTIMIZE || sheet == ToolSheet.FIREWALL) && !taskPageVisible) 12.dp else 8.dp
                     )
                 ) {
                   if (!taskPageVisible) {
                     Row(
                         Modifier.fillMaxWidth(),
-                        verticalAlignment = if (sheet == ToolSheet.UPDATE || sheet == ToolSheet.OPTIMIZE) {
+                        verticalAlignment = if (sheet == ToolSheet.UPDATE || sheet == ToolSheet.OPTIMIZE || sheet == ToolSheet.FIREWALL) {
                             Alignment.Top
                         } else Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(
-                            if (sheet == ToolSheet.UPDATE || sheet == ToolSheet.OPTIMIZE) 12.dp else 10.dp
+                            if (sheet == ToolSheet.UPDATE || sheet == ToolSheet.OPTIMIZE || sheet == ToolSheet.FIREWALL) 12.dp else 10.dp
                         )
                     ) {
                         Row(
                             Modifier.height(48.dp)
                                 .then(
-                                    if (sheet == ToolSheet.UPDATE || sheet == ToolSheet.OPTIMIZE) Modifier.width(48.dp)
+                                    if (sheet == ToolSheet.UPDATE || sheet == ToolSheet.OPTIMIZE || sheet == ToolSheet.FIREWALL) Modifier.width(48.dp)
                                     else Modifier
                                 )
                                 .clip(
-                                    if (sheet == ToolSheet.UPDATE || sheet == ToolSheet.OPTIMIZE) {
+                                    if (sheet == ToolSheet.UPDATE || sheet == ToolSheet.OPTIMIZE || sheet == ToolSheet.FIREWALL) {
                                         RoundedCornerShape(14.dp)
                                     } else AppCardShape
                                 )
                                 .background(
-                                    if (sheet == ToolSheet.UPDATE || sheet == ToolSheet.OPTIMIZE) LivingRaised else Raised
+                                    if (sheet == ToolSheet.UPDATE || sheet == ToolSheet.OPTIMIZE || sheet == ToolSheet.FIREWALL) LivingRaised else Raised
                                 )
                                 .border(
                                     1.dp,
-                                    if (sheet == ToolSheet.UPDATE || sheet == ToolSheet.OPTIMIZE) LivingLine else LineSoft,
-                                    if (sheet == ToolSheet.UPDATE || sheet == ToolSheet.OPTIMIZE) {
+                                    if (sheet == ToolSheet.UPDATE || sheet == ToolSheet.OPTIMIZE || sheet == ToolSheet.FIREWALL) LivingLine else LineSoft,
+                                    if (sheet == ToolSheet.UPDATE || sheet == ToolSheet.OPTIMIZE || sheet == ToolSheet.FIREWALL) {
                                         RoundedCornerShape(14.dp)
                                     } else AppCardShape
                                 )
@@ -2522,20 +2524,20 @@ private fun ServerDetailScreen(
                                     closeToolSheet()
                                 }
                                 .padding(
-                                    horizontal = if (sheet == ToolSheet.UPDATE || sheet == ToolSheet.OPTIMIZE) 0.dp else 12.dp
+                                    horizontal = if (sheet == ToolSheet.UPDATE || sheet == ToolSheet.OPTIMIZE || sheet == ToolSheet.FIREWALL) 0.dp else 12.dp
                                 ),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = if (sheet == ToolSheet.UPDATE || sheet == ToolSheet.OPTIMIZE) {
+                            horizontalArrangement = if (sheet == ToolSheet.UPDATE || sheet == ToolSheet.OPTIMIZE || sheet == ToolSheet.FIREWALL) {
                                 Arrangement.Center
                             } else Arrangement.spacedBy(6.dp)
                         ) {
                             Icon(
                                 Icons.Default.ArrowForward, null, tint = TextPrimary,
                                 modifier = Modifier.size(
-                                    if (sheet == ToolSheet.UPDATE || sheet == ToolSheet.OPTIMIZE) 24.dp else 20.dp
+                                    if (sheet == ToolSheet.UPDATE || sheet == ToolSheet.OPTIMIZE || sheet == ToolSheet.FIREWALL) 24.dp else 20.dp
                                 )
                             )
-                            if (sheet != ToolSheet.UPDATE && sheet != ToolSheet.OPTIMIZE) {
+                            if (sheet != ToolSheet.UPDATE && sheet != ToolSheet.OPTIMIZE && sheet != ToolSheet.FIREWALL) {
                                 Text(
                                     "برگشت", color = TextPrimary, fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold
@@ -2556,24 +2558,28 @@ private fun ServerDetailScreen(
                                     ToolSheet.BACKUP -> "بکاپ و ریستور"
                                 },
                                 color = TextPrimary,
-                                fontSize = if (sheet == ToolSheet.UPDATE || sheet == ToolSheet.OPTIMIZE) 24.sp else 15.sp,
-                                lineHeight = if (sheet == ToolSheet.UPDATE || sheet == ToolSheet.OPTIMIZE) 34.sp else 22.sp,
-                                fontWeight = if (sheet == ToolSheet.UPDATE || sheet == ToolSheet.OPTIMIZE) {
+                                fontSize = if (sheet == ToolSheet.UPDATE || sheet == ToolSheet.OPTIMIZE || sheet == ToolSheet.FIREWALL) 24.sp else 15.sp,
+                                lineHeight = if (sheet == ToolSheet.UPDATE || sheet == ToolSheet.OPTIMIZE || sheet == ToolSheet.FIREWALL) 34.sp else 22.sp,
+                                fontWeight = if (sheet == ToolSheet.UPDATE || sheet == ToolSheet.OPTIMIZE || sheet == ToolSheet.FIREWALL) {
                                     FontWeight.Bold
                                 } else FontWeight.SemiBold
                             )
-                            if (sheet == ToolSheet.UPDATE || sheet == ToolSheet.OPTIMIZE) {
+                            if (sheet == ToolSheet.UPDATE || sheet == ToolSheet.OPTIMIZE || sheet == ToolSheet.FIREWALL) {
                                 Text(
                                     PersianFormat.mixed(
-                                        if (sheet == ToolSheet.UPDATE) updateSheetStatus
-                                        else "بهینه‌سازی شبکه و همگام‌سازی ساعت سرور"
+                                        when (sheet) {
+                                            ToolSheet.UPDATE -> updateSheetStatus
+                                            ToolSheet.FIREWALL ->
+                                                "قانون‌های فایروال، مسدودی ورود و هشدار SSH"
+                                            else -> "بهینه‌سازی شبکه و همگام‌سازی ساعت سرور"
+                                        }
                                     ),
                                     color = Muted, fontSize = 13.sp, lineHeight = 20.sp
                                 )
                             }
                         }
                     }
-                    if (sheet != ToolSheet.UPDATE && sheet != ToolSheet.OPTIMIZE) Text(
+                    if (sheet != ToolSheet.UPDATE && sheet != ToolSheet.OPTIMIZE && sheet != ToolSheet.FIREWALL) Text(
                         PersianFormat.mixed(
                             when (sheet) {
                                 ToolSheet.UPDATE -> updateSheetStatus
@@ -2606,7 +2612,7 @@ private fun ServerDetailScreen(
                     // status card instead of floating above it.
                     sheetOpTask?.let { op ->
                         val belongs = opBelongsTo(sheet, op)
-                        if (belongs && sheet != ToolSheet.UPDATE && sheet != ToolSheet.OPTIMIZE) Row(
+                        if (belongs && sheet != ToolSheet.UPDATE && sheet != ToolSheet.OPTIMIZE && sheet != ToolSheet.FIREWALL) Row(
                             Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
@@ -2687,21 +2693,22 @@ private fun ServerDetailScreen(
                             )
                         }
                         ToolSheet.FIREWALL -> {
-                            SheetTaskButton(
-                                "Fail2Ban برای SSH",
-                                maintenanceState?.let {
-                                    MaintenanceTask.FAIL2BAN.stateLabel(it)
-                                } ?: "وضعیت بررسی نشده",
-                                primary = true
-                            ) { openTask(MaintenanceTask.FAIL2BAN, start = true) }
-                            SheetTaskButton(
-                                maintenanceState?.let {
-                                    MaintenanceTask.UFW.actionLabel(it)
-                                } ?: "روشن کردن فایروال",
-                                maintenanceState?.let {
-                                    MaintenanceTask.UFW.stateLabel(it)
-                                } ?: "وضعیت بررسی نشده"
-                            ) { openTask(MaintenanceTask.UFW, start = true) }
+                            FirewallActions(
+                                state = maintenanceState,
+                                checking = maintenanceChecking,
+                                failed = maintenanceProbeFailed,
+                                enabled = !sheetOpRunning,
+                                operationTask = sheetOpTask?.takeIf {
+                                    opBelongsTo(sheet, it)
+                                },
+                                operationRunning = sheetOpRunning,
+                                operationSucceeded = sheetOpSucceeded,
+                                onViewOperation = {
+                                    sheetOpTask?.let { openTask(it, start = false) }
+                                },
+                                onTask = { task -> openTask(task, start = true) },
+                                onRetry = { maintenanceRefreshRequest++ }
+                            )
                         }
                         ToolSheet.SERVICES, ToolSheet.HEALTH, ToolSheet.BACKUP -> {
                             key(sheet) {
@@ -3310,6 +3317,674 @@ private fun OptimizeTaskRow(
 }
 
 /**
+ * Firewall stage 1 (1.4.56): same flat row language as the
+ * optimize page. Real status lives inside each action row, the
+ * small «!» help sits beside titles, good status is green, the
+ * running operation is a row inside the first card and
+ * «بررسی دوباره وضعیت» is always at the bottom. Docker UFW
+ * bypass closing and IP whitelisting are not built here.
+ */
+@Composable
+private fun FirewallActions(
+    state: MaintenanceState?,
+    checking: Boolean,
+    failed: Boolean,
+    enabled: Boolean,
+    operationTask: MaintenanceTask? = null,
+    operationRunning: Boolean = false,
+    operationSucceeded: Boolean? = null,
+    onViewOperation: () -> Unit = {},
+    onTask: (MaintenanceTask) -> Unit = {},
+    onRetry: () -> Unit = {}
+) {
+    Column(
+        Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        OptimizeSection("فایروال UFW") {
+            operationTask?.let { op ->
+                UpdateUnifiedRow(
+                    title = when {
+                        operationRunning -> "در حال انجام: ${op.label}…"
+                        operationSucceeded == true -> "تمام شد: ${op.label}"
+                        operationSucceeded == false -> "ناموفق: ${op.label}"
+                        else -> "نتیجه هنوز تأیید نشده: ${op.label}"
+                    },
+                    subtitle = if (operationRunning) {
+                        "برای دیدن روند زنده بزن"
+                    } else "برای دیدن نتیجه بزن",
+                    icon = taskIcon(op),
+                    iconTone = when {
+                        operationRunning -> Warn
+                        operationSucceeded == true -> SuccessGreen
+                        operationSucceeded == false -> Danger
+                        else -> Warn
+                    },
+                    onClick = onViewOperation
+                )
+                HorizontalDivider(color = LineSoft)
+            }
+            OptimizeTaskRow(
+                MaintenanceTask.UFW, state, checking, failed, enabled, onTask,
+                info = "روشن‌کردن فایروال اول پورت SSH و پورت‌های " +
+                    "شنوندهٔ بیرونی فعلی را اجازه می‌دهد و بعد پیش‌فرض " +
+                    "ورودی را می‌بندد تا پنل و تانل قطع نشوند. سرویس " +
+                    "فقط محلی باز نمی‌شود. خاموش‌کردن، قانون‌ها را نگه می‌دارد.",
+                warning = state?.ufwActive == false,
+                good = state?.ufwActive == true
+            )
+            HorizontalDivider(color = LineSoft)
+            UfwRulesMenu(
+                state = state, checking = checking, failed = failed,
+                dimmed = !enabled, onTask = onTask
+            )
+            HorizontalDivider(color = LineSoft)
+            OptimizeTaskRow(
+                MaintenanceTask.SSH_RATE_LIMIT, state, checking, failed,
+                enabled, onTask,
+                info = "قانون limit روی پورت واقعی SSH می‌نشیند: " +
+                    "۶ اتصال تازه یا بیشتر از یک IP در ۳۰ ثانیه، " +
+                    "اتصال بعدی را موقتاً رد می‌کند. اجازهٔ SSH " +
+                    "پایین‌تر می‌ماند تا برگشت قفل نکند.",
+                warning = state?.ufwInstalled == false,
+                good = state?.sshRateLimited == true
+            )
+        }
+        OptimizeSection("Fail2Ban") {
+            OptimizeTaskRow(
+                MaintenanceTask.FAIL2BAN, state, checking, failed, enabled, onTask,
+                info = "۵ ورود ناموفق SSH در ۱۰ دقیقه، یک ساعت " +
+                    "مسدود می‌شود. تنظیم اپ فایل جداست و jail.local " +
+                    "دستی تو بازنویسی نمی‌شود؛ فعال بودن jail بعد از " +
+                    "ری‌لود از خود Fail2Ban تأیید می‌شود.",
+                warning = state?.fail2banActive == false,
+                good = state?.fail2banActive == true &&
+                    state.mrmFail2banApplied == true
+            )
+            HorizontalDivider(color = LineSoft)
+            OptimizeTaskRow(
+                MaintenanceTask.FAIL2BAN_RECIDIVE, state, checking, failed,
+                enabled, onTask,
+                info = "IPای که در یک روز چند بار مسدود شود، یک " +
+                    "هفته مسدود می‌شود. اگر recidive دستی خودت فعال " +
+                    "باشد دست نمی‌خورد و از اینجا خاموش نمی‌شود.",
+                warning = state?.recidiveActive == true &&
+                    state.mrmRecidiveApplied != true,
+                good = state?.recidiveActive == true &&
+                    state.mrmRecidiveApplied == true
+            )
+            HorizontalDivider(color = LineSoft)
+            Fail2banBannedMenu(
+                state = state, checking = checking, failed = failed,
+                dimmed = !enabled, onTask = onTask
+            )
+            HorizontalDivider(color = LineSoft)
+            Fail2banIgnoreMenu(
+                state = state, checking = checking, failed = failed,
+                dimmed = !enabled, onTask = onTask
+            )
+        }
+        OptimizeSection("هشدار ورود") {
+            SshLoginAlertMenu(
+                state = state, checking = checking, failed = failed,
+                dimmed = !enabled, onTask = onTask
+            )
+        }
+        SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 0) {
+            UpdateUnifiedRow(
+                title = "بررسی دوباره وضعیت",
+                subtitle = if (checking) {
+                    "در حال بررسی وضعیت فایروال…"
+                } else "قانون‌ها، مسدودها و وضعیت فایروال از سرور تازه خوانده می‌شود",
+                icon = Icons.Default.Refresh,
+                enabled = enabled && !checking,
+                dimmed = !enabled || checking,
+                onClick = onRetry
+            )
+        }
+    }
+}
+
+/**
+ * UFW rule manager: the real rules from the probe, delete with
+ * the protected SSH/panel guard, and open/close one port. A
+ * protected rule shows why it cannot be deleted instead of a
+ * dead button; nothing non-tappable looks tappable.
+ */
+@Composable
+private fun UfwRulesMenu(
+    state: MaintenanceState?,
+    checking: Boolean,
+    failed: Boolean,
+    dimmed: Boolean,
+    onTask: (MaintenanceTask) -> Unit
+) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    var portText by rememberSaveable { mutableStateOf("") }
+    var protocol by rememberSaveable { mutableStateOf("tcp") }
+    val port = FirewallActionConfig.parsePort(portText)
+    val protectedPorts = state?.protectedFirewallPorts.orEmpty()
+    val isProtected = port != null && port in protectedPorts
+    val alreadyAllowed = port != null && state?.ufwRules?.any {
+        it.action == "ALLOW" && it.port == port && it.protocol == protocol &&
+            it.direction == "IN" && it.from == "Anywhere"
+    } == true
+    val alreadyDenied = port != null && state?.ufwRules?.any {
+        it.action == "DENY" && it.port == port && it.protocol == protocol &&
+            it.direction == "IN" && it.from == "Anywhere"
+    } == true
+    Column(Modifier.fillMaxWidth()) {
+        UpdateUnifiedRow(
+            title = "مدیر قانون‌های UFW",
+            subtitle = when {
+                checking -> "در حال خواندن قانون‌های واقعی…"
+                failed -> "بررسی انجام نشد؛ دوباره تلاش کن"
+                state == null -> "وضعیت بررسی نشده"
+                state.ufwInstalled == false -> "UFW نصب نیست"
+                else -> "${PersianFormat.digits(state.ufwRules.size)} قانون" +
+                    (state.ufwDefaultIncoming?.let {
+                        "؛ ورودی پیش‌فرض: $it"
+                    } ?: "") +
+                    if (state.ufwActive == true) "؛ فایروال روشن است"
+                    else "؛ فایروال خاموش است"
+            },
+            icon = Icons.Default.Rule,
+            iconTone = if (state?.ufwActive == true) SuccessGreen else null,
+            warning = state?.ufwInstalled == false,
+            info = "قانون‌های واقعی UFW از سرور خوانده می‌شوند. " +
+                "پورت SSH و پورت شناخته‌شدهٔ پنل که واقعاً شنونده " +
+                "یا منتشرشده است محافظت می‌شود و بسته یا بی‌اجازه " +
+                "نمی‌شود. حذف، درست قبل از اجرا با قانون فعلی " +
+                "سرور تطبیق داده می‌شود.",
+            expanded = expanded,
+            dimmed = dimmed
+        ) { expanded = !expanded }
+        if (expanded) {
+            HorizontalDivider(color = LineSoft)
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (state == null || state.ufwRules.isEmpty()) {
+                    Text(
+                        if (state?.ufwInstalled == false) {
+                            "UFW نصب نیست؛ اول فایروال را روشن کن."
+                        } else "قانونی از سرور خوانده نشد.",
+                        color = Muted, fontSize = 12.sp, lineHeight = 17.sp
+                    )
+                } else {
+                    state.ufwRules.forEach { rule ->
+                        val ruleProtected = rule.action in setOf("ALLOW", "LIMIT") &&
+                            rule.port != null && rule.port in protectedPorts
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Column(
+                                Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    PersianFormat.mixed(
+                                        (if (rule.number > 0) {
+                                            "${PersianFormat.digits(rule.number)}. "
+                                        } else "") + rule.summary +
+                                            if (ruleProtected) "؛ محافظت‌شده" else ""
+                                    ),
+                                    color = TextPrimary, fontSize = 13.sp,
+                                    lineHeight = 18.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                CompositionLocalProvider(
+                                    LocalLayoutDirection provides LayoutDirection.Ltr
+                                ) {
+                                    Text(
+                                        rule.raw, color = Muted,
+                                        fontSize = 12.sp, lineHeight = 16.sp,
+                                        textAlign = TextAlign.Start
+                                    )
+                                }
+                            }
+                            if (ruleProtected) {
+                                Text(
+                                    "SSH/پنل", color = SuccessGreen,
+                                    fontSize = 12.sp, fontWeight = FontWeight.Bold
+                                )
+                            } else {
+                                TextButton(
+                                    onClick = {
+                                        FirewallActionConfig.selectedRule = rule
+                                        onTask(MaintenanceTask.UFW_RULE_DELETE)
+                                    },
+                                    enabled = !dimmed,
+                                    modifier = Modifier.heightIn(min = 48.dp)
+                                ) {
+                                    Text("حذف", color = Danger, fontSize = 12.sp)
+                                }
+                            }
+                        }
+                        HorizontalDivider(color = LineSoft)
+                    }
+                }
+                Field(
+                    label = "پورت",
+                    value = portText,
+                    placeholder = "مثلاً 2097",
+                    supporting = "پورت SSH و پنل محافظت‌شده بسته نمی‌شود",
+                    error = if (portText.isNotBlank() && port == null) {
+                        "پورت باید بین ۱ تا ۶۵۵۳۵ باشد"
+                    } else null,
+                    keyboardType = KeyboardType.Number,
+                    imeAction = ImeAction.Done,
+                    ltr = true,
+                    onChange = { portText = it }
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        protocol == "tcp",
+                        { protocol = "tcp" },
+                        { Text("TCP") },
+                        colors = chipColors()
+                    )
+                    FilterChip(
+                        protocol == "udp",
+                        { protocol = "udp" },
+                        { Text("UDP") },
+                        colors = chipColors()
+                    )
+                }
+                if (isProtected) {
+                    Text(
+                        "این پورت محافظت‌شده است (SSH یا پنلِ در حال شنود یا منتشرشده) و بسته نمی‌شود.",
+                        color = Warn, fontSize = 12.sp, lineHeight = 17.sp
+                    )
+                } else if (alreadyAllowed || alreadyDenied) {
+                    Text(
+                        if (alreadyAllowed) {
+                            "این پورت همین حالا باز است."
+                        } else "این پورت همین حالا بسته است.",
+                        color = Muted, fontSize = 12.sp, lineHeight = 17.sp
+                    )
+                } else if (port != null && state?.listeningTcpPorts?.contains(port) == true) {
+                    Text(
+                        "این پورت همین حالا روی سرور شنونده است؛ بستنش کاربران همان سرویس را قطع می‌کند.",
+                        color = Warn, fontSize = 12.sp, lineHeight = 17.sp
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            FirewallActionConfig.rulePort = port
+                            FirewallActionConfig.ruleProtocol = protocol
+                            onTask(MaintenanceTask.UFW_RULE_ALLOW)
+                        },
+                        enabled = !dimmed && port != null && !alreadyAllowed &&
+                            state?.ufwInstalled == true,
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                    ) {
+                        Text("باز کردن پورت", fontSize = 12.sp)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            FirewallActionConfig.rulePort = port
+                            FirewallActionConfig.ruleProtocol = protocol
+                            onTask(MaintenanceTask.UFW_RULE_DENY)
+                        },
+                        enabled = !dimmed && port != null && !isProtected &&
+                            !alreadyDenied && state?.ufwInstalled == true,
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                    ) {
+                        Text("بستن پورت", fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Banned IPs from sshd and recidive, each with its unban action. */
+@Composable
+private fun Fail2banBannedMenu(
+    state: MaintenanceState?,
+    checking: Boolean,
+    failed: Boolean,
+    dimmed: Boolean,
+    onTask: (MaintenanceTask) -> Unit
+) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth()) {
+        UpdateUnifiedRow(
+            title = "IPهای مسدود",
+            subtitle = when {
+                checking -> "در حال خواندن فهرست مسدودها…"
+                failed -> "بررسی انجام نشد؛ دوباره تلاش کن"
+                state == null -> "وضعیت بررسی نشده"
+                else -> MaintenanceTask.FAIL2BAN_UNBAN.stateLabel(state)
+            },
+            icon = Icons.Default.Block,
+            iconTone = if (state?.fail2banActive == true &&
+                state.allBannedIps.isEmpty()
+            ) SuccessGreen else null,
+            warning = (state?.allBannedIps?.size ?: 0) > 0,
+            info = "فهرست واقعی IPهای مسدود از jailهای sshd و " +
+                "recidive خوانده می‌شود. آزاد کردن از هر دو jail " +
+                "انجام و بعد دوباره از Fail2Ban تأیید می‌شود.",
+            expanded = expanded,
+            dimmed = dimmed
+        ) { expanded = !expanded }
+        if (expanded) {
+            HorizontalDivider(color = LineSoft)
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (state == null || state.allBannedIps.isEmpty()) {
+                    Text(
+                        if (state?.fail2banActive != true) {
+                            "Fail2Ban فعال نیست."
+                        } else "IP مسدودی نیست.",
+                        color = Muted, fontSize = 12.sp, lineHeight = 17.sp
+                    )
+                } else {
+                    state.allBannedIps.forEach { ip ->
+                        val jails = buildList {
+                            if (ip in state.fail2banBannedIps) add("sshd")
+                            if (ip in state.fail2banRecidiveBannedIps) add("recidive")
+                        }.joinToString(" و ")
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Column(
+                                Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                CompositionLocalProvider(
+                                    LocalLayoutDirection provides LayoutDirection.Ltr
+                                ) {
+                                    Text(
+                                        ip, color = TextPrimary, fontSize = 13.sp,
+                                        lineHeight = 18.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        textAlign = TextAlign.Start
+                                    )
+                                }
+                                Text(
+                                    "مسدود در $jails",
+                                    color = Muted, fontSize = 12.sp,
+                                    lineHeight = 16.sp
+                                )
+                            }
+                            TextButton(
+                                onClick = {
+                                    FirewallActionConfig.unbanIp = ip
+                                    onTask(MaintenanceTask.FAIL2BAN_UNBAN)
+                                },
+                                enabled = !dimmed,
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) {
+                                Text("آزاد کردن", color = Accent, fontSize = 12.sp)
+                            }
+                        }
+                        HorizontalDivider(color = LineSoft)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** ignoreip self-exemption: current entries, remove, add, my IP. */
+@Composable
+private fun Fail2banIgnoreMenu(
+    state: MaintenanceState?,
+    checking: Boolean,
+    failed: Boolean,
+    dimmed: Boolean,
+    onTask: (MaintenanceTask) -> Unit
+) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    var ipText by rememberSaveable { mutableStateOf("") }
+    val entry = ipText.trim()
+    val valid = FirewallActionConfig.isValidIgnoreEntry(entry)
+    Column(Modifier.fillMaxWidth()) {
+        UpdateUnifiedRow(
+            title = "معافیت IP خودت",
+            subtitle = when {
+                checking -> "در حال خواندن معافیت‌ها…"
+                failed -> "بررسی انجام نشد؛ دوباره تلاش کن"
+                state == null -> "وضعیت بررسی نشده"
+                else -> MaintenanceTask.FAIL2BAN_IGNORE_IP.stateLabel(state) +
+                    (state.sshClientIp?.let { "؛ IP تو از دید سرور: $it" } ?: "")
+            },
+            icon = Icons.Default.VerifiedUser,
+            iconTone = if (state?.mrmFail2banIgnoreIps?.isNotEmpty() == true) {
+                SuccessGreen
+            } else null,
+            info = "IP ثابت خودت را معاف کن تا با رمز اشتباه هم " +
+                "مسدود نشوی. بازهٔ خیلی بزرگ پذیرفته نمی‌شود و " +
+                "معافیت دستی تو حذف نمی‌شود. اگر با پروکسی وصل " +
+                "می‌شوی، IP پروکسی دیده می‌شود؛ آن را معاف نکن.",
+            expanded = expanded,
+            dimmed = dimmed
+        ) { expanded = !expanded }
+        if (expanded) {
+            HorizontalDivider(color = LineSoft)
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (state?.mrmFail2banIgnoreIps.isNullOrEmpty()) {
+                    Text(
+                        "معافیت اپ ثبت نشده است.",
+                        color = Muted, fontSize = 12.sp, lineHeight = 17.sp
+                    )
+                } else {
+                    state.mrmFail2banIgnoreIps.forEach { existing ->
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            CompositionLocalProvider(
+                                LocalLayoutDirection provides LayoutDirection.Ltr
+                            ) {
+                                Text(
+                                    existing, color = TextPrimary,
+                                    fontSize = 13.sp, lineHeight = 18.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    textAlign = TextAlign.Start,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            TextButton(
+                                onClick = {
+                                    FirewallActionConfig.ignoreIp = existing
+                                    onTask(MaintenanceTask.FAIL2BAN_IGNORE_IP)
+                                },
+                                enabled = !dimmed,
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) {
+                                Text("برداشتن", color = Danger, fontSize = 12.sp)
+                            }
+                        }
+                        HorizontalDivider(color = LineSoft)
+                    }
+                }
+                Field(
+                    label = "IP یا بازهٔ کوچک",
+                    value = ipText,
+                    placeholder = "IP ثابت خودت",
+                    supporting = "فقط IP ثابت خودت؛ بازهٔ بزرگ پذیرفته نمی‌شود",
+                    error = if (entry.isNotBlank() && !valid) {
+                        "IP یا بازهٔ کوچک معتبر نیست"
+                    } else null,
+                    keyboardType = KeyboardType.Text,
+                    imeAction = ImeAction.Done,
+                    ltr = true,
+                    onChange = { ipText = it }
+                )
+                if (state?.sshClientIp != null) {
+                    OutlinedButton(
+                        onClick = { ipText = state.sshClientIp },
+                        enabled = !dimmed,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    ) {
+                        Text(
+                            "استفاده از IP فعلی من (${state.sshClientIp})",
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+                OutlinedButton(
+                    onClick = {
+                        FirewallActionConfig.ignoreIp = entry
+                        onTask(MaintenanceTask.FAIL2BAN_IGNORE_IP)
+                    },
+                    enabled = !dimmed && valid &&
+                        state?.fail2banInstalled == true &&
+                        entry !in state.mrmFail2banIgnoreIps,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                ) {
+                    Text("معاف کردن این IP", fontSize = 12.sp)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Successful SSH login Telegram alert. Shares the bot/chat env
+ * file with the optimize-page alerts; disabling one never
+ * silently breaks the other. Token travels only on stdin.
+ */
+@Composable
+private fun SshLoginAlertMenu(
+    state: MaintenanceState?,
+    checking: Boolean,
+    failed: Boolean,
+    dimmed: Boolean,
+    onTask: (MaintenanceTask) -> Unit
+) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    var tokenText by remember { mutableStateOf("") }
+    var chatText by remember { mutableStateOf("") }
+    val tokenValid = TelegramAlertConfig.isValidToken(tokenText)
+    val chatValid = TelegramAlertConfig.isValidChatId(chatText)
+    Column(Modifier.fillMaxWidth()) {
+        UpdateUnifiedRow(
+            title = "هشدار تلگرام ورود موفق SSH",
+            subtitle = when {
+                checking -> "در حال بررسی وضعیت هشدار ورود…"
+                failed -> "بررسی انجام نشد؛ دوباره تلاش کن"
+                state == null -> "وضعیت بررسی نشده"
+                else -> MaintenanceTask.SSH_LOGIN_ALERT.stateLabel(state)
+            },
+            icon = Icons.Default.NotificationsActive,
+            iconTone = if (state?.mrmSshLoginAlertApplied == true &&
+                state.sshLoginAlertTimerActive == true
+            ) SuccessGreen else null,
+            warning = state?.mrmSshLoginAlertApplied == true &&
+                state.sshLoginAlertTimerActive != true,
+            info = "هر ورود موفق تازه با نام کاربر، IP مبدأ، روش " +
+                "ورود و ساعت فرستاده می‌شود؛ ورودهای قبلی دوباره " +
+                "فرستاده نمی‌شوند. توکن فقط از راه stdin به سرور " +
+                "می‌رود و در لاگ دیده نمی‌شود.",
+            expanded = expanded,
+            dimmed = dimmed
+        ) { expanded = !expanded }
+        if (expanded) {
+            HorizontalDivider(color = LineSoft)
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (state?.telegramConfigPresent == true &&
+                    state.mrmSshLoginAlertApplied != true
+                ) {
+                    OutlinedButton(
+                        onClick = { onTask(MaintenanceTask.SSH_LOGIN_ALERT) },
+                        enabled = !dimmed,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    ) {
+                        Text(
+                            "روشن کردن با ربات ذخیره‌شده",
+                            fontSize = 12.sp, fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+                PasswordField(
+                    label = "توکن ربات تلگرام",
+                    value = tokenText,
+                    supporting = "توکن رباتی که خودت با BotFather ساخته‌ای",
+                    error = if (tokenText.isNotBlank() && !tokenValid) {
+                        "قالب توکن درست نیست"
+                    } else null,
+                    imeAction = ImeAction.Next,
+                    onChange = { tokenText = it }
+                )
+                Field(
+                    label = "شناسهٔ چت",
+                    value = chatText,
+                    placeholder = "123456789",
+                    supporting = "شناسهٔ عددی چت یا نام کاربری کانال با @",
+                    error = if (chatText.isNotBlank() && !chatValid) {
+                        "شناسهٔ چت معتبر نیست"
+                    } else null,
+                    keyboardType = KeyboardType.Text,
+                    imeAction = ImeAction.Done,
+                    ltr = true,
+                    onChange = { chatText = it }
+                )
+                OutlinedButton(
+                    onClick = {
+                        TelegramAlertConfig.botToken = tokenText.trim()
+                        TelegramAlertConfig.chatId = chatText.trim()
+                        tokenText = ""
+                        chatText = ""
+                        onTask(MaintenanceTask.SSH_LOGIN_ALERT)
+                    },
+                    enabled = !dimmed && tokenValid && chatValid,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                ) {
+                    Text(
+                        if (state?.mrmSshLoginAlertApplied == true) {
+                            "به‌روزرسانی ربات و چت"
+                        } else "ذخیره و روشن کردن هشدار ورود",
+                        fontSize = 12.sp, fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+            if (state?.mrmSshLoginAlertApplied == true) {
+                HorizontalDivider(color = LineSoft)
+                UpdateUnifiedRow(
+                    title = "فرستادن پیام تست ورود",
+                    subtitle = "با همان ربات و چت ذخیره‌شده روی سرور",
+                    icon = Icons.Default.Send,
+                    dimmed = dimmed,
+                    showChevron = false,
+                    onClick = { onTask(MaintenanceTask.SSH_LOGIN_ALERT_TEST) }
+                )
+                HorizontalDivider(color = LineSoft)
+                UpdateUnifiedRow(
+                    title = "خاموش کردن هشدار ورود SSH",
+                    subtitle = "تایمر و اسکریپت ورود حذف می‌شوند؛ توکن فقط اگر هشدار دیگری نباشد حذف می‌شود",
+                    icon = Icons.Default.NotificationsOff,
+                    dimmed = dimmed,
+                    showChevron = false,
+                    onClick = {
+                        TelegramAlertConfig.clear()
+                        onTask(MaintenanceTask.SSH_LOGIN_ALERT)
+                    }
+                )
+            }
+        }
+    }
+}
+
+/**
  * Telegram alerts (stage 2): one expandable row like the DNS
  * menu. Token and chat id are entered here, validated on the
  * phone and handed to the model holder only when the save
@@ -3660,6 +4335,21 @@ private fun OptimizationStatusCard(
         MaintenanceTask.MSS_CLAMP -> state.mrmMssApplied == true
         MaintenanceTask.QDISC_FQ_CODEL -> state.qdiscKind == "fq_codel"
         MaintenanceTask.QDISC_CAKE -> state.qdiscKind == "cake"
+        MaintenanceTask.FAIL2BAN ->
+            state.fail2banActive == true && state.mrmFail2banApplied == true
+        MaintenanceTask.UFW -> state.ufwActive == true
+        MaintenanceTask.UFW_RULE_ALLOW, MaintenanceTask.UFW_RULE_DENY,
+        MaintenanceTask.UFW_RULE_DELETE -> state.ufwInstalled == true
+        MaintenanceTask.SSH_RATE_LIMIT -> state.sshRateLimited == true
+        MaintenanceTask.FAIL2BAN_RECIDIVE ->
+            state.recidiveActive == true && state.mrmRecidiveApplied == true
+        MaintenanceTask.FAIL2BAN_UNBAN ->
+            state.fail2banActive == true && state.allBannedIps.isEmpty()
+        MaintenanceTask.FAIL2BAN_IGNORE_IP ->
+            state.mrmFail2banIgnoreIps.isNotEmpty()
+        MaintenanceTask.SSH_LOGIN_ALERT, MaintenanceTask.SSH_LOGIN_ALERT_TEST ->
+            state.mrmSshLoginAlertApplied == true &&
+                state.sshLoginAlertTimerActive == true
         else -> task.isDnsTask && state.dnsServers.isNotEmpty()
     }
     val subtitle = when {
@@ -3737,6 +4427,7 @@ private fun OptimizationConfirmation(
             OptimizationHint.EARLYOOM_EXTERNAL -> Triple("earlyoom از قبل فعال است", blocker ?: "تنظیم خارج از اپ دست نمی‌خورد.", SuccessGreen)
             OptimizationHint.QDISC_ALREADY -> Triple("همین صف از قبل فعال است", "صف فعلی سرور همین انتخاب است؛ تغییری لازم نیست.", SuccessGreen)
             OptimizationHint.RPS_SINGLE_CORE -> Triple("سرور فقط یک هسته دارد", blocker ?: "RPS روی یک هسته فایده‌ای ندارد.", Warn)
+            OptimizationHint.RECIDIVE_EXTERNAL -> Triple("مسدودی بلندمدت از قبل فعال است", blocker ?: "تنظیم خارج از اپ دست نمی‌خورد.", SuccessGreen)
             OptimizationHint.NONE -> Triple("", "", Muted)
         }
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -3764,6 +4455,7 @@ private fun OptimizationConfirmation(
                     task == MaintenanceTask.BBR && state?.mrmBbrApplied == true -> "تأیید حذف تنظیم BBR"
                     task.isDnsTask && task != MaintenanceTask.DNS_SPEED_TEST -> "تأیید تعویض DNS"
                     task == MaintenanceTask.DNS_SPEED_TEST -> "تأیید تست سرعت DNSها"
+                    task.isFirewallTask -> "تأیید تغییر فایروال"
                     else -> "تأیید تغییر تنظیم"
                 }),
                     color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
@@ -3953,6 +4645,8 @@ private fun OptimizationOperationCard(
                         task == MaintenanceTask.QDISC_CAKE ||
                         task == MaintenanceTask.QDISC_RESTORE ->
                         "صف شبکه روی سرور تأیید شد؛ صف قبلی برای برگشت ذخیره است."
+                    task.isFirewallTask ->
+                        "تغییر فایروال روی سرور با پروب تازه تأیید شد؛ وضعیت واقعی در کارت زیر آمده است."
                     else -> "تغییر روی سرور تأیید شد."
                 }, color = Muted, fontSize = 12.sp, lineHeight = 19.sp)
                 null -> Unit
@@ -5701,7 +6395,7 @@ private fun MaintenanceSection(
         if (initialState != null && state == null) state = initialState
     }
     var probing by remember(server.id) {
-        mutableStateOf(autoLoad && (focusTask?.needsUpdateConfirmation == true || focusTask?.needsOptimizeConfirmation == true || focusTask?.needsMirrorConfirmation == true))
+        mutableStateOf(autoLoad && (focusTask?.needsUpdateConfirmation == true || focusTask?.needsOptimizeConfirmation == true || focusTask?.needsFirewallConfirmation == true || focusTask?.needsMirrorConfirmation == true))
     }
     var confirm by remember(server.id) { mutableStateOf<MaintenanceTask?>(null) }
     var running by remember(server.id) { mutableStateOf<MaintenanceTask?>(null) }
@@ -5758,7 +6452,7 @@ private fun MaintenanceSection(
             running != null || checkingResult,
             when {
                 operationResult?.unknown == true -> null
-                operationTask?.isOptimizeTask == true -> when (operationResult?.optimizationOutcome) {
+                operationTask?.isOptimizeTask == true || operationTask?.isFirewallTask == true -> when (operationResult?.optimizationOutcome) {
                     OptimizationOutcome.VERIFIED -> true
                     OptimizationOutcome.FAILED, OptimizationOutcome.UNCHANGED -> false
                     OptimizationOutcome.PENDING, OptimizationOutcome.UNVERIFIED -> null
@@ -5804,7 +6498,7 @@ private fun MaintenanceSection(
                 // after a failed fresh check.
                 state = null
                 onStateChange(null)
-                status = if (focusTask?.isOptimizeTask == true) {
+                status = if (focusTask?.isOptimizeTask == true || focusTask?.isFirewallTask == true) {
                     "بررسی تازهٔ وضعیت انجام نشد؛ نتیجه قطعی نیست: ${PersianFormat.isolate(e.message ?: e.javaClass.simpleName)}"
                 } else {
                     "بررسی تازه انجام نشد؛ شمار قبلی قطعی نیست: ${PersianFormat.isolate(e.message ?: e.javaClass.simpleName)}"
@@ -5926,7 +6620,7 @@ private fun MaintenanceSection(
                         operationResult = MaintenanceFeedback.result(
                             task, true, freshBefore, after, operationElapsed
                         )
-                        if (task != MaintenanceTask.REBOOT && after != null && !task.isOptimizeTask) {
+                        if (task != MaintenanceTask.REBOOT && after != null && !task.isOptimizeTask && !task.isFirewallTask) {
                             status = "${task.actionLabel(current)} با موفقیت انجام شد."
                         }
                         return@launch
@@ -5990,12 +6684,12 @@ private fun MaintenanceSection(
     LaunchedEffect(focusTask, focusRequest, focusStartPending, focusVisible, state, probing, running) {
         val task = focusTask ?: return@LaunchedEffect
         if (!focusVisible) {
-            if (confirm?.isUpdateTask == true || confirm?.isOptimizeTask == true || confirm?.isMirrorTask == true) confirm = null
+            if (confirm?.isUpdateTask == true || confirm?.isOptimizeTask == true || confirm?.isFirewallTask == true || confirm?.isMirrorTask == true) confirm = null
             return@LaunchedEffect
         }
         if (confirm != null && confirm != task) confirm = null
         if (!focusStartPending || focusStarted || running != null) return@LaunchedEffect
-        if (task.needsUpdateConfirmation || task.needsOptimizeConfirmation || task.needsMirrorConfirmation) {
+        if (task.needsUpdateConfirmation || task.needsOptimizeConfirmation || task.needsFirewallConfirmation || task.needsMirrorConfirmation) {
             if (operationResult != null) {
                 operationTask = null
                 operationResult = null
@@ -6019,19 +6713,18 @@ private fun MaintenanceSection(
             }
             focusStarted = true
             onFocusConsumed(focusRequest)
-            if (task == MaintenanceTask.UFW || task == MaintenanceTask.FAIL2BAN) confirm = task
-            else run(task)
+            run(task)
         }
     }
 
     SurfaceCard(
         Modifier.fillMaxWidth(),
-        contentPadding = if (focusTask == null || focusTask.isUpdateTask || focusTask.isOptimizeTask || focusTask.isMirrorTask) 0 else 10,
-        plain = focusTask == null || focusTask.isUpdateTask || focusTask.isOptimizeTask || focusTask.isMirrorTask
+        contentPadding = if (focusTask == null || focusTask.isUpdateTask || focusTask.isOptimizeTask || focusTask.isFirewallTask || focusTask.isMirrorTask) 0 else 10,
+        plain = focusTask == null || focusTask.isUpdateTask || focusTask.isOptimizeTask || focusTask.isFirewallTask || focusTask.isMirrorTask
     ) {
         Column(
             verticalArrangement = Arrangement.spacedBy(
-                if (focusTask == null) 16.dp else if (focusTask.isUpdateTask || focusTask.isOptimizeTask || focusTask.isMirrorTask) 12.dp else 6.dp
+                if (focusTask == null) 16.dp else if (focusTask.isUpdateTask || focusTask.isOptimizeTask || focusTask.isFirewallTask || focusTask.isMirrorTask) 12.dp else 6.dp
             )
         ) {
             if (focusTask?.isUpdateTask == true) {
@@ -6058,7 +6751,7 @@ private fun MaintenanceSection(
                         Text("بررسی دوباره", color = Accent)
                     }
                 }
-            } else if (focusTask != null && focusTask.isOptimizeTask) {
+            } else if (focusTask != null && (focusTask.isOptimizeTask || focusTask.isFirewallTask)) {
                 if (confirm == focusTask && operationTask == null) {
                     OptimizationConfirmation(
                         task = focusTask, state = state, probing = probing, failed = failed,
@@ -6167,7 +6860,7 @@ private fun MaintenanceSection(
                             probe()
                         }
                     )
-                } else if (task.isOptimizeTask) {
+                } else if (task.isOptimizeTask || task.isFirewallTask) {
                     OptimizationOperationCard(
                         task = task, result = result, before = operationBefore, state = state,
                         running = running == task, checking = checkingResult, elapsed = operationElapsed,
@@ -6555,6 +7248,7 @@ private fun MaintenanceSection(
 
             if (operationTask == null && !(focusTask?.isUpdateTask == true && confirm?.isUpdateTask == true) &&
                 !(focusTask?.isOptimizeTask == true && confirm?.isOptimizeTask == true) &&
+                !(focusTask?.isFirewallTask == true && confirm?.isFirewallTask == true) &&
                 !(focusTask?.isMirrorTask == true && confirm?.isMirrorTask == true)) {
                 status?.let {
                     Text(it, color = if (failed) Danger else TermText, fontSize = 12.sp)
@@ -6565,6 +7259,7 @@ private fun MaintenanceSection(
 
     confirm?.takeIf { (focusTask?.isUpdateTask != true || !it.isUpdateTask) &&
         (focusTask?.isOptimizeTask != true || !it.isOptimizeTask) &&
+        (focusTask?.isFirewallTask != true || !it.isFirewallTask) &&
         (focusTask?.isMirrorTask != true || !it.isMirrorTask) }?.let { task ->
         val current = state
         AlertDialog(
@@ -7603,6 +8298,15 @@ private fun taskIcon(task: MaintenanceTask): ImageVector = when (task) {
     MaintenanceTask.SWAP -> Icons.Default.Memory
     MaintenanceTask.FAIL2BAN -> Icons.Default.Shield
     MaintenanceTask.UFW -> Icons.Default.Security
+    MaintenanceTask.UFW_RULE_ALLOW -> Icons.Default.LockOpen
+    MaintenanceTask.UFW_RULE_DENY -> Icons.Default.Block
+    MaintenanceTask.UFW_RULE_DELETE -> Icons.Default.Delete
+    MaintenanceTask.SSH_RATE_LIMIT -> Icons.Default.Speed
+    MaintenanceTask.FAIL2BAN_RECIDIVE -> Icons.Default.History
+    MaintenanceTask.FAIL2BAN_UNBAN -> Icons.Default.LockOpen
+    MaintenanceTask.FAIL2BAN_IGNORE_IP -> Icons.Default.VerifiedUser
+    MaintenanceTask.SSH_LOGIN_ALERT -> Icons.Default.NotificationsActive
+    MaintenanceTask.SSH_LOGIN_ALERT_TEST -> Icons.Default.Send
     MaintenanceTask.SSH_HARDEN -> Icons.Default.Lock
     MaintenanceTask.UNATTENDED -> Icons.Default.AutoMode
     MaintenanceTask.TIME_SYNC -> Icons.Default.Schedule

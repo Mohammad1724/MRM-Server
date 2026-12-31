@@ -18,6 +18,10 @@ import com.mrm.server.model.MaintenanceTask
 import com.mrm.server.model.DnsProviders
 import com.mrm.server.model.OptimizeStageTwo
 import com.mrm.server.model.TelegramAlertConfig
+import com.mrm.server.model.FirewallActionConfig
+import com.mrm.server.model.UfwRule
+import com.mrm.server.model.isFirewallTask
+import com.mrm.server.model.needsFirewallConfirmation
 import com.mrm.server.model.isDnsTask
 import com.mrm.server.model.OptimizationHint
 import com.mrm.server.model.OptimizationOutcome
@@ -73,7 +77,7 @@ class MaintenanceTest {
 
     @Test
     fun catalogCoversWholeStageWithHonestRisks() {
-        assertEquals(47, MaintenanceTask.entries.size)
+        assertEquals(56, MaintenanceTask.entries.size)
         for (task in MaintenanceTask.entries) {
             assertTrue(task.description.isNotBlank())
             assertTrue(task.risk.isNotBlank())
@@ -1148,6 +1152,219 @@ class MaintenanceTest {
         assertFalse(f2b.contains("> /etc/fail2ban/jail.local"))
         assertTrue(swap.contains("[ -L /swapfile ]"))
         assertTrue(swap.contains("not a swap file"))
+    }
+
+    @Test
+    fun firewallStageOneProbeBlockersScriptsAndOutcomes() {
+        FirewallActionConfig.clear()
+        TelegramAlertConfig.clear()
+        val parsed = MaintenanceProbe.parse(
+            "ssh_client_ip=203.0.113.10\nssh_connection_port=2222\n" +
+                "ufw_installed=1\nufw_active=1\nufw_default_incoming=deny\n" +
+                "ufw_rule=[ 1] 2222/tcp ALLOW IN Anywhere\n" +
+                "ufw_rule=[ 2] 8000/tcp ALLOW IN Anywhere\n" +
+                "ufw_rule=[ 3] 2097/tcp DENY IN Anywhere\n" +
+                "f2b_installed=1\nf2b_active=1\nmrm_fail2ban=1\n" +
+                "fail2ban_jails=sshd,recidive\n" +
+                "fail2ban_banned=198.51.100.7 2001:db8::7\n" +
+                "fail2ban_recidive_banned=198.51.100.8\n" +
+                "recidive_active=1\nmrm_recidive=1\n" +
+                "fail2ban_ignore=127.0.0.0/8 ::1 203.0.113.10\n" +
+                "mrm_fail2ban_ignore=127.0.0.0/8 ::1 203.0.113.10\n" +
+                "telegram_config=1\nmrm_ssh_login_alert=1\n" +
+                "ssh_login_alert_timer=1\ndocker_published_ports=8000,\n" +
+                "ports=2222,443,8000,2097,\n"
+        )
+        assertEquals(3, parsed.ufwRules.size)
+        assertEquals(2222, parsed.sshConnectionPort)
+        assertEquals("203.0.113.10", parsed.sshClientIp)
+        assertEquals(
+            listOf("198.51.100.7", "2001:db8::7", "198.51.100.8"),
+            parsed.allBannedIps
+        )
+        assertEquals(listOf("203.0.113.10"), parsed.mrmFail2banIgnoreIps)
+        assertTrue(2222 in parsed.protectedFirewallPorts)
+        assertTrue(8000 in parsed.protectedFirewallPorts)
+        assertTrue(443 in parsed.protectedFirewallPorts)
+        assertFalse(2097 in parsed.protectedFirewallPorts)
+        assertEquals(true, parsed.mrmSshLoginAlertApplied)
+
+        val state = rootState().copy(
+            ufwInstalled = true,
+            ufwActive = true,
+            fail2banInstalled = true,
+            fail2banActive = true,
+            mrmFail2banApplied = true,
+            sshConnectionPort = 2222,
+            sshClientIp = "203.0.113.10",
+            listeningTcpPorts = setOf(2222, 443, 8000, 2097),
+            dockerPublishedPorts = setOf(8000),
+            ufwRules = parsed.ufwRules,
+            fail2banBannedIps = listOf("198.51.100.7"),
+            fail2banRecidiveBannedIps = listOf("198.51.100.8"),
+            mrmFail2banIgnoreIps = listOf("203.0.113.10"),
+            fail2banIgnoreIps = listOf("127.0.0.0/8", "::1", "203.0.113.10")
+        )
+        for (task in listOf(
+            MaintenanceTask.FAIL2BAN, MaintenanceTask.UFW,
+            MaintenanceTask.UFW_RULE_ALLOW, MaintenanceTask.UFW_RULE_DENY,
+            MaintenanceTask.UFW_RULE_DELETE, MaintenanceTask.SSH_RATE_LIMIT,
+            MaintenanceTask.FAIL2BAN_RECIDIVE, MaintenanceTask.FAIL2BAN_UNBAN,
+            MaintenanceTask.FAIL2BAN_IGNORE_IP,
+            MaintenanceTask.SSH_LOGIN_ALERT,
+            MaintenanceTask.SSH_LOGIN_ALERT_TEST
+        )) {
+            assertTrue("$task must be a firewall task", task.isFirewallTask)
+            assertTrue(
+                "$task must need confirmation",
+                task.needsFirewallConfirmation
+            )
+        }
+        // Protected SSH/panel ports and invalid dynamic input fail closed.
+        FirewallActionConfig.rulePort = 2222
+        FirewallActionConfig.ruleProtocol = "tcp"
+        assertNotNull(MaintenanceTask.UFW_RULE_DENY.blocker(state))
+        FirewallActionConfig.rulePort = 8000
+        assertNotNull(MaintenanceTask.UFW_RULE_DENY.blocker(state))
+        FirewallActionConfig.clear()
+        assertNotNull(MaintenanceTask.UFW_RULE_ALLOW.blocker(state))
+        FirewallActionConfig.selectedRule = parsed.ufwRules[0]
+        assertNotNull(MaintenanceTask.UFW_RULE_DELETE.blocker(state))
+        FirewallActionConfig.unbanIp = "not-an-ip"
+        assertNotNull(MaintenanceTask.FAIL2BAN_UNBAN.blocker(state))
+        FirewallActionConfig.ignoreIp = "0.0.0.0/0"
+        assertNotNull(MaintenanceTask.FAIL2BAN_IGNORE_IP.blocker(state))
+        assertFalse(FirewallActionConfig.isValidIgnoreEntry("203.0.113.0/8"))
+        assertTrue(FirewallActionConfig.isValidIgnoreEntry("203.0.113.0/24"))
+        assertTrue(FirewallActionConfig.isValidIp("2001:db8::7"))
+        assertNotNull(
+            MaintenanceTask.FAIL2BAN_RECIDIVE.blocker(
+                state.copy(recidiveActive = true, mrmRecidiveApplied = false)
+            )
+        )
+        assertNotNull(
+            MaintenanceTask.SSH_LOGIN_ALERT.blocker(
+                state.copy(
+                    telegramConfigPresent = false,
+                    mrmSshLoginAlertApplied = false
+                )
+            )
+        )
+
+        FirewallActionConfig.rulePort = 2098
+        FirewallActionConfig.ruleProtocol = "tcp"
+        val allow = MaintenanceRun.script(
+            MaintenanceTask.UFW_RULE_ALLOW, state, 2222
+        )
+        assertTrue(allow.contains("ufw allow 2098/tcp"))
+        assertTrue(allow.contains("ufw rule allowed"))
+        val deny = MaintenanceRun.script(
+            MaintenanceTask.UFW_RULE_DENY, state, 2222
+        )
+        assertTrue(deny.contains("ufw insert 1 deny 2098/tcp"))
+        assertTrue(deny.contains("protected port"))
+        FirewallActionConfig.selectedRule = parsed.ufwRules[2]
+        val delete = MaintenanceRun.script(
+            MaintenanceTask.UFW_RULE_DELETE, state, 2222
+        )
+        assertTrue(delete.contains("ufw rule changed since selection"))
+        assertTrue(delete.contains("ufw --force delete 3"))
+        val rate = MaintenanceRun.script(
+            MaintenanceTask.SSH_RATE_LIMIT, state, 2222
+        )
+        assertTrue(rate.contains("ufw insert 1 limit 2222/tcp"))
+        assertTrue(rate.contains("ssh rate limit enabled and verified"))
+        val rateOff = MaintenanceRun.script(
+            MaintenanceTask.SSH_RATE_LIMIT,
+            state.copy(
+                ufwRules = listOf(
+                    UfwRule(
+                        1, "LIMIT", "IN", 2222, "tcp", "Anywhere",
+                        "[ 1] 2222/tcp LIMIT IN Anywhere"
+                    ),
+                    UfwRule(
+                        2, "ALLOW", "IN", 2222, "tcp", "Anywhere",
+                        "[ 2] 2222/tcp ALLOW IN Anywhere"
+                    )
+                )
+            ),
+            2222
+        )
+        assertTrue(rateOff.contains("ssh rate limit disabled and verified"))
+
+        val fail2ban = MaintenanceRun.script(
+            MaintenanceTask.FAIL2BAN, state, 2222
+        )
+        assertTrue(fail2ban.contains("mrm-sshd.local"))
+        assertTrue(fail2ban.contains("fail2ban-client status sshd"))
+        assertTrue(fail2ban.contains("rolled back"))
+        val recidive = MaintenanceRun.script(
+            MaintenanceTask.FAIL2BAN_RECIDIVE, state, 2222
+        )
+        assertTrue(recidive.contains("mrm-recidive.local"))
+        assertTrue(recidive.contains("bantime = 1w"))
+        assertTrue(recidive.contains("recidive enabled and verified"))
+        FirewallActionConfig.unbanIp = "198.51.100.7"
+        val unban = MaintenanceRun.script(
+            MaintenanceTask.FAIL2BAN_UNBAN, state, 2222
+        )
+        assertTrue(unban.contains("unbanip"))
+        assertTrue(unban.contains("unbanned and verified"))
+        FirewallActionConfig.ignoreIp = "203.0.113.11"
+        val ignore = MaintenanceRun.script(
+            MaintenanceTask.FAIL2BAN_IGNORE_IP, state, 2222
+        )
+        assertTrue(ignore.contains("mrm-ignore.local"))
+        assertTrue(ignore.contains("ignoreip added and verified"))
+
+        TelegramAlertConfig.botToken =
+            "123456789:AAEabcdefghijklmnopqrstuvwxyz0123456789"
+        TelegramAlertConfig.chatId = "-1001234567890"
+        val alert = MaintenanceRun.script(
+            MaintenanceTask.SSH_LOGIN_ALERT, state, 2222
+        )
+        assertFalse(alert.contains("AAEabcdefghijklmnopqrstuvwxyz"))
+        assertFalse(alert.contains("-1001234567890"))
+        assertTrue(alert.contains("Accepted (password|publickey"))
+        assertTrue(alert.contains("ssh login alert enabled and verified"))
+        val launch = MaintenanceRun.launchSpec(
+            MaintenanceTask.SSH_LOGIN_ALERT, state, 2222
+        )
+        assertFalse(launch.command.contains("AAEabcdefghijklmnopqrstuvwxyz"))
+        assertTrue(launch.stdinText.contains("MRM_TELEGRAM_TOKEN="))
+        assertFalse(TelegramAlertConfig.isReady)
+        // Stage 1 deliberately does not close the Docker bypass
+        // or build an SSH/panel IP whitelist.
+        for (script in listOf(allow, deny, delete, rate, fail2ban, alert)) {
+            assertFalse(script.contains("DOCKER-USER"))
+            assertFalse(script.contains("ufw-docker"))
+            assertFalse(script.contains("allow from"))
+        }
+
+        FirewallActionConfig.rulePort = 2098
+        FirewallActionConfig.ruleProtocol = "tcp"
+        assertEquals(
+            OptimizationOutcome.VERIFIED,
+            MaintenanceFeedback.result(
+                MaintenanceTask.UFW_RULE_ALLOW, true, state,
+                state.copy(
+                    ufwRules = state.ufwRules + UfwRule(
+                        4, "ALLOW", "IN", 2098, "tcp", "Anywhere",
+                        "[ 4] 2098/tcp ALLOW IN Anywhere"
+                    )
+                ), 5
+            ).optimizationOutcome
+        )
+        FirewallActionConfig.unbanIp = "198.51.100.7"
+        assertEquals(
+            OptimizationOutcome.VERIFIED,
+            MaintenanceFeedback.result(
+                MaintenanceTask.FAIL2BAN_UNBAN, true, state,
+                state.copy(fail2banBannedIps = emptyList()), 5
+            ).optimizationOutcome
+        )
+        FirewallActionConfig.clear()
+        TelegramAlertConfig.clear()
     }
 
     private fun shellBody(task: MaintenanceTask, state: MaintenanceState): String {

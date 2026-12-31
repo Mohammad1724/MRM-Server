@@ -92,16 +92,70 @@ enum class MaintenanceTask(
         "با swapoff و حذف فایل و خط fstab برمی‌گردد؛ از ترمینال قابل انجام است."
     ),
     FAIL2BAN(
-        "fail2ban", "نصب Fail2Ban",
-        "تلاش‌های ورود ناموفق SSH بعد از چند بار، موقتاً مسدود می‌شوند.",
-        "اگر خودت رمز را چند بار اشتباه بزنی، IP تو هم موقتاً مسدود می‌شود.",
-        "سرویس را می‌شود متوقف یا حذف کرد؛ تنظیم ما یک فایل جداست."
+        "fail2ban", "Fail2Ban برای SSH",
+        "تلاش‌های ورود ناموفق SSH بعد از ۵ بار در ۱۰ دقیقه، یک ساعت مسدود می‌شوند. تنظیم اپ در فایل جدای jail.d می‌نشیند و jail.local دستی تو بازنویسی نمی‌شود؛ بعد از ری‌لود، فعال بودن واقعی jail از خود Fail2Ban پرسیده می‌شود.",
+        "اگر خودت رمز را چند بار اشتباه بزنی، IP تو هم موقتاً مسدود می‌شود؛ برای همین معافیت IP خودت و آزادکردن IP مسدود در همین صفحه هست.",
+        "فایل تنظیم اپ جداست و با حذفش برمی‌گردد؛ تنظیم دستی تو دست نمی‌خورد."
     ),
     UFW(
         "ufw", "فایروال UFW",
         "فایروال روشن می‌شود؛ اول پورت SSH و پورت‌هایی که همین حالا از بیرون شنود می‌شوند باز می‌مانند و پیش‌فرض ورودی بسته می‌شود، بعد فعال می‌شود. سرویس‌های فقط محلی (loopback) باز نمی‌شوند.",
         "پورت تازه‌ای که بعداً باز کنی تا وقتی در UFW اجازه ندهی از بیرون دیده نمی‌شود. فایروال ارائه‌دهندهٔ سرور جدا از این است.",
         "از همین‌جا خاموش می‌شود و قانون‌ها می‌مانند."
+    ),
+    UFW_RULE_ALLOW(
+        "ufw-rule-allow", "باز کردن پورت در UFW",
+        "برای پورت و پروتکلی که خودت وارد کرده‌ای قانون اجازه ساخته می‌شود و بعد از ساخت، وجودش در فهرست واقعی قانون‌های UFW بررسی می‌شود.",
+        "پورت باز از اینترنت دیده می‌شود؛ فقط پورتی را باز کن که سرویسش را می‌شناسی.",
+        "کاملاً برگشت‌پذیر: همان قانون از فهرست قانون‌ها حذف می‌شود."
+    ),
+    UFW_RULE_DENY(
+        "ufw-rule-deny", "بستن پورت در UFW",
+        "برای پورت و پروتکلی که خودت وارد کرده‌ای قانون بستن در ابتدای فهرست UFW ساخته می‌شود تا قبل از قانون‌های اجازه اثر کند. پورت SSH و پورت شناخته‌شدهٔ پنل که واقعاً در حال شنود یا منتشرشده با Docker است، هم در اپ و هم روی سرور محافظت می‌شود و بسته نمی‌شود.",
+        "اگر روی آن پورت اینباند یا تانل باشد، کاربرانش قطع می‌شوند؛ قبل از تأیید، شنود بودن پورت نشان داده می‌شود.",
+        "کاملاً برگشت‌پذیر: همان قانون بستن از فهرست قانون‌ها حذف می‌شود."
+    ),
+    UFW_RULE_DELETE(
+        "ufw-rule-delete", "حذف قانون UFW",
+        "همان قانونی که در فهرست انتخاب کرده‌ای حذف می‌شود. درست قبل از حذف، قانون فعلی سرور دوباره خوانده و با انتخاب تو تطبیق داده می‌شود تا اگر شماره‌ها جابه‌جا شده باشند قانون دیگری پاک نشود. قانون اجازه یا محدودیت پورت SSH و پنل محافظت‌شده حذف نمی‌شود.",
+        "حذف قانون اجازه می‌تواند یک سرویس را از بیرون ببندد و حذف قانون بستن می‌تواند پورتی را دوباره باز کند؛ متن دقیق قانون قبل از تأیید دیده می‌شود.",
+        "قانون حذف‌شده را می‌شود با باز یا بسته کردن همان پورت دوباره ساخت."
+    ),
+    SSH_RATE_LIMIT(
+        "ssh-rate-limit", "محدودیت نرخ SSH",
+        "قانون limit برای پورت واقعی SSH در ابتدای UFW می‌نشیند: اگر یک IP در ۳۰ ثانیه ۶ اتصال تازه یا بیشتر بزند، اتصال‌های بعدی‌اش موقتاً رد می‌شود. قانون اجازهٔ SSH پایین‌تر می‌ماند تا خاموش‌کردن محدودیت، دسترسی را برنگرداند و قفل نکند.",
+        "اگر خودت یا اپ در چند ثانیه چند بار پشت سر هم وصل شوید، ممکن است چند ثانیه صبر لازم شود؛ اتصال برقرار فعلی قطع نمی‌شود.",
+        "کاملاً برگشت‌پذیر: فقط قانون limit حذف می‌شود و اجازهٔ SSH سر جایش می‌ماند."
+    ),
+    FAIL2BAN_RECIDIVE(
+        "fail2ban-recidive", "مسدودی بلندمدت تکرارکننده‌ها",
+        "jail ‏recidive روشن می‌شود: IPای که در یک روز چند بار توسط Fail2Ban مسدود شود، این بار یک هفته مسدود می‌شود. تنظیم اپ فایل جداست و بعد از ری‌لود، فعال بودن واقعی recidive از خود Fail2Ban پرسیده می‌شود؛ اگر recidive دستی خودت از قبل فعال باشد، دست نمی‌خورد.",
+        "IP مشترک یا NAT ممکن است به‌خاطر خطای یک نفر، برای بقیه هم یک هفته بسته شود؛ IP خودت را معاف کن و از فهرست مسدودها می‌توانی آزادش کنی.",
+        "کاملاً برگشت‌پذیر: فایل تنظیم اپ حذف و Fail2Ban ری‌لود می‌شود؛ recidive دستی تو باقی می‌ماند."
+    ),
+    FAIL2BAN_UNBAN(
+        "fail2ban-unban", "آزاد کردن IP مسدود",
+        "IP انتخاب‌شده از jailهای sshd و recidive آزاد می‌شود و بعد دوباره فهرست مسدودها از خود Fail2Ban پرسیده می‌شود تا معلوم باشد واقعاً آزاد شده است.",
+        "اگر آن IP مهاجم باشد، بلافاصله می‌تواند دوباره تلاش کند.",
+        "اگر دوباره رمز غلط بزند، Fail2Ban خودش دوباره مسدودش می‌کند."
+    ),
+    FAIL2BAN_IGNORE_IP(
+        "fail2ban-ignore-ip", "معافیت IP خودت از Fail2Ban",
+        "IP یا بازهٔ کوچکی که وارد می‌کنی به ignoreip اپ اضافه می‌شود تا حتی با رمز اشتباه هم Fail2Ban مسدودش نکند. معافیت‌های دستی خودت حذف نمی‌شوند و بازهٔ خیلی بزرگ برای امنیت پذیرفته نمی‌شود.",
+        "هرکس از آن IP یا بازه وصل شود دیگر با Fail2Ban مسدود نمی‌شود؛ فقط IP ثابت خودت را بزن، نه بازهٔ بزرگ و نه IP پروکسی مشترک.",
+        "کاملاً برگشت‌پذیر: همان ورودی از فایل معافیت اپ حذف و Fail2Ban ری‌لود می‌شود."
+    ),
+    SSH_LOGIN_ALERT(
+        "ssh-login-alert", "هشدار تلگرام ورود موفق SSH",
+        "هر یک دقیقه ورود موفق SSH از لاگ سیستم خوانده می‌شود و برای هر ورود تازه، نام کاربر، IP مبدأ، روش ورود و ساعت با ربات تلگرام خودت فرستاده می‌شود. توکن فقط از راه stdin به سرور می‌رود و در فایل 0600 می‌نشیند؛ ورودهای قبل از روشن‌کردن دوباره فرستاده نمی‌شوند.",
+        "پیام هشدار نام کاربر و IP مبدأ ورود را دارد و سرور باید به api.telegram.org برسد. اگر از پروکسی وصل می‌شوی، IP پروکسی دیده می‌شود.",
+        "کاملاً برگشت‌پذیر: تایمر، سرویس و اسکریپت هشدار ورود حذف می‌شوند؛ اگر هشدارهای دیگر تلگرام خاموش باشند، فایل توکن هم حذف می‌شود."
+    ),
+    SSH_LOGIN_ALERT_TEST(
+        "ssh-login-alert-test", "تست هشدار ورود SSH",
+        "یک پیام تست با همان ربات و چت ذخیره‌شده روی سرور فرستاده می‌شود تا معلوم باشد هشدار ورود موفق واقعاً می‌رسد. توکن در لاگ دیده نمی‌شود.",
+        "فقط یک پیام تست فرستاده می‌شود و تنظیم عوض نمی‌شود.",
+        "چیزی عوض نمی‌شود که برگشت لازم داشته باشد."
     ),
     SSH_HARDEN(
         "ssh-harden", "سخت‌سازی امن SSH",
@@ -316,7 +370,42 @@ enum class MaintenanceTask(
             state.bbrActive == true -> "وضعیت BBR"
             else -> "فعال‌سازی BBR"
         }
+        FAIL2BAN -> when {
+            state.fail2banInstalled != true -> "نصب و روشن کردن Fail2Ban"
+            state.fail2banActive != true -> "روشن کردن Fail2Ban"
+            state.mrmFail2banApplied != true -> "اعمال تنظیم Fail2Ban اپ"
+            else -> "بررسی و ری‌لود Fail2Ban"
+        }
         UFW -> if (state.ufwActive == true) "خاموش کردن فایروال" else "روشن کردن فایروال"
+        UFW_RULE_ALLOW -> FirewallActionConfig.rulePort?.let {
+            "باز کردن پورت ${PersianFormat.digits(it)}"
+        } ?: "باز کردن پورت"
+        UFW_RULE_DENY -> FirewallActionConfig.rulePort?.let {
+            "بستن پورت ${PersianFormat.digits(it)}"
+        } ?: "بستن پورت"
+        UFW_RULE_DELETE -> "حذف قانون انتخاب‌شده"
+        SSH_RATE_LIMIT -> if (state.sshRateLimited == true) {
+            "خاموش کردن محدودیت نرخ SSH"
+        } else "روشن کردن محدودیت نرخ SSH"
+        FAIL2BAN_RECIDIVE -> if (state.mrmRecidiveApplied == true) {
+            "خاموش کردن مسدودی بلندمدت"
+        } else "روشن کردن مسدودی بلندمدت"
+        FAIL2BAN_UNBAN -> FirewallActionConfig.unbanIp.takeIf { it.isNotBlank() }?.let {
+            "آزاد کردن $it"
+        } ?: "آزاد کردن IP مسدود"
+        FAIL2BAN_IGNORE_IP -> {
+            val ip = FirewallActionConfig.ignoreIp.trim()
+            if (ip.isNotBlank() && ip in state.mrmFail2banIgnoreIps) {
+                "برداشتن معافیت $ip"
+            } else if (ip.isNotBlank()) "معاف کردن $ip" else "معافیت IP خودت"
+        }
+        SSH_LOGIN_ALERT -> when {
+            TelegramAlertConfig.isReady -> "ذخیره و روشن کردن هشدار ورود"
+            state.mrmSshLoginAlertApplied == true -> "خاموش کردن هشدار ورود SSH"
+            state.telegramConfigPresent == true -> "روشن کردن هشدار ورود SSH"
+            else -> "تنظیم هشدار ورود SSH"
+        }
+        SSH_LOGIN_ALERT_TEST -> "فرستادن پیام تست ورود"
         SSH_HARDEN -> if (state.mrmSshHardening == true) "برداشتن سخت‌سازی" else "اعمال سخت‌سازی"
         JOURNAL -> if (state.mrmJournalLimit == true) "برداشتن سقف لاگ" else "اعمال سقف لاگ"
         PACKAGE_REFRESH -> "آپدیت"
@@ -537,6 +626,92 @@ enum class MaintenanceTask(
                     "کارت شبکهٔ اصلی از مسیر پیش‌فرض خوانده نشد؛ اول «بررسی دوباره» را بزن."
                 else -> null
             }
+            UFW_RULE_ALLOW, UFW_RULE_DENY -> {
+                val port = FirewallActionConfig.rulePort
+                val proto = FirewallActionConfig.ruleProtocol
+                when {
+                    state.ufwInstalled != true ->
+                        "UFW نصب نیست؛ اول فایروال را از همین صفحه روشن کن تا نصب و قانون‌های پایه ساخته شود."
+                    port == null || port !in 1..65535 || proto !in setOf("tcp", "udp") ->
+                        "پورت یا پروتکل معتبر وارد نشده است؛ اول در مدیر قانون‌ها واردش کن."
+                    this == UFW_RULE_DENY && port in state.protectedFirewallPorts ->
+                        "پورت ${PersianFormat.digits(port)} محافظت‌شده است (SSH یا پنلِ در حال شنود یا منتشرشده) و از اپ بسته نمی‌شود تا خودت قفل نشوی."
+                    this == UFW_RULE_ALLOW && state.ufwRules.any {
+                        it.action == "ALLOW" && it.port == port && it.protocol == proto &&
+                            it.direction == "IN" && it.from == "Anywhere"
+                    } -> "این پورت همین حالا در UFW باز است؛ قانون تکراری ساخته نمی‌شود."
+                    this == UFW_RULE_DENY && state.ufwRules.any {
+                        it.action == "DENY" && it.port == port && it.protocol == proto &&
+                            it.direction == "IN" && it.from == "Anywhere"
+                    } -> "این پورت همین حالا در UFW بسته است؛ قانون تکراری ساخته نمی‌شود."
+                    else -> null
+                }
+            }
+            UFW_RULE_DELETE -> {
+                val selected = FirewallActionConfig.selectedRule
+                when {
+                    state.ufwInstalled != true ->
+                        "UFW نصب نیست؛ قانونی برای حذف نیست."
+                    selected == null ->
+                        "قانونی انتخاب نشده است؛ اول در فهرست قانون‌ها همان قانون را انتخاب کن."
+                    state.ufwRules.none { it.raw == selected.raw } ->
+                        "قانون انتخاب‌شده دیگر در فهرست تازهٔ سرور نیست؛ بررسی را تکرار کن و دوباره انتخابش کن."
+                    selected.action in setOf("ALLOW", "LIMIT") &&
+                        selected.port != null &&
+                        selected.port in state.protectedFirewallPorts ->
+                        "این قانون از پورت محافظت‌شدهٔ ${PersianFormat.digits(selected.port)} نگه‌داری می‌کند و حذفش از اپ ممکن نیست تا SSH یا پنل قفل نشود."
+                    state.ufwActive != true && !selected.isSimple ->
+                        "فایروال خاموش است و این قانون پیچیده است؛ برای حذف امن و دقیق، اول UFW را روشن کن تا شمارهٔ واقعی قانون خوانده شود."
+                    else -> null
+                }
+            }
+            SSH_RATE_LIMIT -> when {
+                state.ufwInstalled != true ->
+                    "UFW نصب نیست؛ اول فایروال را روشن کن تا محدودیت نرخ روی قانون واقعی SSH بنشیند."
+                state.sshConnectionPort == null ->
+                    "پورت واقعی SSH از اتصال فعلی خوانده نشد؛ اول «بررسی دوباره» را بزن تا محدودیت روی پورت اشتباه ننشیند."
+                else -> null
+            }
+            FAIL2BAN_RECIDIVE -> when {
+                state.fail2banInstalled != true ->
+                    "Fail2Ban نصب نیست؛ اول از همین صفحه نصب و روشنش کن."
+                state.recidiveActive == true && state.mrmRecidiveApplied != true ->
+                    "recidive از قبل فعال است و تنظیمش مال این اپ نیست؛ برای جلوگیری از تغییر تنظیم دستی، از اینجا خاموش یا بازنویسی نمی‌شود."
+                else -> null
+            }
+            FAIL2BAN_UNBAN -> {
+                val ip = FirewallActionConfig.unbanIp.trim()
+                when {
+                    state.fail2banActive != true ->
+                        "Fail2Ban فعال نیست؛ IP مسدودی برای آزاد کردن نیست."
+                    !FirewallActionConfig.isValidIp(ip) ->
+                        "IP معتبر انتخاب نشده است؛ اول در فهرست مسدودها همان IP را انتخاب کن."
+                    ip !in state.allBannedIps ->
+                        "این IP در فهرست تازهٔ مسدودها نیست؛ بررسی را تکرار کن."
+                    else -> null
+                }
+            }
+            FAIL2BAN_IGNORE_IP -> {
+                val ip = FirewallActionConfig.ignoreIp.trim()
+                when {
+                    state.fail2banInstalled != true ->
+                        "Fail2Ban نصب نیست؛ اول از همین صفحه نصب و روشنش کن."
+                    !FirewallActionConfig.isValidIgnoreEntry(ip) ->
+                        "IP یا بازهٔ کوچک معتبر وارد نشده است؛ بازهٔ خیلی بزرگ برای امنیت پذیرفته نمی‌شود."
+                    ip in state.fail2banIgnoreIps && ip !in state.mrmFail2banIgnoreIps ->
+                        "این معافیت از قبل در تنظیم دستی تو هست و مال این اپ نیست؛ از اینجا حذف نمی‌شود."
+                    else -> null
+                }
+            }
+            SSH_LOGIN_ALERT -> when {
+                TelegramAlertConfig.isReady -> null
+                state.mrmSshLoginAlertApplied == true -> null
+                state.telegramConfigPresent == true -> null
+                else -> "توکن ربات و شناسهٔ چت وارد نشده یا معتبر نیست؛ اول در همین بخش واردشان کن."
+            }
+            SSH_LOGIN_ALERT_TEST ->
+                if (state.mrmSshLoginAlertApplied == true) null
+                else "هشدار ورود SSH هنوز روشن نشده است؛ اول توکن و شناسهٔ چت را ذخیره کن."
             else -> null
         }
     }
@@ -594,17 +769,65 @@ enum class MaintenanceTask(
             if (it > 0) PersianFormat.gib(it) else "وجود ندارد"
         } ?: "نامعلوم"
         FAIL2BAN -> when {
-            state.fail2banActive == true -> "فعال است"
+            state.fail2banActive == true && state.mrmFail2banApplied == true ->
+                "فعال است؛ تنظیم اپ اعمال شده" +
+                    if (state.allBannedIps.isNotEmpty()) {
+                        "؛ ${PersianFormat.digits(state.allBannedIps.size)} IP مسدود"
+                    } else ""
+            state.fail2banActive == true -> "فعال است؛ تنظیم اپ اعمال نشده"
             state.fail2banInstalled == true -> "نصب است؛ فعال نیست"
             state.fail2banInstalled == false -> "نصب نیست"
             else -> "نامعلوم"
         }
         UFW -> when {
-            state.ufwActive == true -> "روشن است"
-            state.ufwInstalled == true -> "نصب است؛ فعال نیست"
+            state.ufwActive == true ->
+                "روشن است؛ ${PersianFormat.digits(state.ufwRules.size)} قانون" +
+                    (state.ufwDefaultIncoming?.let { "؛ ورودی پیش‌فرض: $it" } ?: "")
+            state.ufwInstalled == true ->
+                "نصب است؛ خاموش است؛ ${PersianFormat.digits(state.ufwRules.size)} قانون ذخیره‌شده"
             state.ufwInstalled == false -> "نصب نیست"
             else -> "نامعلوم"
         }
+        UFW_RULE_ALLOW, UFW_RULE_DENY, UFW_RULE_DELETE -> when {
+            state.ufwInstalled == false -> "UFW نصب نیست"
+            state.ufwInstalled == null -> "نامعلوم"
+            else -> "${PersianFormat.digits(state.ufwRules.size)} قانون واقعی خوانده شده"
+        }
+        SSH_RATE_LIMIT -> when {
+            state.ufwInstalled == false -> "UFW نصب نیست"
+            state.sshRateLimited == true -> "محدودیت نرخ SSH فعال است"
+            state.sshRateLimited == false -> "محدودیت نرخ SSH فعال نیست"
+            else -> "نامعلوم"
+        }
+        FAIL2BAN_RECIDIVE -> when {
+            state.recidiveActive == true && state.mrmRecidiveApplied == true ->
+                "مسدودی بلندمدت فعال است؛ تنظیم اپ"
+            state.recidiveActive == true -> "مسدودی بلندمدت دستی فعال است"
+            state.fail2banInstalled == false -> "Fail2Ban نصب نیست"
+            state.recidiveActive == false -> "مسدودی بلندمدت فعال نیست"
+            else -> "نامعلوم"
+        }
+        FAIL2BAN_UNBAN -> when {
+            state.fail2banActive != true -> "Fail2Ban فعال نیست"
+            state.allBannedIps.isEmpty() -> "IP مسدودی نیست"
+            else -> "${PersianFormat.digits(state.allBannedIps.size)} IP مسدود"
+        }
+        FAIL2BAN_IGNORE_IP -> when {
+            state.fail2banInstalled == false -> "Fail2Ban نصب نیست"
+            state.mrmFail2banIgnoreIps.isNotEmpty() ->
+                "${PersianFormat.digits(state.mrmFail2banIgnoreIps.size)} معافیت اپ"
+            else -> "معافیت اپ ثبت نشده"
+        }
+        SSH_LOGIN_ALERT -> when {
+            state.mrmSshLoginAlertApplied == true && state.sshLoginAlertTimerActive == true ->
+                "هشدار ورود موفق فعال است"
+            state.mrmSshLoginAlertApplied == true -> "تنظیم هست؛ تایمر فعال نیست"
+            state.telegramConfigPresent == true -> "ربات ذخیره است؛ هشدار ورود خاموش است"
+            else -> "تنظیم نشده"
+        }
+        SSH_LOGIN_ALERT_TEST -> if (state.mrmSshLoginAlertApplied == true) {
+            "آمادهٔ تست"
+        } else "هشدار ورود روشن نیست"
         SSH_HARDEN -> when (state.mrmSshHardening) {
             true -> "فعال است"
             false -> "فعال نیست"
@@ -992,6 +1215,95 @@ enum class MaintenanceTask(
             state.timezone?.let { append("\nمنطقهٔ زمانی فعلی: $it؛ این عملیات آن را تغییر نمی‌دهد.") }
             if (state.ntpEnabled == true && state.timeSyncActive != true) append("\nNTP روشن است؛ دوباره فعال می‌شود و نتیجه بررسی می‌شود.")
         }
+        FAIL2BAN -> buildString {
+            append("وضعیت فعلی: ${stateLabel(state)}.")
+            append("\nبعد از اعمال: ۵ ورود ناموفق در ۱۰ دقیقه، یک ساعت مسدودی برای پورت واقعی SSH.")
+            append("\nتنظیم اپ در /etc/fail2ban/jail.d/mrm-sshd.local می‌نشیند و jail.local دستی تو بازنویسی نمی‌شود.")
+            if (state.allBannedIps.isNotEmpty()) {
+                append("\nهمین حالا ${PersianFormat.digits(state.allBannedIps.size)} IP مسدود است؛ ری‌لود Fail2Ban ممکن است مسدودی‌های فعلی را دوباره اعمال کند.")
+            }
+        }
+        UFW -> buildString {
+            append("وضعیت فعلی: ${stateLabel(state)}.")
+            if (state.ufwActive == true) {
+                append("\nفایروال خاموش می‌شود ولی قانون‌ها ذخیره می‌مانند و با روشن‌کردن دوباره برمی‌گردند.")
+            } else {
+                append("\nاول پورت SSH و پورت‌های شنوندهٔ بیرونی فعلی اجازه می‌گیرند، پیش‌فرض ورودی بسته می‌شود و بعد UFW روشن می‌شود.")
+                append("\nپورت شنوندهٔ بیرونی فعلی: ${PersianFormat.digits(state.listeningTcpPorts.size)}؛ سرویس فقط محلی باز نمی‌شود.")
+            }
+        }
+        UFW_RULE_ALLOW, UFW_RULE_DENY -> buildString {
+            val port = FirewallActionConfig.rulePort
+            val proto = FirewallActionConfig.ruleProtocol.uppercase()
+            append("پورت انتخابی: ${port?.let { PersianFormat.digits(it) } ?: "نامعلوم"}؛ پروتکل: $proto.")
+            append("\nUFW همین حالا ${if (state.ufwActive == true) "روشن" else "خاموش"} است و ${PersianFormat.digits(state.ufwRules.size)} قانون خوانده شده است.")
+            if (port != null && port in state.listeningTcpPorts) {
+                append("\nاین پورت همین حالا روی سرور شنونده است؛ ${if (this@MaintenanceTask == UFW_RULE_DENY) "بستنش کاربران همان سرویس را قطع می‌کند." else "باز کردنش همان سرویس را از بیرون در دسترس می‌کند."}")
+            } else if (port != null) {
+                append("\nبرای این پورت شنود TCP بیرونی در بررسی تازه دیده نشد؛ ممکن است UDP یا سرویس آینده باشد.")
+            }
+            if (port != null && port in state.dockerPublishedPorts) {
+                append("\nاین پورت با Docker منتشر شده است؛ قانون UFW به‌تنهایی ممکن است جلوی پورت منتشرشدهٔ Docker را نگیرد.")
+            }
+        }
+        UFW_RULE_DELETE -> buildString {
+            val rule = FirewallActionConfig.selectedRule
+            append("قانون انتخاب‌شده: ${rule?.raw ?: "نامعلوم"}")
+            if (rule?.port != null && rule.port in state.listeningTcpPorts) {
+                append("\nپورت این قانون همین حالا شنونده است؛ حذف قانون ممکن است دسترسی همان سرویس را عوض کند.")
+            }
+            append("\nدرست قبل از حذف، فهرست قانون‌ها دوباره خوانده و همین قانون تطبیق داده می‌شود.")
+        }
+        SSH_RATE_LIMIT -> buildString {
+            append("پورت واقعی SSH از اتصال فعلی: ${state.sshConnectionPort?.let { PersianFormat.digits(it) } ?: "نامعلوم"}.")
+            if (state.sshRateLimited == true) {
+                append("\nمحدودیت نرخ فعال است؛ خاموش کردنش فقط قانون limit را حذف می‌کند و اجازهٔ SSH می‌ماند.")
+            } else {
+                append("\nقانون limit در ابتدای UFW می‌نشیند: ۶ اتصال تازه یا بیشتر از یک IP در ۳۰ ثانیه، اتصال بعدی را موقتاً رد می‌کند.")
+                append("\nاجازهٔ SSH پایین‌تر می‌ماند تا برگشت و دسترسی فعلی قفل نشود.")
+            }
+        }
+        FAIL2BAN_RECIDIVE -> buildString {
+            append("وضعیت فعلی: ${stateLabel(state)}.")
+            if (state.mrmRecidiveApplied == true) {
+                append("\nفایل recidive اپ حذف و Fail2Ban ری‌لود می‌شود؛ مسدودی فعلی recidive ممکن است با ری‌لود برداشته شود.")
+            } else {
+                append("\nIPای که در یک روز چند بار مسدود شود، یک هفته مسدود می‌شود.")
+                append("\nتنظیم در فایل جدای اپ می‌نشیند و recidive دستی تو بازنویسی نمی‌شود.")
+            }
+        }
+        FAIL2BAN_UNBAN -> buildString {
+            append("IP انتخاب‌شده: ${FirewallActionConfig.unbanIp}.")
+            append("\nاز jailهای sshd و recidive آزاد می‌شود و فهرست مسدودها بعدش دوباره از Fail2Ban خوانده می‌شود.")
+        }
+        FAIL2BAN_IGNORE_IP -> buildString {
+            val ip = FirewallActionConfig.ignoreIp.trim()
+            append("ورودی انتخاب‌شده: $ip.")
+            if (ip in state.mrmFail2banIgnoreIps) {
+                append("\nمعافیت اپ برداشته می‌شود؛ از این به بعد ورود ناموفق از این IP هم می‌تواند مسدود شود.")
+            } else {
+                append("\nاین IP یا بازه دیگر توسط Fail2Ban مسدود نمی‌شود؛ معافیت‌های دستی تو حذف نمی‌شوند.")
+                state.sshClientIp?.let {
+                    append("\nIP تو از دید سرور در اتصال فعلی: $it؛ اگر با پروکسی وصل شده‌ای، همین IP پروکسی است.")
+                }
+            }
+        }
+        SSH_LOGIN_ALERT -> buildString {
+            when {
+                TelegramAlertConfig.isReady -> {
+                    append("توکن و شناسهٔ چت وارد شده‌اند و فقط از راه stdin به سرور می‌روند؛ در لاگ دیده نمی‌شوند.")
+                    append("\nاگر هشدارهای دیگر تلگرام هم روشن باشند، از این به بعد همان ربات و چت تازه را استفاده می‌کنند.")
+                }
+                state.mrmSshLoginAlertApplied == true ->
+                    append("هشدار ورود فعال است؛ خاموش کردنش تایمر و اسکریپت ورود را حذف می‌کند و اگر هشدار دیگری نباشد فایل توکن هم حذف می‌شود.")
+                state.telegramConfigPresent == true ->
+                    append("ربات و چت ذخیره‌شدهٔ هشدار تلگرام استفاده می‌شود؛ توکن دوباره وارد نمی‌شود.")
+                else -> append("اول توکن ربات و شناسهٔ چت را در همین بخش وارد کن.")
+            }
+            append("\nهر ورود موفق تازه با نام کاربر، IP مبدأ، روش ورود و ساعت فرستاده می‌شود؛ ورودهای قبلی دوباره فرستاده نمی‌شوند.")
+        }
+        SSH_LOGIN_ALERT_TEST ->
+            "یک پیام تست هشدار ورود با ربات ذخیره‌شده فرستاده می‌شود؛ توکن در لاگ دیده نمی‌شود و تنظیم عوض نمی‌شود."
         else -> null
     }
 }
@@ -1240,13 +1552,238 @@ object DnsProviders {
     }
 }
 
+/**
+ * One real UFW rule exactly as the read-only probe reported it.
+ * [raw] is the server's own line (numbered status or `ufw show
+ * added`); the parsed fields only drive labels, the protected-port
+ * guard and the delete re-check. A complex rule (app profile,
+ * route, interface, port range) keeps port=null and is never
+ * guessed into a simple port rule.
+ */
+data class UfwRule(
+    val number: Int,
+    val action: String,
+    val direction: String,
+    val port: Int?,
+    val protocol: String?,
+    val from: String,
+    val raw: String
+) {
+    val isSimple: Boolean
+        get() = port != null && protocol in setOf("tcp", "udp") &&
+            direction == "IN" && from == "Anywhere" &&
+            action in setOf("ALLOW", "DENY", "LIMIT", "REJECT")
+
+    val actionLabel: String
+        get() = when (action) {
+            "ALLOW" -> "اجازه"
+            "DENY" -> "بسته"
+            "LIMIT" -> "محدودیت نرخ"
+            "REJECT" -> "رد"
+            else -> action
+        }
+
+    val summary: String
+        get() = buildString {
+            append(actionLabel)
+            if (port != null) {
+                append("؛ پورت ${PersianFormat.digits(port)}")
+                protocol?.let { append("/${it.uppercase()}") }
+            }
+            append(if (direction == "OUT") "؛ خروجی" else "؛ ورودی")
+            if (from != "Anywhere") append("؛ از $from")
+        }
+
+    companion object {
+        private val numbered = Regex(
+            """^\[\s*(\d+)\]\s+(\S+)\s+(ALLOW|DENY|LIMIT|REJECT)\s+(IN|OUT)\s+(.+)$"""
+        )
+        private val portProto = Regex("""^(\d{1,5})/(tcp|udp)$""")
+        private val addedSimple = Regex(
+            """^ufw\s+(allow|deny|limit|reject)\s+(\d{1,5})/(tcp|udp)(?:\s+comment\s+.*)?$"""
+        )
+        private val addedFrom = Regex(
+            """^ufw\s+(allow|deny|limit|reject)\s+from\s+(\S+)\s+to\s+any\s+port\s+(\d{1,5})(?:\s+proto\s+(tcp|udp))?(?:\s+comment\s+.*)?$"""
+        )
+
+        /** Parse one probe line, or null when it is not a rule line. */
+        fun parse(line: String): UfwRule? {
+            val clean = line.trim().take(300)
+            numbered.matchEntire(clean)?.let { match ->
+                val target = match.groupValues[2]
+                val pp = portProto.matchEntire(target)
+                val from = match.groupValues[5].trim()
+                    .substringBefore(" #").trim().ifBlank { "Anywhere" }
+                return UfwRule(
+                    number = match.groupValues[1].toIntOrNull() ?: 0,
+                    action = match.groupValues[3],
+                    direction = match.groupValues[4],
+                    port = pp?.groupValues?.get(1)?.toIntOrNull()
+                        ?.takeIf { it in 1..65535 },
+                    protocol = pp?.groupValues?.get(2),
+                    from = from.take(80),
+                    raw = clean
+                )
+            }
+            addedSimple.matchEntire(clean)?.let { match ->
+                return UfwRule(
+                    number = 0,
+                    action = match.groupValues[1].uppercase(),
+                    direction = "IN",
+                    port = match.groupValues[2].toIntOrNull()
+                        ?.takeIf { it in 1..65535 },
+                    protocol = match.groupValues[3],
+                    from = "Anywhere",
+                    raw = clean
+                )
+            }
+            addedFrom.matchEntire(clean)?.let { match ->
+                return UfwRule(
+                    number = 0,
+                    action = match.groupValues[1].uppercase(),
+                    direction = "IN",
+                    port = match.groupValues[3].toIntOrNull()
+                        ?.takeIf { it in 1..65535 },
+                    protocol = match.groupValues[4].ifBlank { null },
+                    from = match.groupValues[2].take(80),
+                    raw = clean
+                )
+            }
+            if (clean.startsWith("ufw ")) {
+                // A real added rule we do not fully understand (app
+                // profile, route, interface): show it honestly and
+                // never offer a guessed simple delete for it.
+                val action = clean.split(Regex("\\s+")).getOrNull(1)
+                    ?.uppercase()?.takeIf {
+                        it in setOf("ALLOW", "DENY", "LIMIT", "REJECT")
+                    } ?: return null
+                return UfwRule(0, action, "IN", null, null, "نامشخص", clean)
+            }
+            return null
+        }
+    }
+}
+
+/**
+ * Dynamic firewall inputs (stage 1, 1.4.56), held only in memory
+ * until their confirmation runs, like [DnsProviders] custom DNS.
+ * An empty or invalid holder fails closed in the blocker and in
+ * the generated script; nothing is guessed.
+ */
+object FirewallActionConfig {
+    @Volatile var rulePort: Int? = null
+    @Volatile var ruleProtocol: String = "tcp"
+    @Volatile var selectedRule: UfwRule? = null
+    @Volatile var unbanIp: String = ""
+    @Volatile var ignoreIp: String = ""
+
+    fun clear() {
+        rulePort = null
+        ruleProtocol = "tcp"
+        selectedRule = null
+        unbanIp = ""
+        ignoreIp = ""
+    }
+
+    fun parsePort(text: String): Int? {
+        val digits = text.trim()
+            .map { ch ->
+                when (ch) {
+                    in '۰'..'۹' -> '0' + (ch - '۰')
+                    in '٠'..'٩' -> '0' + (ch - '٠')
+                    else -> ch
+                }
+            }.joinToString("")
+        if (digits.isEmpty() || digits.any { !it.isDigit() }) return null
+        return digits.toIntOrNull()?.takeIf { it in 1..65535 }
+    }
+
+    fun isValidIp(text: String): Boolean {
+        val value = text.trim()
+        return isValidIpv4(value) || isValidIpv6(value)
+    }
+
+    /**
+     * One IP or a small CIDR for Fail2Ban ignoreip. Very broad
+     * ranges are refused: exempting half the internet from the
+     * ban jail is not a self-exemption.
+     */
+    fun isValidIgnoreEntry(text: String): Boolean {
+        val value = text.trim()
+        if (isValidIp(value)) return true
+        val parts = value.split("/")
+        if (parts.size != 2) return false
+        val prefix = parts[1].toIntOrNull() ?: return false
+        return when {
+            isValidIpv4(parts[0]) -> prefix in 16..32
+            isValidIpv6(parts[0]) -> prefix in 32..128
+            else -> false
+        }
+    }
+
+    private fun isValidIpv4(value: String): Boolean {
+        val parts = value.split(".")
+        if (parts.size != 4) return false
+        return parts.all { part ->
+            part.isNotEmpty() && part.length <= 3 &&
+                part.all { it.isDigit() } &&
+                (part.length == 1 || !part.startsWith("0")) &&
+                (part.toIntOrNull() ?: -1) in 0..255
+        }
+    }
+
+    private fun isValidIpv6(value: String): Boolean {
+        if (value.isEmpty() || value.contains('%')) return false
+        if (value.count { it == ':' } < 2) return false
+        val halves = value.split("::")
+        if (halves.size > 2) return false
+        fun groupOk(group: String): Boolean {
+            if (group.isEmpty()) return false
+            if (group.contains('.')) return isValidIpv4(group)
+            return group.length <= 4 &&
+                group.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }
+        }
+        fun sideCount(side: String): Int? {
+            if (side.isEmpty()) return 0
+            val groups = side.split(":")
+            if (groups.any { !groupOk(it) }) return null
+            // A trailing embedded IPv4 counts as two groups.
+            return groups.size + if (groups.last().contains('.')) 1 else 0
+        }
+        return if (halves.size == 2) {
+            val left = sideCount(halves[0]) ?: return false
+            val right = sideCount(halves[1]) ?: return false
+            left + right < 8
+        } else {
+            sideCount(value) == 8
+        }
+    }
+}
+
 val MaintenanceTask.needsOptimizeConfirmation: Boolean
     get() = isOptimizeTask
+
+/** Firewall page tasks (stage 1, 1.4.56): same confirmation,
+ *  progress and fresh-probe outcome language as optimize. */
+val MaintenanceTask.isFirewallTask: Boolean
+    get() = this in setOf(
+        MaintenanceTask.FAIL2BAN, MaintenanceTask.UFW,
+        MaintenanceTask.UFW_RULE_ALLOW, MaintenanceTask.UFW_RULE_DENY,
+        MaintenanceTask.UFW_RULE_DELETE, MaintenanceTask.SSH_RATE_LIMIT,
+        MaintenanceTask.FAIL2BAN_RECIDIVE, MaintenanceTask.FAIL2BAN_UNBAN,
+        MaintenanceTask.FAIL2BAN_IGNORE_IP,
+        MaintenanceTask.SSH_LOGIN_ALERT,
+        MaintenanceTask.SSH_LOGIN_ALERT_TEST
+    )
+
+val MaintenanceTask.needsFirewallConfirmation: Boolean
+    get() = isFirewallTask
 
 enum class OptimizationHint {
     NONE, BBR_EXTERNAL, BBR_UNSUPPORTED, BBR_UNSAFE, TIME_SYNCED, TIME_UNSUPPORTED,
     DNS_ALREADY, ZRAM_EXTERNAL, ZRAM_UNSUPPORTED,
-    EARLYOOM_EXTERNAL, QDISC_ALREADY, RPS_SINGLE_CORE
+    EARLYOOM_EXTERNAL, QDISC_ALREADY, RPS_SINGLE_CORE,
+    RECIDIVE_EXTERNAL
 }
 
 enum class OptimizationOutcome { VERIFIED, PENDING, UNCHANGED, UNVERIFIED, FAILED }
@@ -1289,6 +1826,11 @@ fun MaintenanceTask.optimizationHint(state: MaintenanceState?): OptimizationHint
         MaintenanceTask.RPS -> when {
             state.mrmRpsApplied == true -> OptimizationHint.NONE
             (state.cpuCount ?: 0) == 1 -> OptimizationHint.RPS_SINGLE_CORE
+            else -> OptimizationHint.NONE
+        }
+        MaintenanceTask.FAIL2BAN_RECIDIVE -> when {
+            state.mrmRecidiveApplied == true -> OptimizationHint.NONE
+            state.recidiveActive == true -> OptimizationHint.RECIDIVE_EXTERNAL
             else -> OptimizationHint.NONE
         }
         else -> if (isDnsTask && this != MaintenanceTask.DNS_RESTORE &&
@@ -1474,12 +2016,61 @@ data class MaintenanceState(
     val qdiscKind: String? = null,
     val mrmQdiscApplied: Boolean? = null,
     val qdiscBackupPresent: Boolean? = null,
-    val listeningTcpPorts: Set<Int> = emptySet()
+    val listeningTcpPorts: Set<Int> = emptySet(),
+    // Firewall stage 1 (1.4.56). Every field is read from the
+    // server by the probe; null/empty means not reported.
+    val sshClientIp: String? = null,
+    val sshConnectionPort: Int? = null,
+    val ufwRules: List<UfwRule> = emptyList(),
+    val ufwDefaultIncoming: String? = null,
+    val mrmFail2banApplied: Boolean? = null,
+    val fail2banJails: List<String> = emptyList(),
+    val fail2banBannedIps: List<String> = emptyList(),
+    val fail2banRecidiveBannedIps: List<String> = emptyList(),
+    val recidiveActive: Boolean? = null,
+    val mrmRecidiveApplied: Boolean? = null,
+    val fail2banIgnoreIps: List<String> = emptyList(),
+    val mrmFail2banIgnoreIps: List<String> = emptyList(),
+    val telegramConfigPresent: Boolean? = null,
+    val mrmSshLoginAlertApplied: Boolean? = null,
+    val sshLoginAlertTimerActive: Boolean? = null
 ) {
     val canElevate: Boolean get() = isRoot == true || passwordlessSudo == true
     val bbrActive: Boolean? get() = congestionControl?.equals("bbr", ignoreCase = true)
     val deferredUpdates: Int
         get() = (phasedUpdates ?: 0) + (keptBackUpdates ?: 0)
+
+    val allBannedIps: List<String>
+        get() = (fail2banBannedIps + fail2banRecidiveBannedIps).distinct()
+
+    /** True only when a LIMIT rule governs the real SSH port. */
+    val sshRateLimited: Boolean?
+        get() = when {
+            ufwInstalled == false -> false
+            sshConnectionPort == null -> null
+            else -> ufwRules.any {
+                it.action == "LIMIT" && it.port == sshConnectionPort &&
+                    it.protocol == "tcp" && it.direction == "IN"
+            }
+        }
+
+    /**
+     * Ports the rule manager must never close or un-allow: the
+     * real SSH port, every Docker-published port (closing it in
+     * UFW is misleading while Docker bypasses UFW), and a known
+     * panel port only when it is really listening or published.
+     * A catalog port alone is never treated as fact.
+     */
+    val protectedFirewallPorts: Set<Int>
+        get() {
+            val knownPanelPorts = setOf(8000, 2095, 443)
+            return buildSet {
+                sshConnectionPort?.let { add(it) }
+                addAll(dockerPublishedPorts)
+                addAll(knownPanelPorts.intersect(listeningTcpPorts))
+                addAll(knownPanelPorts.intersect(dockerPublishedPorts))
+            }
+        }
 }
 
 enum class UpdateOverviewKind { CHECKING, FAILED, UNKNOWN, STALE, UP_TO_DATE, AVAILABLE }
@@ -1968,6 +2559,59 @@ object MaintenanceProbe {
         printf 'qdisc_kind=%s\n' "${'$'}(tc qdisc show dev "${'$'}default_iface" root 2>/dev/null | awk 'NR==1 {print ${'$'}2}')"
         if systemctl is-enabled --quiet mrm-qdisc.service 2>/dev/null; then echo 'mrm_qdisc=1'; else echo 'mrm_qdisc=0'; fi
         if [ -f /var/backups/mrm/qdisc-previous.env ]; then echo 'qdisc_backup=1'; else echo 'qdisc_backup=0'; fi
+        # Firewall stage 1 (1.4.56): read-only real rules, jails,
+        # banned IPs and exemptions. Nothing here writes or installs.
+        ssh_client_ip=""
+        ssh_conn_port=""
+        if [ -n "${'$'}SSH_CONNECTION" ]; then
+          ssh_client_ip=${'$'}(printf '%s' "${'$'}SSH_CONNECTION" | awk '{print ${'$'}1}')
+          ssh_conn_port=${'$'}(printf '%s' "${'$'}SSH_CONNECTION" | awk '{print ${'$'}4}')
+        fi
+        printf 'ssh_client_ip=%s\n' "${'$'}ssh_client_ip"
+        printf 'ssh_connection_port=%s\n' "${'$'}ssh_conn_port"
+        ufw_default_incoming=""
+        if command -v ufw >/dev/null 2>&1; then
+          ufw_verbose=${'$'}(ufw status verbose 2>/dev/null || sudo -n ufw status verbose 2>/dev/null)
+          ufw_default_incoming=${'$'}(printf '%s\n' "${'$'}ufw_verbose" | sed -n 's/^Default:[[:space:]]*\([a-z]*\) (incoming).*/\1/p' | head -n 1)
+          if printf '%s\n' "${'$'}ufw_verbose" | head -n 1 | grep -qx 'Status: active'; then
+            (ufw status numbered 2>/dev/null || sudo -n ufw status numbered 2>/dev/null) | grep -E '^\[[[:space:]]*[0-9]+\]' | head -n 200 | while IFS= read -r ufw_rule_line; do printf 'ufw_rule=%s\n' "${'$'}ufw_rule_line"; done
+          else
+            (ufw show added 2>/dev/null || sudo -n ufw show added 2>/dev/null) | grep -E '^ufw ' | head -n 200 | while IFS= read -r ufw_rule_line; do printf 'ufw_rule=%s\n' "${'$'}ufw_rule_line"; done
+          fi
+        fi
+        printf 'ufw_default_incoming=%s\n' "${'$'}ufw_default_incoming"
+        if [ -f /etc/fail2ban/jail.d/mrm-sshd.local ] || sudo -n test -f /etc/fail2ban/jail.d/mrm-sshd.local 2>/dev/null; then echo 'mrm_fail2ban=1'; else echo 'mrm_fail2ban=0'; fi
+        if [ -f /etc/fail2ban/jail.d/mrm-recidive.local ] || sudo -n test -f /etc/fail2ban/jail.d/mrm-recidive.local 2>/dev/null; then echo 'mrm_recidive=1'; else echo 'mrm_recidive=0'; fi
+        f2b_jails=""
+        f2b_banned=""
+        f2b_recidive_banned=""
+        f2b_ignore=""
+        recidive_active=0
+        if command -v fail2ban-client >/dev/null 2>&1 && systemctl is-active --quiet fail2ban 2>/dev/null; then
+          f2b_status=${'$'}(fail2ban-client status 2>/dev/null || sudo -n fail2ban-client status 2>/dev/null)
+          f2b_jails=${'$'}(printf '%s\n' "${'$'}f2b_status" | sed -n 's/.*Jail list:[[:space:]]*//p' | head -n 1 | tr -d ' ')
+          case ",${'$'}f2b_jails," in *,recidive,*) recidive_active=1;; esac
+          f2b_sshd_status=${'$'}(fail2ban-client status sshd 2>/dev/null || sudo -n fail2ban-client status sshd 2>/dev/null)
+          f2b_banned=${'$'}(printf '%s\n' "${'$'}f2b_sshd_status" | sed -n 's/.*Banned IP list:[[:space:]]*//p' | head -n 1)
+          if [ "${'$'}recidive_active" = 1 ]; then
+            f2b_recidive_status=${'$'}(fail2ban-client status recidive 2>/dev/null || sudo -n fail2ban-client status recidive 2>/dev/null)
+            f2b_recidive_banned=${'$'}(printf '%s\n' "${'$'}f2b_recidive_status" | sed -n 's/.*Banned IP list:[[:space:]]*//p' | head -n 1)
+          fi
+          f2b_ignore=${'$'}(fail2ban-client get sshd ignoreip 2>/dev/null || sudo -n fail2ban-client get sshd ignoreip 2>/dev/null)
+        fi
+        printf 'fail2ban_jails=%s\n' "${'$'}f2b_jails"
+        printf 'fail2ban_banned=%s\n' "${'$'}f2b_banned"
+        printf 'fail2ban_recidive_banned=%s\n' "${'$'}f2b_recidive_banned"
+        printf 'recidive_active=%s\n' "${'$'}recidive_active"
+        printf 'fail2ban_ignore=%s\n' "${'$'}(printf '%s' "${'$'}f2b_ignore" | tr '\n' ' ')"
+        mrm_ignore_line=${'$'}(sed -n 's/^[[:space:]]*ignoreip[[:space:]]*=[[:space:]]*//p' /etc/fail2ban/jail.d/mrm-ignore.local 2>/dev/null | head -n 1)
+        if [ -z "${'$'}mrm_ignore_line" ]; then
+          mrm_ignore_line=${'$'}(sudo -n sed -n 's/^[[:space:]]*ignoreip[[:space:]]*=[[:space:]]*//p' /etc/fail2ban/jail.d/mrm-ignore.local 2>/dev/null | head -n 1)
+        fi
+        printf 'mrm_fail2ban_ignore=%s\n' "${'$'}mrm_ignore_line"
+        if [ -f /etc/mrm/telegram.env ] || sudo -n test -f /etc/mrm/telegram.env 2>/dev/null; then echo 'telegram_config=1'; else echo 'telegram_config=0'; fi
+        if [ -f /usr/local/lib/mrm/ssh-login-alert.sh ]; then echo 'mrm_ssh_login_alert=1'; else echo 'mrm_ssh_login_alert=0'; fi
+        if systemctl is-active --quiet mrm-ssh-login-alert.timer 2>/dev/null; then echo 'ssh_login_alert_timer=1'; else echo 'ssh_login_alert_timer=0'; fi
         printf 'ports=%s\n' "${'$'}(ss -tlnH 2>/dev/null | awk '{print ${'$'}4}' | sed 's/.*://' | sort -un | tr '\n' ',')"
     """.trimIndent()
 
@@ -1980,6 +2624,7 @@ object MaintenanceProbe {
         val fullRemoved = linkedSetOf<String>()
         val fullDowngraded = linkedSetOf<String>()
         val packageName = Regex("[A-Za-z0-9][A-Za-z0-9+._:-]*")
+        val ufwRules = mutableListOf<UfwRule>()
         output.lineSequence().forEach { line ->
             val sep = line.indexOf('=')
             if (sep <= 0) return@forEach
@@ -2043,11 +2688,26 @@ object MaintenanceProbe {
                     }
                     if (target.size < 500) target += name
                 }
+            } else if (key == "ufw_rule") {
+                // Real rules from the server, bounded like packages.
+                if (ufwRules.size < 200) {
+                    UfwRule.parse(value)?.let { ufwRules += it }
+                }
             } else {
                 values[key] = value
             }
         }
         fun bool(key: String) = when (values[key]) { "1" -> true; "0" -> false; else -> null }
+        fun ipList(key: String, ignoreEntries: Boolean = false): List<String> =
+            values[key].orEmpty().split(Regex("[\\s,]+"))
+                .map { it.trim().trim('[', ']', '\\'', '"') }
+                .filter {
+                    if (ignoreEntries) {
+                        FirewallActionConfig.isValidIgnoreEntry(it) ||
+                            it in setOf("127.0.0.0/8", "::1/128", "::1")
+                    } else FirewallActionConfig.isValidIp(it)
+                }
+                .distinct().take(200)
         val updatesAvailable = values["updates"]?.trim()?.toIntOrNull()
             ?.takeIf { it >= 0 }
             ?: packages.size.takeIf { it in 1 until 500 }
@@ -2259,7 +2919,29 @@ object MaintenanceProbe {
             qdiscBackupPresent = bool("qdisc_backup"),
             listeningTcpPorts = values["ports"].orEmpty().split(',')
                 .mapNotNull { it.trim().toIntOrNull() }
-                .filter { it in 1..65535 }.toSet()
+                .filter { it in 1..65535 }.toSet(),
+            sshClientIp = values["ssh_client_ip"]?.trim()
+                ?.takeIf { FirewallActionConfig.isValidIp(it) },
+            sshConnectionPort = values["ssh_connection_port"]?.trim()
+                ?.toIntOrNull()?.takeIf { it in 1..65535 },
+            ufwRules = ufwRules.toList(),
+            ufwDefaultIncoming = values["ufw_default_incoming"]?.trim()
+                ?.takeIf { it in setOf("allow", "deny", "reject") },
+            mrmFail2banApplied = bool("mrm_fail2ban"),
+            fail2banJails = values["fail2ban_jails"].orEmpty().split(',')
+                .map { it.trim() }
+                .filter { it.matches(Regex("[A-Za-z0-9_.-]{1,64}")) }
+                .distinct().take(50),
+            fail2banBannedIps = ipList("fail2ban_banned"),
+            fail2banRecidiveBannedIps = ipList("fail2ban_recidive_banned"),
+            recidiveActive = bool("recidive_active"),
+            mrmRecidiveApplied = bool("mrm_recidive"),
+            fail2banIgnoreIps = ipList("fail2ban_ignore", ignoreEntries = true),
+            mrmFail2banIgnoreIps = ipList("mrm_fail2ban_ignore", ignoreEntries = true)
+                .filter { it !in setOf("127.0.0.0/8", "::1/128", "::1") },
+            telegramConfigPresent = bool("telegram_config"),
+            mrmSshLoginAlertApplied = bool("mrm_ssh_login_alert"),
+            sshLoginAlertTimerActive = bool("ssh_login_alert_timer")
         )
     }
 }
@@ -3225,10 +3907,16 @@ object MaintenanceRun {
             rm -f /etc/systemd/system/mrm-telegram-alert.timer \
               /etc/systemd/system/mrm-telegram-alert.service \
               /usr/local/lib/mrm/telegram-alert.sh \
-              /etc/mrm/telegram.env \
               /var/lib/mrm/telegram-alert.state
+            # The SSH login alert shares this env file; removing it
+            # here would silently break that alert.
+            if [ ! -f /usr/local/lib/mrm/ssh-login-alert.sh ]; then
+              rm -f /etc/mrm/telegram.env
+              echo "[mrm] telegram alerts disabled and token removed"
+            else
+              echo "[mrm] telegram alerts disabled; token kept for ssh login alert"
+            fi
             systemctl daemon-reload >/dev/null 2>&1 || true
-            echo "[mrm] telegram alerts disabled and token removed"
         """) else shell("""
             echo "[mrm] telegram token/chat not configured; nothing changed"
             exit 14
@@ -3659,6 +4347,581 @@ object MaintenanceRun {
         """)
     }
 
+    // ---- Firewall stage 1 (1.4.56): UFW rule manager with the
+    // SSH/panel guard re-checked on the server, SSH rate limit,
+    // Fail2Ban recidive/banned/unban/ignoreip and the Telegram
+    // successful-login alert. Docker UFW bypass closing and IP
+    // whitelisting are deliberately NOT built in this stage.
+
+    private fun protectedPortsArg(state: MaintenanceState, sshPort: Int): String =
+        (state.protectedFirewallPorts + sshPort).sorted().joinToString(" ")
+
+    private fun ufwRuleBody(
+        task: MaintenanceTask,
+        state: MaintenanceState,
+        sshPort: Int
+    ): String {
+        val port = FirewallActionConfig.rulePort
+        val proto = FirewallActionConfig.ruleProtocol
+        if (task != MaintenanceTask.UFW_RULE_DELETE &&
+            (port == null || port !in 1..65535 || proto !in setOf("tcp", "udp"))
+        ) {
+            return shell("""
+                echo "[mrm] ufw rule port/protocol not configured; nothing changed"
+                exit 14
+            """)
+        }
+        if (task == MaintenanceTask.UFW_RULE_DELETE &&
+            FirewallActionConfig.selectedRule == null
+        ) {
+            return shell("""
+                echo "[mrm] ufw rule not selected; nothing changed"
+                exit 14
+            """)
+        }
+        val selected = FirewallActionConfig.selectedRule
+        val expectedRaw64 = selected?.let {
+            Base64.getEncoder().encodeToString(it.raw.toByteArray(Charsets.UTF_8))
+        }.orEmpty()
+        val selectedNumber = selected?.number ?: 0
+        val selectedAction = selected?.action?.lowercase().orEmpty()
+        val selectedPort = selected?.port ?: 0
+        val selectedProto = selected?.protocol.orEmpty()
+        val protected = protectedPortsArg(state, sshPort)
+        return shell("""
+            if ! command -v ufw >/dev/null 2>&1; then
+              echo "[mrm] ufw is not installed; nothing changed"
+              exit 15
+            fi
+            protected_ports="$protected"
+            ufw_is_active() {
+              [ "§(ufw status 2>/dev/null | head -n 1)" = "Status: active" ]
+            }
+            ufw_rules_now() {
+              if ufw_is_active; then ufw status numbered 2>/dev/null
+              else ufw show added 2>/dev/null; fi
+            }
+            case "${task.id}" in
+              ufw-rule-allow)
+                if ufw_rules_now | grep -Eq "(^|[[:space:]])${port}/${proto}[[:space:]]+ALLOW[[:space:]]+IN[[:space:]]+Anywhere|^ufw allow ${port}/${proto}([[:space:]]|§)"; then
+                  echo "[mrm] ufw rule already allowed port=${port} proto=${proto}"
+                  exit 0
+                fi
+                ufw allow ${port}/${proto} comment 'MRM Server' || exit 12
+                if ! ufw_rules_now | grep -Eq "(^|[[:space:]])${port}/${proto}[[:space:]]+ALLOW[[:space:]]+IN[[:space:]]+Anywhere|^ufw allow ${port}/${proto}([[:space:]]|§)"; then
+                  echo "[mrm] ufw allow verification failed port=${port} proto=${proto}"
+                  exit 13
+                fi
+                echo "[mrm] ufw rule allowed port=${port} proto=${proto}"
+                ;;
+              ufw-rule-deny)
+                for protected_port in §protected_ports; do
+                  if [ "§protected_port" = "${port}" ]; then
+                    echo "[mrm] protected port ${port} refused; nothing changed"
+                    exit 16
+                  fi
+                done
+                if ufw_rules_now | grep -Eq "(^|[[:space:]])${port}/${proto}[[:space:]]+DENY[[:space:]]+IN[[:space:]]+Anywhere|^ufw deny ${port}/${proto}([[:space:]]|§)"; then
+                  echo "[mrm] ufw rule already denied port=${port} proto=${proto}"
+                  exit 0
+                fi
+                ufw insert 1 deny ${port}/${proto} comment 'MRM Server' || exit 12
+                if ! ufw_rules_now | grep -Eq "(^|[[:space:]])${port}/${proto}[[:space:]]+DENY[[:space:]]+IN[[:space:]]+Anywhere|^ufw deny ${port}/${proto}([[:space:]]|§)"; then
+                  echo "[mrm] ufw deny verification failed port=${port} proto=${proto}"
+                  exit 13
+                fi
+                echo "[mrm] ufw rule denied port=${port} proto=${proto}"
+                ;;
+              ufw-rule-delete)
+                for protected_port in §protected_ports; do
+                  if [ "§protected_port" = "${selectedPort}" ] && { [ "${selectedAction}" = allow ] || [ "${selectedAction}" = limit ]; }; then
+                    echo "[mrm] protected port ${selectedPort} rule refused; nothing changed"
+                    exit 16
+                  fi
+                done
+                expected_rule=§(printf '%s' '${expectedRaw64}' | base64 -d)
+                if ufw_is_active; then
+                  current_rule=§(ufw status numbered 2>/dev/null | sed -n 's/^[[:space:]]*//p' | grep -E '^\[[[:space:]]*${selectedNumber}\]' | head -n 1)
+                  normalized_current=§(printf '%s' "§current_rule" | sed 's/[[:space:]][[:space:]]*/ /g; s/^ //; s/ §//')
+                  normalized_expected=§(printf '%s' "§expected_rule" | sed 's/[[:space:]][[:space:]]*/ /g; s/^ //; s/ §//')
+                  if [ -z "§current_rule" ] || [ "§normalized_current" != "§normalized_expected" ]; then
+                    echo "[mrm] ufw rule changed since selection; nothing deleted"
+                    exit 15
+                  fi
+                  ufw --force delete ${selectedNumber} || exit 12
+                else
+                  if [ "${selectedPort}" = 0 ] || [ -z "${selectedProto}" ]; then
+                    echo "[mrm] complex ufw rule needs active numbered list; nothing deleted"
+                    exit 15
+                  fi
+                  for protected_port in §protected_ports; do
+                    if [ "§protected_port" = "${selectedPort}" ] && { [ "${selectedAction}" = allow ] || [ "${selectedAction}" = limit ]; }; then
+                      echo "[mrm] protected port ${selectedPort} rule refused; nothing changed"
+                      exit 16
+                    fi
+                  done
+                  ufw --force delete ${selectedAction} ${selectedPort}/${selectedProto} || exit 12
+                fi
+                if ufw_rules_now | grep -Fqx "§expected_rule"; then
+                  echo "[mrm] ufw delete verification failed"
+                  exit 13
+                fi
+                echo "[mrm] ufw rule deleted"
+                ;;
+            esac
+        """)
+    }
+
+    private fun sshRateLimitBody(
+        state: MaintenanceState,
+        sshPort: Int
+    ): String = if (state.sshRateLimited == true) shell("""
+        if ! command -v ufw >/dev/null 2>&1; then
+          echo "[mrm] ufw is not installed; nothing changed"
+          exit 15
+        fi
+        # Add/keep the plain SSH allow first, then remove LIMIT:
+        # at no point is SSH left with only the default deny.
+        had_allow=0
+        if ufw status numbered 2>/dev/null | grep -Eq "(^|[[:space:]])${sshPort}/tcp[[:space:]]+ALLOW[[:space:]]+IN[[:space:]]+Anywhere"; then had_allow=1; fi
+        if [ "§had_allow" = 0 ]; then ufw allow ${sshPort}/tcp comment 'MRM Server SSH' || exit 12; fi
+        limit_number=§(ufw status numbered 2>/dev/null | grep -E "(^|[[:space:]])${sshPort}/tcp[[:space:]]+LIMIT[[:space:]]+IN[[:space:]]+Anywhere" | head -n 1 | sed -n 's/.*\[[[:space:]]*\([0-9][0-9]*\)\].*/\1/p')
+        if [ -n "§limit_number" ]; then
+          if ! ufw --force delete "§limit_number"; then
+            if [ "§had_allow" = 0 ]; then ufw --force delete allow ${sshPort}/tcp >/dev/null 2>&1 || true; fi
+            echo "[mrm] ssh rate limit removal failed; previous rules kept"
+            exit 12
+          fi
+        fi
+        if ufw status numbered 2>/dev/null | grep -Eq "(^|[[:space:]])${sshPort}/tcp[[:space:]]+LIMIT[[:space:]]+IN[[:space:]]+Anywhere"; then
+          echo "[mrm] ssh rate limit verification failed"
+          exit 13
+        fi
+        if ! ufw status numbered 2>/dev/null | grep -Eq "(^|[[:space:]])${sshPort}/tcp[[:space:]]+ALLOW[[:space:]]+IN[[:space:]]+Anywhere"; then
+          echo "[mrm] ssh allow missing after rate limit removal"
+          exit 13
+        fi
+        echo "[mrm] ssh rate limit disabled and verified port=${sshPort}"
+    """) else shell("""
+        if ! command -v ufw >/dev/null 2>&1; then
+          echo "[mrm] ufw is not installed; nothing changed"
+          exit 15
+        fi
+        if ufw status numbered 2>/dev/null | grep -Eq "(^|[[:space:]])${sshPort}/tcp[[:space:]]+LIMIT[[:space:]]+IN[[:space:]]+Anywhere"; then
+          echo "[mrm] ssh rate limit already enabled port=${sshPort}"
+          exit 0
+        fi
+        # LIMIT goes first so it governs before the existing ALLOW;
+        # the ALLOW stays below it for a lockout-free rollback.
+        ufw insert 1 limit ${sshPort}/tcp comment 'MRM Server SSH limit' || exit 12
+        if ! ufw status numbered 2>/dev/null | grep -Eq "(^|[[:space:]])${sshPort}/tcp[[:space:]]+LIMIT[[:space:]]+IN[[:space:]]+Anywhere"; then
+          ufw --force delete limit ${sshPort}/tcp >/dev/null 2>&1 || true
+          echo "[mrm] ssh rate limit verification failed; rolled back"
+          exit 13
+        fi
+        echo "[mrm] ssh rate limit enabled and verified port=${sshPort}"
+    """)
+
+    private fun fail2banReloadSnippet(): String = """
+        fail2ban_reload() {
+          if systemctl is-active --quiet fail2ban 2>/dev/null; then
+            fail2ban-client reload >/dev/null 2>&1 || systemctl restart fail2ban
+          else
+            systemctl enable --now fail2ban
+          fi
+        }
+    """.trimIndent()
+
+    private fun fail2banBody(sshPort: Int): String = shell("""
+        if ! command -v fail2ban-client >/dev/null 2>&1; then
+          if command -v apt-get >/dev/null 2>&1; then
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update && apt-get -y install fail2ban || exit 11
+          elif command -v dnf >/dev/null 2>&1; then
+            dnf -y install fail2ban || exit 11
+          else echo "[mrm] no apt/dnf"; exit 13; fi
+        fi
+        mkdir -p /etc/fail2ban/jail.d || exit 12
+        config=/etc/fail2ban/jail.d/mrm-sshd.local
+        backup=/etc/fail2ban/jail.d/mrm-sshd.local.mrm-backup
+        if [ -L "§config" ] || [ -L /etc/fail2ban/jail.d ]; then
+          echo "[mrm] unsafe fail2ban config symlink; nothing changed"
+          exit 14
+        fi
+        # Own drop-in only: the user's jail.local is never
+        # overwritten. One no-clobber backup is kept for reference.
+        if [ -f /etc/fail2ban/jail.local ] && [ ! -f /etc/fail2ban/jail.local.mrm-backup ]; then
+          cp -a /etc/fail2ban/jail.local /etc/fail2ban/jail.local.mrm-backup || true
+        fi
+        had_config=0
+        if [ -f "§config" ]; then had_config=1; cp -a "§config" "§backup" || exit 12; fi
+        printf '[sshd]\nenabled = true\nport = %s\nbackend = systemd\nmaxretry = 5\nfindtime = 10m\nbantime = 1h\n' "${sshPort}" > "§config" || exit 12
+        ${fail2banReloadSnippet()}
+        rollback_fail2ban() {
+          if [ "§had_config" = 1 ]; then cp -a "§backup" "§config" 2>/dev/null || true
+          else rm -f "§config"; fi
+          fail2ban_reload >/dev/null 2>&1 || true
+        }
+        if ! fail2ban_reload; then
+          rollback_fail2ban
+          echo "[mrm] fail2ban reload failed; rolled back"
+          exit 12
+        fi
+        if ! fail2ban-client ping >/dev/null 2>&1 || ! fail2ban-client status sshd >/dev/null 2>&1; then
+          rollback_fail2ban
+          echo "[mrm] fail2ban sshd jail verification failed; rolled back"
+          exit 13
+        fi
+        rm -f "§backup"
+        fail2ban-client status sshd
+        echo "[mrm] fail2ban sshd jail enabled and verified port=${sshPort}"
+    """)
+
+    private fun recidiveBody(state: MaintenanceState): String =
+        if (state.mrmRecidiveApplied == true) shell("""
+            config=/etc/fail2ban/jail.d/mrm-recidive.local
+            backup=/etc/fail2ban/jail.d/mrm-recidive.local.mrm-backup
+            if [ ! -f "§config" ]; then
+              echo "[mrm] owned recidive config no longer present; nothing changed"
+              exit 15
+            fi
+            cp -a "§config" "§backup" || exit 12
+            rm -f "§config" || exit 12
+            ${fail2banReloadSnippet()}
+            if ! fail2ban_reload; then
+              cp -a "§backup" "§config" 2>/dev/null || true
+              fail2ban_reload >/dev/null 2>&1 || true
+              echo "[mrm] recidive disable reload failed; rolled back"
+              exit 12
+            fi
+            if fail2ban-client status recidive >/dev/null 2>&1; then
+              echo "[mrm] recidive still active from manual config; app config removed"
+              rm -f "§backup"
+              exit 13
+            fi
+            rm -f "§backup"
+            echo "[mrm] fail2ban recidive disabled and verified"
+        """) else shell("""
+            if ! command -v fail2ban-client >/dev/null 2>&1; then
+              echo "[mrm] fail2ban is not installed; nothing changed"
+              exit 15
+            fi
+            if fail2ban-client status recidive >/dev/null 2>&1 && [ ! -f /etc/fail2ban/jail.d/mrm-recidive.local ]; then
+              echo "[mrm] recidive already active outside our config; nothing changed"
+              exit 15
+            fi
+            mkdir -p /etc/fail2ban/jail.d || exit 12
+            config=/etc/fail2ban/jail.d/mrm-recidive.local
+            backup=/etc/fail2ban/jail.d/mrm-recidive.local.mrm-backup
+            if [ -L "§config" ] || [ -L /etc/fail2ban/jail.d ]; then
+              echo "[mrm] unsafe recidive config symlink; nothing changed"
+              exit 14
+            fi
+            had_config=0
+            if [ -f "§config" ]; then had_config=1; cp -a "§config" "§backup" || exit 12; fi
+            if [ -f /var/log/fail2ban.log ]; then
+              printf '[recidive]\nenabled = true\nlogpath = /var/log/fail2ban.log\nbackend = polling\nmaxretry = 5\nfindtime = 1d\nbantime = 1w\n' > "§config" || exit 12
+            else
+              printf '[recidive]\nenabled = true\nbackend = systemd\njournalmatch = _SYSTEMD_UNIT=fail2ban.service\nmaxretry = 5\nfindtime = 1d\nbantime = 1w\n' > "§config" || exit 12
+            fi
+            ${fail2banReloadSnippet()}
+            rollback_recidive() {
+              if [ "§had_config" = 1 ]; then cp -a "§backup" "§config" 2>/dev/null || true
+              else rm -f "§config"; fi
+              fail2ban_reload >/dev/null 2>&1 || true
+            }
+            if ! fail2ban_reload; then
+              rollback_recidive
+              echo "[mrm] recidive reload failed; rolled back"
+              exit 12
+            fi
+            if ! fail2ban-client status recidive >/dev/null 2>&1; then
+              rollback_recidive
+              echo "[mrm] recidive jail verification failed; rolled back"
+              exit 13
+            fi
+            rm -f "§backup"
+            fail2ban-client status recidive
+            echo "[mrm] fail2ban recidive enabled and verified"
+        """)
+
+    private fun unbanBody(): String {
+        val ip = FirewallActionConfig.unbanIp.trim()
+        if (!FirewallActionConfig.isValidIp(ip)) {
+            return shell("""
+                echo "[mrm] unban ip not configured; nothing changed"
+                exit 14
+            """)
+        }
+        return shell("""
+            if ! command -v fail2ban-client >/dev/null 2>&1; then
+              echo "[mrm] fail2ban is not installed; nothing changed"
+              exit 15
+            fi
+            found=0
+            for jail in sshd recidive; do
+              banned=§(fail2ban-client status "§jail" 2>/dev/null | sed -n 's/.*Banned IP list:[[:space:]]*//p' | head -n 1)
+              case " §banned " in *" ${ip} "*) found=1;; esac
+            done
+            if [ "§found" = 0 ]; then
+              echo "[mrm] ip ${ip} is not banned now; nothing changed"
+              exit 15
+            fi
+            for jail in sshd recidive; do
+              if fail2ban-client status "§jail" >/dev/null 2>&1; then
+                fail2ban-client set "§jail" unbanip "${ip}" >/dev/null 2>&1 || true
+              fi
+            done
+            still=0
+            for jail in sshd recidive; do
+              banned=§(fail2ban-client status "§jail" 2>/dev/null | sed -n 's/.*Banned IP list:[[:space:]]*//p' | head -n 1)
+              case " §banned " in *" ${ip} "*) still=1;; esac
+            done
+            if [ "§still" = 1 ]; then
+              echo "[mrm] unban verification failed ip=${ip}"
+              exit 13
+            fi
+            echo "[mrm] fail2ban ip unbanned and verified ip=${ip}"
+        """)
+    }
+
+    private fun ignoreBody(state: MaintenanceState): String {
+        val entry = FirewallActionConfig.ignoreIp.trim()
+        if (!FirewallActionConfig.isValidIgnoreEntry(entry)) {
+            return shell("""
+                echo "[mrm] ignore ip not configured; nothing changed"
+                exit 14
+            """)
+        }
+        val removing = entry in state.mrmFail2banIgnoreIps
+        val entries = if (removing) {
+            state.mrmFail2banIgnoreIps - entry
+        } else {
+            (state.mrmFail2banIgnoreIps + entry).distinct()
+        }.filter { FirewallActionConfig.isValidIgnoreEntry(it) }
+        val entryLine = (listOf("127.0.0.0/8", "::1") + entries)
+            .distinct().joinToString(" ")
+        return shell("""
+            if ! command -v fail2ban-client >/dev/null 2>&1; then
+              echo "[mrm] fail2ban is not installed; nothing changed"
+              exit 15
+            fi
+            mkdir -p /etc/fail2ban/jail.d || exit 12
+            config=/etc/fail2ban/jail.d/mrm-ignore.local
+            backup=/etc/fail2ban/jail.d/mrm-ignore.local.mrm-backup
+            if [ -L "§config" ] || [ -L /etc/fail2ban/jail.d ]; then
+              echo "[mrm] unsafe ignore config symlink; nothing changed"
+              exit 14
+            fi
+            had_config=0
+            if [ -f "§config" ]; then had_config=1; cp -a "§config" "§backup" || exit 12; fi
+            printf '[DEFAULT]\nignoreip = %s\n' "${entryLine}" > "§config" || exit 12
+            ${fail2banReloadSnippet()}
+            rollback_ignore() {
+              if [ "§had_config" = 1 ]; then cp -a "§backup" "§config" 2>/dev/null || true
+              else rm -f "§config"; fi
+              fail2ban_reload >/dev/null 2>&1 || true
+            }
+            if ! fail2ban_reload; then
+              rollback_ignore
+              echo "[mrm] ignoreip reload failed; rolled back"
+              exit 12
+            fi
+            effective=§(fail2ban-client get sshd ignoreip 2>/dev/null | tr '\n' ' ')
+            ${if (removing) """
+            case " §effective " in
+              *" ${entry} "*)
+                rollback_ignore
+                echo "[mrm] ignoreip removal verification failed; rolled back"
+                exit 13
+                ;;
+            esac
+            """ else """
+            case " §effective " in
+              *" ${entry} "*) ;;
+              *)
+                rollback_ignore
+                echo "[mrm] ignoreip verification failed; manual sshd ignoreip may win; rolled back"
+                exit 13
+                ;;
+            esac
+            """}
+            rm -f "§backup"
+            echo "[mrm] fail2ban ignoreip ${if (removing) "removed" else "added"} and verified entry=${entry}"
+        """)
+    }
+
+    private fun sshLoginAlertScript(): String = shell("""
+        #!/bin/bash
+        set -u
+        config=/etc/mrm/telegram.env
+        state_file=/var/lib/mrm/ssh-login-alert.state
+        mkdir -p /var/lib/mrm
+        touch "§state_file" 2>/dev/null || true
+        send_text() {
+          [ -r "§config" ] || return 1
+          . "§config"
+          [ -n "§{MRM_TELEGRAM_TOKEN:-}" ] && [ -n "§{MRM_TELEGRAM_CHAT:-}" ] || return 1
+          escaped_text=§(printf '%s' "§1" | sed 's/\\/\\\\/g; s/"/\\"/g')
+          # Token travels in curl's config on stdin, never in argv.
+          printf 'url = "https://api.telegram.org/bot%s/sendMessage"\ndata-urlencode = "chat_id=%s"\ndata-urlencode = "text=%s"\n' \
+            "§MRM_TELEGRAM_TOKEN" "§MRM_TELEGRAM_CHAT" "§escaped_text" | \
+            curl -fsS --max-time 20 -K - >/dev/null
+        }
+        if [ "§{1:-}" = "--test" ]; then
+          send_text "پیام تست هشدار ورود SSH در MRM Server؛ هشدار ورود موفق درست تنظیم شده است."
+          exit §?
+        fi
+        events=""
+        if command -v journalctl >/dev/null 2>&1; then
+          events=§(timeout 8 journalctl -u ssh -u sshd --since '-10 minutes' --output=short-unix --no-pager -q 2>/dev/null | grep -E 'Accepted (password|publickey|keyboard-interactive/pam) for ' | tail -n 50)
+        fi
+        if [ -z "§events" ]; then
+          for log_file in /var/log/auth.log /var/log/secure; do
+            if [ -r "§log_file" ]; then
+              events=§(tail -n 500 "§log_file" 2>/dev/null | grep -E 'Accepted (password|publickey|keyboard-interactive/pam) for ' | tail -n 50)
+              [ -n "§events" ] && break
+            fi
+          done
+        fi
+        [ -n "§events" ] || exit 0
+        sent=0
+        failed=0
+        printf '%s\n' "§events" | while IFS= read -r event_line; do
+          [ -n "§event_line" ] || continue
+          if command -v sha256sum >/dev/null 2>&1; then
+            event_key=§(printf '%s' "§event_line" | sha256sum | awk '{print §1}')
+          else
+            event_key=§(printf '%s' "§event_line" | cksum | awk '{print §1"-"§2}')
+          fi
+          if grep -qx "§event_key" "§state_file" 2>/dev/null; then continue; fi
+          if [ "§{1:-}" = "--init" ]; then
+            printf '%s\n' "§event_key" >> "§state_file"
+            continue
+          fi
+          login_user=§(printf '%s' "§event_line" | sed -n 's/.*Accepted [^ ]* for \([^ ]*\) from .*/\1/p')
+          login_ip=§(printf '%s' "§event_line" | sed -n 's/.* from \([^ ]*\) port .*/\1/p')
+          login_method=§(printf '%s' "§event_line" | sed -n 's/.*Accepted \([^ ]*\) for .*/\1/p')
+          login_epoch=§(printf '%s' "§event_line" | awk '§1 ~ /^[0-9]+§/ {print §1}')
+          login_time="نامعلوم"
+          if [ -n "§login_epoch" ]; then
+            login_time=§(date -d "@§login_epoch" '+%Y-%m-%d %H:%M:%S %Z' 2>/dev/null || printf '%s' "§login_epoch")
+          fi
+          host_name=§(hostname 2>/dev/null)
+          text="ورود موفق SSH به سرور §host_name
+        کاربر: §login_user
+        IP مبدأ: §login_ip
+        روش ورود: §login_method
+        ساعت سرور: §login_time"
+          if send_text "§text"; then
+            printf '%s\n' "§event_key" >> "§state_file"
+          else
+            echo "ssh login alert send failed" >&2
+            exit 1
+          fi
+        done
+        result=§?
+        tail -n 500 "§state_file" > "§state_file.tmp" 2>/dev/null && \
+          mv "§state_file.tmp" "§state_file" 2>/dev/null || true
+        exit "§result"
+    """)
+
+    private fun sshLoginAlertBody(state: MaintenanceState): String =
+        if (TelegramAlertConfig.isReady ||
+            state.mrmSshLoginAlertApplied != true
+        ) {
+            if (TelegramAlertConfig.isReady) shell("""
+                secret=/tmp/.mrm-telegram-secret
+                trap 'rm -f "§secret"' EXIT
+                if [ ! -f "§secret" ]; then
+                  echo "[mrm] telegram secret payload missing; nothing changed"
+                  exit 14
+                fi
+                mkdir -p /etc/mrm /usr/local/lib/mrm /var/lib/mrm || exit 12
+                install -m 600 "§secret" /etc/mrm/telegram.env || exit 12
+                rm -f "§secret"
+                trap - EXIT
+                ${sshLoginAlertInstallSnippet()}
+            """) else if (state.telegramConfigPresent == true) shell("""
+                mkdir -p /etc/mrm /usr/local/lib/mrm /var/lib/mrm || exit 12
+                ${sshLoginAlertInstallSnippet()}
+            """) else shell("""
+                echo "[mrm] telegram token/chat not configured; nothing changed"
+                exit 14
+            """)
+        } else shell("""
+            systemctl disable --now mrm-ssh-login-alert.timer >/dev/null 2>&1 || true
+            rm -f /etc/systemd/system/mrm-ssh-login-alert.timer \
+              /etc/systemd/system/mrm-ssh-login-alert.service \
+              /usr/local/lib/mrm/ssh-login-alert.sh \
+              /var/lib/mrm/ssh-login-alert.state
+            if [ ! -f /usr/local/lib/mrm/telegram-alert.sh ]; then
+              rm -f /etc/mrm/telegram.env
+              echo "[mrm] ssh login alert disabled and token removed"
+            else
+              echo "[mrm] ssh login alert disabled; token kept for telegram alerts"
+            fi
+            systemctl daemon-reload >/dev/null 2>&1 || true
+            if systemctl is-active --quiet mrm-ssh-login-alert.timer 2>/dev/null; then
+              echo "[mrm] ssh login alert timer verification failed"
+              exit 13
+            fi
+        """)
+
+    private fun sshLoginAlertInstallSnippet(): String = shell("""
+        if [ ! -r /etc/mrm/telegram.env ]; then
+          echo "[mrm] telegram config missing; nothing changed"
+          exit 15
+        fi
+        cat > /usr/local/lib/mrm/ssh-login-alert.sh <<'EOF_ALERT'
+        @SSH_LOGIN_ALERT_SCRIPT@
+        EOF_ALERT
+        chmod 755 /usr/local/lib/mrm/ssh-login-alert.sh || exit 12
+        cat > /etc/systemd/system/mrm-ssh-login-alert.service <<'EOF'
+        [Unit]
+        Description=MRM Telegram successful SSH login alert
+        After=network-online.target
+        Wants=network-online.target
+
+        [Service]
+        Type=oneshot
+        ExecStart=/usr/local/lib/mrm/ssh-login-alert.sh
+        EOF
+        cat > /etc/systemd/system/mrm-ssh-login-alert.timer <<'EOF'
+        [Unit]
+        Description=MRM SSH login alert every minute
+
+        [Timer]
+        OnBootSec=2min
+        OnUnitActiveSec=1min
+        Persistent=true
+
+        [Install]
+        WantedBy=timers.target
+        EOF
+        systemctl daemon-reload || exit 12
+        /usr/local/lib/mrm/ssh-login-alert.sh --init || exit 12
+        systemctl enable --now mrm-ssh-login-alert.timer || exit 12
+        if ! systemctl is-active --quiet mrm-ssh-login-alert.timer; then
+          echo "[mrm] ssh login alert timer verification failed"
+          exit 13
+        fi
+        echo "[mrm] ssh login alert enabled and verified"
+    """).replace("@SSH_LOGIN_ALERT_SCRIPT@", sshLoginAlertScript())
+
+    private fun sshLoginAlertTestBody(): String = shell("""
+        if [ ! -x /usr/local/lib/mrm/ssh-login-alert.sh ] || [ ! -r /etc/mrm/telegram.env ]; then
+          echo "[mrm] ssh login alert is not configured"
+          exit 15
+        fi
+        if /usr/local/lib/mrm/ssh-login-alert.sh --test; then
+          echo "[mrm] ssh login alert test message sent"
+        else
+          echo "[mrm] ssh login alert test message failed"
+          exit 13
+        fi
+    """)
+
     private fun aptMirrorBody(): String = shell("""
         export LC_ALL=C
         export DEBIAN_FRONTEND=noninteractive
@@ -4018,25 +5281,16 @@ object MaintenanceRun {
                 grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
                 free -h | tail -n 1
             """.trimIndent()
-            MaintenanceTask.FAIL2BAN -> """
-                if ! command -v fail2ban-client >/dev/null 2>&1; then
-                  if command -v apt-get >/dev/null 2>&1; then
-                    export DEBIAN_FRONTEND=noninteractive
-                    apt-get update && apt-get -y install fail2ban || exit 11
-                  elif command -v dnf >/dev/null 2>&1; then
-                    dnf -y install fail2ban || exit 11
-                  else echo "[mrm] no apt/dnf"; exit 13; fi
-                fi
-                mkdir -p /etc/fail2ban/jail.d
-                # Own drop-in only: the user's jail.local is never
-                # overwritten (jail.d/*.local is read after jail.local,
-                # so our sshd jail still wins). One no-clobber backup
-                # of jail.local is kept for reference.
-                if [ -f /etc/fail2ban/jail.local ] && [ ! -f /etc/fail2ban/jail.local.mrm-backup ]; then cp -a /etc/fail2ban/jail.local /etc/fail2ban/jail.local.mrm-backup; fi
-                printf '[sshd]\nenabled = true\nport = %s\nbackend = systemd\nmaxretry = 5\nbantime = 1h\n' "$sshPort" > /etc/fail2ban/jail.d/mrm-sshd.local
-                systemctl enable --now fail2ban || exit 12
-                fail2ban-client status sshd || true
-            """.trimIndent()
+            MaintenanceTask.FAIL2BAN -> fail2banBody(sshPort)
+            MaintenanceTask.UFW_RULE_ALLOW,
+            MaintenanceTask.UFW_RULE_DENY,
+            MaintenanceTask.UFW_RULE_DELETE -> ufwRuleBody(task, state, sshPort)
+            MaintenanceTask.SSH_RATE_LIMIT -> sshRateLimitBody(state, sshPort)
+            MaintenanceTask.FAIL2BAN_RECIDIVE -> recidiveBody(state)
+            MaintenanceTask.FAIL2BAN_UNBAN -> unbanBody()
+            MaintenanceTask.FAIL2BAN_IGNORE_IP -> ignoreBody(state)
+            MaintenanceTask.SSH_LOGIN_ALERT -> sshLoginAlertBody(state)
+            MaintenanceTask.SSH_LOGIN_ALERT_TEST -> sshLoginAlertTestBody()
             MaintenanceTask.UFW -> if (state.ufwActive == true) """
                 ufw --force disable || exit 11
                 ufw status | head -n 1
@@ -4209,12 +5463,14 @@ object MaintenanceRun {
     fun launchSpec(task: MaintenanceTask, state: MaintenanceState, sshPort: Int): LaunchSpec {
         val encoded = Base64.getEncoder()
             .encodeToString(script(task, state, sshPort).toByteArray(Charsets.UTF_8))
-        // Telegram setup is the one maintenance launch with a
+        // Telegram setup (general alerts and SSH login alert) is
+        // the one maintenance launch family with a
         // secret payload: token and chat id travel only on stdin
         // into a 0600 temp file the root script installs and
         // deletes. They never enter the command, the generated
         // script or the log. Every other task keeps empty stdin.
-        val telegramSetup = task == MaintenanceTask.TELEGRAM_ALERTS &&
+        val telegramSetup = (task == MaintenanceTask.TELEGRAM_ALERTS ||
+            task == MaintenanceTask.SSH_LOGIN_ALERT) &&
             TelegramAlertConfig.isReady
         val secretSetup = if (telegramSetup) {
             " && ${stdinSecretFile("/tmp/.mrm-telegram-secret")}"
@@ -4358,6 +5614,51 @@ object MaintenanceFeedback {
             task == MaintenanceTask.QDISC_FQ_CODEL ||
                 task == MaintenanceTask.QDISC_CAKE ||
                 task == MaintenanceTask.QDISC_RESTORE -> "در حال تغییر صف شبکه"
+            task == MaintenanceTask.FAIL2BAN && marker.contains("fail2ban sshd jail enabled") ->
+                "Fail2Ban برای SSH فعال و تأیید شد"
+            task == MaintenanceTask.FAIL2BAN -> "در حال نصب و تنظیم Fail2Ban"
+            task == MaintenanceTask.UFW -> "در حال تغییر وضعیت فایروال UFW"
+            task == MaintenanceTask.UFW_RULE_ALLOW && marker.contains("ufw rule allowed") ->
+                "پورت در UFW باز و تأیید شد"
+            task == MaintenanceTask.UFW_RULE_ALLOW -> "در حال باز کردن پورت در UFW"
+            task == MaintenanceTask.UFW_RULE_DENY && marker.contains("protected port") ->
+                "پورت محافظت‌شده بسته نشد"
+            task == MaintenanceTask.UFW_RULE_DENY && marker.contains("ufw rule denied") ->
+                "پورت در UFW بسته و تأیید شد"
+            task == MaintenanceTask.UFW_RULE_DENY -> "در حال بستن پورت در UFW"
+            task == MaintenanceTask.UFW_RULE_DELETE && marker.contains("ufw rule deleted") ->
+                "قانون UFW حذف و تأیید شد"
+            task == MaintenanceTask.UFW_RULE_DELETE && marker.contains("changed since selection") ->
+                "قانون عوض شده بود؛ چیزی حذف نشد"
+            task == MaintenanceTask.UFW_RULE_DELETE -> "در حال حذف قانون UFW"
+            task == MaintenanceTask.SSH_RATE_LIMIT && marker.contains("ssh rate limit enabled") ->
+                "محدودیت نرخ SSH فعال و تأیید شد"
+            task == MaintenanceTask.SSH_RATE_LIMIT && marker.contains("ssh rate limit disabled") ->
+                "محدودیت نرخ SSH خاموش و تأیید شد"
+            task == MaintenanceTask.SSH_RATE_LIMIT -> "در حال تنظیم محدودیت نرخ SSH"
+            task == MaintenanceTask.FAIL2BAN_RECIDIVE && marker.contains("recidive enabled") ->
+                "مسدودی بلندمدت فعال و تأیید شد"
+            task == MaintenanceTask.FAIL2BAN_RECIDIVE && marker.contains("recidive disabled") ->
+                "مسدودی بلندمدت خاموش و تأیید شد"
+            task == MaintenanceTask.FAIL2BAN_RECIDIVE && marker.contains("already active outside") ->
+                "recidive دستی فعال است؛ دست نخورد"
+            task == MaintenanceTask.FAIL2BAN_RECIDIVE -> "در حال تنظیم مسدودی بلندمدت"
+            task == MaintenanceTask.FAIL2BAN_UNBAN && marker.contains("unbanned and verified") ->
+                "IP مسدود آزاد و تأیید شد"
+            task == MaintenanceTask.FAIL2BAN_UNBAN -> "در حال آزاد کردن IP مسدود"
+            task == MaintenanceTask.FAIL2BAN_IGNORE_IP && marker.contains("ignoreip added") ->
+                "معافیت IP ثبت و تأیید شد"
+            task == MaintenanceTask.FAIL2BAN_IGNORE_IP && marker.contains("ignoreip removed") ->
+                "معافیت IP برداشته و تأیید شد"
+            task == MaintenanceTask.FAIL2BAN_IGNORE_IP -> "در حال تنظیم معافیت IP"
+            task == MaintenanceTask.SSH_LOGIN_ALERT && marker.contains("ssh login alert enabled") ->
+                "هشدار ورود موفق SSH فعال شد"
+            task == MaintenanceTask.SSH_LOGIN_ALERT && marker.contains("ssh login alert disabled") ->
+                "هشدار ورود موفق SSH خاموش شد"
+            task == MaintenanceTask.SSH_LOGIN_ALERT -> "در حال تنظیم هشدار ورود SSH"
+            task == MaintenanceTask.SSH_LOGIN_ALERT_TEST && marker.contains("test message sent") ->
+                "پیام تست هشدار ورود فرستاده شد"
+            task == MaintenanceTask.SSH_LOGIN_ALERT_TEST -> "در حال فرستادن پیام تست هشدار ورود"
             task == MaintenanceTask.APT_MIRROR && marker.contains("mirror done") ->
                 "میرور عوض شد و آپدیت فهرست موفق بود"
             task == MaintenanceTask.APT_MIRROR && marker.contains("mirror unchanged") ->
@@ -4465,6 +5766,23 @@ object MaintenanceFeedback {
             lines.any { it.contains("started") } -> 0.35f
             else -> 0.15f
         }
+        if (task.isFirewallTask) return when {
+            lines.any {
+                it.contains("enabled and verified") ||
+                    it.contains("disabled and verified") ||
+                    it.contains("ufw rule allowed") ||
+                    it.contains("ufw rule denied") ||
+                    it.contains("ufw rule deleted") ||
+                    it.contains("unbanned and verified") ||
+                    it.contains("ignoreip added") ||
+                    it.contains("ignoreip removed") ||
+                    it.contains("test message sent") ||
+                    it.contains("Status: active") ||
+                    it.contains("Status: inactive")
+            } -> 1f
+            lines.any { it.contains("started") } -> 0.35f
+            else -> 0.15f
+        }
         if (task == MaintenanceTask.APT_MIRROR) return when {
             lines.any { it.contains("mirror done") || it.contains("mirror unchanged") } -> 0.95f
             lines.any { it.contains("mirror switched") } -> 0.85f
@@ -4543,7 +5861,7 @@ object MaintenanceFeedback {
         after: MaintenanceState?,
         unknown: Boolean = false
     ): OptimizationOutcome? {
-        if (!task.isOptimizeTask) return null
+        if (!task.isOptimizeTask && !task.isFirewallTask) return null
         if (unknown) return OptimizationOutcome.UNVERIFIED
         if (!succeeded) return OptimizationOutcome.FAILED
         if (after == null) return OptimizationOutcome.UNVERIFIED
@@ -4738,6 +6056,123 @@ object MaintenanceFeedback {
                 after.mrmQdiscApplied == true -> OptimizationOutcome.UNCHANGED
                 else -> OptimizationOutcome.UNVERIFIED
             }
+            MaintenanceTask.FAIL2BAN -> when {
+                after.fail2banActive == true &&
+                    after.mrmFail2banApplied == true -> OptimizationOutcome.VERIFIED
+                after.fail2banActive == true -> OptimizationOutcome.PENDING
+                after.fail2banInstalled == false -> OptimizationOutcome.UNCHANGED
+                else -> OptimizationOutcome.UNVERIFIED
+            }
+            MaintenanceTask.UFW -> when {
+                before?.ufwActive == true && after.ufwActive == false ->
+                    OptimizationOutcome.VERIFIED
+                before?.ufwActive != true && after.ufwActive == true ->
+                    OptimizationOutcome.VERIFIED
+                after.ufwActive != null -> OptimizationOutcome.UNCHANGED
+                else -> OptimizationOutcome.UNVERIFIED
+            }
+            MaintenanceTask.UFW_RULE_ALLOW -> {
+                val port = FirewallActionConfig.rulePort
+                val proto = FirewallActionConfig.ruleProtocol
+                when {
+                    port != null && after.ufwRules.any {
+                        it.action == "ALLOW" && it.port == port &&
+                            it.protocol == proto && it.direction == "IN" &&
+                            it.from == "Anywhere"
+                    } -> OptimizationOutcome.VERIFIED
+                    after.ufwInstalled == true -> OptimizationOutcome.UNCHANGED
+                    else -> OptimizationOutcome.UNVERIFIED
+                }
+            }
+            MaintenanceTask.UFW_RULE_DENY -> {
+                val port = FirewallActionConfig.rulePort
+                val proto = FirewallActionConfig.ruleProtocol
+                when {
+                    port != null && after.ufwRules.any {
+                        it.action == "DENY" && it.port == port &&
+                            it.protocol == proto && it.direction == "IN" &&
+                            it.from == "Anywhere"
+                    } -> OptimizationOutcome.VERIFIED
+                    after.ufwInstalled == true -> OptimizationOutcome.UNCHANGED
+                    else -> OptimizationOutcome.UNVERIFIED
+                }
+            }
+            MaintenanceTask.UFW_RULE_DELETE -> {
+                val selected = FirewallActionConfig.selectedRule
+                when {
+                    selected != null &&
+                        after.ufwRules.none { it.raw == selected.raw } ->
+                        OptimizationOutcome.VERIFIED
+                    selected != null -> OptimizationOutcome.UNCHANGED
+                    else -> OptimizationOutcome.UNVERIFIED
+                }
+            }
+            MaintenanceTask.SSH_RATE_LIMIT -> when {
+                before?.sshRateLimited == true &&
+                    after.sshRateLimited == false -> OptimizationOutcome.VERIFIED
+                before?.sshRateLimited != true &&
+                    after.sshRateLimited == true -> OptimizationOutcome.VERIFIED
+                after.sshRateLimited != null -> OptimizationOutcome.UNCHANGED
+                else -> OptimizationOutcome.UNVERIFIED
+            }
+            MaintenanceTask.FAIL2BAN_RECIDIVE ->
+                if (before?.mrmRecidiveApplied == true) when {
+                    after.mrmRecidiveApplied == false &&
+                        after.recidiveActive == false -> OptimizationOutcome.VERIFIED
+                    after.mrmRecidiveApplied == false &&
+                        after.recidiveActive == true -> OptimizationOutcome.PENDING
+                    after.mrmRecidiveApplied == true -> OptimizationOutcome.UNCHANGED
+                    else -> OptimizationOutcome.UNVERIFIED
+                } else when {
+                    after.mrmRecidiveApplied == true &&
+                        after.recidiveActive == true -> OptimizationOutcome.VERIFIED
+                    after.mrmRecidiveApplied == true -> OptimizationOutcome.PENDING
+                    after.mrmRecidiveApplied == false -> OptimizationOutcome.UNCHANGED
+                    else -> OptimizationOutcome.UNVERIFIED
+                }
+            MaintenanceTask.FAIL2BAN_UNBAN -> {
+                val ip = FirewallActionConfig.unbanIp.trim()
+                when {
+                    ip.isNotBlank() && ip !in after.allBannedIps ->
+                        OptimizationOutcome.VERIFIED
+                    ip.isNotBlank() -> OptimizationOutcome.UNCHANGED
+                    else -> OptimizationOutcome.UNVERIFIED
+                }
+            }
+            MaintenanceTask.FAIL2BAN_IGNORE_IP -> {
+                val entry = FirewallActionConfig.ignoreIp.trim()
+                val wasApplied = before?.mrmFail2banIgnoreIps
+                    ?.contains(entry) == true
+                when {
+                    entry.isBlank() -> OptimizationOutcome.UNVERIFIED
+                    wasApplied && entry !in after.mrmFail2banIgnoreIps ->
+                        OptimizationOutcome.VERIFIED
+                    !wasApplied && entry in after.mrmFail2banIgnoreIps &&
+                        entry in after.fail2banIgnoreIps ->
+                        OptimizationOutcome.VERIFIED
+                    !wasApplied && entry in after.mrmFail2banIgnoreIps ->
+                        OptimizationOutcome.PENDING
+                    else -> OptimizationOutcome.UNCHANGED
+                }
+            }
+            MaintenanceTask.SSH_LOGIN_ALERT ->
+                if (before?.mrmSshLoginAlertApplied == true &&
+                    after.mrmSshLoginAlertApplied == false) {
+                    OptimizationOutcome.VERIFIED
+                } else when {
+                    after.mrmSshLoginAlertApplied == true &&
+                        after.sshLoginAlertTimerActive == true ->
+                        OptimizationOutcome.VERIFIED
+                    after.mrmSshLoginAlertApplied == true ->
+                        OptimizationOutcome.PENDING
+                    after.mrmSshLoginAlertApplied == false &&
+                        before?.mrmSshLoginAlertApplied == true ->
+                        OptimizationOutcome.VERIFIED
+                    after.mrmSshLoginAlertApplied == false ->
+                        OptimizationOutcome.UNCHANGED
+                    else -> OptimizationOutcome.UNVERIFIED
+                }
+            MaintenanceTask.SSH_LOGIN_ALERT_TEST -> OptimizationOutcome.VERIFIED
             else -> if (task.isDnsTask) {
                 val wanted = DnsProviders.serversFor(task)
                 when {
@@ -4796,6 +6231,28 @@ object MaintenanceFeedback {
             MaintenanceTask.QDISC_FQ_CODEL -> "صف fq_codel فعال شد"
             MaintenanceTask.QDISC_CAKE -> "صف CAKE فعال شد"
             MaintenanceTask.QDISC_RESTORE -> "صف قبلی برگشت"
+            MaintenanceTask.FAIL2BAN -> "Fail2Ban برای SSH فعال شد"
+            MaintenanceTask.UFW -> if (before?.ufwActive == true) {
+                "فایروال خاموش شد"
+            } else "فایروال روشن شد"
+            MaintenanceTask.UFW_RULE_ALLOW -> "پورت در UFW باز شد"
+            MaintenanceTask.UFW_RULE_DENY -> "پورت در UFW بسته شد"
+            MaintenanceTask.UFW_RULE_DELETE -> "قانون UFW حذف شد"
+            MaintenanceTask.SSH_RATE_LIMIT ->
+                if (before?.sshRateLimited == true) {
+                    "محدودیت نرخ SSH خاموش شد"
+                } else "محدودیت نرخ SSH روشن شد"
+            MaintenanceTask.FAIL2BAN_RECIDIVE ->
+                if (before?.mrmRecidiveApplied == true) {
+                    "مسدودی بلندمدت خاموش شد"
+                } else "مسدودی بلندمدت روشن شد"
+            MaintenanceTask.FAIL2BAN_UNBAN -> "IP مسدود آزاد شد"
+            MaintenanceTask.FAIL2BAN_IGNORE_IP -> "معافیت IP تأیید شد"
+            MaintenanceTask.SSH_LOGIN_ALERT ->
+                if (before?.mrmSshLoginAlertApplied == true) {
+                    "وضعیت هشدار ورود تأیید شد"
+                } else "هشدار ورود SSH روشن شد"
+            MaintenanceTask.SSH_LOGIN_ALERT_TEST -> "پیام تست هشدار ورود فرستاده شد"
             else -> if (task.isDnsTask) {
                 "DNS روی ${DnsProviders.labelFor(task)} تنظیم شد"
             } else "تغییر تأیید شد"
