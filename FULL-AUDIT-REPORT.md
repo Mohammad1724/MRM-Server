@@ -90,7 +90,7 @@
 **H5 — حرکت (Motion): ناوبری بدون Transition و پشتیبانی ناقص Reduce Motion**
 - **شواهد:** `AnimatedVisibility` = ۰، `Crossfade` = ۰، `AnimatedContent` = ۰، `animateFloatAsState` = ۵، `tween` = ۳۸، `spring` = ۱. تعویض صفحه با `when (screen)` **کات ناگهانی** است. احترام به `ANIMATOR_DURATION_SCALE` فقط در ۳ فایل (`DashboardComponents:326`, `RawLogTerminal:111`, `UpdateRadar:166`).
 - **چرا مهم:** تجربهٔ «پریمیوم» بدون حرکت هدفمند محقق نمی‌شود؛ و در جایی که حرکت هست، تنظیمات دسترس‌پذیری سیستم به‌طور یکنواخت رعایت نمی‌شود.
-- **راه‌حل:** توکن‌های `MrmMotion` (مدت/ایزینگ) + `AnimatedContent` بین صفحات + یک helper واحد برای Reduce Motion.
+- **وضعیت: ✅ اصلاح شد (فاز D).** `ui/designsystem/MrmMotion.kt` (سه مدت + دو easing + `mrmMotionEnabled()` + `mrmScreenTransition`)، گذار صفحه با `AnimatedContent`، سه نوار shimmer که Reduce Motion را نادیده می‌گرفتند حالا سگمنت ثابت می‌شوند، و گیت: خواندن `ANIMATOR_DURATION_SCALE` بیرون از `MrmMotion.kt` ممنوع.
 
 **H6 — قفل family بین سرورها مشترک است (کشف‌شده در فاز ۰)**
 - **محل:** `operation/OperationRegistry.kt` تابع `begin()` (بررسی `exclusive`) + `OperationSnapshot.keepsFamilyLocked()`.
