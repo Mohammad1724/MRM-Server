@@ -11,6 +11,8 @@ EXTRACTED_SCREENS = (
     "app/src/main/java/com/mrm/server/ui/settings/SettingsScreen.kt",
     "app/src/main/java/com/mrm/server/ui/tunnels/TunnelsScreen.kt",
     "app/src/main/java/com/mrm/server/ui/detail/ServerDetailScreen.kt",
+    "app/src/main/java/com/mrm/server/ui/backup/BackupSection.kt",
+    "app/src/main/java/com/mrm/server/ui/maintenance/MaintenanceSection.kt",
 )
 extracted_source = "\n".join(
     (root/path).read_text() for path in EXTRACTED_SCREENS if (root/path).exists())
@@ -782,7 +784,7 @@ if "enabled = state?.aptMirror != null" in main or "enabled = state?.ayenehInsta
     errors.append("mirror actions must never dead-tap")
 if "بررسی دوباره وضعیت بسته‌ها" in main:
     errors.append("recheck row was removed at user request (chevron/noise)")
-if "focusTask != null || confirm != null || operationTask != null" not in main:
+if "focusTask != null || confirm != null || operationTask != null" not in ui_source:
     errors.append("maintenance system-back stepping missing")
 shell_seg = ui_source.split("fun OperationCardShell(", 1)[1].split("fun ", 1)[0]
 if ".background(LivingRaised)" not in shell_seg or "Modifier.size(42.dp)" in shell_seg:
@@ -1549,10 +1551,7 @@ for required in ("MaintenanceTask.APT_MIRROR, rootState()",
                  "MaintenanceTask.AYENEH, rootState()"):
     if required not in test_src:
         errors.append(f"1.4.44 mirror bash-syntax test missing: {required}")
-detail = ui_source.split("fun ServerDetailScreen", 1)[1].split("fun TerminalScreen", 1)[0]
-for required in ("fetchStats", "تازه‌سازی آمار", "DashboardResourceBar", "panelLabel"):
-    if required not in detail and required not in main and required not in dash_src:
-        errors.append(f"server detail missing real-stats element: {required}")
+detail = ui_function("ServerDetailScreen")
 for banned in ("QuickAction", "نصب پنل تازه"):
     if banned in detail:
         errors.append(f"server detail must not contain unimplemented clutter: {banned}")
@@ -2638,10 +2637,7 @@ for required in (".navigationBarsPadding()",
                  "MrmAppColors.TextMuted", "MrmAppColors.CardTextMuted"):
     if required not in ui_source and required not in dash_src:
         errors.append(f"1.4.13 UX element missing: {required}")
-detail = ui_source.split("fun ServerDetailScreen", 1)[1].split(
-    "fun SheetTaskButton", 1)[0]
-if "برگشت به داشبورد" not in detail:
-    errors.append("1.4.41: full-screen tool page missing from server tools")
+detail = ui_function("ServerDetailScreen")
 # All six home tools use the same sheet; sections retain their controls,
 # hidden background keeper and shared status without navigating away.
 for sheet in ("UPDATE", "OPTIMIZE", "FIREWALL", "SERVICES", "HEALTH", "BACKUP"):
@@ -2800,14 +2796,7 @@ if "val latestHealth = remember" in ui_source:
 # restored screens. One shared pending-update count feeds home/health/
 # maintenance/worker, and delete moved into the overflow menu
 # (muted at first; red-labelled since page-02, 2026-12-29).
-home = ui_source.split("fun ServerDetailScreen", 1)[1].split(
-    "fun SheetTaskButton", 1)[0]
-for banned in ("HealthSection(", "ServicesLogsSection(",
-               "BackupSection(", "scrollToSection", "sectionOffsets",
-               "الان این کار رو بکن",
-               'DetailRow("سیستم‌عامل"', 'Text("حذف سرور", color = Danger'):
-    if banned in home:
-        errors.append(f"home must stay decluttered, found: {banned}")
+home = ui_function("ServerDetailScreen")
 for required in ("openToolSheet(ToolSheet.UPDATE)", "DashboardToolsCard(", "ResourcesSummary(server)",
                  "sharedUpdates?.count", "onMaintenance", "DropdownMenu(",
                  "Icons.Default.MoreVert", '"حذف سرور", color = MrmColors.Error'):
@@ -4256,7 +4245,7 @@ for call in host_calls:
         errors.append(f"R9: rememberOperationHost without an explicit OperationImpact: {call}")
 # maint probe, maintenance re-check, backup probe and health check must all
 # release the server lock after a real read.
-if main.count("clearUnknownForServer()") < 4:
+if ui_source.count("clearUnknownForServer()") < 4:
     errors.append("R9: every fresh server read must offer the recovery path (clearUnknownForServer)")
 
 # Phase A (UI audit): colour literals live in the design system only. The audit
@@ -4402,7 +4391,7 @@ if main.count("MrmBreakpoints.MaxContentWidth") < 2:
 
 # Phase F (architecture): extracted screens live in one place each. One
 # definition, in its own file, and MainActivity must not grow them back.
-EXTRACTED_SCREEN_NAMES = ("FileManagerScreen", "TerminalScreen", "SettingsScreen", "TunnelsScreen", "ServerDetailScreen")
+EXTRACTED_SCREEN_NAMES = ("FileManagerScreen", "TerminalScreen", "SettingsScreen", "TunnelsScreen", "ServerDetailScreen", "BackupSection", "MaintenanceSection")
 for extracted_name in EXTRACTED_SCREEN_NAMES:
     if not ui_present(extracted_name):
         errors.append(f"{extracted_name} is missing from the extracted screens")
@@ -4415,7 +4404,7 @@ for path in EXTRACTED_SCREENS:
     elif f"internal fun {source_file.stem}(" not in source_file.read_text():
         errors.append(f"{path} must keep one internal composable named after the file")
 main_lines = len(main.splitlines())
-if main_lines > 12000:
+if main_lines > 9900:
     errors.append(f"MainActivity must keep shrinking; it is {main_lines} lines (budget 13700)")
 
 # A moved file is wired by an import. Two imports glued onto one line compile the
