@@ -6449,7 +6449,7 @@ internal fun launchFailureDetail(result: Result<SshResult>): String =
  * install itself keeps running detached on the server either way.
  * [pollOnce] returns null on a failed poll.
  */
-private suspend fun pollBounded(
+internal suspend fun pollBounded(
     maxPolls: Int = 720,
     maxFailures: Int = 5,
     pollOnce: suspend () -> PasarGuardInstall.InstallProgress?,
