@@ -153,7 +153,8 @@ import com.mrm.server.ui.designsystem.SecondaryButton
 import com.mrm.server.ui.designsystem.StatusBadge
 import com.mrm.server.ui.designsystem.mrmMotionEnabled
 import com.mrm.server.ui.designsystem.mrmScreenTransition
-import com.mrm.server.ui.detail.ServerDetailScreenimport com.mrm.server.ui.settings.SettingsScreen
+import com.mrm.server.ui.detail.ServerDetailScreen
+import com.mrm.server.ui.settings.SettingsScreen
 import com.mrm.server.ui.files.FileActionBar
 import com.mrm.server.ui.files.FileBreadcrumb
 import com.mrm.server.ui.files.FileClipboardBar

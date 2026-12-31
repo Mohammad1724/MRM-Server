@@ -4418,6 +4418,20 @@ main_lines = len(main.splitlines())
 if main_lines > 12000:
     errors.append(f"MainActivity must keep shrinking; it is {main_lines} lines (budget 13700)")
 
+# A moved file is wired by an import. Two imports glued onto one line compile the
+# same as one, which is how a merged line reached CI once; both are gated now.
+for source_path in (root/"app/src/main").rglob("*.kt"):
+    for line_no, line in enumerate(source_lines(source_path), 1):
+        stripped = line.lstrip()
+        if stripped.startswith(("//", "*")):
+            continue
+        if stripped.count("import ") > 1:
+            errors.append(f"{source_path.relative_to(root)}:{line_no} two imports on one line")
+for path in EXTRACTED_SCREENS:
+    fqcn = path.split("app/src/main/java/")[1][:-3].replace("/", ".")
+    if f"import {fqcn}" not in main:
+        errors.append(f"MainActivity must import the extracted {fqcn}")
+
 # Warn-only: signing/keystore.enc is bot-committed on remote main and
 # may be absent in a local checkout; that must not fail local gates.
 if not (root/"signing/keystore.enc").exists():

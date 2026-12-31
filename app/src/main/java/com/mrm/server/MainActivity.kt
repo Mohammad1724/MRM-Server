@@ -126,7 +126,8 @@ import com.mrm.server.ui.files.FileManagerScreen
 import com.mrm.server.ui.terminal.TerminalScreen
 import com.mrm.server.ui.tunnels.TunnelsScreen
 
-import com.mrm.server.ui.detail.ServerDetailScreenimport com.mrm.server.ui.settings.SettingsScreen
+import com.mrm.server.ui.detail.ServerDetailScreen
+import com.mrm.server.ui.settings.SettingsScreen
 import com.mrm.server.ui.designsystem.MrmColors
 import com.mrm.server.ui.designsystem.MrmListCard
 import com.mrm.server.ui.designsystem.MrmShapes
