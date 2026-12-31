@@ -124,6 +124,7 @@ import com.mrm.server.ui.designsystem.MrmAppShapes
 import com.mrm.server.ui.designsystem.MrmBreakpoints
 import com.mrm.server.ui.files.FileManagerScreen
 import com.mrm.server.ui.terminal.TerminalScreen
+import com.mrm.server.ui.settings.SettingsScreen
 import com.mrm.server.ui.designsystem.MrmColors
 import com.mrm.server.ui.designsystem.MrmListCard
 import com.mrm.server.ui.designsystem.MrmShapes
@@ -186,11 +187,11 @@ private val Line = MrmAppColors.Border
 private val LineSoft = MrmAppColors.BorderSoft
 internal val TextPrimary = MrmAppColors.TextStrong
 internal val Muted = MrmAppColors.TextMuted
-private val Faint = MrmAppColors.TextQuiet
+internal val Faint = MrmAppColors.TextQuiet
 internal val Accent = MrmAppColors.Accent
 internal val AccentInk = MrmAppColors.OnAccent
 private val AccentSoft = MrmAppColors.AccentContainer
-private val Warn = MrmAppColors.Warning
+internal val Warn = MrmAppColors.Warning
 internal val Danger = MrmAppColors.Error
 private val DangerLine = MrmAppColors.ErrorBorder
 private val AccentButton = MrmAppColors.Accent
@@ -2341,7 +2342,6 @@ private fun ServerDetailScreen(
                 }
             }
 
-
             refreshError?.let {
                 // Dashboard type scale (page-02), not the DS
                 // typography: title below the server name, body 12sp.
@@ -2932,7 +2932,6 @@ private fun ServerDetailScreen(
 
     }
 }
-
 
 /** All grouped server tools open as full-screen pages (1.4.41). */
 private enum class ToolSheet {
@@ -5715,7 +5714,6 @@ private fun MirrorOperationCard(
     )
 }
 
-
 @Composable
 private fun UpdateOverviewCard(
     overview: UpdateOverview,
@@ -6329,7 +6327,6 @@ private fun UpdateOperationCard(
         }
     )
 }
-
 
 /** The existing section controls, rendered inside the same sheet as maintenance. */
 @Composable
@@ -10728,7 +10725,6 @@ private fun ThreeXUiWizard(
     }
 }
 
-
 /**
  * Generic full install wizard for every catalog panel besides
  * PasarGuard/3x-ui (which keep their dedicated wizards). Form fields
@@ -12663,287 +12659,7 @@ private fun HealthSection(
 }
 
 @Composable
-private fun SettingsScreen(
-    servers: List<ServerProfile>,
-    vault: CredentialVault,
-    security: SecuritySettings,
-    onSecurityChange: (SecuritySettings) -> Boolean,
-    onBack: () -> Unit
-) {
-    BackHandler(enabled = true) { onBack() }
-    val context = LocalContext.current
-    val activity = context as? FragmentActivity
-    var settings by remember {
-        mutableStateOf(HealthSettingsCodec.decode(vault.get(HealthKeys.SETTINGS)))
-    }
-    var status by remember { mutableStateOf<String?>(null) }
-    fun notificationsAllowed(): Boolean =
-        android.os.Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(
-            context, android.Manifest.permission.POST_NOTIFICATIONS
-        ) == PackageManager.PERMISSION_GRANTED
-    var notificationPermissionDenied by remember {
-        mutableStateOf(settings.enabled && !notificationsAllowed())
-    }
-    val permissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        notificationPermissionDenied = !granted
-        status = if (granted) "اجازهٔ نوتیفیکیشن داده شد." else null
-    }
-    DisposableEffect(activity, settings.enabled) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                val denied = settings.enabled && !notificationsAllowed()
-                if (notificationPermissionDenied && !denied && settings.enabled) {
-                    status = "اجازهٔ نوتیفیکیشن داده شد."
-                }
-                notificationPermissionDenied = denied
-            }
-        }
-        activity?.lifecycle?.addObserver(observer)
-        onDispose { activity?.lifecycle?.removeObserver(observer) }
-    }
-
-    fun openNotificationSettings() {
-        val intents = listOf(
-            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
-            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
-        )
-        for (intent in intents) {
-            if (context !is android.app.Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            if (runCatching { context.startActivity(intent) }.isSuccess) return
-        }
-        status = "تنظیمات اعلان باز نشد؛ از تنظیمات اندروید، بخش اپ‌ها، اعلان‌های MRM Server را روشن کن."
-    }
-
-    fun save(updated: HealthSettings) {
-        settings = updated.sanitized()
-        vault.put(HealthKeys.SETTINGS, HealthSettingsCodec.encode(settings))
-        HealthScheduler.apply(context, settings)
-    }
-
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        AppPageHeader(title = "تنظیمات", onBack = onBack, backDescription = "برگشت به بیشتر")
-
-        SecuritySection(security, onSecurityChange)
-
-        SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 12) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("هشدارهای سلامت", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                Text(
-                    "اپ در پس‌زمینه سرورها را با SSH بررسی می‌کند و برای مشکل تازه نوتیفیکیشن می‌فرستد؛ همان مشکل دوباره هشدار نمی‌دهد و وقتی رفع شد خبر می‌دهد.",
-                    color = Muted, fontSize = 12.sp
-                )
-                Row(
-                    Modifier.fillMaxWidth().toggleable(
-                        value = settings.enabled, role = Role.Switch
-                    ) { enabled ->
-                        save(settings.copy(enabled = enabled))
-                        if (enabled && android.os.Build.VERSION.SDK_INT >= 33) {
-                            permissionLauncher.launch(
-                                android.Manifest.permission.POST_NOTIFICATIONS
-                            )
-                        }
-                        status = if (enabled) {
-                            "بررسی پس‌زمینه روشن شد؛ اولین بررسی در بازهٔ بعدی انجام می‌شود."
-                        } else "بررسی پس‌زمینه خاموش شد."
-                    },
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("بررسی پس‌زمینه", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                    Switch(
-                        checked = settings.enabled,
-                        onCheckedChange = null,
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = AccentInk, checkedTrackColor = Accent,
-                            uncheckedThumbColor = Muted, uncheckedTrackColor = Raised
-                        )
-                    )
-                }
-                if (settings.enabled && notificationPermissionDenied) {
-                    Text(
-                        "بدون اجازهٔ نوتیفیکیشن، هشدارها فقط داخل اپ دیده می‌شوند.",
-                        color = Warn, fontSize = 12.sp
-                    )
-                    OutlinedButton(
-                        onClick = { openNotificationSettings() },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = TextPrimary)
-                    ) {
-                        Icon(Icons.Default.Notifications, null, tint = TextPrimary, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("باز کردن تنظیمات اعلان", color = TextPrimary, fontWeight = FontWeight.Bold)
-                    }
-                }
-                Text("هر چند دقیقه بررسی شود؟", color = Muted, fontSize = 12.sp)
-                Row(
-                    Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    for (minutes in listOf(15, 30, 60, 180)) {
-                        FilterChip(
-                            selected = settings.intervalMinutes == minutes,
-                            onClick = { save(settings.copy(intervalMinutes = minutes)) },
-                            label = {
-                                Text(
-                                    PersianFormat.mixed(
-                                        if (minutes < 60) "${PersianFormat.digits(minutes)} دقیقه"
-                                        else "${PersianFormat.digits(minutes / 60)} ساعت"
-                                    )
-                                )
-                            },
-                            colors = chipColors()
-                        )
-                    }
-                }
-                Row(
-                    Modifier.fillMaxWidth().toggleable(
-                        value = settings.notifyRecovery, role = Role.Switch
-                    ) { save(settings.copy(notifyRecovery = it)) },
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("خبر سالم شدن", color = TextPrimary, fontSize = 14.sp)
-                    Switch(
-                        checked = settings.notifyRecovery,
-                        onCheckedChange = null,
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = AccentInk, checkedTrackColor = Accent,
-                            uncheckedThumbColor = Muted, uncheckedTrackColor = Raised
-                        )
-                    )
-                }
-                OutlinedButton(
-                    onClick = {
-                        HealthScheduler.checkNow(context)
-                        status = "بررسی همهٔ سرورها در صف قرار گرفت؛ نتیجه در جزئیات هر سرور و تاریخچه دیده می‌شود."
-                    },
-                    enabled = servers.isNotEmpty(),
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = TextPrimary, disabledContentColor = Muted
-                    )
-                ) {
-                    Text("بررسی همهٔ سرورها همین حالا", color = LocalContentColor.current, fontWeight = FontWeight.Bold)
-                }
-                if (servers.isEmpty()) {
-                    Text("اول یک سرور اضافه کن تا بررسی همهٔ سرورها در دسترس باشد.", color = Muted, fontSize = 12.sp)
-                }
-                status?.let { Text(it, color = TermText, fontSize = 12.sp) }
-                Text(
-                    PersianFormat.mixed(
-                        "محدودیت صادقانهٔ اندروید: کمترین بازه ۱۵ دقیقه است و سیستم‌عامل، مخصوصاً مدیریت باتری سامسونگ، ممکن است بررسی را دیرتر انجام دهد. اگر گوشی خاموش یا بی‌اینترنت باشد بررسی‌ای انجام نمی‌شود؛ عامل جداگانه‌ای روی سرور نصب نمی‌شود."
-                    ),
-                    color = Warn, fontSize = 12.sp
-                )
-            }
-        }
-
-        SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 12) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("آستانه‌های هشدار", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                ThresholdRow(
-                    "پردازنده", PersianFormat.percent(settings.cpuWarnPercent),
-                    canDecrease = settings.cpuWarnPercent > 50, canIncrease = settings.cpuWarnPercent < 99
-                ) { delta ->
-                    save(settings.copy(cpuWarnPercent = settings.cpuWarnPercent + delta * 5))
-                }
-                ThresholdRow(
-                    "رم", PersianFormat.percent(settings.ramWarnPercent),
-                    canDecrease = settings.ramWarnPercent > 50, canIncrease = settings.ramWarnPercent < 99
-                ) { delta ->
-                    save(settings.copy(ramWarnPercent = settings.ramWarnPercent + delta * 5))
-                }
-                ThresholdRow(
-                    "دیسک", PersianFormat.percent(settings.diskWarnPercent),
-                    canDecrease = settings.diskWarnPercent > 50, canIncrease = settings.diskWarnPercent < 99
-                ) { delta ->
-                    save(settings.copy(diskWarnPercent = settings.diskWarnPercent + delta * 5))
-                }
-                ThresholdRow(
-                    "سن بکاپ",
-                    PersianFormat.mixed("${PersianFormat.digits(settings.backupMaxAgeDays)} روز"),
-                    canDecrease = settings.backupMaxAgeDays > 1, canIncrease = settings.backupMaxAgeDays < 90
-                ) { delta ->
-                    save(settings.copy(backupMaxAgeDays = settings.backupMaxAgeDays + delta))
-                }
-                ThresholdRow(
-                    "بسته در فهرست آپدیت",
-                    PersianFormat.isolate(PersianFormat.digits(settings.updatesWarnCount)),
-                    canDecrease = settings.updatesWarnCount > 1, canIncrease = settings.updatesWarnCount < 500
-                ) { delta ->
-                    save(settings.copy(updatesWarnCount = settings.updatesWarnCount + delta * 5))
-                }
-                Text(
-                    PersianFormat.mixed(
-                        "محدوده‌ها: پردازنده، رم و دیسک ۵۰ تا ۹۹٪؛ سن بکاپ ۱ تا ۹۰ روز؛ بسته‌های آپدیت ۱ تا ۵۰۰."
-                    ),
-                    color = Faint, fontSize = 12.sp
-                )
-                Text(
-                    PersianFormat.mixed(
-                        "رسیدن به آستانه هشدار است و ۱۰ درصد بالاتر از آن مشکل جدی حساب می‌شود."
-                    ),
-                    color = Faint, fontSize = 12.sp
-                )
-            }
-        }
-
-        SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 12) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("دربارهٔ اپ", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                val versionName = remember {
-                    runCatching {
-                        context.packageManager
-                            .getPackageInfo(context.packageName, 0).versionName
-                    }.getOrNull() ?: "نامعلوم"
-                }
-                DetailRow("نسخه", versionName, ltr = true)
-                DetailRow("فونت", "وزیرمتن · OFL 1.1")
-            }
-        }
-
-        SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 12) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("تاریخچهٔ بررسی‌ها", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                if (servers.isEmpty()) {
-                    Text("هنوز سروری اضافه نشده است.", color = Muted, fontSize = 12.sp)
-                }
-                for (server in servers) {
-                    val records = HealthHistoryCodec.decode(
-                        vault.get(HealthKeys.history(server.id))
-                    )
-                    val storedLatest = HealthLatestCodec.decode(
-                        vault.get(HealthKeys.latest(server.id))
-                    )
-                    val latest = storedLatest?.let { report ->
-                        UpdateCountCodec.decode(
-                            vault.get(UpdateCountKeys.vaultId(server.id))
-                        )?.count?.let { count ->
-                            HealthDiagnosis.withUpdateCount(report, count, settings)
-                        } ?: report
-                    }
-                    DetailRow(
-                        server.name,
-                        if (latest == null) "بررسی نشده" else
-                            PersianFormat.mixed(
-                                "${PersianFormat.digits(latest.issues.count { it.severity != HealthSeverity.INFO })} مشکل · ${PersianFormat.digits(records.size)} بررسی"
-                            )
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ThresholdRow(
+internal fun ThresholdRow(
     label: String,
     value: String,
     canDecrease: Boolean,
@@ -12972,7 +12688,6 @@ private fun ThresholdRow(
         ) { Icon(Icons.Default.Add, "زیاد کردن $label", tint = if (canIncrease) TextPrimary else Muted) }
     }
 }
-
 
 /**
  * Copy secrets (tunnel handover keys/tokens) marked sensitive so Android
@@ -13303,7 +13018,7 @@ private fun LockScreen(
 }
 
 @Composable
-private fun SecuritySection(
+internal fun SecuritySection(
     security: SecuritySettings,
     onSecurityChange: (SecuritySettings) -> Boolean
 ) {

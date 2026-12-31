@@ -8,6 +8,7 @@ main = (root/"app/src/main/java/com/mrm/server/MainActivity.kt").read_text()
 EXTRACTED_SCREENS = (
     "app/src/main/java/com/mrm/server/ui/files/FileManagerScreen.kt",
     "app/src/main/java/com/mrm/server/ui/terminal/TerminalScreen.kt",
+    "app/src/main/java/com/mrm/server/ui/settings/SettingsScreen.kt",
 )
 extracted_source = "\n".join(
     (root/path).read_text() for path in EXTRACTED_SCREENS if (root/path).exists())
@@ -406,7 +407,7 @@ for required in ("HealthSection", "SettingsScreen", "سلامت و تشخیص",
                  "هشدارهای سلامت", "آستانه‌های هشدار", "تاریخچهٔ سلامت",
                  "HealthScheduler.apply", "HealthScheduler.checkNow",
                  "POST_NOTIFICATIONS"):
-    if required not in main:
+    if required not in ui_source:
         errors.append(f"health UI missing: {required}")
 if 'PlaceholderScreen("تنظیمات"' in main:
     errors.append("settings placeholder must be replaced by real alert settings")
@@ -429,7 +430,7 @@ if "work-runtime-ktx" not in gradle:
     errors.append("WorkManager dependency missing")
 if "POST_NOTIFICATIONS" not in manifest:
     errors.append("notification permission missing from manifest")
-if "۱۵ دقیقه" not in main or "مدیریت باتری سامسونگ" not in main:
+if "۱۵ دقیقه" not in ui_source or "مدیریت باتری سامسونگ" not in ui_source:
     errors.append("honest Android background limits must be stated in settings")
 
 
@@ -547,7 +548,7 @@ for required in ("navigationBarsPadding()", "CorruptSecurityLockScreen",
                  "MrmAppColors.TextQuiet", "private val TermBg = MrmAppColors.TerminalBackground",
                  'DetailRow("نسخه", versionName, ltr = true)',
                  "TunnelSetup.needsRemotePort(tunnel, role)"):
-    if required not in main:
+    if required not in ui_source:
         errors.append(f"UI hardening missing: {required}")
 if ".random()" in main:
     errors.append("secret path/port generation must use SecureRandom")
@@ -1801,7 +1802,7 @@ for required in ("HealthSection", "SettingsScreen", "سلامت و تشخیص",
                  "هشدارهای سلامت", "آستانه‌های هشدار", "تاریخچهٔ سلامت",
                  "HealthScheduler.apply", "HealthScheduler.checkNow",
                  "POST_NOTIFICATIONS"):
-    if required not in main:
+    if required not in ui_source:
         errors.append(f"health UI missing: {required}")
 if 'PlaceholderScreen("تنظیمات"' in main:
     errors.append("settings placeholder must be replaced by real alert settings")
@@ -1824,7 +1825,7 @@ if "work-runtime-ktx" not in gradle:
     errors.append("WorkManager dependency missing")
 if "POST_NOTIFICATIONS" not in manifest:
     errors.append("notification permission missing from manifest")
-if "۱۵ دقیقه" not in main or "مدیریت باتری سامسونگ" not in main:
+if "۱۵ دقیقه" not in ui_source or "مدیریت باتری سامسونگ" not in ui_source:
     errors.append("honest Android background limits must be stated in settings")
 
 
@@ -1942,7 +1943,7 @@ for required in ("navigationBarsPadding()", "CorruptSecurityLockScreen",
                  "MrmAppColors.TextQuiet", "private val TermBg = MrmAppColors.TerminalBackground",
                  'DetailRow("نسخه", versionName, ltr = true)',
                  "TunnelSetup.needsRemotePort(tunnel, role)"):
-    if required not in main:
+    if required not in ui_source:
         errors.append(f"UI hardening missing: {required}")
 if ".random()" in main:
     errors.append("secret path/port generation must use SecureRandom")
@@ -2708,7 +2709,7 @@ for required in ("fun vazirmatnFamily", "FontFamily.SansSerif",
                  "selectedContainerColor = AccentSoft",
                  "shape = RoundedCornerShape(10.dp)",
                  "وزیرمتن · OFL 1.1"):
-    if required not in main:
+    if required not in ui_source:
         errors.append(f"Vazirmatn/polish UI missing: {required}")
 if "FontFamily.Monospace" not in main:
     errors.append("terminal/numbers must stay monospace")
@@ -4391,7 +4392,7 @@ if main.count("MrmBreakpoints.MaxContentWidth") < 2:
 
 # Phase F (architecture): extracted screens live in one place each. One
 # definition, in its own file, and MainActivity must not grow them back.
-EXTRACTED_SCREEN_NAMES = ("FileManagerScreen", "TerminalScreen")
+EXTRACTED_SCREEN_NAMES = ("FileManagerScreen", "TerminalScreen", "SettingsScreen")
 for extracted_name in EXTRACTED_SCREEN_NAMES:
     if not ui_present(extracted_name):
         errors.append(f"{extracted_name} is missing from the extracted screens")
@@ -4404,7 +4405,7 @@ for path in EXTRACTED_SCREENS:
     elif f"internal fun {source_file.stem}(" not in source_file.read_text():
         errors.append(f"{path} must keep one internal composable named after the file")
 main_lines = len(main.splitlines())
-if main_lines > 13700:
+if main_lines > 13400:
     errors.append(f"MainActivity must keep shrinking; it is {main_lines} lines (budget 13700)")
 
 # Warn-only: signing/keystore.enc is bot-committed on remote main and
