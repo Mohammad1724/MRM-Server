@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Phase G (strings): user-facing Persian text, moved out of the composables so
+     the UI can be translated, spell-checked and reviewed without reading Kotlin.
+     The text is byte-identical to what shipped before; only its home changed.
+     Naming: <screen>_<meaning>. Formatted entries keep %1$s / %2$s placeholders. -->
+<resources>
+    <string name="settings_title">تنظیمات</string>
+    <string name="settings_back_desc">برگشت به بیشتر</string>
+
+    <string name="settings_notification_granted">اجازهٔ نوتیفیکیشن داده شد.</string>
+    <string name="settings_notification_settings_failed">تنظیمات اعلان باز نشد؛ از تنظیمات اندروید، بخش اپ‌ها، اعلان‌های MRM Server را روشن کن.</string>
+
+    <string name="settings_health_title">هشدارهای سلامت</string>
+    <string name="settings_health_body">اپ در پس‌زمینه سرورها را با SSH بررسی می‌کند و برای مشکل تازه نوتیفیکیشن می‌فرستد؛ همان مشکل دوباره هشدار نمی‌دهد و وقتی رفع شد خبر می‌دهد.</string>
+    <string name="settings_bg_on">بررسی پس‌زمینه روشن شد؛ اولین بررسی در بازهٔ بعدی انجام می‌شود.</string>
+    <string name="settings_bg_off">بررسی پس‌زمینه خاموش شد.</string>
+    <string name="settings_bg_toggle">بررسی پس‌زمینه</string>
+    <string name="settings_no_permission_hint">بدون اجازهٔ نوتیفیکیشن، هشدارها فقط داخل اپ دیده می‌شوند.</string>
+    <string name="settings_open_notification_settings">باز کردن تنظیمات اعلان</string>
+    <string name="settings_interval_question">هر چند دقیقه بررسی شود؟</string>
+    <string name="settings_interval_minutes">%1$s دقیقه</string>
+    <string name="settings_interval_hours">%1$s ساعت</string>
+    <string name="settings_alert_recovered">خبر سالم شدن</string>
+    <string name="settings_health_queued">بررسی همهٔ سرورها در صف قرار گرفت؛ نتیجه در جزئیات هر سرور و تاریخچه دیده می‌شود.</string>
+    <string name="settings_health_all_now">بررسی همهٔ سرورها همین حالا</string>
+    <string name="settings_health_needs_server">اول یک سرور اضافه کن تا بررسی همهٔ سرورها در دسترس باشد.</string>
+    <string name="settings_android_limit">محدودیت صادقانهٔ اندروید: کمترین بازه ۱۵ دقیقه است و سیستم‌عامل، مخصوصاً مدیریت باتری سامسونگ، ممکن است بررسی را دیرتر انجام دهد. اگر گوشی خاموش یا بی‌اینترنت باشد بررسی‌ای انجام نمی‌شود؛ عامل جداگانه‌ای روی سرور نصب نمی‌شود.</string>
+
+    <string name="settings_thresholds_title">آستانه‌های هشدار</string>
+    <string name="settings_cpu">پردازنده</string>
+    <string name="settings_ram">رم</string>
+    <string name="settings_disk">دیسک</string>
+    <string name="settings_backup_age">سن بکاپ</string>
+    <string name="settings_days">%1$s روز</string>
+    <string name="settings_updates_count">بسته در فهرست آپدیت</string>
+    <string name="settings_ranges_hint">محدوده‌ها: پردازنده، رم و دیسک ۵۰ تا ۹۹٪؛ سن بکاپ ۱ تا ۹۰ روز؛ بسته‌های آپدیت ۱ تا ۵۰۰.</string>
+    <string name="settings_threshold_note">رسیدن به آستانه هشدار است و ۱۰ درصد بالاتر از آن مشکل جدی حساب می‌شود.</string>
+
+    <string name="settings_about">دربارهٔ اپ</string>
+    <string name="settings_unknown">نامعلوم</string>
+    <string name="settings_version">نسخه</string>
+    <string name="settings_font">فونت</string>
+    <string name="settings_font_value">وزیرمتن · OFL 1.1</string>
+
+    <string name="settings_history_title">تاریخچهٔ بررسی‌ها</string>
+    <string name="settings_no_server">هنوز سروری اضافه نشده است.</string>
+    <string name="settings_not_checked">بررسی نشده</string>
+    <string name="settings_history_summary">%1$s مشکل · %2$s بررسی</string>
+</resources>

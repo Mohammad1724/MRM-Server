@@ -1,5 +1,6 @@
 package com.mrm.server.ui.settings
 
+import com.mrm.server.R
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -62,6 +63,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -217,14 +219,14 @@ internal fun SettingsScreen(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         notificationPermissionDenied = !granted
-        status = if (granted) "اجازهٔ نوتیفیکیشن داده شد." else null
+        status = if (granted) context.getString(R.string.settings_notification_granted) else null
     }
     DisposableEffect(activity, settings.enabled) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 val denied = settings.enabled && !notificationsAllowed()
                 if (notificationPermissionDenied && !denied && settings.enabled) {
-                    status = "اجازهٔ نوتیفیکیشن داده شد."
+                    status = context.getString(R.string.settings_notification_granted)
                 }
                 notificationPermissionDenied = denied
             }
@@ -243,7 +245,7 @@ internal fun SettingsScreen(
             if (context !is android.app.Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             if (runCatching { context.startActivity(intent) }.isSuccess) return
         }
-        status = "تنظیمات اعلان باز نشد؛ از تنظیمات اندروید، بخش اپ‌ها، اعلان‌های MRM Server را روشن کن."
+        status = context.getString(R.string.settings_notification_settings_failed)
     }
 
     fun save(updated: HealthSettings) {
@@ -257,15 +259,18 @@ internal fun SettingsScreen(
             .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        AppPageHeader(title = "تنظیمات", onBack = onBack, backDescription = "برگشت به بیشتر")
+        AppPageHeader(
+            title = stringResource(R.string.settings_title), onBack = onBack,
+            backDescription = stringResource(R.string.settings_back_desc)
+        )
 
         SecuritySection(security, onSecurityChange)
 
         SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 12) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("هشدارهای سلامت", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.settings_health_title), color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 Text(
-                    "اپ در پس‌زمینه سرورها را با SSH بررسی می‌کند و برای مشکل تازه نوتیفیکیشن می‌فرستد؛ همان مشکل دوباره هشدار نمی‌دهد و وقتی رفع شد خبر می‌دهد.",
+                    stringResource(R.string.settings_health_body),
                     color = Muted, fontSize = 12.sp
                 )
                 Row(
@@ -279,13 +284,13 @@ internal fun SettingsScreen(
                             )
                         }
                         status = if (enabled) {
-                            "بررسی پس‌زمینه روشن شد؛ اولین بررسی در بازهٔ بعدی انجام می‌شود."
-                        } else "بررسی پس‌زمینه خاموش شد."
+                            context.getString(R.string.settings_bg_on)
+                        } else context.getString(R.string.settings_bg_off)
                     },
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("بررسی پس‌زمینه", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.settings_bg_toggle), color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                     Switch(
                         checked = settings.enabled,
                         onCheckedChange = null,
@@ -297,7 +302,7 @@ internal fun SettingsScreen(
                 }
                 if (settings.enabled && notificationPermissionDenied) {
                     Text(
-                        "بدون اجازهٔ نوتیفیکیشن، هشدارها فقط داخل اپ دیده می‌شوند.",
+                        stringResource(R.string.settings_no_permission_hint),
                         color = Warn, fontSize = 12.sp
                     )
                     OutlinedButton(
@@ -307,10 +312,10 @@ internal fun SettingsScreen(
                     ) {
                         Icon(Icons.Default.Notifications, null, tint = TextPrimary, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("باز کردن تنظیمات اعلان", color = TextPrimary, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.settings_open_notification_settings), color = TextPrimary, fontWeight = FontWeight.Bold)
                     }
                 }
-                Text("هر چند دقیقه بررسی شود؟", color = Muted, fontSize = 12.sp)
+                Text(stringResource(R.string.settings_interval_question), color = Muted, fontSize = 12.sp)
                 Row(
                     Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -322,8 +327,13 @@ internal fun SettingsScreen(
                             label = {
                                 Text(
                                     PersianFormat.mixed(
-                                        if (minutes < 60) "${PersianFormat.digits(minutes)} دقیقه"
-                                        else "${PersianFormat.digits(minutes / 60)} ساعت"
+                                        if (minutes < 60) stringResource(
+                                            R.string.settings_interval_minutes,
+                                            PersianFormat.digits(minutes)
+                                        ) else stringResource(
+                                            R.string.settings_interval_hours,
+                                            PersianFormat.digits(minutes / 60)
+                                        )
                                     )
                                 )
                             },
@@ -338,7 +348,7 @@ internal fun SettingsScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("خبر سالم شدن", color = TextPrimary, fontSize = 14.sp)
+                    Text(stringResource(R.string.settings_alert_recovered), color = TextPrimary, fontSize = 14.sp)
                     Switch(
                         checked = settings.notifyRecovery,
                         onCheckedChange = null,
@@ -351,7 +361,7 @@ internal fun SettingsScreen(
                 OutlinedButton(
                     onClick = {
                         HealthScheduler.checkNow(context)
-                        status = "بررسی همهٔ سرورها در صف قرار گرفت؛ نتیجه در جزئیات هر سرور و تاریخچه دیده می‌شود."
+                        status = context.getString(R.string.settings_health_queued)
                     },
                     enabled = servers.isNotEmpty(),
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
@@ -359,15 +369,15 @@ internal fun SettingsScreen(
                         contentColor = TextPrimary, disabledContentColor = Muted
                     )
                 ) {
-                    Text("بررسی همهٔ سرورها همین حالا", color = LocalContentColor.current, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.settings_health_all_now), color = LocalContentColor.current, fontWeight = FontWeight.Bold)
                 }
                 if (servers.isEmpty()) {
-                    Text("اول یک سرور اضافه کن تا بررسی همهٔ سرورها در دسترس باشد.", color = Muted, fontSize = 12.sp)
+                    Text(stringResource(R.string.settings_health_needs_server), color = Muted, fontSize = 12.sp)
                 }
                 status?.let { Text(it, color = TermText, fontSize = 12.sp) }
                 Text(
                     PersianFormat.mixed(
-                        "محدودیت صادقانهٔ اندروید: کمترین بازه ۱۵ دقیقه است و سیستم‌عامل، مخصوصاً مدیریت باتری سامسونگ، ممکن است بررسی را دیرتر انجام دهد. اگر گوشی خاموش یا بی‌اینترنت باشد بررسی‌ای انجام نمی‌شود؛ عامل جداگانه‌ای روی سرور نصب نمی‌شود."
+                        stringResource(R.string.settings_android_limit)
                     ),
                     color = Warn, fontSize = 12.sp
                 )
@@ -376,34 +386,34 @@ internal fun SettingsScreen(
 
         SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 12) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("آستانه‌های هشدار", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.settings_thresholds_title), color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 ThresholdRow(
-                    "پردازنده", PersianFormat.percent(settings.cpuWarnPercent),
+                    stringResource(R.string.settings_cpu), PersianFormat.percent(settings.cpuWarnPercent),
                     canDecrease = settings.cpuWarnPercent > 50, canIncrease = settings.cpuWarnPercent < 99
                 ) { delta ->
                     save(settings.copy(cpuWarnPercent = settings.cpuWarnPercent + delta * 5))
                 }
                 ThresholdRow(
-                    "رم", PersianFormat.percent(settings.ramWarnPercent),
+                    stringResource(R.string.settings_ram), PersianFormat.percent(settings.ramWarnPercent),
                     canDecrease = settings.ramWarnPercent > 50, canIncrease = settings.ramWarnPercent < 99
                 ) { delta ->
                     save(settings.copy(ramWarnPercent = settings.ramWarnPercent + delta * 5))
                 }
                 ThresholdRow(
-                    "دیسک", PersianFormat.percent(settings.diskWarnPercent),
+                    stringResource(R.string.settings_disk), PersianFormat.percent(settings.diskWarnPercent),
                     canDecrease = settings.diskWarnPercent > 50, canIncrease = settings.diskWarnPercent < 99
                 ) { delta ->
                     save(settings.copy(diskWarnPercent = settings.diskWarnPercent + delta * 5))
                 }
                 ThresholdRow(
-                    "سن بکاپ",
-                    PersianFormat.mixed("${PersianFormat.digits(settings.backupMaxAgeDays)} روز"),
+                    stringResource(R.string.settings_backup_age),
+                    stringResource(R.string.settings_days, PersianFormat.digits(settings.backupMaxAgeDays)),
                     canDecrease = settings.backupMaxAgeDays > 1, canIncrease = settings.backupMaxAgeDays < 90
                 ) { delta ->
                     save(settings.copy(backupMaxAgeDays = settings.backupMaxAgeDays + delta))
                 }
                 ThresholdRow(
-                    "بسته در فهرست آپدیت",
+                    stringResource(R.string.settings_updates_count),
                     PersianFormat.isolate(PersianFormat.digits(settings.updatesWarnCount)),
                     canDecrease = settings.updatesWarnCount > 1, canIncrease = settings.updatesWarnCount < 500
                 ) { delta ->
@@ -411,13 +421,13 @@ internal fun SettingsScreen(
                 }
                 Text(
                     PersianFormat.mixed(
-                        "محدوده‌ها: پردازنده، رم و دیسک ۵۰ تا ۹۹٪؛ سن بکاپ ۱ تا ۹۰ روز؛ بسته‌های آپدیت ۱ تا ۵۰۰."
+                        stringResource(R.string.settings_ranges_hint)
                     ),
                     color = Faint, fontSize = 12.sp
                 )
                 Text(
                     PersianFormat.mixed(
-                        "رسیدن به آستانه هشدار است و ۱۰ درصد بالاتر از آن مشکل جدی حساب می‌شود."
+                        stringResource(R.string.settings_threshold_note)
                     ),
                     color = Faint, fontSize = 12.sp
                 )
@@ -426,23 +436,23 @@ internal fun SettingsScreen(
 
         SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 12) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("دربارهٔ اپ", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.settings_about), color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 val versionName = remember {
                     runCatching {
                         context.packageManager
                             .getPackageInfo(context.packageName, 0).versionName
-                    }.getOrNull() ?: "نامعلوم"
+                    }.getOrNull() ?: context.getString(R.string.settings_unknown)
                 }
-                DetailRow("نسخه", versionName, ltr = true)
-                DetailRow("فونت", "وزیرمتن · OFL 1.1")
+                DetailRow(stringResource(R.string.settings_version), versionName, ltr = true)
+                DetailRow(stringResource(R.string.settings_font), stringResource(R.string.settings_font_value))
             }
         }
 
         SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 12) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("تاریخچهٔ بررسی‌ها", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.settings_history_title), color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 if (servers.isEmpty()) {
-                    Text("هنوز سروری اضافه نشده است.", color = Muted, fontSize = 12.sp)
+                    Text(stringResource(R.string.settings_no_server), color = Muted, fontSize = 12.sp)
                 }
                 for (server in servers) {
                     val records = HealthHistoryCodec.decode(
@@ -460,9 +470,13 @@ internal fun SettingsScreen(
                     }
                     DetailRow(
                         server.name,
-                        if (latest == null) "بررسی نشده" else
+                        if (latest == null) stringResource(R.string.settings_not_checked) else
                             PersianFormat.mixed(
-                                "${PersianFormat.digits(latest.issues.count { it.severity != HealthSeverity.INFO })} مشکل · ${PersianFormat.digits(records.size)} بررسی"
+                                stringResource(
+                                    R.string.settings_history_summary,
+                                    PersianFormat.digits(latest.issues.count { it.severity != HealthSeverity.INFO }),
+                                    PersianFormat.digits(records.size)
+                                )
                             )
                     )
                 }

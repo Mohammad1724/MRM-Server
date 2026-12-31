@@ -43,6 +43,12 @@ extracted_source = "\n".join(
     (root/path).read_text() for path in EXTRACTED_SCREENS if (root/path).exists())
 ui_source = main + "\n" + extracted_source
 
+# Phase G: user-facing Persian text lives in res/values/strings.xml. Presence gates
+# read it too, so moving a string out of Kotlin is never mistaken for deleting it.
+strings_xml = root/"app/src/main/res/values/strings.xml"
+strings_source = strings_xml.read_text() if strings_xml.exists() else ""
+ui_source = main + "\n" + extracted_source + "\n" + strings_source
+
 # "required in ui_source" means: this feature exists somewhere in the UI. The
 # screens live in MainActivity plus the extracted files, so a presence gate must
 # follow the code instead of pinning it to one file. Ban gates still read `main`
@@ -583,7 +589,7 @@ for required in ("navigationBarsPadding()", "CorruptSecurityLockScreen",
                  "launchConfirmed", "pollBounded", "secureRandomPort",
                  "rememberSaveable", "vault.purgeServerSecrets(current.id)",
                  "MrmAppColors.TextQuiet", "val TermBg = MrmAppColors.TerminalBackground",
-                 'DetailRow("نسخه", versionName, ltr = true)',
+                 'DetailRow(stringResource(R.string.settings_version), versionName, ltr = true)',
                  "TunnelSetup.needsRemotePort(tunnel, role)"):
     if required not in ui_source:
         errors.append(f"UI hardening missing: {required}")
@@ -1966,7 +1972,7 @@ for required in ("navigationBarsPadding()", "CorruptSecurityLockScreen",
                  "launchConfirmed", "pollBounded", "secureRandomPort",
                  "rememberSaveable", "vault.purgeServerSecrets(current.id)",
                  "MrmAppColors.TextQuiet", "val TermBg = MrmAppColors.TerminalBackground",
-                 'DetailRow("نسخه", versionName, ltr = true)',
+                 'DetailRow(stringResource(R.string.settings_version), versionName, ltr = true)',
                  "TunnelSetup.needsRemotePort(tunnel, role)"):
     if required not in ui_source:
         errors.append(f"UI hardening missing: {required}")
@@ -3469,11 +3475,11 @@ for required in ("supporting: String? = null", "error: String? = null", "isError
     if required not in pin_field:
         errors.append(f"PIN field feedback missing: {required}")
 settings_ui = ui_function("SettingsScreen")
-for required in ("disabledContentColor = Muted", "if (servers.isEmpty())", "اول یک سرور اضافه کن تا بررسی همهٔ سرورها در دسترس باشد.",
+for required in ("disabledContentColor = Muted", "if (servers.isEmpty())", "R.string.settings_health_needs_server",
                  "settings.cpuWarnPercent > 50", "settings.cpuWarnPercent < 99", "settings.ramWarnPercent > 50",
                  "settings.ramWarnPercent < 99", "settings.diskWarnPercent > 50", "settings.diskWarnPercent < 99",
                  "settings.backupMaxAgeDays > 1", "settings.backupMaxAgeDays < 90", "settings.updatesWarnCount > 1",
-                 "settings.updatesWarnCount < 500", "محدوده‌ها: پردازنده، رم و دیسک ۵۰ تا ۹۹٪"):
+                 "settings.updatesWarnCount < 500", "R.string.settings_ranges_hint"):
     if required not in settings_ui:
         errors.append(f"settings disabled/boundary feedback missing: {required}")
 threshold_ui = ui_function("ThresholdRow")
@@ -3502,7 +3508,8 @@ for required in ("BackHandler(enabled = onBack != null)", "onBack?.invoke()", "b
         errors.append(f"server list system back missing: {required}")
 settings_ui = ui_function("SettingsScreen")
 for required in ("onBack: () -> Unit", "BackHandler(enabled = true) { onBack() }",
-                 'AppPageHeader(title = "تنظیمات", onBack = onBack, backDescription = "برگشت به بیشتر")'):
+                 "stringResource(R.string.settings_title)",
+                 "stringResource(R.string.settings_back_desc)"):
     if required not in settings_ui:
         errors.append(f"settings back navigation missing: {required}")
 terminal_ui = ui_function("TerminalScreen")
@@ -3729,10 +3736,11 @@ for required in ("notificationPermissionDenied", "fun notificationsAllowed()", "
                  "PackageManager.PERMISSION_GRANTED", "Lifecycle.Event.ON_RESUME", "notificationPermissionDenied = !granted",
                  "fun openNotificationSettings()", "Settings.ACTION_APP_NOTIFICATION_SETTINGS",
                  "Settings.EXTRA_APP_PACKAGE", "Settings.ACTION_APPLICATION_DETAILS_SETTINGS",
-                 "if (settings.enabled && notificationPermissionDenied)", "باز کردن تنظیمات اعلان"):
+                 "if (settings.enabled && notificationPermissionDenied)",
+                 "R.string.settings_open_notification_settings"):
     if required not in settings_ui:
         errors.append(f"notification permission recovery missing: {required}")
-if not re.search(r'if \(notificationPermissionDenied && !denied && settings\.enabled\).*?اجازهٔ نوتیفیکیشن داده شد', settings_ui, re.DOTALL):
+if not re.search(r'if \(notificationPermissionDenied && !denied && settings\.enabled\).*?R\.string\.settings_notification_granted', settings_ui, re.DOTALL):
     errors.append("notification permission granted from Android settings must update the app feedback")
 security_ui = ui_function("SecuritySection")
 for required in ("fun submitDialog(mode: String)", "val submit = { submitDialog(mode) }",
@@ -4512,9 +4520,35 @@ for _path in (root/"app/src/main/java").rglob("*.kt"):
         if not _line.startswith("import com.mrm.server.") or _line.rstrip().endswith("*") or " as " in _line:
             continue
         _pkg, _, _name = _line[len("import "):].strip().rpartition(".")
+        if _name in ("R", "BuildConfig"):
+            continue                     # generated by the Android plugin
         if _name not in _declared_by_pkg.get(_pkg, set()):
             errors.append(f"{_path.relative_to(root)}: stale import {_pkg}.{_name}")
 
+# Phase G (strings): a migrated file must not grow Persian literals back. Every
+# user-facing string lives in strings.xml, so the text can be reviewed and
+# translated without reading Kotlin.
+STRINGS_MIGRATED = (
+    "app/src/main/java/com/mrm/server/ui/settings/SettingsScreen.kt",
+)
+# The resource file and the code must agree in both directions: an unknown id will
+# not compile, and an unused entry is text nobody reads.
+_declared_strings = set(re.findall(r'<string name="([^"]+)"', strings_source))
+_used_strings = set(re.findall(r"R\.string\.([A-Za-z0-9_]+)", ui_source))
+for _name in sorted(_used_strings - _declared_strings):
+    errors.append(f"R.string.{_name} is used but not declared in strings.xml")
+for _name in sorted(_declared_strings - _used_strings):
+    errors.append(f"strings.xml entry {_name} is not used anywhere")
+for _rel in STRINGS_MIGRATED:
+    _path = root/_rel
+    if not _path.exists():
+        errors.append(f"migrated file missing: {_rel}")
+        continue
+    _code = re.sub(r"/\*.*?\*/", "", _path.read_text(), flags=re.DOTALL)
+    for _n, _line in enumerate(_code.splitlines(), 1):
+        _bare = re.sub(r"//[^\n]*", "", _line)
+        if re.search(r'"[^"\n]*[\u0600-\u06FF]', _bare):
+            errors.append(f"{_rel}:{_n} Persian literal must live in strings.xml")
 # Warn-only: signing/keystore.enc is bot-committed on remote main and
 # may be absent in a local checkout; that must not fail local gates.
 if not (root/"signing/keystore.enc").exists():
