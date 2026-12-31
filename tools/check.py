@@ -2665,7 +2665,8 @@ for required in ("python3 tools/check.py", "assembleRelease",
                  "github.event_name != 'pull_request'"):
     if required not in workflow:
         errors.append(f"release workflow missing: {required}")
-if "assembleDebug" in workflow or "MRM-Server-debug-APK" in workflow:
+# assembleDebugAndroidTest is the test APK, not a debug release: it is allowed.
+if re.search(r"\bassembleDebug\b(?!AndroidTest)", workflow) or "MRM-Server-debug-APK" in workflow:
     errors.append("workflow must build the release APK, not debug")
 gitignore = (root/".gitignore").read_text()
 for required in ("*.jks", "*.pem", "*.keystore"):
@@ -4396,6 +4397,27 @@ if re.search(r'fun FileManagerScreen\b', main):
 main_lines = len(main.splitlines())
 if main_lines > 13850:
     errors.append(f"MainActivity must keep shrinking; it is {main_lines} lines (budget 13850)")
+
+# Phase F (QA): the instrumented tests must exist, compile in CI, and carry a
+# runner. Compiling is all CI can do without an emulator, so this gate makes the
+# absence of an emulator visible instead of pretending the tests ran.
+android_test_dir = root/"app/src/androidTest/java/com/mrm/server"
+if not android_test_dir.exists() or not list(android_test_dir.rglob("*.kt")):
+    errors.append("androidTest sources are missing (phase F QA)")
+else:
+    test_source = "".join(f.read_text() for f in android_test_dir.rglob("*.kt"))
+    if "createComposeRule" not in test_source:
+        errors.append("the instrumented tests must drive a real composition")
+    if "@Test" not in test_source:
+        errors.append("the instrumented tests must contain @Test methods")
+gradle_src = (root/"app/build.gradle.kts").read_text()
+if 'testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"' not in gradle_src:
+    errors.append("app/build.gradle.kts must declare the AndroidJUnitRunner")
+if "androidx.compose.ui:ui-test-junit4" not in gradle_src:
+    errors.append("app/build.gradle.kts must add the compose UI test harness")
+workflow = (root/".github/workflows/build-apk.yml").read_text()
+if "assembleDebugAndroidTest" not in workflow:
+    errors.append("CI must compile the instrumented tests on every push")
 
 # Warn-only: signing/keystore.enc is bot-committed on remote main and
 # may be absent in a local checkout; that must not fail local gates.
