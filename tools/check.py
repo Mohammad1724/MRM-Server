@@ -4439,6 +4439,20 @@ for path in EXTRACTED_SCREENS:
         errors.append(f"extracted screen file missing: {path}")
     elif f"internal fun {source_file.stem}(" not in source_file.read_text():
         errors.append(f"{path} must keep one internal composable named after the file")
+# Phase G ratchet: the Persian text budget only goes down. Migration moves text
+# into strings.xml; nothing may add new inline literals while that is in progress.
+PERSIAN_LITERAL_BUDGET = 3352
+_persian_total = 0
+for _f in sorted((root/"app/src/main/java").rglob("*.kt")):
+    _code = re.sub(r"/\*.*?\*/", "", _f.read_text(), flags=re.DOTALL)
+    _code = re.sub(r"//[^\n]*", "", _code)
+    _persian_total += len(re.findall(r'"[^"\n]*[\u0600-\u06FF][^"\n]*"', _code))
+if _persian_total > PERSIAN_LITERAL_BUDGET:
+    errors.append(
+        f"inline Persian literals grew to {_persian_total} (budget {PERSIAN_LITERAL_BUDGET}); "
+        "put user-facing text in res/values/strings.xml"
+    )
+
 main_lines = len(main.splitlines())
 if main_lines > 3650:
     errors.append(f"MainActivity must keep shrinking; it is {main_lines} lines (budget 13700)")
@@ -4556,5 +4570,5 @@ if not (root/"signing/keystore.enc").exists():
     print("warning: signing/keystore.enc absent in this checkout "
           "(present on remote main; CI decrypts it)", file=sys.stderr)
 
-print("\n".join(errors) if errors else "gates OK")
+print("\n".join(errors) if errors else f"gates OK · inline Persian literals {_persian_total}/{PERSIAN_LITERAL_BUDGET}")
 sys.exit(1 if errors else 0)
