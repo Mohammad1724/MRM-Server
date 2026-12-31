@@ -70,7 +70,7 @@ class OperationOutcomeTest {
         registry.finish("op", OperationPhase.UNKNOWN, detail = "نتیجه معلوم نیست")
         val snapshot = registry.snapshot("op")!!
         assertEquals(OperationPhase.UNKNOWN, snapshot.phase)
-        assertTrue(snapshot.isTerminal)
+        assertTrue(snapshot.phase.isTerminal)
         registry.finish("op", OperationPhase.SUCCEEDED, detail = "late")
         assertEquals(OperationPhase.UNKNOWN, registry.snapshot("op")?.phase)
     }
