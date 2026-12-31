@@ -825,7 +825,7 @@ private fun HorizontalDock(
                         fontSize = 12.sp,
                         lineHeight = 15.sp,
                         fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
-                        maxLines = 1
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -1052,18 +1052,19 @@ private fun ServersScreen(
                                     maxLines = 1, overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    PersianFormat.mixed(server.panelLabel), color = Muted, fontSize = 11.sp,
+                                    PersianFormat.mixed(server.panelLabel), color = Muted, fontSize = 12.sp,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis
                                 )
                             }
                             Column(horizontalAlignment = Alignment.End) {
                                 Text(
                                     serverStatusLabel(server.status), color = serverStatusColor(server.status),
-                                    fontSize = 11.sp, lineHeight = 15.sp,
-                                    fontWeight = FontWeight.SemiBold, maxLines = 1
+                                    fontSize = 12.sp, lineHeight = 16.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis
                                 )
                                 Text(PersianFormat.latency(server.latencyMs), color = Muted, fontSize = 12.sp, fontFamily = Mono)
-                                Text(server.lastCheckedLabel, color = Faint, fontSize = 11.sp)
+                                Text(server.lastCheckedLabel, color = Faint, fontSize = 12.sp)
                             }
                         }
                         Spacer(Modifier.height(8.dp))
@@ -1089,7 +1090,7 @@ private fun MiniMetric(label: String, value: String, modifier: Modifier) {
         modifier.clip(RoundedCornerShape(8.dp)).background(Raised)
             .padding(horizontal = 8.dp, vertical = 6.dp)
     ) {
-        Text(label, color = Muted, fontSize = 11.sp, lineHeight = 15.sp, maxLines = 1)
+        Text(label, color = Muted, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(
             value, color = TextPrimary, fontSize = 14.sp, lineHeight = 18.sp,
             fontWeight = FontWeight.Bold, fontFamily = Mono, maxLines = 1
@@ -5943,9 +5944,9 @@ private fun androidx.compose.foundation.layout.RowScope.UpdateMetric(label: Stri
     ) {
         Text(
             value, color = TextPrimary, fontSize = 13.sp, lineHeight = 18.sp,
-            fontWeight = FontWeight.SemiBold, maxLines = 1
+            fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis
         )
-        Text(label, color = Muted, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1)
+        Text(label, color = Muted, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -6367,7 +6368,7 @@ private fun ToolGroupRow(
                 )
                 Text(
                     PersianFormat.mixed(subtitle), color = statusColor,
-                    fontSize = 11.sp, lineHeight = 16.sp, maxLines = 2,
+                    fontSize = 12.sp, lineHeight = 16.sp, maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }
@@ -7976,14 +7977,14 @@ private fun BackupSection(
                         FilterChip(
                             selected = scopeTargetId == null,
                             onClick = { scopeTargetId = null },
-                            label = { Text("همهٔ موارد موجود", fontSize = 11.sp) },
+                            label = { Text("همهٔ موارد موجود", fontSize = 12.sp) },
                             colors = chipColors()
                         )
                         for (target in present) {
                             FilterChip(
                                 selected = scopeTargetId == target.id,
                                 onClick = { scopeTargetId = target.id },
-                                label = { Text(PersianFormat.isolate(target.label), fontSize = 11.sp) },
+                                label = { Text(PersianFormat.isolate(target.label), fontSize = 12.sp) },
                                 colors = chipColors()
                             )
                         }
@@ -7992,7 +7993,7 @@ private fun BackupSection(
                     if (scoped != null) {
                         Text(
                             PersianFormat.mixed(scoped.note), color = Faint,
-                            fontSize = 11.sp, lineHeight = 17.sp, maxLines = 2,
+                            fontSize = 12.sp, lineHeight = 17.sp, maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
@@ -8008,7 +8009,7 @@ private fun BackupSection(
                             Text("رمزگذاری آرشیو", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                             Text(
                                 PersianFormat.mixed("AES-256؛ رمز را گم کنی آرشیو برنمی‌گردد."),
-                                color = Muted, fontSize = 11.sp
+                                color = Muted, fontSize = 12.sp
                             )
                         }
                         Switch(
@@ -8029,7 +8030,7 @@ private fun BackupSection(
                     }
                     Text(
                         "دیتابیس داخل Volume داکر در این آرشیو نیست؛ ریستور دادهٔ فعلی را جایگزین می‌کند و قبلش بکاپ ایمنی می‌گیرد.",
-                        color = Warn, fontSize = 11.sp, lineHeight = 17.sp
+                        color = Warn, fontSize = 12.sp, lineHeight = 17.sp
                     )
                     val createBlocker = BackupRun.blocker(current, encrypt)
                     if (createBlocker != null) {
@@ -8111,7 +8112,7 @@ private fun BackupSection(
                             if (file.modifiedEpochSeconds > 0) {
                                 "$dateLabel میلادی · ${file.sizeLabel}"
                             } else "$dateLabel · ${file.sizeLabel}",
-                            color = Muted, fontSize = 11.sp
+                            color = Muted, fontSize = 12.sp
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(
@@ -8161,13 +8162,13 @@ private fun BackupSection(
                         if (!current.canElevate) {
                             Text(
                                 PersianFormat.mixed("برای ریستور، دسترسی root یا sudo بدون رمز تأیید نشده است."),
-                                color = Muted, fontSize = 11.sp
+                                color = Muted, fontSize = 12.sp
                             )
                         }
                         if ((busyOp == BackupOp.RESTORE && restoreTargetName == file.name) ||
                             (transferring && transferTarget == file.name)
                         ) {
-                            status?.let { Text(it, color = if (failed) Danger else TermText, fontSize = 11.sp) }
+                            status?.let { Text(it, color = if (failed) Danger else TermText, fontSize = 12.sp) }
                         }
                     }
                 }
@@ -8185,11 +8186,11 @@ private fun BackupSection(
                     Text("آپلود آرشیو از گوشی", color = LocalContentColor.current, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 }
                 if (transferring && transferTarget == "upload") {
-                    status?.let { Text(it, color = if (failed) Danger else TermText, fontSize = 11.sp) }
+                    status?.let { Text(it, color = if (failed) Danger else TermText, fontSize = 12.sp) }
                 }
                 Text(
                     "انتقال از SSH است؛ آپلود سقف ۱۰۰ مگابایت دارد.",
-                    color = Faint, fontSize = 11.sp
+                    color = Faint, fontSize = 12.sp
                 )
 
                 Text("بکاپ خودکار", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
@@ -8208,7 +8209,7 @@ private fun BackupSection(
                         FilterChip(
                             selected = effectiveSchedule == option,
                             onClick = { scheduleChoice = option },
-                            label = { Text(option.label, fontSize = 11.sp) },
+                            label = { Text(option.label, fontSize = 12.sp) },
                             colors = chipColors()
                         )
                     }
@@ -8224,7 +8225,7 @@ private fun BackupSection(
                             FilterChip(
                                 selected = effectiveKeep == keep,
                                 onClick = { keepChoice = keep },
-                                label = { Text(PersianFormat.mixed("${PersianFormat.digits(keep)} نسخه"), fontSize = 11.sp) },
+                                label = { Text(PersianFormat.mixed("${PersianFormat.digits(keep)} نسخه"), fontSize = 12.sp) },
                                 colors = chipColors()
                             )
                         }
@@ -8242,7 +8243,7 @@ private fun BackupSection(
                                 PersianFormat.mixed(
                                     "رمز روی خود سرور در /etc/mrm-backup.pass با دسترسی فقط root ذخیره می‌شود؛ هرکس root این سرور شود می‌تواند بخواندش."
                                 ),
-                                color = Warn, fontSize = 11.sp
+                                color = Warn, fontSize = 12.sp
                             )
                         }
                         Switch(
@@ -8263,7 +8264,7 @@ private fun BackupSection(
                     }
                     Text(
                         "بکاپ خودکار از همهٔ پنل‌ها و تانل‌های موجود گرفته می‌شود و نسخه‌های قدیمی‌تر از سقف نگه‌داری خودکار پاک می‌شوند.",
-                        color = Faint, fontSize = 11.sp
+                        color = Faint, fontSize = 12.sp
                     )
                 }
                 val scheduleBlocker = BackupRun.blocker(
@@ -8297,7 +8298,7 @@ private fun BackupSection(
                     )
                 }
                 if (busyOp == BackupOp.SCHEDULE) {
-                    status?.let { Text(it, color = if (failed) Danger else TermText, fontSize = 11.sp) }
+                    status?.let { Text(it, color = if (failed) Danger else TermText, fontSize = 12.sp) }
                 }
 
             }
@@ -8902,7 +8903,7 @@ private fun ServicesLogsSection(
                         .forEach { (id, label) ->
                             FilterChip(
                                 selected = filter == id, onClick = { filter = id },
-                                label = { Text(label, fontSize = 11.sp) }, colors = chipColors()
+                                label = { Text(label, fontSize = 12.sp) }, colors = chipColors()
                             )
                         }
                 }
@@ -8954,7 +8955,7 @@ private fun ServicesLogsSection(
                                 if (unit.description.isNotBlank()) {
                                     Text(
                                         PersianFormat.mixed(unit.description),
-                                        color = Faint, fontSize = 11.sp,
+                                        color = Faint, fontSize = 12.sp,
                                         lineHeight = 16.sp, maxLines = 2,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -9032,7 +9033,7 @@ private fun ServicesLogsSection(
                 if (visible.size > 40) {
                     Text(
                         PersianFormat.mixed("۴۰ سرویس اول نشان داده شد؛ برای بقیه جستجو کن."),
-                        color = Faint, fontSize = 11.sp
+                        color = Faint, fontSize = 12.sp
                     )
                 }
             }
@@ -10491,7 +10492,7 @@ private fun TerminalScreen(
                     onClick = { command = preset; run(preset) },
                     // Isolate: in the RTL chip the trailing "/" of
                     // "df -h /" is neutral and jumped to the left.
-                    label = { Text(label, fontSize = 11.sp, maxLines = 1, softWrap = false) }, colors = chipColors()
+                    label = { Text(label, fontSize = 12.sp, maxLines = 1, softWrap = false) }, colors = chipColors()
                 )
             }
         }
@@ -10844,7 +10845,7 @@ private fun PanelBadge(label: String, color: Color) {
     Text(
         label,
         color = color,
-        fontSize = 11.sp,
+        fontSize = 12.sp,
         lineHeight = 15.sp,
         fontWeight = FontWeight.Bold,
         softWrap = true,
@@ -10969,7 +10970,7 @@ private fun PanelDetail(
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     Text(
                         command,
-                        color = TermText, fontSize = 11.sp, lineHeight = 16.sp,
+                        color = TermText, fontSize = 12.sp, lineHeight = 16.sp,
                         modifier = Modifier.fillMaxWidth().heightIn(max = 110.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .background(TermBg).border(1.dp, LineSoft, RoundedCornerShape(12.dp))
@@ -11164,7 +11165,7 @@ private fun PasarGuardManageActions(server: ServerProfile, vault: CredentialVaul
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Text(
                     log,
-                    color = TermText, fontSize = 11.sp, lineHeight = 16.sp,
+                    color = TermText, fontSize = 12.sp, lineHeight = 16.sp,
                     modifier = Modifier.fillMaxWidth().heightIn(max = 190.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .background(TermBg).border(1.dp, LineSoft, RoundedCornerShape(12.dp))
@@ -11572,7 +11573,7 @@ private fun PasarGuardWizard(
                             FilterChip(
                                 selected = database == db,
                                 onClick = { database = db },
-                                label = { Text(db.label, fontSize = 11.sp) }, colors = chipColors()
+                                label = { Text(db.label, fontSize = 12.sp) }, colors = chipColors()
                             )
                         }
                     }
@@ -11635,7 +11636,7 @@ private fun PasarGuardWizard(
                         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                             Text(
                                 progress.logTail.takeLast(3_000),
-                                color = TermText, fontSize = 11.sp,
+                                color = TermText, fontSize = 12.sp,
                                 modifier = Modifier.fillMaxWidth()
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(TermBg).border(1.dp, LineSoft, RoundedCornerShape(12.dp))
@@ -11684,7 +11685,7 @@ private fun PasarGuardWizard(
                             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                                 Text(
                                     progress.logTail.takeLast(3_000),
-                                    color = Danger, fontSize = 11.sp,
+                                    color = Danger, fontSize = 12.sp,
                                     modifier = Modifier.fillMaxWidth()
                                         .clip(RoundedCornerShape(12.dp))
                                         .background(TermBg).border(1.dp, LineSoft, RoundedCornerShape(12.dp))
@@ -12018,7 +12019,7 @@ private fun ThreeXUiWizard(
                         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                             Text(
                                 progress.logTail.takeLast(3_000),
-                                color = TermText, fontSize = 11.sp,
+                                color = TermText, fontSize = 12.sp,
                                 modifier = Modifier.fillMaxWidth()
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(TermBg).border(1.dp, LineSoft, RoundedCornerShape(12.dp))
@@ -12062,7 +12063,7 @@ private fun ThreeXUiWizard(
                             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                                 Text(
                                     progress.logTail.takeLast(3_000),
-                                    color = Danger, fontSize = 11.sp,
+                                    color = Danger, fontSize = 12.sp,
                                     modifier = Modifier.fillMaxWidth()
                                         .clip(RoundedCornerShape(12.dp))
                                         .background(TermBg).border(1.dp, LineSoft, RoundedCornerShape(12.dp))
@@ -13913,7 +13914,7 @@ private fun HealthSection(
                     Text(
                         (if (stale) "این بررسی قدیمی است؛ برای وضعیت فعلی دوباره بررسی کن. " else "") +
                             "پوشش بررسی: ${PersianFormat.percent(rep.coveragePercent)}",
-                        color = if (stale) Warn else Muted, fontSize = 11.sp,
+                        color = if (stale) Warn else Muted, fontSize = 12.sp,
                         lineHeight = 17.sp
                     )
                 }
@@ -14193,14 +14194,14 @@ private fun SettingsScreen(
                     Text("بررسی همهٔ سرورها همین حالا", color = LocalContentColor.current, fontWeight = FontWeight.Bold)
                 }
                 if (servers.isEmpty()) {
-                    Text("اول یک سرور اضافه کن تا بررسی همهٔ سرورها در دسترس باشد.", color = Muted, fontSize = 11.sp)
+                    Text("اول یک سرور اضافه کن تا بررسی همهٔ سرورها در دسترس باشد.", color = Muted, fontSize = 12.sp)
                 }
                 status?.let { Text(it, color = TermText, fontSize = 12.sp) }
                 Text(
                     PersianFormat.mixed(
                         "محدودیت صادقانهٔ اندروید: کمترین بازه ۱۵ دقیقه است و سیستم‌عامل، مخصوصاً مدیریت باتری سامسونگ، ممکن است بررسی را دیرتر انجام دهد. اگر گوشی خاموش یا بی‌اینترنت باشد بررسی‌ای انجام نمی‌شود؛ عامل جداگانه‌ای روی سرور نصب نمی‌شود."
                     ),
-                    color = Warn, fontSize = 11.sp
+                    color = Warn, fontSize = 12.sp
                 )
             }
         }
@@ -14244,13 +14245,13 @@ private fun SettingsScreen(
                     PersianFormat.mixed(
                         "محدوده‌ها: پردازنده، رم و دیسک ۵۰ تا ۹۹٪؛ سن بکاپ ۱ تا ۹۰ روز؛ بسته‌های آپدیت ۱ تا ۵۰۰."
                     ),
-                    color = Faint, fontSize = 11.sp
+                    color = Faint, fontSize = 12.sp
                 )
                 Text(
                     PersianFormat.mixed(
                         "رسیدن به آستانه هشدار است و ۱۰ درصد بالاتر از آن مشکل جدی حساب می‌شود."
                     ),
-                    color = Faint, fontSize = 11.sp
+                    color = Faint, fontSize = 12.sp
                 )
             }
         }
@@ -14874,7 +14875,7 @@ private fun SecuritySection(
                 }
                 Text(
                     "صادقانه: قفل، درِ ورودی اپ است؛ کلید رمزگذاری خزانه به اثر انگشت بسته نشده تا بررسی پس‌زمینهٔ سلامت وقتی گوشی قفل است هم بتواند به سرورها وصل شود.",
-                    color = Warn, fontSize = 11.sp
+                    color = Warn, fontSize = 12.sp
                 )
             }
             Row(

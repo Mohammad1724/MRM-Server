@@ -431,7 +431,7 @@ fun FileBreadcrumb(
                                 },
                                 color = if (isCurrent) MrmColors.Success
                                 else MrmColors.SecondaryText,
-                                maxLines = 1
+                                maxLines = 1, overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -456,7 +456,8 @@ fun FileBreadcrumb(
                             Text(
                                 "ریشه",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = MrmColors.SecondaryText, maxLines = 1
+                                color = MrmColors.SecondaryText, maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }

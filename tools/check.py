@@ -4262,6 +4262,46 @@ missing_tokens = sorted(referenced_tokens - declared_tokens)
 if missing_tokens:
     errors.append("design-system references that do not exist: " + ", ".join(missing_tokens))
 
+# Phase B (accessibility): rules that a screen reader or a large system font
+# would otherwise break, checked here because a device test is not available in
+# this environment.
+def source_lines(path):
+    return path.read_text(encoding="utf-8").splitlines()
+
+
+for source_path in (root/"app/src/main").rglob("*.kt"):
+    lines = source_lines(source_path)
+    relative = source_path.relative_to(root).as_posix()
+    for index, line in enumerate(lines):
+        # 1. A tap target must tell a screen reader what it is.
+        if ".clickable(" in line:
+            window = "\n".join(lines[index:index + 9])
+            if "role =" not in window:
+                errors.append(f"{relative}:{index + 1} clickable without a role")
+        # 2. Single-line text must say what happens when it does not fit;
+        #    Clip silently cuts words, which Persian text under a large font
+        #    scale hits immediately. Terminal/mono output keeps its hard clip.
+        if re.search(r'maxLines\s*=\s*1\b', line):
+            window = "\n".join(lines[index:index + 4])
+            if "overflow" not in window and "softWrap = false" not in window and "Mono" not in window:
+                errors.append(f"{relative}:{index + 1} maxLines = 1 without an overflow decision")
+        # 3. Persian UI text stays at or above the 12sp floor of the type scale;
+        #    monospaced terminal output is the documented exception.
+        match = re.search(r'fontSize\s*=\s*(\d+)\.sp', line)
+        if match and int(match.group(1)) < 12:
+            window = "\n".join(lines[index:index + 3])
+            if "Mono" not in window:
+                errors.append(f"{relative}:{index + 1} text under the 12sp floor: {match.group(1)}sp")
+    # 4. An icon-only button must carry a description; a null there leaves the
+    #    whole control unnamed for TalkBack.
+    text = source_path.read_text(encoding="utf-8")
+    if "fun IconButton(" in text:
+        continue
+    for match in re.finditer(r'\bIconButton\(', text):
+        block = text[match.end():match.end() + 600]
+        if re.search(r'Icon\([^)]*,\s*null', block):
+            errors.append(f"{relative}: an IconButton wraps an unnamed icon")
+
 # Warn-only: signing/keystore.enc is bot-committed on remote main and
 # may be absent in a local checkout; that must not fail local gates.
 if not (root/"signing/keystore.enc").exists():
