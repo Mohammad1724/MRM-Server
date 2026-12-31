@@ -2985,7 +2985,7 @@ if main.count("Brush.verticalGradient(") != 1 or "Brush.radialGradient(" in main
 if ".background(Bg)" in main or "Color(0xFF0D1117)" in main:
     errors.append("old neutral page backgrounds must not return")
 root_ui = main.split("fun MrmServerApp", 1)[1].split("private fun HorizontalDock", 1)[0]
-if "Box(Modifier.fillMaxSize().background(AppBackground))" not in root_ui:
+if "fillMaxSize().background(AppBackground)" not in root_ui:
     errors.append("root page background must use the shared gradient")
 
 def ui_function(name):
@@ -3664,7 +3664,7 @@ for name, item, plural, label in (("PanelsScreen", "panel", "Panels", "جستج�
         errors.append(f"{name} must render its filtered catalog, not the unfiltered list")
 recovery_ui = ui_function("WizardFailureRecovery")
 for required in ("OutlinedButton(", "onClick = onEdit", "بازگشت به تنظیمات",
-                 "نصب را دوباره شروع نمی‌کند", "height(48.dp)"):
+                 "نصب را دوباره شروع نمی‌کند", "heightIn(min = 48.dp)"):
     if required not in recovery_ui:
         errors.append(f"wizard failure recovery control missing: {required}")
 if "startInstall()" in recovery_ui or "closeWizard()" in recovery_ui:
@@ -4352,6 +4352,28 @@ if "mrmScreenTransition(motionEnabled)" not in main:
     errors.append("screen changes must use mrmScreenTransition so reduce-motion is honoured")
 if "AnimatedContent(" not in main:
     errors.append("screen changes must animate through AnimatedContent")
+
+# Phase E (responsive): a fixed height clips a button label once the system
+# font grows; the minimum keeps the 48dp touch target and lets the button grow.
+for source_path in (root/"app/src/main").rglob("*.kt"):
+    lines = source_lines(source_path)
+    relative = source_path.relative_to(root).as_posix()
+    for index, line in enumerate(lines):
+        if ".height(48.dp)" not in line:
+            continue
+        window = "\n".join(lines[max(0, index - 6):index + 7])
+        if "Button(" in window or "colors =" in window or "contentPadding" in window:
+            errors.append(
+                f"{relative}:{index + 1} a button must use heightIn(min = 48.dp), not a fixed height")
+# The reading-width cap must exist and be applied to the content column and dock,
+# otherwise a tablet stretches every row across the window.
+breakpoints = (root/"app/src/main/java/com/mrm/server/ui/designsystem/MrmBreakpoints.kt")
+if not breakpoints.exists():
+    errors.append("layout breakpoints (MrmBreakpoints.kt) are missing")
+elif "val MaxContentWidth" not in breakpoints.read_text():
+    errors.append("MrmBreakpoints must declare MaxContentWidth")
+if main.count("MrmBreakpoints.MaxContentWidth") < 2:
+    errors.append("the content column and the bottom dock must both respect MaxContentWidth")
 
 # Warn-only: signing/keystore.enc is bot-committed on remote main and
 # may be absent in a local checkout; that must not fail local gates.

@@ -121,6 +121,7 @@ import com.mrm.server.ui.designsystem.MrmAppColors
 import com.mrm.server.ui.designsystem.mrmMotionEnabled
 import com.mrm.server.ui.designsystem.mrmScreenTransition
 import com.mrm.server.ui.designsystem.MrmAppShapes
+import com.mrm.server.ui.designsystem.MrmBreakpoints
 import com.mrm.server.ui.designsystem.MrmColors
 import com.mrm.server.ui.designsystem.MrmListCard
 import com.mrm.server.ui.designsystem.MrmShapes
@@ -532,9 +533,15 @@ fun MrmServerApp(vault: CredentialVault) {
         screen = Screen.HOME
     }
 
-    Box(Modifier.fillMaxSize().background(AppBackground)) {
-        // Keep every screen title below the phone status bar.
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+    Box(Modifier.fillMaxSize().background(AppBackground), contentAlignment = Alignment.TopCenter) {
+        // Phase E (responsive): the column stops growing at a readable width and
+        // centres on wider windows. It is a maximum, so a phone renders exactly
+        // as before; the gradient background still fills the whole window.
+        // Keep every screen title below the status bar.
+        Column(
+            Modifier.widthIn(max = MrmBreakpoints.MaxContentWidth).fillMaxWidth()
+                .fillMaxHeight().statusBarsPadding().navigationBarsPadding()
+        ) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 // Phase D (motion): one purposeful transition for every screen
                 // change. The system's "remove animations" setting turns it into
@@ -783,7 +790,8 @@ private fun HorizontalDock(
             .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 8.dp)
     ) {
         Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+            Modifier.widthIn(max = MrmBreakpoints.MaxContentWidth).fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
                 .background(MrmAppColors.Surface)
                 .border(1.dp, MrmAppColors.CardBorder, RoundedCornerShape(14.dp))
                 .padding(horizontal = 6.dp, vertical = 4.dp),
@@ -1134,7 +1142,7 @@ private fun EmptyServersCard(onAdd: () -> Unit) {
         Spacer(Modifier.height(8.dp))
         Button(
             onClick = onAdd,
-            modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(10.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = RoundedCornerShape(10.dp),
             colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = AccentInk)
         ) { Text("افزودن سرور", color = AccentInk, fontWeight = FontWeight.Bold) }
     }
@@ -1417,7 +1425,7 @@ private fun AddServerScreen(
                         )
                         OutlinedButton(
                             onClick = { confirmPinReset = true },
-                            modifier = Modifier.fillMaxWidth().height(48.dp),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                             shape = RoundedCornerShape(10.dp)
                         ) {
                             Text("پاک کردن پین کلید", color = Danger, fontWeight = FontWeight.Bold)
@@ -1517,7 +1525,7 @@ private fun AddServerScreen(
                 }
             },
             enabled = !testing,
-            modifier = Modifier.fillMaxWidth().height(48.dp), shape = AppControlShape,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = AppControlShape,
             colors = ButtonDefaults.buttonColors(
                 containerColor = Accent, contentColor = AccentInk,
                 disabledContainerColor = Accent.copy(alpha = .65f),
@@ -1544,7 +1552,7 @@ private fun AddServerScreen(
                     if (errors.isEmpty()) save(ServerStatus.UNKNOWN, "بدون تست اتصال ذخیره شد")
                 },
                 enabled = !testing,
-                modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(10.dp)
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = RoundedCornerShape(10.dp)
             ) {
                 Text("ذخیره بدون تست", color = TextPrimary, fontWeight = FontWeight.Bold)
             }
@@ -6975,7 +6983,7 @@ private fun MaintenanceSection(
                 TextButton(
                     onClick = { probe() },
                     enabled = !probing && running == null,
-                    modifier = Modifier.align(Alignment.End).height(48.dp),
+                    modifier = Modifier.align(Alignment.End).heightIn(min = 48.dp),
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                 ) {
                     if (probing) {
@@ -7267,7 +7275,7 @@ private fun MaintenanceSection(
                             )
                             TextButton(
                                 onClick = { logExpanded = !logExpanded },
-                                modifier = Modifier.height(48.dp),
+                                modifier = Modifier.heightIn(min = 48.dp),
                                 contentPadding = PaddingValues(
                                     horizontal = 8.dp, vertical = 2.dp
                                 )
@@ -7952,7 +7960,7 @@ private fun BackupSection(
             OutlinedButton(
                 onClick = { probe() },
                 enabled = !busy,
-                modifier = Modifier.fillMaxWidth().height(48.dp), colors = backupOutlinedColors
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), colors = backupOutlinedColors
             ) {
                 if (probing) {
                     CircularProgressIndicator(Modifier.size(16.dp), color = LocalContentColor.current, strokeWidth = 2.dp)
@@ -8079,7 +8087,7 @@ private fun BackupSection(
                             confirmCreate = true
                         },
                         enabled = !busy && createBlocker == null,
-                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                         shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = Accent, contentColor = AccentInk,
@@ -8151,7 +8159,7 @@ private fun BackupSection(
                                     downloadLauncher.launch(file.name)
                                 },
                                 enabled = !busy,
-                                modifier = Modifier.weight(1f).height(48.dp), colors = backupOutlinedColors
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp), colors = backupOutlinedColors
                             ) {
                                 if (transferring && transferTarget == file.name) {
                                     CircularProgressIndicator(Modifier.size(16.dp), color = LocalContentColor.current, strokeWidth = 2.dp)
@@ -8169,7 +8177,7 @@ private fun BackupSection(
                                     restoreError = null
                                 },
                                 enabled = !busy && current.canElevate,
-                                modifier = Modifier.weight(1f).height(48.dp), colors = restoreButtonColors
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp), colors = restoreButtonColors
                             ) {
                                 if (busyOp == BackupOp.RESTORE && restoreTargetName == file.name) {
                                     CircularProgressIndicator(Modifier.size(16.dp), color = LocalContentColor.current, strokeWidth = 2.dp)
@@ -8182,7 +8190,7 @@ private fun BackupSection(
                             OutlinedButton(
                                 onClick = { deleteFile = file },
                                 enabled = !busy,
-                                modifier = Modifier.weight(1f).height(48.dp), colors = deleteButtonColors
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp), colors = deleteButtonColors
                             ) {
                                 Icon(Icons.Default.Delete, null, tint = LocalContentColor.current, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
@@ -8205,7 +8213,7 @@ private fun BackupSection(
                 OutlinedButton(
                     onClick = { uploadLauncher.launch(arrayOf("*/*")) },
                     enabled = !busy,
-                    modifier = Modifier.fillMaxWidth().height(48.dp), colors = backupOutlinedColors
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), colors = backupOutlinedColors
                 ) {
                     if (transferring && transferTarget == "upload") {
                         CircularProgressIndicator(Modifier.size(16.dp), color = LocalContentColor.current, strokeWidth = 2.dp)
@@ -8311,7 +8319,7 @@ private fun BackupSection(
                         confirmSchedule = true
                     },
                     enabled = !busy && scheduleDirty && scheduleBlocker == null,
-                    modifier = Modifier.fillMaxWidth().height(48.dp), colors = backupOutlinedColors
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), colors = backupOutlinedColors
                 ) {
                     if (busyOp == BackupOp.SCHEDULE) {
                         CircularProgressIndicator(Modifier.size(16.dp), color = LocalContentColor.current, strokeWidth = 2.dp)
@@ -8871,7 +8879,7 @@ private fun ServicesLogsSection(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
                     onClick = { load() }, enabled = !loading && !actionsBusy,
-                    modifier = Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp), shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = Accent, contentColor = AccentInk,
                         disabledContainerColor = Raised, disabledContentColor = Muted
@@ -8885,7 +8893,7 @@ private fun ServicesLogsSection(
                 }
                 OutlinedButton(
                     onClick = { showLog(null) }, enabled = !loading && !actionsBusy,
-                    modifier = Modifier.weight(1f).height(48.dp), colors = serviceButtonColors
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp), colors = serviceButtonColors
                 ) {
                     if (logBusyUnit == "system") {
                         CircularProgressIndicator(Modifier.size(16.dp), color = LocalContentColor.current, strokeWidth = 2.dp)
@@ -9002,7 +9010,7 @@ private fun ServicesLogsSection(
                             if (!unit.isRunning) {
                                 OutlinedButton(
                                     onClick = { confirm = unit to ServiceAction.START },
-                                    enabled = !actionsBusy, modifier = Modifier.weight(1f).height(48.dp),
+                                    enabled = !actionsBusy, modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                                     contentPadding = actionPadding, colors = serviceButtonColors
                                 ) {
                                     if (unitAction == ServiceAction.START) {
@@ -9015,7 +9023,7 @@ private fun ServicesLogsSection(
                             }
                             OutlinedButton(
                                 onClick = { confirm = unit to ServiceAction.RESTART },
-                                enabled = !actionsBusy, modifier = Modifier.weight(1f).height(48.dp),
+                                enabled = !actionsBusy, modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                                 contentPadding = actionPadding, colors = serviceButtonColors
                             ) {
                                 if (unitAction == ServiceAction.RESTART) {
@@ -9029,7 +9037,7 @@ private fun ServicesLogsSection(
                                 OutlinedButton(
                                     onClick = { confirm = unit to ServiceAction.STOP },
                                     enabled = !actionsBusy && !stopBlocked,
-                                    modifier = Modifier.weight(1f).height(48.dp),
+                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                                     contentPadding = actionPadding, colors = stopButtonColors
                                 ) {
                                     if (unitAction == ServiceAction.STOP) {
@@ -9042,7 +9050,7 @@ private fun ServicesLogsSection(
                             }
                             OutlinedButton(
                                 onClick = { showLog(unit) }, enabled = !actionsBusy,
-                                modifier = Modifier.weight(1f).height(48.dp), contentPadding = actionPadding,
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp), contentPadding = actionPadding,
                                 colors = serviceButtonColors
                             ) {
                                 if (logBusyUnit == unit.name) {
@@ -10548,7 +10556,7 @@ private fun TerminalScreen(
             }
             Button(
                 onClick = { run(command) }, enabled = !running && command.isNotBlank(),
-                modifier = Modifier.height(48.dp),
+                modifier = Modifier.heightIn(min = 48.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = Accent, contentColor = AccentInk,
                     disabledContainerColor = Raised, disabledContentColor = Muted
@@ -11357,7 +11365,7 @@ private fun WizardFailureRecovery(onEdit: () -> Unit) {
         )
         OutlinedButton(
             onClick = onEdit,
-            modifier = Modifier.fillMaxWidth().height(48.dp), shape = AppControlShape
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = AppControlShape
         ) {
             Text("بازگشت به تنظیمات", color = TextPrimary, fontWeight = FontWeight.Bold)
         }
@@ -11570,7 +11578,7 @@ private fun PasarGuardWizard(
                     Button(
                         onClick = { step = WizardStep.FORM },
                         enabled = result.blockers(panel).isEmpty(),
-                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = Accent, contentColor = AccentInk,
                             disabledContainerColor = Raised,
@@ -11581,7 +11589,7 @@ private fun PasarGuardWizard(
                 if (!checking && precheck == null) {
                     OutlinedButton(
                         onClick = { runPrecheck() },
-                        modifier = Modifier.fillMaxWidth().height(48.dp)
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                     ) { Text("تلاش دوباره", color = TextPrimary, fontWeight = FontWeight.Bold) }
                 }
             }
@@ -11626,7 +11634,7 @@ private fun PasarGuardWizard(
                             submitted = true
                             if (errors.isEmpty()) step = WizardStep.CONFIRM
                         },
-                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = AccentInk)
                     ) { Text("ادامه", fontWeight = FontWeight.Bold, fontSize = 15.sp) }
                 }
@@ -11647,7 +11655,7 @@ private fun PasarGuardWizard(
                     Spacer(Modifier.height(8.dp))
                     Button(
                         onClick = { startInstall() },
-                        modifier = Modifier.fillMaxWidth().height(48.dp), shape = AppControlShape,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = AppControlShape,
                         colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = AccentInk)
                     ) { Text("شروع نصب", color = AccentInk, fontWeight = FontWeight.Bold, fontSize = 16.sp) }
                 }
@@ -11732,7 +11740,7 @@ private fun PasarGuardWizard(
                     Spacer(Modifier.height(8.dp))
                     Button(
                         onClick = { closeWizard() },
-                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = AccentInk)
                     ) { Text("بستن", color = AccentInk, fontWeight = FontWeight.Bold, fontSize = 15.sp) }
                 }
@@ -11955,7 +11963,7 @@ private fun ThreeXUiWizard(
                     Button(
                         onClick = { step = WizardStep.FORM },
                         enabled = result.blockers(panel).isEmpty(),
-                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = Accent, contentColor = AccentInk,
                             disabledContainerColor = Raised,
@@ -11966,7 +11974,7 @@ private fun ThreeXUiWizard(
                 if (!checking && precheck == null) {
                     OutlinedButton(
                         onClick = { runPrecheck() },
-                        modifier = Modifier.fillMaxWidth().height(48.dp)
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                     ) { Text("تلاش دوباره", color = TextPrimary, fontWeight = FontWeight.Bold) }
                 }
             }
@@ -12005,7 +12013,7 @@ private fun ThreeXUiWizard(
                             submitted = true
                             if (errors.isEmpty() && portBlocker == null) step = WizardStep.CONFIRM
                         },
-                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = AccentInk)
                     ) { Text("ادامه", fontWeight = FontWeight.Bold, fontSize = 15.sp) }
                 }
@@ -12030,7 +12038,7 @@ private fun ThreeXUiWizard(
                     Spacer(Modifier.height(8.dp))
                     Button(
                         onClick = { startInstall() },
-                        modifier = Modifier.fillMaxWidth().height(48.dp), shape = AppControlShape,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = AppControlShape,
                         colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = AccentInk)
                     ) { Text("شروع نصب", color = AccentInk, fontWeight = FontWeight.Bold, fontSize = 16.sp) }
                 }
@@ -12110,7 +12118,7 @@ private fun ThreeXUiWizard(
                     Spacer(Modifier.height(8.dp))
                     Button(
                         onClick = { closeWizard() },
-                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = AccentInk)
                     ) { Text("بستن", color = AccentInk, fontWeight = FontWeight.Bold, fontSize = 15.sp) }
                 }
@@ -12395,7 +12403,7 @@ private fun GenericPanelWizard(
                     Button(
                         onClick = { step = WizardStep.FORM },
                         enabled = result.blockers(panel).isEmpty(),
-                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = Accent, contentColor = AccentInk,
                             disabledContainerColor = Raised,
@@ -12406,7 +12414,7 @@ private fun GenericPanelWizard(
                 if (!checking && precheck == null) {
                     OutlinedButton(
                         onClick = { runPrecheck() },
-                        modifier = Modifier.fillMaxWidth().height(48.dp)
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                     ) { Text("تلاش دوباره", color = TextPrimary, fontWeight = FontWeight.Bold) }
                 }
             }
@@ -12511,7 +12519,7 @@ private fun GenericPanelWizard(
                                 step = WizardStep.CONFIRM
                             }
                         },
-                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = Accent, contentColor = AccentInk
                         )
@@ -12566,7 +12574,7 @@ private fun GenericPanelWizard(
                     Spacer(Modifier.height(8.dp))
                     Button(
                         onClick = { startInstall() },
-                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                         shape = AppControlShape,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = Accent, contentColor = AccentInk
@@ -12697,7 +12705,7 @@ private fun GenericPanelWizard(
                     Spacer(Modifier.height(8.dp))
                     Button(
                         onClick = { closeWizard() },
-                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = Accent, contentColor = AccentInk
                         )
@@ -13404,7 +13412,7 @@ private fun TunnelWizard(
                     Button(
                         onClick = { step = WizardStep.FORM },
                         enabled = result.blockers(tunnel, options).isEmpty(),
-                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = Accent, contentColor = AccentInk,
                             disabledContainerColor = Raised,
@@ -13415,7 +13423,7 @@ private fun TunnelWizard(
                 if (!checking && precheck == null) {
                     OutlinedButton(
                         onClick = { runPrecheck() },
-                        modifier = Modifier.fillMaxWidth().height(48.dp)
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                     ) { Text("تلاش دوباره", color = TextPrimary, fontWeight = FontWeight.Bold) }
                 }
             }
@@ -13589,7 +13597,7 @@ private fun TunnelWizard(
                                 step = WizardStep.CONFIRM
                             }
                         },
-                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = Accent, contentColor = AccentInk
                         )
@@ -13653,7 +13661,7 @@ private fun TunnelWizard(
                     Spacer(Modifier.height(8.dp))
                     Button(
                         onClick = { startInstall() },
-                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                         shape = AppControlShape,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = Accent, contentColor = AccentInk
@@ -13742,7 +13750,7 @@ private fun TunnelWizard(
                                     copySensitive(context, text)
                                     copied = true
                                 },
-                                modifier = Modifier.fillMaxWidth().height(48.dp)
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                             ) {
                                 Text(
                                     if (copied) "کپی شد" else "کپی اطلاعات تحویل",
@@ -13790,7 +13798,7 @@ private fun TunnelWizard(
                     Spacer(Modifier.height(8.dp))
                     Button(
                         onClick = { closeWizard() },
-                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = Accent, contentColor = AccentInk
                         )
@@ -13915,7 +13923,7 @@ private fun HealthSection(
             OutlinedButton(
                 onClick = { check() },
                 enabled = !checking,
-                modifier = Modifier.fillMaxWidth().height(48.dp)
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
             ) {
                 if (checking) {
                     CircularProgressIndicator(Modifier.size(16.dp), color = TextPrimary, strokeWidth = 2.dp)
@@ -14164,7 +14172,7 @@ private fun SettingsScreen(
                     )
                     OutlinedButton(
                         onClick = { openNotificationSettings() },
-                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = TextPrimary)
                     ) {
                         Icon(Icons.Default.Notifications, null, tint = TextPrimary, modifier = Modifier.size(18.dp))
@@ -14216,7 +14224,7 @@ private fun SettingsScreen(
                         status = "بررسی همهٔ سرورها در صف قرار گرفت؛ نتیجه در جزئیات هر سرور و تاریخچه دیده می‌شود."
                     },
                     enabled = servers.isNotEmpty(),
-                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                     colors = ButtonDefaults.outlinedButtonColors(
                         contentColor = TextPrimary, disabledContentColor = Muted
                     )
@@ -14898,7 +14906,7 @@ private fun SecuritySection(
                 }
                 OutlinedButton(
                     onClick = { dialog = "change" },
-                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                     shape = RoundedCornerShape(10.dp)
                 ) {
                     Text("تغییر PIN", color = TextPrimary, fontWeight = FontWeight.Bold)
