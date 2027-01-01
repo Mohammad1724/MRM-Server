@@ -75,6 +75,17 @@ jobs:
           chmod +x gradlew
           set -o pipefail
           ./gradlew :app:testReleaseUnitTest --console=plain 2>&1 | tee gradle-tests.log
+      # Phase F: the instrumented UI tests must at least compile on every push.
+      # This project has no emulator job, so they are compiled here and run on a
+      # device; an unexecuted test is never reported as passed.
+      - name: Compile instrumented UI tests
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: mrm-server
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          set -o pipefail
+          ./gradlew :app:assembleDebugAndroidTest --console=plain 2>&1 | tee gradle-androidtest.log
       # Emits a check notice with the real executed-test count: the run log is
       # not reachable from automation, and "all tests passed" is only useful if
       # the number of tests that actually ran is visible.

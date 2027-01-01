@@ -13,7 +13,12 @@ val stableStorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
 
 android {
  namespace="com.mrm.server"; compileSdk=35
- defaultConfig { applicationId="com.mrm.server"; minSdk=26; targetSdk=35; versionCode=89; versionName="1.4.58" }
+ defaultConfig {
+  applicationId="com.mrm.server"; minSdk=26; targetSdk=35; versionCode=89; versionName="1.4.58"
+  // Phase F: on-device UI tests (androidTest). Compilation is verified in CI;
+  // running them needs a device because this project has no emulator job.
+  testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+ }
  signingConfigs {
   if (hasStableSigning) {
    create("stable") {
@@ -60,4 +65,9 @@ dependencies {
  // Maintained JSch fork: SOCKS5 + HTTP CONNECT proxy support for SSH.
  implementation("com.github.mwiede:jsch:0.2.21")
  testImplementation("junit:junit:4.13.2")
+ // Phase F: test-only UI harness. Nothing here ships in the APK.
+ androidTestImplementation(platform("androidx.compose:compose-bom:2024.12.01"))
+ androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+ androidTestImplementation("androidx.test.ext:junit:1.2.1")
+ debugImplementation("androidx.compose.ui:ui-test-manifest")
 }

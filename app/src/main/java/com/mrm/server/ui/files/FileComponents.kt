@@ -1,5 +1,6 @@
 package com.mrm.server.ui.files
 
+import android.content.Context
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -77,10 +78,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -88,6 +91,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.mrm.server.R
 import com.mrm.server.model.PersianFormat
 import com.mrm.server.model.RemoteEntry
 import com.mrm.server.model.RemoteEntryKind
@@ -151,7 +155,7 @@ fun FilesHeader(
             verticalArrangement = Arrangement.spacedBy(MrmSpacing.Xxs)
         ) {
             Text(
-                "مدیریت فایل‌ها",
+                stringResource(R.string.files_header_title),
                 style = MaterialTheme.typography.titleLarge,
                 color = MrmColors.PrimaryText, softWrap = true
             )
@@ -176,6 +180,7 @@ fun FilesHeader(
  */
 @Composable
 fun FileDiskBar(diskPercent: Int?, diskLabel: String?) {
+    val context = LocalContext.current
     if (diskPercent == null && diskLabel == null) return
     PremiumCard(
         Modifier.fillMaxWidth(),
@@ -191,8 +196,8 @@ fun FileDiskBar(diskPercent: Int?, diskLabel: String?) {
             ) {
                 Text(
                     diskPercent?.let {
-                        "دیسک ${PersianFormat.percent(it)} پر است"
-                    } ?: "فضای دیسک بررسی نشده",
+                        stringResource(R.string.files_disk_full, PersianFormat.percent(it))
+                    } ?: stringResource(R.string.files_disk_unknown),
                     style = MaterialTheme.typography.labelLarge,
                     color = MrmColors.PrimaryText, softWrap = true,
                     modifier = Modifier.weight(1f)
@@ -212,7 +217,7 @@ fun FileDiskBar(diskPercent: Int?, diskLabel: String?) {
                         .clip(RoundedCornerShape(999.dp))
                         .semantics {
                             contentDescription =
-                                "دیسک ${PersianFormat.percent(diskPercent)} پر است"
+                                context.getString(R.string.files_disk_full, PersianFormat.percent(diskPercent))
                         },
                     color = if (diskPercent >= 90) {
                         MrmColors.Warning
@@ -232,7 +237,7 @@ fun FileSearchBar(value: String, onValueChange: (String) -> Unit, enabled: Boole
         value = value,
         onValueChange = onValueChange,
         enabled = enabled,
-        placeholder = { Text("جستجوی فایل یا پوشه…") },
+        placeholder = { Text(stringResource(R.string.files_search_placeholder)) },
         leadingIcon = {
             Icon(Icons.Default.Search, contentDescription = null, tint = MrmColors.SecondaryText)
         },
@@ -240,7 +245,7 @@ fun FileSearchBar(value: String, onValueChange: (String) -> Unit, enabled: Boole
             {
                 MrmIconButton(
                     icon = Icons.Default.Close,
-                    contentDescription = "پاک کردن جستجو",
+                    contentDescription = stringResource(R.string.files_clear_search),
                     onClick = { onValueChange("") },
                     tint = MrmColors.SecondaryText
                 )
@@ -272,20 +277,21 @@ fun FileSortRow(
     onToggleHidden: () -> Unit,
     enabled: Boolean
 ) {
+    val context = LocalContext.current
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(MrmSpacing.Xs)
     ) {
         Icon(
-            Icons.Default.Sort, contentDescription = "مرتب‌سازی و فیلتر",
+            Icons.Default.Sort, contentDescription = stringResource(R.string.files_sort_desc),
             tint = MrmColors.SecondaryText,
             modifier = Modifier.size(MrmIconSizes.Medium)
         )
             listOf(
-                "name" to "نام",
-                "size" to "حجم",
-                "date" to "تاریخ"
+                "name" to stringResource(R.string.files_sort_name),
+                "size" to stringResource(R.string.files_sort_size),
+                "date" to stringResource(R.string.files_sort_date)
             ).forEach { (id, label) ->
                 FilterChip(
                     selected = sortMode == id,
@@ -293,7 +299,7 @@ fun FileSortRow(
                     enabled = enabled,
                     modifier = Modifier.heightIn(min = MrmSpacing.MinTouchTarget)
                         .semantics {
-                            contentDescription = "مرتب‌سازی بر اساس $label"
+                            contentDescription = context.getString(R.string.files_sort_by, label)
                             selected = sortMode == id
                         },
                     label = { Text(label, softWrap = true) },
@@ -306,7 +312,7 @@ fun FileSortRow(
                 enabled = enabled,
                 modifier = Modifier.heightIn(min = MrmSpacing.MinTouchTarget)
                     .semantics {
-                        contentDescription = "نمایش فایل‌های مخفی"
+                        contentDescription = context.getString(R.string.files_show_hidden_desc)
                         selected = showHidden
                     },
                 leadingIcon = {
@@ -317,7 +323,7 @@ fun FileSortRow(
                         modifier = Modifier.size(MrmIconSizes.Small)
                     )
                 },
-                label = { Text("مخفی‌ها", softWrap = true) },
+                label = { Text(stringResource(R.string.files_hidden_chip), softWrap = true) },
                 colors = fileChipColors()
             )
     }
@@ -351,6 +357,7 @@ fun FileBreadcrumb(
     onRoot: () -> Unit,
     onBack: () -> Unit
 ) {
+    val context = LocalContext.current
     PremiumCard(
         Modifier.fillMaxWidth(),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(
@@ -369,11 +376,11 @@ fun FileBreadcrumb(
                         .background(MrmColors.ElevatedSurface)
                         .clickable(enabled = enabled, role = Role.Button) { onBack() }
                         .padding(horizontal = MrmSpacing.Sm)
-                        .semantics { contentDescription = "بازگشت به پوشهٔ بالاتر" },
+                        .semantics { contentDescription = context.getString(R.string.files_parent_desc) },
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        "‹ بازگشت",
+                        stringResource(R.string.files_parent),
                         style = MaterialTheme.typography.labelLarge,
                         color = MrmColors.PrimaryText, softWrap = true
                     )
@@ -388,7 +395,7 @@ fun FileBreadcrumb(
                     horizontalArrangement = Arrangement.spacedBy(MrmSpacing.Xxs)
                 ) {
                     Icon(
-                        Icons.Default.Home, contentDescription = "پوشهٔ خانه",
+                        Icons.Default.Home, contentDescription = stringResource(R.string.files_home_desc),
                         tint = MrmColors.Primary,
                         modifier = Modifier.size(MrmIconSizes.Medium)
                     )
@@ -414,9 +421,9 @@ fun FileBreadcrumb(
                                 .semantics {
                                     contentDescription =
                                         if (isCurrent) {
-                                            "پوشهٔ فعلی: $label"
+                                            context.getString(R.string.files_current_folder, label)
                                         } else {
-                                            "رفتن به $label"
+                                            context.getString(R.string.files_go_to, label)
                                         }
                                     selected = isCurrent
                                 },
@@ -431,7 +438,7 @@ fun FileBreadcrumb(
                                 },
                                 color = if (isCurrent) MrmColors.Success
                                 else MrmColors.SecondaryText,
-                                maxLines = 1
+                                maxLines = 1, overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -449,14 +456,15 @@ fun FileBreadcrumb(
                                 ) { onRoot() }
                                 .padding(horizontal = MrmSpacing.Sm)
                                 .semantics {
-                                    contentDescription = "رفتن به ریشه"
+                                    contentDescription = context.getString(R.string.files_root_desc)
                                 },
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                "ریشه",
+                                stringResource(R.string.files_root),
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = MrmColors.SecondaryText, maxLines = 1
+                                color = MrmColors.SecondaryText, maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -473,24 +481,24 @@ fun FileBreadcrumb(
     }
 }
 
-private fun fileKindLabel(entry: RemoteEntry): String = when {
-    entry.isDirectory -> "پوشه"
-    entry.kind == RemoteEntryKind.SYMLINK -> "پیوند"
+private fun fileKindLabel(context: Context, entry: RemoteEntry): String = when {
+    entry.isDirectory -> context.getString(R.string.files_kind_folder)
+    entry.kind == RemoteEntryKind.SYMLINK -> context.getString(R.string.files_kind_symlink)
     entry.extension in setOf("zip", "tar", "gz", "xz", "bz2", "7z", "rar") ->
-        "فایل فشرده"
-    entry.extension in setOf("jpg", "jpeg", "png", "gif", "webp", "svg") -> "تصویر"
-    entry.extension in setOf("mp4", "mkv", "mov", "avi", "webm") -> "ویدیو"
-    entry.extension in setOf("mp3", "wav", "ogg", "flac") -> "صدا"
+        context.getString(R.string.files_kind_archive)
+    entry.extension in setOf("jpg", "jpeg", "png", "gif", "webp", "svg") -> context.getString(R.string.files_kind_image)
+    entry.extension in setOf("mp4", "mkv", "mov", "avi", "webm") -> context.getString(R.string.files_kind_video)
+    entry.extension in setOf("mp3", "wav", "ogg", "flac") -> context.getString(R.string.files_kind_audio)
     entry.extension in setOf("json", "yml", "yaml", "toml", "ini", "conf", "env") ->
-        "فایل تنظیمات"
+        context.getString(R.string.files_kind_config)
     entry.extension in setOf("sh", "py", "kt", "js", "ts", "php", "rb", "go") ->
-        "فایل کد"
-    entry.extension in setOf("log", "txt", "md") -> "فایل متنی"
+        context.getString(R.string.files_kind_code)
+    entry.extension in setOf("log", "txt", "md") -> context.getString(R.string.files_kind_text)
     entry.extension == "pdf" -> "PDF"
-    entry.extension in setOf("db", "sqlite", "sqlite3") -> "دیتابیس"
+    entry.extension in setOf("db", "sqlite", "sqlite3") -> context.getString(R.string.files_kind_database)
     entry.extension.isNotEmpty() ->
-        PersianFormat.mixed("فایل ${entry.extension.uppercase()}")
-    else -> "فایل"
+        PersianFormat.mixed(context.getString(R.string.files_kind_extension, entry.extension.uppercase()))
+    else -> context.getString(R.string.files_kind_file)
 }
 
 private fun fileEntryIcon(entry: RemoteEntry): ImageVector = when {
@@ -545,8 +553,9 @@ fun FileEntryCard(
     onLongClick: () -> Unit,
     onMenu: () -> Unit
 ) {
+    val context = LocalContext.current
     val (tileColor, iconTint) = fileIconColors(entry)
-    val kindLabel = fileKindLabel(entry)
+    val kindLabel = fileKindLabel(context, entry)
     Row(
         Modifier.fillMaxWidth()
             .clip(MrmShapes.Card)
@@ -565,8 +574,9 @@ fun FileEntryCard(
             .semantics {
                 contentDescription =
                     "$kindLabel ${entry.name}" +
-                        if (selected) "، انتخاب شده" else ""
-                stateDescription = if (selected) "انتخاب شده" else "انتخاب نشده"
+                        if (selected) context.getString(R.string.files_a11y_selected_suffix) else ""
+                stateDescription = if (selected) context.getString(R.string.files_a11y_selected)
+                    else context.getString(R.string.files_a11y_unselected)
                 this.selected = selected
             },
         verticalAlignment = Alignment.CenterVertically,
@@ -610,7 +620,7 @@ fun FileEntryCard(
         }
         MrmIconButton(
             icon = Icons.Default.MoreVert,
-            contentDescription = "کارهای $kindLabel ${entry.name}",
+            contentDescription = context.getString(R.string.files_actions_desc, kindLabel, entry.name),
             onClick = onMenu,
             enabled = enabled,
             tint = MrmColors.SecondaryText
@@ -704,14 +714,14 @@ fun FileActionBar(
                     horizontalArrangement = Arrangement.spacedBy(MrmSpacing.Xs)
                 ) {
                     Text(
-                        PersianFormat.mixed("انتخاب شده: $selectedName"),
+                        PersianFormat.mixed(stringResource(R.string.files_selected, selectedName)),
                         style = MaterialTheme.typography.labelLarge,
                         color = MrmColors.PrimaryText, softWrap = true,
                         modifier = Modifier.weight(1f)
                     )
                     MrmIconButton(
                         icon = Icons.Default.Close,
-                        contentDescription = "لغو انتخاب",
+                        contentDescription = stringResource(R.string.files_clear_selection_desc),
                         onClick = onClearSelection,
                         enabled = enabled,
                         tint = MrmColors.SecondaryText
@@ -725,7 +735,7 @@ fun FileActionBar(
                 Box {
                     FileActionTile(
                         icon = Icons.Default.KeyboardArrowDown,
-                        label = "ایجاد جدید",
+                        label = stringResource(R.string.files_new_action),
                         enabled = enabled,
                         primary = true
                     ) { createMenuOpen = true }
@@ -734,7 +744,7 @@ fun FileActionBar(
                         onDismissRequest = { createMenuOpen = false }
                     ) {
                         DropdownMenuItem(
-                            text = { Text("پوشهٔ تازه") },
+                            text = { Text(stringResource(R.string.files_new_folder)) },
                             leadingIcon = {
                                 Icon(Icons.Default.CreateNewFolder, contentDescription = null)
                             },
@@ -745,7 +755,7 @@ fun FileActionBar(
                             modifier = Modifier.heightIn(min = MrmSpacing.MinTouchTarget)
                         )
                         DropdownMenuItem(
-                            text = { Text("آپلود فایل") },
+                            text = { Text(stringResource(R.string.files_upload_file)) },
                             leadingIcon = {
                                 Icon(Icons.Default.Upload, contentDescription = null)
                             },
@@ -759,38 +769,38 @@ fun FileActionBar(
                 }
                 if (selectedName != null) {
                     FileActionTile(
-                        Icons.Default.ContentCopy, "کپی", enabled, onClick = onCopy
+                        Icons.Default.ContentCopy, stringResource(R.string.files_action_copy), enabled, onClick = onCopy
                     )
                     FileActionTile(
-                        Icons.Default.DriveFileMove, "انتقال", enabled, onClick = onMove
+                        Icons.Default.DriveFileMove, stringResource(R.string.files_action_move), enabled, onClick = onMove
                     )
                     FileActionTile(
-                        Icons.Default.DriveFileRenameOutline, "تغییر نام", enabled,
+                        Icons.Default.DriveFileRenameOutline, stringResource(R.string.files_action_rename), enabled,
                         onClick = onRename
                     )
                     if (canDownload) {
                         FileActionTile(
-                            Icons.Default.Download, "دانلود", enabled,
+                            Icons.Default.Download, stringResource(R.string.files_action_download), enabled,
                             onClick = onDownload
                         )
                     }
                     FileActionTile(
-                        Icons.Default.Info, "مشخصات", enabled, onClick = onProperties
+                        Icons.Default.Info, stringResource(R.string.files_action_properties), enabled, onClick = onProperties
                     )
                     FileActionTile(
-                        Icons.Default.Delete, "حذف", enabled,
+                        Icons.Default.Delete, stringResource(R.string.files_action_delete), enabled,
                         destructive = true, onClick = onDelete
                     )
                 } else {
                     FileActionTile(
-                        Icons.Default.Upload, "آپلود", enabled, onClick = onUpload
+                        Icons.Default.Upload, stringResource(R.string.files_action_upload), enabled, onClick = onUpload
                     )
                     FileActionTile(
-                        Icons.Default.CreateNewFolder, "پوشهٔ تازه", enabled,
+                        Icons.Default.CreateNewFolder, stringResource(R.string.files_new_folder), enabled,
                         onClick = onNewFolder
                     )
                     FileActionTile(
-                        Icons.Default.Refresh, "تازه‌سازی", enabled, onClick = onRefresh
+                        Icons.Default.Refresh, stringResource(R.string.files_action_refresh), enabled, onClick = onRefresh
                     )
                 }
             }
@@ -806,6 +816,7 @@ fun FileClipboardBar(
     onPaste: () -> Unit,
     onCancel: () -> Unit
 ) {
+    val context = LocalContext.current
     PremiumCard(Modifier.fillMaxWidth(), elevated = true) {
         Row(
             Modifier.fillMaxWidth(),
@@ -819,16 +830,17 @@ fun FileClipboardBar(
             )
             Text(
                 PersianFormat.mixed(
-                    "${if (move) "برای جابه‌جایی" else "برای کپی"}: $name"
+                    if (move) stringResource(R.string.files_clipboard_move, name)
+                    else stringResource(R.string.files_clipboard_copy, name)
                 ),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MrmColors.PrimaryText, softWrap = true,
                 modifier = Modifier.weight(1f)
             )
-            PrimaryButton("چسباندن", onPaste, enabled = enabled)
+            PrimaryButton(stringResource(R.string.files_paste), onPaste, enabled = enabled)
             MrmIconButton(
                 icon = Icons.Default.Close,
-                contentDescription = "لغو انتخاب",
+                contentDescription = stringResource(R.string.files_clear_selection_desc),
                 onClick = onCancel,
                 enabled = enabled,
                 tint = MrmColors.SecondaryText
@@ -844,6 +856,7 @@ fun FileTransferCard(
     totalBytes: Long?,
     onCancel: () -> Unit
 ) {
+    val context = LocalContext.current
     PremiumCard(Modifier.fillMaxWidth(), elevated = true) {
         Column(verticalArrangement = Arrangement.spacedBy(MrmSpacing.Xs)) {
             Row(
@@ -862,11 +875,11 @@ fun FileTransferCard(
                         .clip(RoundedCornerShape(999.dp))
                         .clickable(role = Role.Button) { onCancel() }
                         .padding(horizontal = MrmSpacing.Sm)
-                        .semantics { contentDescription = "لغو انتقال" },
+                        .semantics { contentDescription = context.getString(R.string.files_cancel_move_desc) },
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        "لغو",
+                        stringResource(R.string.files_cancel),
                         style = MaterialTheme.typography.labelLarge,
                         color = MrmColors.Error
                     )
@@ -874,7 +887,7 @@ fun FileTransferCard(
             }
             ProgressIndicator(
                 label = if (totalBytes != null && totalBytes > 0) {
-                    "${PersianFormat.bytes(doneBytes)} از ${PersianFormat.bytes(totalBytes)}"
+                    stringResource(R.string.files_progress_of, PersianFormat.bytes(doneBytes), PersianFormat.bytes(totalBytes))
                 } else {
                     PersianFormat.bytes(doneBytes)
                 },
@@ -930,14 +943,14 @@ private fun FilesPreview() {
                 verticalArrangement = Arrangement.spacedBy(MrmSpacing.Sm)
             ) {
                 FilesHeader(
-                    serverName = "سرور نمونه",
+                    serverName = stringResource(R.string.files_preview_server),
                     hostLabel = "example.com:22",
-                    statusLabel = "آنلاین",
+                    statusLabel = stringResource(R.string.files_preview_online),
                     status = MrmStatus.Success
                 )
                 FileDiskBar(
                     diskPercent = 30,
-                    diskLabel = "فضای آزاد: ۵۰ گیگابایت"
+                    diskLabel = stringResource(R.string.files_preview_disk)
                 )
                 FileSearchBar(value = "", onValueChange = {}, enabled = true)
                 FileSortRow(
@@ -945,12 +958,12 @@ private fun FilesPreview() {
                     showHidden = true, onToggleHidden = {}, enabled = true
                 )
                 FileBreadcrumb(
-                    countLabel = "۱ پوشه · ۳ فایل",
-                    crumbs = listOf("خانه" to "~", "root" to "/root"),
+                    countLabel = stringResource(R.string.files_preview_count),
+                    crumbs = listOf(stringResource(R.string.files_preview_home) to "~", "root" to "/root"),
                     showRoot = false, canGoBack = true, enabled = true,
                     onCrumb = {}, onRoot = {}, onBack = {}
                 )
-                StatusBadge("نمونهٔ پیش‌نمایش", MrmStatus.Neutral)
+                StatusBadge(stringResource(R.string.files_preview_badge), MrmStatus.Neutral)
                 listOf(
                     RemoteEntry(
                         "configs", RemoteEntryKind.DIRECTORY, 4096, 1766000000,

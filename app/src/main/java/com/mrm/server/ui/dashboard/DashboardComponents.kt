@@ -58,6 +58,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mrm.server.model.PersianFormat
+import com.mrm.server.ui.designsystem.mrmMotionEnabled
 import com.mrm.server.ui.designsystem.ErrorState
 import com.mrm.server.ui.designsystem.LoadingState
 import com.mrm.server.ui.designsystem.MrmListCard
@@ -320,12 +321,8 @@ fun DashboardResourceBar(
     val fraction = (percent ?: 0).coerceIn(0, 100) / 100f
     // Honour the system animator scale: with animations off the
     // bars snap straight to the measured value instead of tweening.
-    val context = LocalContext.current
-    val animatorScale = remember {
-        Settings.Global.getFloat(
-            context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f
-        )
-    }
+    // Phase D (motion): one place reads the system setting (MrmMotion).
+    val animatorScale = if (mrmMotionEnabled()) 1f else 0f
     val animated by animateFloatAsState(
         targetValue = fraction,
         animationSpec = tween(durationMillis = if (animatorScale > 0f) 900 else 0),
