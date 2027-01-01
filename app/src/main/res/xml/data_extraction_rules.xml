@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+ replaces the whole-purpose allowBackup flag with explicit rules
+     for cloud backup and device-to-device transfer. This app keeps credentials,
+     host keys and the operation log in its private storage, so both paths stay
+     closed — exactly what allowBackup="false" already meant. Written out
+     explicitly so a later allowBackup="true" cannot silently start uploading a
+     vault that the user encrypted for this device only. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="root" path="."/>
+        <exclude domain="file" path="."/>
+        <exclude domain="database" path="."/>
+        <exclude domain="sharedpref" path="."/>
+        <exclude domain="external" path="."/>
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="root" path="."/>
+        <exclude domain="file" path="."/>
+        <exclude domain="database" path="."/>
+        <exclude domain="sharedpref" path="."/>
+        <exclude domain="external" path="."/>
+    </device-transfer>
+</data-extraction-rules>
