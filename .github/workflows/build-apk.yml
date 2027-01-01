@@ -72,7 +72,10 @@ jobs:
                   loc = issue.find("location")
                   where = (loc.get("file") if loc is not None else "?") or "?"
                   line = (loc.get("line") if loc is not None else "?") or "?"
-                  first_seen.setdefault(issue_id, "%s:%s" % (where.split("MRM-Server/")[-1], line))
+                  message = " ".join((issue.get("message") or "").split())[:180]
+                  first_seen.setdefault(
+                      issue_id, "%s:%s %s" % (where.split("MRM-Server/")[-1], line, message)
+                  )
           for issue_id, count in by_issue.most_common():
               print("::notice::lint: %s x%d first at %s"
                     % (issue_id, count, first_seen.get(issue_id, "?")))
