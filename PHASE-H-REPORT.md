@@ -114,13 +114,55 @@
 | `53105828753` (`ab2f12b` — بعد از دو مورد کد) | **۱۹** | **۰** |
 | `53106519137` (`87c34a2` — بعد از پوشهٔ آیکن) | **۱۸** (Information=6, Warning=12) | **۰** |
 
-یافته‌های باقی‌مانده: `GradleDependency` ۷ · `AutoboxingStateCreation` ۶ · `MonochromeLauncherIcon` ۲ · `OldTargetApi` ۱ · `DiscouragedApi` ۱ · `DataExtractionRules` ۱.
+یافته‌های باقی‌مانده پس از این دور (بخش‌های ۲.۷ و ۲.۸): `GradleDependency` ۷ · `MonochromeLauncherIcon` ۲ · `OldTargetApi` ۱ · `DiscouragedApi` ۱ · `DataExtractionRules` ۱ — مجموعاً **۱۲**، همه Warning، صفر Error.
+
+---
+
+## ۲.۷) `AutoboxingStateCreation` (۶ مورد) — دو دور طول کشید، چون قاعده گسترده‌تر از حدسم بود
+
+حدس اول: «۶ مورد یعنی ۶ عدد خام». اجرای `53108150364` نشان داد فقط ۴ مورد از ۶ بسته شد، چون:
+
+| Run (کامیت) | یافته‌های lint | توضیح |
+|---|---|---|
+| `53108150364` (`0c505a1`) | **۱۴** (`AutoboxingStateCreation` ۲ مورد باقی) | دو مورد باقی‌مانده عدد خام نبودند: `mutableStateOf(System.currentTimeMillis() / 1000)` |
+| `53109001365` (`30ebdf9`) | **۱۲** (Information=0, Warning=12) | ✅ صفر مورد از این قاعده |
+
+یعنی این قاعده هر state با نوع `Int/Long/Float` را می‌گیرد، نه فقط literal را. هشت محل نهایی (شش در کد اپ، دو در تست):
+
+| فایل | state | تغییر |
+|---|---|---|
+| `ui/files/FileManagerScreen.kt` | `renderLimit` | `mutableIntStateOf(200)` |
+| `ui/tunnels/TunnelsScreen.kt` | `precheckRequest` | `mutableIntStateOf(0)` |
+| `ui/detail/ServerDetailScreen.kt` | `maintenanceRefreshRequest` | `mutableIntStateOf(0)` |
+| `ui/detail/ServerDetailScreen.kt` | `maintenanceEvidenceAt` | `mutableLongStateOf(0L)` |
+| `ui/lock/LockScreen.kt` | `nowSeconds` | `mutableLongStateOf(System.currentTimeMillis() / 1000)` |
+| `ui/security/SecuritySection.kt` | `nowSeconds` | همان |
+| `androidTest/SharedControlTest.kt` | `fontScale` | `mutableFloatStateOf(1f)` |
+| `androidTest/SavedStateTest.kt` | کنترلِ `remember` | `mutableIntStateOf(0)` |
+
+برابری ساختاری، واگذاری `by` و نوع مقدار دقیقاً مثل قبل است؛ فقط جعبه‌شدن `Integer/Long/Float` در هر نوشتن حذف می‌شود. برای دو `nowSeconds` این مهم‌تر است: در حالت قفل هر ثانیه بازنویسی می‌شوند. گیت `tools/check.py` یک قاعدهٔ جدید گرفت (عدد خام و الگوی `currentTimeMillis/nanoTime`) تا این برد برنگردد.
+
+## ۲.۸) تست‌های RTL — با یک اجرای قرمز واقعی در میانه
+
+`app/src/androidTest/java/com/mrm/server/RtlLayoutTest.kt` چهار آزمون دارد و همه روی کد خود اپ اجرا می‌شوند:
+
+1. `labelSitsOnTheRightInAnRtlForm` — برچسب فیلد در فرم RTL راست‌تر از مرکز فیلد.
+2. `labelSitsOnTheLeftInAnLtrForm` — همان فیلد در LTR چپ‌تر (کنترل).
+3. `listRowTrailingSlotLandsAtTheLeftEdgeInRtl` — اسلات `trailing` در `MrmListRow` چپ‌تر از مرکز ردیف.
+4. `listRowTrailingSlotLandsAtTheRightEdgeInLtr` — همان در LTR (کنترل).
+
+| Run (کامیت) | نتیجه |
+|---|---|
+| `53109713218` (`84c6c0c`) | ❌ هر دو API: ۱۴ تست، **۱ شکست** — تست «متن لاتین باید LTR بماند» انتظار `Ltr` داشت و `layoutInput.layoutDirection` مقدار `Rtl` داد |
+| `53110488040` / `53110488043` (`84f0a01`) | ✅ **`14 in 1 classes, failed: 0`** روی API 26 و API 34 |
+
+**درسِ آن اجرای قرمز:** `TextLayoutResult.layoutInput.layoutDirection` جهتِ *محیط* را گزارش می‌کند، نه `textDirection`ی را که در `textStyle` ست می‌کنیم. پس آن تست نه قاعدهٔ ما را می‌سنجید و نه می‌توانست درست شکست بخورد؛ حذف شد (همراهش، همزادش که فقط `LocalLayoutDirection` را تکرار می‌کرد و یک filler بود). **کار باز:** تأیید عددیِ پرچم `ltr = true` در `Field` نیاز به اندازه‌گیری موقعیت کاراکتر/کرسر دارد و انجام نشده است؛ ادعا نمی‌کنیم پوشش دارد.
 
 ---
 
 ## ۳) چیزهایی که «باز» ماندند (صادقانه)
 
-- تست ابزارداری حالا **۱۰ تست در ۳ فایل** است؛ بازسازی Activity و سقف عرض محتوا پوشش دارند، ولی هنوز تستی برای RTL وجود ندارد.
+- تست ابزارداری حالا **۱۴ تست در ۴ فایل** است: بازسازی Activity، سقف عرض محتوا و آینه‌شدن RTL پوشش دارند. پرچم `ltr = true` در `Field` هنوز پوشش عددی ندارد (بخش ۲.۸).
 - شبیه‌ساز حالا **API 26 و API 34** است (بخش ۲.۶)؛ قاعدهٔ عرض محتوا اندازه‌گیری می‌شود، ولی پروفایل تبلت واقعی (نسبت تصویر و تراکم متفاوت) در CI اجرا نمی‌شود.
 - ثبت کرش روی گوشی وجود ندارد (بدون dependency جدید ممکن است، ولی سطح UI لازم دارد → تصمیم محصولی).
 - ۱۰ رشتهٔ inline باقی‌مانده در `MainActivity` (سه تابع بدون `Context`) و `values-en` — کار ناتمام فاز G.
@@ -130,4 +172,4 @@
 ## ۴) وضعیت
 
 - کد اپ: **صفر تغییر رفتاری** در این فاز؛ `themes.xml` یک صفت بی‌اثر کم کرد، `OperationService` دو شاخهٔ مرده دور انداخت، آیکن‌ها فقط پوشه عوض کردند و دو رشته/دو کامپوزبل `//noinspection`/`@SuppressLint` با دلیل گرفتند.
-- CI: `gates OK` · `210 / 0 / 0` · `assembleRelease` · `assembleDebugAndroidTest` · **۱۰ تست ابزارداری روی API 26 و ۱۰ تست روی API 34** · lint با ۰ خطا (۱۸ هشدار/اطلاعات).
+- CI: `gates OK` · `210 / 0 / 0` · `assembleRelease` · `assembleDebugAndroidTest` · **۱۴ تست ابزارداری روی API 26 و ۱۴ تست روی API 34** · lint با ۰ خطا و **۱۲ هشدار**.
