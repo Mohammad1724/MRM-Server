@@ -3159,13 +3159,13 @@ for foreground, background in (("LivingBright", "AccentSoft"), ("LivingMuted", "
 
 # Servers: status must be visible as text, not communicated by colour alone.
 server_list = ui_function("ServersScreen")
-for required in ("serverStatusLabel(server.status)", "serverStatusColor(server.status)",
+for required in ("serverStatusLabel(context, server.status)", "serverStatusColor(server.status)",
                  "StatusDot(server.status)", "PersianFormat.mixed(server.name)",
                  "PersianFormat.mixed(server.panelLabel)"):
     if required not in server_list:
         errors.append(f"server list status or name formatting missing: {required}")
-for required in ('ServerStatus.ONLINE -> "آنلاین"', 'ServerStatus.WARNING -> "هشدار"',
-                 'ServerStatus.OFFLINE -> "آفلاین"', 'ServerStatus.UNKNOWN -> "نامشخص"'):
+for required in ("R.string.server_status_online", "R.string.server_status_warning",
+                 "R.string.server_status_offline", "R.string.server_status_unknown"):
     if required not in ui_function("serverStatusLabel"):
         errors.append(f"server status text missing: {required}")
 for foreground in ("Accent", "Warn", "Danger", "Faint"):
@@ -3180,7 +3180,7 @@ for required in ("maintenanceProbeFailed = parsed == null", "maintenanceChecking
                  "maintenanceChecking -> PersianFormat.loading(\"در حال بررسی…\") to Muted",
                  "maintenanceProbeFailed -> \"بررسی ناموفق\" to Warn",
                  "updateCountStale -> \"ذخیره‌شده: ", "cachedUpdates.count == 0",
-                 "آخرین وضعیت: ${serverStatusLabel(server.status)}", "اعداد زیر آخرین نتیجهٔ ذخیره‌شده‌اند.",
+                 "آخرین وضعیت: ${serverStatusLabel(context, server.status)}", "اعداد زیر آخرین نتیجهٔ ذخیره‌شده‌اند.",
                  "updateStatus.first", "updateStatus.second", "ToolSheet.UPDATE -> updateSheetStatus",
                  "updateCountStale = winner.count != updates", "در بررسی قبلی مشکلی نبود"):
     if required not in home:
@@ -4265,7 +4265,7 @@ if "val requiresCleanServer: Boolean" not in impact_src:
 if "get() = this != READ_ONLY" not in impact_src:
     errors.append("R9: every mutating impact class must require a clean server; read-only is the exemption")
 # Phase 2.2.1: widening the lock is only safe if a refusal is never silent.
-if "internal fun blockedByServerLock(start: OperationStart): String?" not in ui_source:
+if "internal fun blockedByServerLock(context: Context, start: OperationStart): String?" not in ui_source:
     errors.append("R9: a refused start must be reported to the user, not swallowed")
 if ui_source.count("blockedByServerLock(") < 15:
     errors.append("R9: every mutating launch must surface a refused start (blockedByServerLock)")
@@ -4420,8 +4420,10 @@ if not breakpoints.exists():
     errors.append("layout breakpoints (MrmBreakpoints.kt) are missing")
 elif "val MaxContentWidth" not in breakpoints.read_text():
     errors.append("MrmBreakpoints must declare MaxContentWidth")
-if main.count("MrmBreakpoints.MaxContentWidth") < 2:
+if main.count("Modifier.mrmContentWidth()") < 2:
     errors.append("the content column and the bottom dock must both respect MaxContentWidth")
+elif "MaxContentWidth" not in breakpoints.read_text():
+    errors.append("mrmContentWidth must clamp to MaxContentWidth")
 
 # Phase F (architecture): extracted screens live in one place each. One
 # definition, in its own file, and MainActivity must not grow them back.
@@ -4479,7 +4481,7 @@ for _rel in [str(x.relative_to(root)) for x in sorted((root/"app/src/main/java")
 
 # Phase G ratchet: the Persian text budget only goes down. Migration moves text
 # into strings.xml; nothing may add new inline literals while that is in progress.
-PERSIAN_LITERAL_BUDGET = 2468
+PERSIAN_LITERAL_BUDGET = 2458
 _persian_total = 0
 for _f in sorted((root/"app/src/main/java").rglob("*.kt")):
     _code = re.sub(r"/\*.*?\*/", "", _f.read_text(), flags=re.DOTALL)
@@ -4597,13 +4599,10 @@ STRINGS_MIGRATED = (
 # the budget is the number of Persian literals still allowed in the file and it
 # may only go down. A file leaves this map only when it reaches zero.
 STRINGS_PARTIAL_BUDGET = {
-    # MainActivity: ten literals left in three helpers that take no Context today.
-    #   blockedByServerLock (4) is called from 14 places in 9 files;
-    #   launchFailureDetail (2) from 6 places in 6 files;
-    #   serverStatusLabel (4) from 4 places in 2 files.
-    # Handing them a Context touches eight files that are already finished, so they
-    # wait for a pass of their own; the number may only go down.
-    "app/src/main/java/com/mrm/server/MainActivity.kt": 10,
+    # MainActivity left this map: its last ten literals (the server-lock refusal,
+    # the status words and the launch failure detail) now take a Context and read
+    # from strings.xml, so the file is fully migrated. A regression there is caught
+    # by the global inline-literal budget below.
     # One literal is a search key, not text: the precheck reports a busy port with
     # a Persian sentence and the wizard looks for "اشغال" inside it. Moving that
     # word to resources would break the match, so the file keeps exactly one.
@@ -4630,6 +4629,16 @@ for _name in sorted(_used_strings - _declared_strings):
     errors.append(f"R.string.{_name} is used but not declared in strings.xml")
 for _name in sorted(_declared_strings - _used_strings):
     errors.append(f"strings.xml entry {_name} is not used anywhere")
+# Wording guard: these four sentences were built in Kotlin until the Context pass.
+# The plumbing changed, the words must not.
+for _name, _needle in (
+    ("operation_lock_unknown_state", "اول «بررسی دوباره» را بزن تا قفل آزاد شود."),
+    ("operation_lock_busy", "تا پایانش صبر کن."),
+    ("launch_exit_code", "کد خروج %1$s"),
+    ("launch_ssh_error", "خطای SSH"),
+):
+    if _needle not in strings_source:
+        errors.append(f"wording drift: {_name} must still read «{_needle}»")
 for _rel in STRINGS_MIGRATED:
     _path = root/_rel
     if not _path.exists():
@@ -4640,6 +4649,19 @@ for _rel in STRINGS_MIGRATED:
         _bare = re.sub(r"//[^\n]*", "", _line)
         if re.search(r'"[^"\n]*[\u0600-\u06FF]', _bare):
             errors.append(f"{_rel}:{_n} Persian literal must live in strings.xml")
+# Compose: a numeric literal in mutableStateOf boxes the value on every write.
+# mutableIntStateOf / mutableLongStateOf / mutableFloatStateOf keep it primitive
+# and behave identically otherwise (same structural equality, same delegation).
+for _path in sorted((root/"app/src").rglob("*.kt")):
+    for _n, _line in enumerate(_path.read_text().split("\n"), 1):
+        _bare = re.sub(r"//[^\n]*", "", _line)
+        if re.search(r"mutableStateOf\(\s*-?[0-9]", _bare) or (
+            "mutableStateOf(" in _bare and re.search(r"currentTimeMillis|nanoTime", _bare)
+        ):
+            errors.append(
+                f"{_path.relative_to(root)}:{_n} boxes a numeric literal; "
+                "use mutableInt/Long/FloatStateOf"
+            )
 # Warn-only: signing/keystore.enc is bot-committed on remote main and
 # may be absent in a local checkout; that must not fail local gates.
 if not (root/"signing/keystore.enc").exists():

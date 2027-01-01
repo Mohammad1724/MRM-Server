@@ -225,7 +225,7 @@ internal fun LockScreen(
     val biometricAvailable = remember(activity) {
         activity != null && BiometricUnlock.isAvailable(activity)
     }
-    var nowSeconds by remember { mutableStateOf(System.currentTimeMillis() / 1000) }
+    var nowSeconds by remember { mutableLongStateOf(System.currentTimeMillis() / 1000) }
     val lockedOut = PinLock.isLockedOut(security, nowSeconds)
     LaunchedEffect(security.lockedUntilEpochSeconds) {
         nowSeconds = System.currentTimeMillis() / 1000

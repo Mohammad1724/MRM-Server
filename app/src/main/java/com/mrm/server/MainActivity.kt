@@ -1,14 +1,15 @@
 package com.mrm.server
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.WindowManager
 import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -122,6 +123,7 @@ import com.mrm.server.ui.designsystem.mrmMotionEnabled
 import com.mrm.server.ui.designsystem.mrmScreenTransition
 import com.mrm.server.ui.designsystem.MrmAppShapes
 import com.mrm.server.ui.designsystem.MrmBreakpoints
+import com.mrm.server.ui.designsystem.mrmContentWidth
 import com.mrm.server.ui.files.FileManagerScreen
 import com.mrm.server.ui.terminal.TerminalScreen
 import com.mrm.server.ui.tunnels.TunnelsScreen
@@ -253,7 +255,23 @@ private const val PROFILE_STORE_ID = "server_profiles_v1"
  * family also falls back as a whole, so weights never mix two faces.
  * Terminal output and measured numbers stay monospace by design.
  */
-internal fun vazirmatnFamily(context: Context): FontFamily {
+// Lint would rather see R.font.vazirmatn_regular and friends, but those ids only
+// exist after tools/fetch_vazirmatn.py has generated the ttf files — they are
+// gitignored, so a fresh checkout has no font resources and `R.font.*` would not
+// compile at all. The name lookup is what keeps local builds working, so the rule
+// is waived here with the reason written down.
+@SuppressLint("DiscouragedApi")
+internal fun vazirmatnFamily(context: Context): FontFamily = vazirmatnFamily { name ->
+    context.resources.getIdentifier(name, "font", context.packageName)
+}
+
+/**
+ * The rule itself, separated from resource lookup so it can be tested without an
+ * Android device: every weight must resolve, and one missing weight falls back to
+ * the system family as a whole, because a family assembled from two faces mixes
+ * their metrics mid-sentence.
+ */
+internal fun vazirmatnFamily(fontResId: (String) -> Int): FontFamily {
     val weights = listOf(
         "vazirmatn_regular" to FontWeight.Normal,
         "vazirmatn_medium" to FontWeight.Medium,
@@ -261,7 +279,7 @@ internal fun vazirmatnFamily(context: Context): FontFamily {
         "vazirmatn_bold" to FontWeight.Bold
     )
     val fonts = weights.map { (name, weight) ->
-        val id = context.resources.getIdentifier(name, "font", context.packageName)
+        val id = fontResId(name)
         if (id == 0) return FontFamily.SansSerif
         Font(id, weight)
     }
@@ -573,7 +591,7 @@ fun MrmServerApp(vault: CredentialVault) {
         // as before; the gradient background still fills the whole window.
         // Keep every screen title below the status bar.
         Column(
-            Modifier.widthIn(max = MrmBreakpoints.MaxContentWidth).fillMaxWidth()
+            Modifier.mrmContentWidth()
                 .fillMaxHeight().statusBarsPadding().navigationBarsPadding()
         ) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -792,16 +810,13 @@ fun MrmServerApp(vault: CredentialVault) {
  * return value. Returning the message here keeps those screens from silently
  * doing nothing, without touching their layout.
  */
-internal fun blockedByServerLock(start: OperationStart): String? {
+internal fun blockedByServerLock(context: Context, start: OperationStart): String? {
     if (start !is OperationStart.FamilyBusy) return null
     val prior = start.snapshot
-    return if (prior.phase == OperationPhase.UNKNOWN) {
-        "وضعیت عملیات قبلی روی این سرور نامعلوم است (${PersianFormat.isolate(prior.title)})؛ " +
-            "اول «بررسی دوباره» را بزن تا قفل آزاد شود."
-    } else {
-        "یک عملیات حساس دیگر روی این سرور در حال اجراست (${PersianFormat.isolate(prior.title)})؛ " +
-            "تا پایانش صبر کن."
-    }
+    val title = PersianFormat.isolate(prior.title)
+    return if (prior.phase == OperationPhase.UNKNOWN)
+        context.getString(R.string.operation_lock_unknown_state, title)
+    else context.getString(R.string.operation_lock_busy, title)
 }
 
 @Composable
@@ -825,7 +840,7 @@ private fun HorizontalDock(
             .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 8.dp)
     ) {
         Row(
-            Modifier.widthIn(max = MrmBreakpoints.MaxContentWidth).fillMaxWidth()
+            Modifier.mrmContentWidth()
                 .clip(RoundedCornerShape(14.dp))
                 .background(MrmAppColors.Surface)
                 .border(1.dp, MrmAppColors.CardBorder, RoundedCornerShape(14.dp))
@@ -1118,7 +1133,7 @@ private fun ServersScreen(
                             }
                             Column(horizontalAlignment = Alignment.End) {
                                 Text(
-                                    serverStatusLabel(server.status), color = serverStatusColor(server.status),
+                                    serverStatusLabel(context, server.status), color = serverStatusColor(server.status),
                                     fontSize = 12.sp, lineHeight = 16.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis
@@ -1201,11 +1216,11 @@ private fun EmptyServersScreen(title: String? = null, onAdd: () -> Unit) {
     }
 }
 
-internal fun serverStatusLabel(status: ServerStatus): String = when (status) {
-    ServerStatus.ONLINE -> "آنلاین"
-    ServerStatus.WARNING -> "هشدار"
-    ServerStatus.OFFLINE -> "آفلاین"
-    ServerStatus.UNKNOWN -> "نامشخص"
+internal fun serverStatusLabel(context: Context, status: ServerStatus): String = when (status) {
+    ServerStatus.ONLINE -> context.getString(R.string.server_status_online)
+    ServerStatus.WARNING -> context.getString(R.string.server_status_warning)
+    ServerStatus.OFFLINE -> context.getString(R.string.server_status_offline)
+    ServerStatus.UNKNOWN -> context.getString(R.string.server_status_unknown)
 }
 
 private fun serverStatusColor(status: ServerStatus): Color = when (status) {
@@ -1275,6 +1290,13 @@ internal fun fieldColors() = OutlinedTextFieldDefaults.colors(
     cursorColor = Accent
 )
 
+// Lint wants a plain `Modifier` default so a caller can opt out of any built-in
+// size. This is the app's own single-line form field: nearly every call site
+// wants the full row, and the few that do not (AddServerScreen passes
+// `Modifier.weight(1f)`) already supply their own modifier. Switching the
+// default to `Modifier` would resize every other call site, so the style rule
+// is waived here with the reason written down.
+@SuppressLint("ModifierParameter")
 @Composable
 internal fun Field(
     label: String,
@@ -1311,6 +1333,9 @@ internal fun Field(
     )
 }
 
+// Same reasoning as Field above: full row by default, and a caller that needs
+// something else (a weighted slot, say) passes its own modifier.
+@SuppressLint("ModifierParameter")
 @Composable
 internal fun PasswordField(
     label: String,
@@ -2285,6 +2310,10 @@ private fun InfoBadge(open: Boolean, label: String, onToggle: () -> Unit) {
     val tone = if (open) Accent else Muted
     Box(
         Modifier.size(24.dp)
+            // The visible glyph is only «!», so the badge needs a real name: the
+            // click label alone is announced only from the actions menu, which
+            // leaves a screen-reader user with an unnamed control.
+            .semantics { contentDescription = label }
             .clickable(onClickLabel = label, role = Role.Button, onClick = onToggle),
         contentAlignment = Alignment.Center
     ) {
@@ -3254,13 +3283,17 @@ internal suspend fun launchDetached(
 internal fun launchConfirmed(result: Result<SshResult>): Boolean =
     result.getOrNull()?.let { it.exitCode == 0 && it.stdout.contains("launched") } == true
 
-internal fun launchFailureDetail(result: Result<SshResult>): String =
+internal fun launchFailureDetail(context: Context, result: Result<SshResult>): String =
     result.exceptionOrNull()?.message
         ?: result.getOrNull()?.let { r ->
-            (r.stderr.ifBlank { r.stdout }).trim().take(300)
-                .ifBlank { "کد خروج ${PersianFormat.isolate(PersianFormat.digits(r.exitCode))}" }
+            (r.stderr.ifBlank { r.stdout }).trim().take(300).ifBlank {
+                context.getString(
+                    R.string.launch_exit_code,
+                    PersianFormat.isolate(PersianFormat.digits(r.exitCode))
+                )
+            }
         }
-        ?: "خطای SSH"
+        ?: context.getString(R.string.launch_ssh_error)
 
 /**
  * Bounded install polling: at most [maxPolls] polls (5s apart, so the
@@ -3381,6 +3414,7 @@ internal fun TunnelManageActions(
                         .ifBlank { context.getString(R.string.tunnel_manage_done) }
                     failed = exec.exitCode != 0
                     // D3: the manage command ran; its exit code is the verdict.
+                    //noinspection StringFormatMatches
                     if (exec.exitCode == 0) succeed() else fail(error = context.getString(R.string.files_exit_code, exec.exitCode))
                 },
                 {
@@ -3393,7 +3427,7 @@ internal fun TunnelManageActions(
                 }
             )
         }
-        blockedByServerLock(started)?.let { message ->
+        blockedByServerLock(context, started)?.let { message ->
             running = null
             failed = true
             output = message
@@ -3521,7 +3555,7 @@ private fun CorruptSecurityLockScreen() {
     fun openAppSettings() {
         val intent = Intent(
             Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-            Uri.parse("package:${context.packageName}")
+            "package:${context.packageName}".toUri()
         )
         if (context !is android.app.Activity) {
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

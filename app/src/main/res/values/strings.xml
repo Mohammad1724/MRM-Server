@@ -356,6 +356,9 @@
     <string name="files_open_failed_full">پوشه باز نشد؛ شاید وجود ندارد یا اجازهٔ خواندنش را نداری. مسیر: %1$s</string>
     <string name="files_open_failed_detail">جزئیات: %1$s</string>
     <string name="files_open_failed_short">پوشه باز نشد</string>
+    <!-- %s on purpose: callers pass either a raw Int or an already-isolated
+         Persian-digit string, and both must render exactly as before. Lint's
+         StringFormatMatches is suppressed at those call sites. -->
     <string name="files_exit_code">کد خروج %1$s</string>
     <string name="files_err_exists">انجام نشد؛ فایل یا پوشه‌ای با همین نام از قبل هست.</string>
     <string name="files_err_self">انجام نشد؛ پوشه را نمی‌شود داخل خودش کپی یا جابه‌جا کرد.</string>
@@ -523,6 +526,8 @@
     <string name="backup_loading_download">دانلود بکاپ…</string>
     <string name="backup_op_download">دانلود بکاپ</string>
     <string name="backup_download_chunk">دانلود بکاپ… بخش %1$s از %2$s</string>
+    <!-- %s on purpose: the size pair arrives as Long values that String.format
+         renders unchanged, so the wording stays byte-identical. -->
     <string name="backup_download_size_mismatch">حجم دانلود کامل نیست: %1$s از %2$s</string>
     <string name="backup_downloaded">بکاپ دانلود شد (%1$s). جایی امن نگهش دار؛ کانفیگ‌ها رمز و کلید دارند.</string>
     <string name="backup_loading_upload">آپلود بکاپ…</string>
@@ -571,6 +576,20 @@
     <string name="common_expanded_state">باز است</string>
     <string name="common_collapsed_state">بسته است</string>
     <string name="common_info_badge_label">توضیح %1$s</string>
+
+    <!-- Status words for one server row and its detail header -->
+    <string name="server_status_online">آنلاین</string>
+    <string name="server_status_warning">هشدار</string>
+    <string name="server_status_offline">آفلاین</string>
+    <string name="server_status_unknown">نامشخص</string>
+
+    <!-- Why a mutating action was refused: one wording for the whole app -->
+    <string name="operation_lock_unknown_state">وضعیت عملیات قبلی روی این سرور نامعلوم است (%1$s)؛ اول «بررسی دوباره» را بزن تا قفل آزاد شود.</string>
+    <string name="operation_lock_busy">یک عملیات حساس دیگر روی این سرور در حال اجراست (%1$s)؛ تا پایانش صبر کن.</string>
+
+    <!-- Detail shown when a detached launch did not take -->
+    <string name="launch_exit_code">کد خروج %1$s</string>
+    <string name="launch_ssh_error">خطای SSH</string>
 
     <!-- Optimize page: queue discipline rows -->
     <string name="opt_qdisc_row_title">صف شبکه (fq_codel / CAKE)</string>

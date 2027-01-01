@@ -339,7 +339,7 @@ internal fun BackupSection(
             if (!launchConfirmed(launched)) {
                 busyOp = null
                 failed = true
-                status = context.getString(R.string.backup_start_failed, PersianFormat.isolate(launchFailureDetail(launched)))
+                status = context.getString(R.string.backup_start_failed, PersianFormat.isolate(launchFailureDetail(context, launched)))
                 return@launch
             }
             var polls = 0
@@ -388,6 +388,7 @@ internal fun BackupSection(
                             op.label,
                             PersianFormat.isolate(PersianFormat.digits(progress.exitCode ?: -1))
                         )
+                        //noinspection StringFormatMatches
                         fail(error = context.getString(R.string.files_exit_code, progress.exitCode ?: -1))
                         probe(afterOp = true)
                         return@launch
@@ -488,6 +489,7 @@ internal fun BackupSection(
                     }
                 }
                 check(written == file.sizeBytes) {
+                    //noinspection StringFormatMatches
                     context.getString(
                         R.string.backup_download_size_mismatch,
                         written, file.sizeBytes
@@ -526,7 +528,7 @@ internal fun BackupSection(
             transferring = false
             transferTarget = null
             failed = true
-            status = blockedByServerLock(start)
+            status = blockedByServerLock(context, start)
                 ?: context.getString(R.string.files_transfer_busy)
         }
     }
@@ -654,7 +656,7 @@ internal fun BackupSection(
             transferring = false
             transferTarget = null
             failed = true
-            status = blockedByServerLock(start)
+            status = blockedByServerLock(context, start)
                 ?: context.getString(R.string.files_transfer_busy)
         }
     }
@@ -1307,7 +1309,7 @@ internal fun BackupSection(
                                 }
                             )
                         }
-                        blockedByServerLock(started)?.let { message ->
+                        blockedByServerLock(context, started)?.let { message ->
                             transferring = false
                             failed = true
                             status = message

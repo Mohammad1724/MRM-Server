@@ -338,8 +338,8 @@ internal fun PasarGuardWizard(
         val started = ops.launch("install", context.getString(R.string.pasarguard_op_install), cancellable = false) {
             val launched = launchDetached(server, password, PasarGuardInstall.launchSpec(options))
             if (!launchConfirmed(launched)) {
-                error = context.getString(R.string.wizard_install_start_failed, launchFailureDetail(launched)) +
-                    launchFailureDetail(launched)
+                error = context.getString(R.string.wizard_install_start_failed, launchFailureDetail(context, launched)) +
+                    launchFailureDetail(context, launched)
                 step = WizardStep.CONFIRM
                 return@launch
             }
@@ -374,7 +374,7 @@ internal fun PasarGuardWizard(
                 }
             }
         }
-        blockedByServerLock(started)?.let { message ->
+        blockedByServerLock(context, started)?.let { message ->
             error = message
             progress = progress.copy(state = PasarGuardInstall.InstallState.FAILED)
             step = WizardStep.CONFIRM

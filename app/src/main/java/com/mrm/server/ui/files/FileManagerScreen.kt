@@ -228,7 +228,7 @@ internal fun FileManagerScreen(
     var sortMode by remember(server.id) { mutableStateOf("name") }
     var showHidden by remember(server.id) { mutableStateOf(true) }
     var renderLimit by remember(server.id, path, search, sortMode, showHidden) {
-        mutableStateOf(200)
+        mutableIntStateOf(200)
     }
     var showMkdir by remember(server.id) { mutableStateOf(false) }
     var newFolderName by remember(server.id) { mutableStateOf("") }
@@ -360,6 +360,7 @@ internal fun FileManagerScreen(
                         load(listing?.path ?: path, preserveStatus = true)
                     } else {
                         failed = true
+                        //noinspection StringFormatMatches
                         fail(error = context.getString(R.string.files_exit_code, r.exitCode))
                         status = when (r.exitCode) {
                             17 -> context.getString(R.string.files_err_exists)
@@ -387,7 +388,7 @@ internal fun FileManagerScreen(
                 }
             )
         }
-        blockedByServerLock(started)?.let { message ->
+        blockedByServerLock(context, started)?.let { message ->
             busyLabel = null
             failed = true
             status = message
@@ -584,7 +585,7 @@ internal fun FileManagerScreen(
             transferLabel = null
             cancelTransfer = false
             failed = true
-            status = blockedByServerLock(start)
+            status = blockedByServerLock(context, start)
                 ?: context.getString(R.string.files_transfer_busy)
         }
     }
@@ -779,7 +780,7 @@ internal fun FileManagerScreen(
             transferLabel = null
             cancelTransfer = false
             failed = true
-            status = blockedByServerLock(start)
+            status = blockedByServerLock(context, start)
                 ?: context.getString(R.string.files_transfer_busy)
         }
     }

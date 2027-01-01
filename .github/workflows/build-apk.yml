@@ -20,13 +20,100 @@ jobs:
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v3
         with:
-          gradle-version: "8.7"
+          gradle-version: "8.11.1"
       - name: Generate Gradle wrapper
-        run: gradle wrapper --gradle-version 8.7
+        run: gradle wrapper --gradle-version 8.11.1
       - name: Fetch Vazirmatn font
         run: python3 tools/fetch_vazirmatn.py
       - name: Repository gates
         run: python3 tools/check.py
+      # Phase H: lint runs and reports, but does not block the APK yet. The first
+      # real numbers decide whether we fix the findings or freeze them in a
+      # baseline; pretending it is enforced before that would be someone's guess.
+      - name: Lint (errors are fatal, warnings are not)
+        run: |
+          chmod +x gradlew
+          set -o pipefail
+          ./gradlew :app:lintRelease --console=plain 2>&1 | tee gradle-lint.log
+      - name: Lint summary
+        if: always()
+        run: |
+          python3 - <<'PYANN'
+          import collections
+          import glob
+          import xml.etree.ElementTree as ET
+
+          paths = sorted(glob.glob("app/build/reports/lint-results-*.xml"))
+          if not paths:
+              print("::warning::no lint result XML found; lint did not run or did not report")
+              raise SystemExit(0)
+          by_severity = collections.Counter()
+          by_issue = collections.Counter()
+          for path in paths:
+              try:
+                  root = ET.parse(path).getroot()
+              except Exception:
+                  continue
+              for issue in root.iter("issue"):
+                  severity = issue.get("severity", "?")
+                  by_severity[severity] += 1
+                  by_issue[issue.get("id", "?")] += 1
+          total = sum(by_severity.values())
+          summary = ", ".join("%s=%d" % (k, v) for k, v in sorted(by_severity.items())) or "none"
+          print("::notice::Lint findings: %d (%s)" % (total, summary))
+          first_seen = {}
+          for path in paths:
+              try:
+                  root = ET.parse(path).getroot()
+              except Exception:
+                  continue
+              for issue in root.iter("issue"):
+                  issue_id = issue.get("id", "?")
+                  loc = issue.find("location")
+                  where = (loc.get("file") if loc is not None else "?") or "?"
+                  line = (loc.get("line") if loc is not None else "?") or "?"
+                  message = " ".join((issue.get("message") or "").split())[:180]
+                  seen_here = first_seen.setdefault(issue_id, [])
+                  if len(seen_here) < 12:
+                      seen_here.append(
+                          "%s:%s %s" % (where.split("MRM-Server/")[-1], line, message)
+                      )
+          for issue_id, count in by_issue.most_common():
+              places = first_seen.get(issue_id) or ["?"]
+              print("::notice::lint: %s x%d first at %s"
+                    % (issue_id, count, places[0]))
+              for extra in places[1:]:
+                  print("::notice::lint: %s also at %s" % (issue_id, extra))
+          # Errors only, with location: these are the candidates for a real bug
+          # (an API above minSdk, a format-argument mismatch), so they are printed
+          # in full rather than counted.
+          shown = 0
+          for path in paths:
+              try:
+                  root = ET.parse(path).getroot()
+              except Exception:
+                  continue
+              for issue in root.iter("issue"):
+                  if issue.get("severity") != "Error":
+                      continue
+                  loc = issue.find("location")
+                  where = (loc.get("file") if loc is not None else "?") or "?"
+                  line = (loc.get("line") if loc is not None else "?") or "?"
+                  text = " ".join((issue.get("message") or "").split())[:220]
+                  print("::error file=%s,line=%s,title=lint %s::%s"
+                        % (where, line, issue.get("id", "?"), text))
+                  shown += 1
+                  if shown >= 15:
+                      raise SystemExit(0)
+          PYANN
+      - name: Upload lint reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lint-reports
+          path: app/build/reports/lint-results-*
+          if-no-files-found: ignore
+
       - name: Stable signing keystore (decrypt or bootstrap)
         if: github.event_name != 'pull_request'
         env:
@@ -135,13 +222,27 @@ jobs:
               if msg and msg not in seen:
                   seen.append(msg)
 
-          for log in ("gradle-tests.log", "gradle-assemble.log"):
+          # Every gradle step tees its own log; a compile failure can land in any of
+          # them (lint compiles too), so scan the whole set.
+          pattern = re.compile(
+              r"(^e: |error: |FAILED|Execution failed|Caused by:"
+              r"|Dependency '|issues were found|compile against"
+              r"|requires Android Gradle [Pp]lugin"
+              r"|found with path|Duplicate|exceptions were raised)"
+          )
+          for log in sorted(glob.glob("gradle-*.log")):
               if not os.path.exists(log):
                   continue
               with open(log, encoding="utf-8", errors="replace") as handle:
-                  for line in handle:
-                      if re.search(r"(^e: |error: |FAILED|Execution failed|Caused by:)", line):
-                          add(line)
+                  lines = [line.rstrip() for line in handle]
+              # Gradle wraps the real cause over several lines ("N files found
+              # with path 'META-INF/…' from inputs: …"). A one-line match hides
+              # exactly the part that says what to fix, so few lines follow each
+              # hit are carried along.
+              for index, line in enumerate(lines):
+                  if pattern.search(line):
+                      for follow in lines[index:index + 4]:
+                          add(follow)
 
           for path in glob.glob("app/build/test-results/**/*.xml", recursive=True):
               try:
@@ -158,9 +259,18 @@ jobs:
                       ))
 
           if not seen:
-              add("Gradle failed without a matching error line; inspect the step log.")
+              add("Gradle failed without a matching error line; tail of the logs follows.")
+              logs = sorted(glob.glob("gradle-*.log"))
+              for log in logs[-1:]:
+                  with open(log, encoding="utf-8", errors="replace") as handle:
+                      for line in handle.readlines()[-15:]:
+                          add("%s: %s" % (log, line.rstrip()))
 
-          for msg in seen[:10]:
+          # Gradle's per-task chatter (" > Task X FAILED") matches too and comes
+          # first, so the summary block at the end of the log is the part worth
+          # keeping: drop task-progress lines when anything else was found.
+          real = [m for m in seen if not m.startswith("> Task ")]
+          for msg in (real or seen)[-12:]:
               print("::error::" + msg.replace("%", "%25").replace("\r", "%0D"))
           PYANN
       - name: Upload build log on failure
@@ -168,9 +278,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: build-logs
-          path: |
-            gradle-tests.log
-            gradle-assemble.log
+          path: gradle-*.log
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:

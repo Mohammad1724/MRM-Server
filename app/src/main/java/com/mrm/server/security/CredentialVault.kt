@@ -1,5 +1,6 @@
 package com.mrm.server.security
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -51,6 +52,7 @@ class CredentialVault(context: Context) {
  }
 
  /** Stores [secret] under [id]; returns whether the write committed. */
+@SuppressLint("UseKtx") // ktx `edit {}` drops commit()'s Boolean, which this API returns
  fun put(id: String, secret: String): Boolean {
   val cipher = Cipher.getInstance(TRANSFORM).apply { init(Cipher.ENCRYPT_MODE, key()) }
   val data = cipher.doFinal(secret.toByteArray(Charsets.UTF_8))
@@ -81,6 +83,7 @@ class CredentialVault(context: Context) {
  fun getOrNull(id: String): String? = get(id)
 
  /** Removes one entry; returns whether the removal committed. */
+@SuppressLint("UseKtx") // ktx `edit {}` drops commit()'s Boolean, which this API returns
  fun remove(id: String): Boolean =
   prefs.edit().remove("$id.iv").remove("$id.data").commit()
 
@@ -103,6 +106,7 @@ class CredentialVault(context: Context) {
   * tunnel handovers `tunnel_*_<id>`), so deleting a server leaves no
   * orphaned credentials behind. One commit for the whole purge.
   */
+@SuppressLint("UseKtx") // ktx `edit {}` drops commit()'s Boolean, which this API returns
  fun purgeServerSecrets(serverId: String): Boolean {
   val orphans = keysWithSuffix("_$serverId").filter { id ->
    id.startsWith("panel_admin_") || id.startsWith("tunnel_")

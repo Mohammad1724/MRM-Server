@@ -433,7 +433,7 @@ internal fun TunnelWizard(
             if (!launchConfirmed(launched)) {
                 error = context.getString(
                     R.string.tunnel_wizard_install_start_failed,
-                    launchFailureDetail(launched)
+                    launchFailureDetail(context, launched)
                 )
                 step = WizardStep.CONFIRM
                 return@launch
@@ -470,7 +470,7 @@ internal fun TunnelWizard(
                 }
             }
         }
-        blockedByServerLock(started)?.let { message ->
+        blockedByServerLock(context, started)?.let { message ->
             error = message
             progress = progress.copy(state = PasarGuardInstall.InstallState.FAILED)
             step = WizardStep.CONFIRM

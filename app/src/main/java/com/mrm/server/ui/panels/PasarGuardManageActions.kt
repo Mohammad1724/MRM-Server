@@ -224,6 +224,7 @@ import kotlinx.coroutines.withContext
  */
 @Composable
 internal fun PasarGuardManageActions(server: ServerProfile, vault: CredentialVault) {
+    val context = LocalContext.current
     // Phase 2 (CR-01): manage actions are detached on the server; their
     // progress must survive an Activity rebuild.
     val manageKey = "pg-manage:" + server.id
@@ -292,7 +293,7 @@ internal fun PasarGuardManageActions(server: ServerProfile, vault: CredentialVau
             if (!launchConfirmed(launched)) {
                 running = null
                 failed = true
-                status = "شروع نشد: ${PersianFormat.isolate(launchFailureDetail(launched))}"
+                status = "شروع نشد: ${PersianFormat.isolate(launchFailureDetail(context, launched))}"
                 fail("اجرای detached روی سرور تأیید نشد")
                 return@launch
             }
@@ -337,7 +338,7 @@ internal fun PasarGuardManageActions(server: ServerProfile, vault: CredentialVau
             // D3: the poll window ended without a terminal state.
             markUnknown(status)
         }
-        blockedByServerLock(started)?.let { message ->
+        blockedByServerLock(context, started)?.let { message ->
             running = null
             failed = true
             status = message
