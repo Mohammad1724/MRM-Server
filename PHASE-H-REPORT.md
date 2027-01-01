@@ -38,14 +38,14 @@
 
 از این پس `abortOnError = true` است و `continue-on-error` برداشته شد: **خطای lint بیلد را قرمز می‌کند، هشدار هرگز.** `checkReleaseBuilds = false` مانده تا `assembleRelease` دوباره lint اجرا نکند.
 
-### ۲۳ یافتهٔ باقی‌مانده — همه هشدار/اطلاعات، هر کدام با تصمیم
+### ۲۳ یافتهٔ باقی‌مانده در آن زمان — همه هشدار/اطلاعات، هر کدام با تصمیم
 
 | id | تعداد | نمونه | تصمیم پیشنهادی |
 |---|---|---|---|
 | `GradleDependency` | ۷ | `app/build.gradle.kts:64` | نسخهٔ تازه‌تر کتابخانه‌ها موجود است — ارتقای دسته‌ای، جدا از دیباگ |
 | `AutoboxingStateCreation` | ۶ | `ui/files/FileManagerScreen.kt:231` | `mutableStateOf` → `mutableIntStateOf`؛ بدون اندازه‌گیری، ادعای بهبود نمی‌کنیم |
-| `ObsoleteSdkInt` | ۳ | `operation/OperationService.kt:158` | شاخه‌های `SDK_INT >= N/O` روی `minSdk 26` مرده‌اند؛ حذف بی‌خطر، ولی در `OperationService` جدا و با احتیاط |
-| `ModifierParameter` | ۲ | `MainActivity.kt:1282` | ترتیب پارامتر `modifier` در دو کامپوزبل؛ تغییر امضا، کم‌ریسک |
+| `ObsoleteSdkInt` | ۳ | `operation/OperationService.kt:158` | ✅ **بسته شد** (بخش ۲.۶) |
+| `ModifierParameter` | ۲ | `MainActivity.kt:1282` | ✅ **بسته شد** (بخش ۲.۶) |
 | `MonochromeLauncherIcon` | ۲ | `mipmap-anydpi-v26/ic_launcher.xml` | آیکن themed برای اندروید ۱۳ — **تغییر ظاهری**، نیاز به پاس دستگاه |
 | `OldTargetApi` | ۱ | `app/build.gradle.kts:17` | `targetSdk` ۳۶ موجود است؛ تصمیم انتشار، نه دیباگ |
 | `DiscouragedApi` | ۱ | `MainActivity.kt:264` | `resources.getIdentifier` برای فونت با fallback عمدی؛ قابل تبدیل به `R.font.*` |
@@ -71,10 +71,57 @@
 
 ---
 
+## ۲.۶) این دور: دو API به‌جای یکی، و بستن `ObsoleteSdkInt`/`ModifierParameter`
+
+### الف) آزمون روی دو سر بازهٔ پشتیبانی (API 26 و API 34)
+
+`instrumented-tests.yml` ماتریسی شد: `API 26 / x86` (کف `minSdk`) و `API 34 / x86_64` (تصویر فعلی انتشار)، با `fail-fast: false` تا خطای یکی، سالم بودن دیگری را پنهان نکند. نام هر جاب و نام آرتیفکت شامل شمارهٔ API است و خلاصهٔ نتیجه با پیشوند `[API 26]`/`[API 34]` چاپ می‌شود، وگرنه در یک اجرا دو عدد شبیه هم را نمی‌شد از هم تشخیص داد.
+
+| Run (کامیت) | API 26 | API 34 | بیلد + JVM |
+|---|---|---|---|
+| `53104935336` (`4067e0b`) | `10 in 1 classes, failed: 0` ✅ | `10 in 1 classes, failed: 0` ✅ | `210 in 16 classes, failed: 0` ✅ |
+| `53105828748` (`ab2f12b`) | ۱۰ / ۰ ✅ | ۱۰ / ۰ ✅ | ۲۱۰ / ۰ ✅ |
+| `53106519005` (`87c34a2`) | ۱۰ / ۰ ✅ | ۱۰ / ۰ ✅ | ۲۱۰ / ۰ ✅ |
+
+۱۰ = ۷ تست قبلی + ۳ تست جدید `BreakpointsTest`.
+
+### ب) پوشش چیدمان تبلت — با اندازه‌گیری، نه با ادعا
+
+به‌جای تکیه بر وجود پروفایل تبلت در CI (که ممکن است نباشد و آن‌وقت «سبز» بی‌معنا می‌شود)، خود قاعده اندازه‌گیری می‌شود:
+
+- سقف عرض محتوا که در فاز E تصمیم گرفته شد (`MrmBreakpoints.MaxContentWidth = 720.dp`) به یک مودیفایر مشترک `Modifier.mrmContentWidth()` منتقل شد و **هر دو** نقطهٔ کاربرد در `MrmServerApp` (ستون محتوا و داک) همان را صدا می‌زنند. ترتیب `widthIn(max).fillMaxWidth()` دقیقاً مثل قبل است، پس نتیجهٔ رندر یکسان است.
+- `BreakpointsTest` همان مودیفایر واقعی برنامه را در دو پنجره اندازه می‌گیرد: ۱۰۰۰dp (تبلت — نباید از ۷۲۰dp بگذرد) و ۳۶۰dp (گوشی — باید پر شود)، و آستانه‌های ۵۹۹/۸۳۹/۷۲۰ را قفل می‌کند. اندازه‌ها بر حسب dp خوانده می‌شوند، پس در هر چگالی معتبرند و به AVD خاصی وابسته نیستند.
+- گیت `tools/check.py` هم به محل جدید منتقل شد: هر دو نقطهٔ کاربرد باید `Modifier.mrmContentWidth()` داشته باشند و مودیفایر باید به `MaxContentWidth` محدود بماند.
+
+### پ) `ObsoleteSdkInt` (۳ مورد) — همه بسته شد
+
+| محل | کاری که شد | چرا بی‌خطر است |
+|---|---|---|
+| `OperationService.kt:158` | `if (SDK_INT >= N) stopForeground(STOP_FOREGROUND_REMOVE) else stopForeground(true)` → فقط شکل اول | `minSdk 26` است، پس شاخهٔ دوم هیچ‌وقت اجرا نمی‌شد و منسوخ هم بود |
+| `OperationService.kt:177` | `if (SDK_INT >= O) createNotificationChannel(...)` → بدون شرط | `O` = 26 = `minSdk`؛ شرط همیشه درست بود |
+| `res/mipmap-anydpi-v26/` | با `git mv` به `res/mipmap-anydpi/` | `-v26` روی `minSdk 26` اضافی است؛ محتوای xml دست‌نخورده و تنها پوشهٔ mipmap پروژه است |
+
+بررسی `>= Q` عمداً ماند: تنها شرطی است که واقعاً لازم است، چون `ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC` از API 29 آمده و شاخهٔ دو‌آرگومانی باید برای ۲۶ تا ۲۸ بماند.
+
+### ت) `ModifierParameter` (۲ مورد) — با دلیل مستند waive شد، نه با تغییر چیدمان
+
+`Field` و `PasswordField` در `MainActivity.kt` مقدار پیش‌فرض `Modifier.fillMaxWidth()` دارند؛ قاعدهٔ سبک lint می‌خواهد پیش‌فرض `Modifier` باشد تا فراخواننده بتواند اندازه را کنار بگذارد. اما ۴۵ فراخواننده روی این پیش‌فرض حساب می‌کنند و تغییرش **اندازهٔ** همهٔ آن‌ها را عوض می‌کرد — یعنی تغییر دیداری. پس `@SuppressLint("ModifierParameter")` با توضیح روی هر دو تابع گذاشته شد؛ فراخواننده‌هایی که عرض دیگری می‌خواهند (مثل `Modifier.weight(1f)` در `AddServerScreen`) از قبل مودیفایر خودشان را می‌دهند.
+
+### ث) اثر روی lint
+
+| Run (کامیت) | یافته‌ها | خطا |
+|---|---|---|
+| `53105828753` (`ab2f12b` — بعد از دو مورد کد) | **۱۹** | **۰** |
+| `53106519137` (`87c34a2` — بعد از پوشهٔ آیکن) | **۱۸** (Information=6, Warning=12) | **۰** |
+
+یافته‌های باقی‌مانده: `GradleDependency` ۷ · `AutoboxingStateCreation` ۶ · `MonochromeLauncherIcon` ۲ · `OldTargetApi` ۱ · `DiscouragedApi` ۱ · `DataExtractionRules` ۱.
+
+---
+
 ## ۳) چیزهایی که «باز» ماندند (صادقانه)
 
-- تست ابزارداری حالا **۷ تست در ۲ فایل** است؛ بازسازی Activity پوشش دارد، ولی هنوز تستی برای RTL یا چیدمان تبلت وجود ندارد.
-- شبیه‌ساز فقط **API 34 / pixel_5**: `minSdk = 26` و هیچ پروفایل tablet اجرا نمی‌شود، پس بازبینی چیدمان تبلت (باقی‌ماندهٔ فاز E) هنوز خودکار نیست.
+- تست ابزارداری حالا **۱۰ تست در ۳ فایل** است؛ بازسازی Activity و سقف عرض محتوا پوشش دارند، ولی هنوز تستی برای RTL وجود ندارد.
+- شبیه‌ساز حالا **API 26 و API 34** است (بخش ۲.۶)؛ قاعدهٔ عرض محتوا اندازه‌گیری می‌شود، ولی پروفایل تبلت واقعی (نسبت تصویر و تراکم متفاوت) در CI اجرا نمی‌شود.
 - ثبت کرش روی گوشی وجود ندارد (بدون dependency جدید ممکن است، ولی سطح UI لازم دارد → تصمیم محصولی).
 - ۱۰ رشتهٔ inline باقی‌مانده در `MainActivity` (سه تابع بدون `Context`) و `values-en` — کار ناتمام فاز G.
 
@@ -82,5 +129,5 @@
 
 ## ۴) وضعیت
 
-- کد اپ: **صفر تغییر رفتاری** در این فاز؛ تنها `themes.xml` یک صفت بی‌اثر کم کرد و دو رشته `//noinspection` گرفتند.
-- CI: `gates OK` · `210 / 0 / 0` · `assembleRelease` · `assembleDebugAndroidTest` · **۷ تست ابزارداری اجراشده** · lint با ۰ خطا (۲۳ هشدار/اطلاعات).
+- کد اپ: **صفر تغییر رفتاری** در این فاز؛ `themes.xml` یک صفت بی‌اثر کم کرد، `OperationService` دو شاخهٔ مرده دور انداخت، آیکن‌ها فقط پوشه عوض کردند و دو رشته/دو کامپوزبل `//noinspection`/`@SuppressLint` با دلیل گرفتند.
+- CI: `gates OK` · `210 / 0 / 0` · `assembleRelease` · `assembleDebugAndroidTest` · **۱۰ تست ابزارداری روی API 26 و ۱۰ تست روی API 34** · lint با ۰ خطا (۱۸ هشدار/اطلاعات).
