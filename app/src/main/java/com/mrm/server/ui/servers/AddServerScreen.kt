@@ -64,6 +64,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -106,6 +107,7 @@ import com.mrm.server.Mono
 import com.mrm.server.Muted
 import com.mrm.server.OutlinedButton
 import com.mrm.server.PasswordField
+import com.mrm.server.R
 import com.mrm.server.Raised
 import com.mrm.server.Surface
 import com.mrm.server.SurfaceCard
@@ -229,6 +231,9 @@ internal fun AddServerScreen(
     onBack: () -> Unit,
     onSaved: (ServerProfile) -> Unit
 ) {
+    // Text now lives in res/values/strings.xml; the context is needed for the
+    // labels that are produced outside a composition (save, test, callbacks).
+    val context = LocalContext.current
     var name by remember(initial?.id) { mutableStateOf(initial?.name ?: "") }
     var host by remember(initial?.id) { mutableStateOf(initial?.host ?: "") }
     var port by remember(initial?.id) { mutableStateOf((initial?.port ?: 22).toString()) }
@@ -311,7 +316,7 @@ internal fun AddServerScreen(
         )
         val profile = stats?.let { base.withStats(it, label) } ?: base
         if (!runCatching { vault.put(profile.id, password) }.getOrDefault(false)) {
-            connectionError = "رمز SSH روی گوشی ذخیره نشد؛ سرور ذخیره نمی‌شود. فضای گوشی و قفل امن آن را بررسی کن و دوباره تلاش کن."
+            connectionError = context.getString(R.string.add_server_save_failed)
             return
         }
         onSaved(profile)
@@ -326,40 +331,49 @@ internal fun AddServerScreen(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         AppPageHeader(
-            title = if (initial == null) "افزودن سرور" else "ویرایش سرور",
-            subtitle = if (initial == null) "IP و رمز را بده؛ اتصال را همان‌جا تست می‌کنیم."
-                else "تغییرها بعد از تست اتصال ذخیره می‌شوند.",
+            title = if (initial == null) stringResource(R.string.add_server_title_add)
+                else stringResource(R.string.add_server_title_edit),
+            subtitle = if (initial == null) stringResource(R.string.add_server_subtitle_add)
+                else stringResource(R.string.add_server_subtitle_edit),
             onBack = { requestBack() },
             backEnabled = !testing
         )
 
         Field(
-            label = "نام سرور", value = name, placeholder = "مثلاً فرانکفورت",
+            label = stringResource(R.string.add_server_name_label), value = name,
+            placeholder = stringResource(R.string.add_server_name_placeholder),
             error = error("name"), imeAction = ImeAction.Next
         ) { name = it; connectionError = null }
         Field(
-            label = "نشانی IP یا دامنه", value = host,
-            placeholder = "مثلاً server.example.com",
-            supporting = "بدون http و بدون مسیر",
+            label = stringResource(R.string.add_server_host_label), value = host,
+            placeholder = stringResource(R.string.add_server_host_placeholder),
+            supporting = stringResource(R.string.add_server_host_supporting),
             error = error("host"), keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next, ltr = true
         ) { host = it; connectionError = null }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Field(
-                label = "پورت SSH", value = port, placeholder = "22",
-                supporting = "معمولاً ${PersianFormat.isolate("۲۲")}", error = error("port"),
+                label = stringResource(R.string.add_server_port_label), value = port,
+                placeholder = "22",
+                supporting = stringResource(
+                    R.string.add_server_port_supporting,
+                    PersianFormat.isolate(PersianFormat.digits(22))
+                ),
+                error = error("port"),
                 modifier = Modifier.weight(1f),
                 keyboardType = KeyboardType.Number, imeAction = ImeAction.Next, ltr = true
             ) { port = it.filter(Char::isDigit).take(5); connectionError = null }
             Field(
-                label = "نام کاربری", value = username, placeholder = "root",
-                supporting = "معمولاً root", error = error("username"),
+                label = stringResource(R.string.add_server_username_label), value = username,
+                placeholder = "root",
+                supporting = stringResource(R.string.add_server_username_supporting),
+                error = error("username"),
                 modifier = Modifier.weight(1f),
                 keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next, ltr = true
             ) { username = it; connectionError = null }
         }
         PasswordField(
-            label = "رمز عبور SSH", value = password,
-            supporting = "فقط رمزگذاری‌شده روی همین گوشی می‌ماند",
+            label = stringResource(R.string.add_server_password_label), value = password,
+            supporting = stringResource(R.string.add_server_password_supporting),
             error = error("password"), imeAction = ImeAction.Done
         ) { password = it; connectionError = null }
 
@@ -371,9 +385,12 @@ internal fun AddServerScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text("اتصال از طریق پروکسی", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                     Text(
-                        "فقط وقتی اتصال مستقیم به سرور نمی‌رسد",
+                        stringResource(R.string.add_server_proxy_title),
+                        color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp
+                    )
+                    Text(
+                        stringResource(R.string.add_server_proxy_hint),
                         color = Muted, fontSize = 12.sp
                     )
                 }
@@ -398,13 +415,15 @@ internal fun AddServerScreen(
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Field(
-                        label = "نشانی پروکسی", value = proxyHost,
-                        placeholder = "مثلاً 127.0.0.1", error = error("proxyHost"),
+                        label = stringResource(R.string.add_server_proxy_host_label), value = proxyHost,
+                        placeholder = stringResource(R.string.add_server_proxy_host_placeholder),
+                        error = error("proxyHost"),
                         modifier = Modifier.weight(2f),
                         keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next, ltr = true
                     ) { proxyHost = it; connectionError = null }
                     Field(
-                        label = "پورت پروکسی", value = proxyPort, placeholder = "1080",
+                        label = stringResource(R.string.add_server_proxy_port_label), value = proxyPort,
+                        placeholder = "1080",
                         error = error("proxyPort"), modifier = Modifier.weight(1f),
                         keyboardType = KeyboardType.Number, imeAction = ImeAction.Next, ltr = true
                     ) { proxyPort = it.filter(Char::isDigit).take(5); connectionError = null }
@@ -412,12 +431,12 @@ internal fun AddServerScreen(
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Field(
-                        label = "نام کاربری پروکسی (اختیاری)", value = proxyUsername,
+                        label = stringResource(R.string.add_server_proxy_user_label), value = proxyUsername,
                         modifier = Modifier.weight(1f),
                         keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next, ltr = true
                     ) { proxyUsername = it; connectionError = null }
                     PasswordField(
-                        label = "رمز پروکسی (اختیاری)", value = proxyPassword,
+                        label = stringResource(R.string.add_server_proxy_password_label), value = proxyPassword,
                         error = error("proxyPassword"), modifier = Modifier.weight(1f),
                         imeAction = ImeAction.Done
                     ) { proxyPassword = it; connectionError = null }
@@ -428,10 +447,13 @@ internal fun AddServerScreen(
         if (initial != null) {
             SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 12) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("کلید SSH سرور", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Text(
+                        stringResource(R.string.add_server_key_title),
+                        color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp
+                    )
                     if (pinnedFingerprint != null) {
                         Text(
-                            "اثر انگشت کلید ثبت شده و در هر اتصال بررسی می‌شود؛ اگر کلید سرور عوض شود اتصال قطع و هشدار داده می‌شود.",
+                            stringResource(R.string.add_server_key_pinned),
                             color = Muted, fontSize = 12.sp
                         )
                         Text(
@@ -443,11 +465,14 @@ internal fun AddServerScreen(
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                             shape = RoundedCornerShape(10.dp)
                         ) {
-                            Text("پاک کردن پین کلید", color = Danger, fontWeight = FontWeight.Bold)
+                            Text(
+                                stringResource(R.string.add_server_key_clear),
+                                color = Danger, fontWeight = FontWeight.Bold
+                            )
                         }
                     } else {
                         Text(
-                            "هنوز کلیدی ثبت نشده؛ در اولین اتصال بعدی اثر انگشت کلید سرور ثبت و از آن به بعد بررسی می‌شود.",
+                            stringResource(R.string.add_server_key_unset),
                             color = Muted, fontSize = 12.sp
                         )
                     }
@@ -458,15 +483,15 @@ internal fun AddServerScreen(
             AlertDialog(
                 containerColor = Surface, titleContentColor = TextPrimary, textContentColor = Muted,
                 onDismissRequest = { confirmDiscard = false },
-                title = { Text("تغییرها ذخیره نشده‌اند", fontWeight = FontWeight.Bold) },
-                text = { Text("اگر از این صفحه خارج شوی، اطلاعاتی که وارد کرده‌ای از دست می‌روند.") },
+                title = { Text(stringResource(R.string.add_server_discard_title), fontWeight = FontWeight.Bold) },
+                text = { Text(stringResource(R.string.add_server_discard_body)) },
                 confirmButton = {
                     TextButton(onClick = { confirmDiscard = false; onBack() }) {
-                        Text("خروج بدون ذخیره", color = Danger)
+                        Text(stringResource(R.string.add_server_discard_confirm), color = Danger)
                     }
                 },
                 dismissButton = {
-                    TextButton(onClick = { confirmDiscard = false }) { Text("ادامهٔ ویرایش", color = Accent) }
+                    TextButton(onClick = { confirmDiscard = false }) { Text(stringResource(R.string.add_server_discard_cancel), color = Accent) }
                 }
             )
         }
@@ -475,35 +500,40 @@ internal fun AddServerScreen(
             AlertDialog(
                 containerColor = Surface, titleContentColor = TextPrimary, textContentColor = Muted,
                 onDismissRequest = { confirmPinReset = false },
-                title = { Text("پین کلید پاک شود؟") },
+                title = { Text(stringResource(R.string.add_server_pin_reset_title)) },
                 text = {
-                    Text("فقط وقتی پاکش کن که خودت سرور را عوض یا سیستم‌عاملش را تازه نصب کرده‌ای. در اتصال بعدی کلید تازه بدون هشدار ثبت می‌شود.")
+                    Text(stringResource(R.string.add_server_pin_reset_body))
                 },
                 confirmButton = {
                     TextButton(onClick = {
                         vault.remove(HostKeys.vaultId(profileId))
                         pinnedFingerprint = null
                         confirmPinReset = false
-                    }) { Text("پاک کن", color = Danger) }
+                    }) { Text(stringResource(R.string.add_server_pin_reset_confirm), color = Danger) }
                 },
                 dismissButton = {
-                    TextButton(onClick = { confirmPinReset = false }) { Text("انصراف") }
+                    TextButton(onClick = { confirmPinReset = false }) {
+                        Text(stringResource(R.string.add_server_pin_reset_cancel))
+                    }
                 }
             )
         }
 
         if (submitted && errors.isNotEmpty()) {
             Text(
-                "چند فیلد ناقص یا اشتباه است؛ زیر هر فیلد نوشتم چه چیزی را اصلاح کنی.",
+                stringResource(R.string.add_server_validation_error),
                 color = Danger, fontSize = 13.sp
             )
         }
         connectionError?.let {
             SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 12) {
-                Text("اتصال برقرار نشد", color = Danger, fontWeight = FontWeight.Bold)
+                Text(
+                    stringResource(R.string.add_server_connection_failed),
+                    color = Danger, fontWeight = FontWeight.Bold
+                )
                 Text(it, color = Muted, fontSize = 13.sp)
                 Text(
-                    "نشانی، پورت، رمز و پروکسی را بررسی کن و دوباره بزن؛ یا سرور را بدون تست ذخیره کن.",
+                    stringResource(R.string.add_server_connection_failed_hint),
                     color = Muted, fontSize = 12.sp
                 )
             }
@@ -519,7 +549,7 @@ internal fun AddServerScreen(
                         profileId, name.trim(), host.trim(), port.trim().toInt(),
                         username.trim(), currentProxy()
                     )
-                    scope.launch("test", "بررسی اتصال و ورود به سرور") {
+                    scope.launch("test", context.getString(R.string.add_server_operation_title)) {
                         // One login both proves the credentials and fills
                         // the dashboard with real stats + panel detection.
                         val result = JschSshClient().fetchStats(profile, password)
@@ -530,10 +560,11 @@ internal fun AddServerScreen(
                                 save(ServerStatus.ONLINE, checkedNowLabel(), it)
                             },
                             {
-                                connectionError =
-                                    "سرور پاسخ نداد یا ورود رد شد. جزئیات فنی: " +
-                                    (it.message ?: it.javaClass.simpleName)
-                                fail(it.message ?: "اتصال برقرار نشد")
+                                connectionError = context.getString(
+                                    R.string.add_server_login_rejected,
+                                    it.message ?: it.javaClass.simpleName
+                                )
+                                fail(it.message ?: context.getString(R.string.add_server_connection_failed))
                             }
                         )
                     }
@@ -552,10 +583,14 @@ internal fun AddServerScreen(
                     Modifier.size(20.dp), color = AccentInk, strokeWidth = 2.dp
                 )
                 Spacer(Modifier.width(8.dp))
-                Text(PersianFormat.loading("در حال اتصال و گرفتن آمار…"), color = AccentInk, fontWeight = FontWeight.Bold)
+                Text(
+                    PersianFormat.loading(stringResource(R.string.add_server_loading)),
+                    color = AccentInk, fontWeight = FontWeight.Bold
+                )
             } else {
                 Text(
-                    if (connectionError == null) "اتصال و شناسایی خودکار" else "تلاش دوباره",
+                    if (connectionError == null) stringResource(R.string.add_server_cta_test)
+                    else stringResource(R.string.add_server_cta_retry),
                     color = AccentInk, fontSize = 16.sp, fontWeight = FontWeight.Bold
                 )
             }
@@ -564,12 +599,18 @@ internal fun AddServerScreen(
             OutlinedButton(
                 onClick = {
                     submitted = true
-                    if (errors.isEmpty()) save(ServerStatus.UNKNOWN, "بدون تست اتصال ذخیره شد")
+                    if (errors.isEmpty()) save(
+                        ServerStatus.UNKNOWN,
+                        context.getString(R.string.add_server_saved_without_test)
+                    )
                 },
                 enabled = !testing,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = RoundedCornerShape(10.dp)
             ) {
-                Text("ذخیره بدون تست", color = TextPrimary, fontWeight = FontWeight.Bold)
+                Text(
+                    stringResource(R.string.add_server_save_without_test),
+                    color = TextPrimary, fontWeight = FontWeight.Bold
+                )
             }
         }
     }

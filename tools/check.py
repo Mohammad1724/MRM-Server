@@ -3523,7 +3523,8 @@ add_ui = ui_function("AddServerScreen")
 for required in ("originalPassword", "val dirty = if (initial == null)", "currentProxy() != ProxyConfig()",
                  "password != originalPassword", "currentProxy() != initial.proxy", "fun requestBack()",
                  "if (testing) return", "if (confirmPinReset)", "if (dirty) confirmDiscard = true else onBack()",
-                 "onBack = { requestBack() }", "if (confirmDiscard)", "خروج بدون ذخیره", "ادامهٔ ویرایش"):
+                 "onBack = { requestBack() }", "if (confirmDiscard)",
+                 "R.string.add_server_discard_confirm", "R.string.add_server_discard_cancel"):
     if required not in add_ui:
         errors.append(f"unsaved server form protection missing: {required}")
 if "confirmDiscard = false; onBack()" not in add_ui:
@@ -4545,6 +4546,7 @@ for _path in (root/"app/src/main/java").rglob("*.kt"):
 STRINGS_MIGRATED = (
     "app/src/main/java/com/mrm/server/ui/settings/SettingsScreen.kt",
     "app/src/main/java/com/mrm/server/ui/lock/LockScreen.kt",
+    "app/src/main/java/com/mrm/server/ui/servers/AddServerScreen.kt",
 )
 # The resource file and the code must agree in both directions: an unknown id will
 # not compile, and an unused entry is text nobody reads.
