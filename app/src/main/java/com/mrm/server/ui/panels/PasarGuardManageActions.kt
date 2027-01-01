@@ -224,6 +224,7 @@ import kotlinx.coroutines.withContext
  */
 @Composable
 internal fun PasarGuardManageActions(server: ServerProfile, vault: CredentialVault) {
+    val context = LocalContext.current
     // Phase 2 (CR-01): manage actions are detached on the server; their
     // progress must survive an Activity rebuild.
     val manageKey = "pg-manage:" + server.id
@@ -253,7 +254,6 @@ internal fun PasarGuardManageActions(server: ServerProfile, vault: CredentialVau
             // Read-only: reading the log stays possible while an action runs.
             exclusive = false, impact = OperationImpact.READ_ONLY
         ) {
-    val context = LocalContext.current
             val result = JschSshClient().exec(server, password, PasarGuardAction.LOGS.command)
             running = null
             result.fold(

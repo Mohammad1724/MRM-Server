@@ -217,7 +217,9 @@ jobs:
               if msg and msg not in seen:
                   seen.append(msg)
 
-          for log in ("gradle-tests.log", "gradle-assemble.log"):
+          # Every gradle step tees its own log; a compile failure can land in any of
+          # them (lint compiles too), so scan the whole set.
+          for log in sorted(glob.glob("gradle-*.log")):
               if not os.path.exists(log):
                   continue
               with open(log, encoding="utf-8", errors="replace") as handle:
@@ -240,7 +242,12 @@ jobs:
                       ))
 
           if not seen:
-              add("Gradle failed without a matching error line; inspect the step log.")
+              add("Gradle failed without a matching error line; tail of the logs follows.")
+              logs = sorted(glob.glob("gradle-*.log"))
+              for log in logs[-1:]:
+                  with open(log, encoding="utf-8", errors="replace") as handle:
+                      for line in handle.readlines()[-15:]:
+                          add("%s: %s" % (log, line.rstrip()))
 
           for msg in seen[:10]:
               print("::error::" + msg.replace("%", "%25").replace("\r", "%0D"))
