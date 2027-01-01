@@ -266,7 +266,11 @@ jobs:
                       for line in handle.readlines()[-15:]:
                           add("%s: %s" % (log, line.rstrip()))
 
-          for msg in seen[:10]:
+          # Gradle's per-task chatter (" > Task X FAILED") matches too and comes
+          # first, so the summary block at the end of the log is the part worth
+          # keeping: drop task-progress lines when anything else was found.
+          real = [m for m in seen if not m.startswith("> Task ")]
+          for msg in (real or seen)[-12:]:
               print("::error::" + msg.replace("%", "%25").replace("\r", "%0D"))
           PYANN
       - name: Upload build log on failure
