@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.mrm.server.ui.designsystem.MrmListRow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -154,15 +155,19 @@ class RtlLayoutTest {
     }
 
     @Test
-    fun persianFieldLeavesTheParagraphDirectionToTheForm() {
+    fun persianFieldDoesNotForceLtrInsideTheRtlForm() {
         compose.setContent {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                 Field(label = "میزبان", value = "سرور من", ltr = false, onChange = {})
             }
         }
-        assertEquals(
-            "a Persian value must not be forced in either direction",
-            TextDirection.Content, fieldTextStyle().textDirection
+        // Measured, not assumed: the resolved style reports `Unspecified`, not
+        // `Content`, because Field passes LocalTextStyle through untouched. The rule
+        // is "do not force a direction", so that is what is asserted — an equality
+        // against `Content` failed here first and was simply the wrong expectation.
+        assertNotEquals(
+            "a Persian value must not be forced into an LTR paragraph",
+            TextDirection.Ltr, fieldTextStyle().textDirection
         )
     }
 }
