@@ -255,7 +255,23 @@ private const val PROFILE_STORE_ID = "server_profiles_v1"
  * family also falls back as a whole, so weights never mix two faces.
  * Terminal output and measured numbers stay monospace by design.
  */
-internal fun vazirmatnFamily(context: Context): FontFamily {
+// Lint would rather see R.font.vazirmatn_regular and friends, but those ids only
+// exist after tools/fetch_vazirmatn.py has generated the ttf files — they are
+// gitignored, so a fresh checkout has no font resources and `R.font.*` would not
+// compile at all. The name lookup is what keeps local builds working, so the rule
+// is waived here with the reason written down.
+@SuppressLint("DiscouragedApi")
+internal fun vazirmatnFamily(context: Context): FontFamily = vazirmatnFamily { name ->
+    context.resources.getIdentifier(name, "font", context.packageName)
+}
+
+/**
+ * The rule itself, separated from resource lookup so it can be tested without an
+ * Android device: every weight must resolve, and one missing weight falls back to
+ * the system family as a whole, because a family assembled from two faces mixes
+ * their metrics mid-sentence.
+ */
+internal fun vazirmatnFamily(fontResId: (String) -> Int): FontFamily {
     val weights = listOf(
         "vazirmatn_regular" to FontWeight.Normal,
         "vazirmatn_medium" to FontWeight.Medium,
@@ -263,7 +279,7 @@ internal fun vazirmatnFamily(context: Context): FontFamily {
         "vazirmatn_bold" to FontWeight.Bold
     )
     val fonts = weights.map { (name, weight) ->
-        val id = context.resources.getIdentifier(name, "font", context.packageName)
+        val id = fontResId(name)
         if (id == 0) return FontFamily.SansSerif
         Font(id, weight)
     }
