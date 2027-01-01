@@ -1821,7 +1821,7 @@ internal fun OptimizationStatusCard(
             )
             clock?.let { append(context.getString(R.string.opt_time_clock_suffix, it)) }
             if (clock != null) {
-                append(context.getString(R.string.opt_time_timezone_suffix, state.timezone ?: "UTC")UTC"}")
+                append(context.getString(R.string.opt_time_timezone_suffix, state.timezone ?: "UTC"))
                 PersianFormat.timezoneDifferenceNote(state.timezone)?.let {
                     append(context.getString(R.string.opt_time_note_suffix, it))
                 }
@@ -1860,29 +1860,27 @@ internal fun OptimizationConfirmation(
     val blocker = state?.let { task.blocker(it) }
     if (!probing && !failed && hint != OptimizationHint.NONE) {
         val (title, detail, tone) = when (hint) {
-                        OptimizationHint.BBR_EXTERNAL -> Triple(context.getString(R.string.opt_hint_bbr_external_title), blocker ?: context.getString(R.string.opt_hint_manual_untouched), SuccessGreen)
-                        OptimizationHint.BBR_UNSUPPORTED -> Triple(context.getString(R.string.opt_hint_bbr_unsupported_title), blocker ?: context.getString(R.string.opt_hint_network_untouched), Warn)
-                        OptimizationHint.BBR_UNSAFE -> Triple(context.getString(R.string.opt_hint_bbr_unsafe_title), blocker ?: context.getString(R.string.opt_hint_bbr_unsafe_detail), Danger)
+            OptimizationHint.BBR_EXTERNAL -> Triple(context.getString(R.string.opt_hint_bbr_external_title), blocker ?: context.getString(R.string.opt_hint_manual_untouched), SuccessGreen)
+            OptimizationHint.BBR_UNSUPPORTED -> Triple(context.getString(R.string.opt_hint_bbr_unsupported_title), blocker ?: context.getString(R.string.opt_hint_network_untouched), Warn)
+            OptimizationHint.BBR_UNSAFE -> Triple(context.getString(R.string.opt_hint_bbr_unsafe_title), blocker ?: context.getString(R.string.opt_hint_bbr_unsafe_detail), Danger)
             OptimizationHint.TIME_SYNCED -> Triple(
                 context.getString(R.string.opt_hint_time_synced_title),
                 if (state?.ntpEnabled == true) context.getString(R.string.opt_hint_time_synced_ntp)
                 else context.getString(R.string.opt_hint_time_synced_plain),
                 SuccessGreen
             )
-                        OptimizationHint.TIME_UNSUPPORTED -> Triple(context.getString(R.string.opt_hint_time_tooling_missing), blocker ?: context.getString(R.string.opt_hint_time_untouched), Warn)
-            OptimizationHint.DNS_ALREADY -> Triple(
+            OptimizationHint.TIME_UNSUPPORTED -> Triple(context.getString(R.string.opt_hint_time_tooling_missing), blocker ?: context.getString(R.string.opt_hint_time_untouched), Warn)
             OptimizationHint.DNS_ALREADY -> Triple(
                 context.getString(R.string.opt_hint_dns_already, DnsProviders.labelFor(task)),
                 context.getString(R.string.opt_hint_dns_already_detail),
                 SuccessGreen
             )
-            )
-                        OptimizationHint.ZRAM_EXTERNAL -> Triple(context.getString(R.string.opt_hint_zram_external_title), blocker ?: context.getString(R.string.opt_hint_manual_untouched), SuccessGreen)
-                        OptimizationHint.ZRAM_UNSUPPORTED -> Triple(context.getString(R.string.opt_hint_zram_unsupported_title), blocker ?: context.getString(R.string.opt_hint_nothing_changes), Warn)
-                        OptimizationHint.EARLYOOM_EXTERNAL -> Triple(context.getString(R.string.opt_hint_earlyoom_external_title), blocker ?: context.getString(R.string.opt_hint_manual_untouched), SuccessGreen)
-                        OptimizationHint.QDISC_ALREADY -> Triple(context.getString(R.string.opt_hint_qdisc_already_title), context.getString(R.string.opt_hint_qdisc_already_detail), SuccessGreen)
-                        OptimizationHint.RPS_SINGLE_CORE -> Triple(context.getString(R.string.opt_hint_single_core_title), blocker ?: context.getString(R.string.opt_hint_single_core_detail), Warn)
-                        OptimizationHint.RECIDIVE_EXTERNAL -> Triple(context.getString(R.string.opt_hint_recidive_external_title), blocker ?: context.getString(R.string.opt_hint_manual_untouched), SuccessGreen)
+            OptimizationHint.ZRAM_EXTERNAL -> Triple(context.getString(R.string.opt_hint_zram_external_title), blocker ?: context.getString(R.string.opt_hint_manual_untouched), SuccessGreen)
+            OptimizationHint.ZRAM_UNSUPPORTED -> Triple(context.getString(R.string.opt_hint_zram_unsupported_title), blocker ?: context.getString(R.string.opt_hint_nothing_changes), Warn)
+            OptimizationHint.EARLYOOM_EXTERNAL -> Triple(context.getString(R.string.opt_hint_earlyoom_external_title), blocker ?: context.getString(R.string.opt_hint_manual_untouched), SuccessGreen)
+            OptimizationHint.QDISC_ALREADY -> Triple(context.getString(R.string.opt_hint_qdisc_already_title), context.getString(R.string.opt_hint_qdisc_already_detail), SuccessGreen)
+            OptimizationHint.RPS_SINGLE_CORE -> Triple(context.getString(R.string.opt_hint_single_core_title), blocker ?: context.getString(R.string.opt_hint_single_core_detail), Warn)
+            OptimizationHint.RECIDIVE_EXTERNAL -> Triple(context.getString(R.string.opt_hint_recidive_external_title), blocker ?: context.getString(R.string.opt_hint_manual_untouched), SuccessGreen)
             OptimizationHint.NONE -> Triple("", "", Muted)
         }
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
