@@ -4642,6 +4642,17 @@ for _rel in STRINGS_MIGRATED:
         _bare = re.sub(r"//[^\n]*", "", _line)
         if re.search(r'"[^"\n]*[\u0600-\u06FF]', _bare):
             errors.append(f"{_rel}:{_n} Persian literal must live in strings.xml")
+# Compose: a numeric literal in mutableStateOf boxes the value on every write.
+# mutableIntStateOf / mutableLongStateOf / mutableFloatStateOf keep it primitive
+# and behave identically otherwise (same structural equality, same delegation).
+for _path in sorted((root/"app/src").rglob("*.kt")):
+    for _n, _line in enumerate(_path.read_text().split("\n"), 1):
+        _bare = re.sub(r"//[^\n]*", "", _line)
+        if re.search(r"mutableStateOf\(\s*-?[0-9]", _bare):
+            errors.append(
+                f"{_path.relative_to(root)}:{_n} boxes a numeric literal; "
+                "use mutableInt/Long/FloatStateOf"
+            )
 # Warn-only: signing/keystore.enc is bot-committed on remote main and
 # may be absent in a local checkout; that must not fail local gates.
 if not (root/"signing/keystore.enc").exists():

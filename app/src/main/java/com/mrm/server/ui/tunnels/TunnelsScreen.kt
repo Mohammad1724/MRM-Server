@@ -200,7 +200,7 @@ internal fun TunnelsScreen(
     var precheck by remember(server?.id) { mutableStateOf<TunnelPrecheck?>(null) }
     var precheckChecking by remember(server?.id) { mutableStateOf(server != null) }
     var precheckError by remember(server?.id) { mutableStateOf<String?>(null) }
-    var precheckRequest by remember(server?.id) { mutableStateOf(0) }
+    var precheckRequest by remember(server?.id) { mutableIntStateOf(0) }
 
     LaunchedEffect(server?.id, precheckRequest) {
         val current = server ?: return@LaunchedEffect

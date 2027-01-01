@@ -222,8 +222,8 @@ internal fun ServerDetailScreen(
     var maintenanceState by remember(server.id) { mutableStateOf<MaintenanceState?>(null) }
     var maintenanceChecking by remember(server.id) { mutableStateOf(false) }
     var maintenanceProbeFailed by remember(server.id) { mutableStateOf(false) }
-    var maintenanceEvidenceAt by remember(server.id) { mutableStateOf(0L) }
-    var maintenanceRefreshRequest by remember(server.id) { mutableStateOf(0) }
+    var maintenanceEvidenceAt by remember(server.id) { mutableLongStateOf(0L) }
+    var maintenanceRefreshRequest by remember(server.id) { mutableIntStateOf(0) }
     // One shared pending-update count: loaded from the vault, refreshed
     // by this probe, and written back for health/maintenance/worker.
     var sharedUpdates by remember(server.id) {

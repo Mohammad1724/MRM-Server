@@ -228,7 +228,7 @@ internal fun FileManagerScreen(
     var sortMode by remember(server.id) { mutableStateOf("name") }
     var showHidden by remember(server.id) { mutableStateOf(true) }
     var renderLimit by remember(server.id, path, search, sortMode, showHidden) {
-        mutableStateOf(200)
+        mutableIntStateOf(200)
     }
     var showMkdir by remember(server.id) { mutableStateOf(false) }
     var newFolderName by remember(server.id) { mutableStateOf("") }

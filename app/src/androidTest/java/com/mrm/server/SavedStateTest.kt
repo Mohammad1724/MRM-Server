@@ -5,7 +5,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -67,7 +67,7 @@ class SavedStateTest {
         val tester = StateRestorationTester(compose)
         tester.setContent {
             val durable = rememberProcessState("saved-state-test:durable") { 0 }
-            val ephemeral = remember { mutableStateOf(0) }
+            val ephemeral = remember { mutableIntStateOf(0) }
             Column(Modifier) {
                 Text("durable=${durable.value}", Modifier.testTag("durable"))
                 Text("ephemeral=${ephemeral.value}", Modifier.testTag("ephemeral"))

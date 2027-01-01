@@ -3,7 +3,7 @@ package com.mrm.server
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertHasClickAction
@@ -56,7 +56,7 @@ class SharedControlTest {
 
     @Test
     fun buttonGrowsInsteadOfClippingAtLargeFontScale() {
-        val fontScale = mutableStateOf(1f)
+        val fontScale = mutableFloatStateOf(1f)
         compose.setContent {
             // A phone in portrait, then the same phone with the system font at 2x.
             CompositionLocalProvider(LocalDensity provides Density(density = 2.75f, fontScale = fontScale.value)) {
