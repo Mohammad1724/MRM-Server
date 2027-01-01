@@ -62,7 +62,16 @@ android {
   checkDependencies = false
  }
  buildFeatures { compose=true }
- packaging { resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" } }
+ packaging {
+  resources {
+   excludes += "/META-INF/{AL2.0,LGPL2.1}"
+   // jspecify (pulled in by core-ktx) and jsch both ship a JPMS
+   // OSGI-INF/MANIFEST.MF under META-INF/versions/9, which merge rejects as
+   // duplicate. That file is irrelevant on Android (it describes Java modules),
+   // so one copy is dropped rather than the dependency removed.
+   pickFirsts += "META-INF/versions/9/OSGI-INF/MANIFEST.MF"
+  }
+ }
 }
 dependencies {
  implementation("androidx.core:core-ktx:1.17.0")
