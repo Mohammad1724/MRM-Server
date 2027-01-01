@@ -4475,7 +4475,7 @@ for _rel in [str(x.relative_to(root)) for x in sorted((root/"app/src/main/java")
 
 # Phase G ratchet: the Persian text budget only goes down. Migration moves text
 # into strings.xml; nothing may add new inline literals while that is in progress.
-PERSIAN_LITERAL_BUDGET = 2977
+PERSIAN_LITERAL_BUDGET = 2914
 _persian_total = 0
 for _f in sorted((root/"app/src/main/java").rglob("*.kt")):
     _code = re.sub(r"/\*.*?\*/", "", _f.read_text(), flags=re.DOTALL)
@@ -4592,6 +4592,10 @@ STRINGS_MIGRATED = (
 # may only go down. A file leaves this map only when it reaches zero.
 STRINGS_PARTIAL_BUDGET = {
     "app/src/main/java/com/mrm/server/ui/backup/BackupSection.kt": 69,
+    # One literal is a search key, not text: the precheck reports a busy port with
+    # a Persian sentence and the wizard looks for "اشغال" inside it. Moving that
+    # word to resources would break the match, so the file keeps exactly one.
+    "app/src/main/java/com/mrm/server/ui/panels/ThreeXUiWizard.kt": 1,
 }
 for _rel, _budget in STRINGS_PARTIAL_BUDGET.items():
     _path = root/_rel

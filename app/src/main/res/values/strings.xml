@@ -461,4 +461,24 @@
     <string name="pasarguard_owner_hint">در صفحهٔ ورود داشبورد «Owner access» و بعد «Create owner» را بزن و این کلید یک‌بارمصرف را با نام کاربری و رمز بالا وارد کن. کلید فقط ۵ دقیقه اعتبار دارد.</string>
     <string name="pasarguard_owner_key_missing">کلید ساخت مالک گرفته نشد؛ در ترمینال سرور دستور pasarguard cli generate-temp-key را اجرا کن و با همان نام کاربری و رمز، مالک را بساز.</string>
     <string name="pasarguard_credentials_saved">نام کاربری و رمز مدیر رمزگذاری‌شده روی گوشی ذخیره شد.</string>
+    <string name="wizard_service_active">فعال است</string>
+    <string name="wizard_service_inactive">فعال نیست</string>
+
+    <!-- 3x-ui panel -->
+    <string name="threexui_port_invalid">پورت پنل فقط عدد باشد؛ بین ۱۰۲۴ تا ۶۵۵۳۵.</string>
+    <string name="threexui_op_install">نصب پنل 3x-ui</string>
+    <string name="threexui_title">نصب 3x-ui</string>
+    <string name="threexui_step_form">گام ۲ از ۳: پورت، مسیر مخفی و مدیر پنل</string>
+    <string name="threexui_port_label">پورت پنل</string>
+    <string name="threexui_port_placeholder">مثلاً 2053</string>
+    <string name="threexui_port_supporting">پورت تصادفی امن‌تر است؛ اگر اشغال باشد جلوتر نمی‌رویم.</string>
+    <string name="threexui_path_label">مسیر مخفی پنل</string>
+    <string name="threexui_path_placeholder">مثلاً aB3xY9kLmN2p</string>
+    <string name="threexui_path_supporting">نشانی پنل همین مسیر را دارد؛ طولانی و تصادفی نگهش دار.</string>
+    <string name="threexui_pass_supporting">رمزگذاری‌شده روی همین گوشی ذخیره می‌شود و روی سرور فقط در فایل موقت ۶۰۰ می‌ماند که بعد از نصب پاک می‌شود.</string>
+    <string name="threexui_path_row">مسیر مخفی</string>
+    <string name="threexui_panel_url_row">نشانی پنل</string>
+    <string name="threexui_install_body">نصب‌کنندهٔ رسمی 3x-ui روی سرور اجرا می‌شود و سرویس x-ui را نصب می‌کند. نصب در پس‌زمینهٔ سرور ادامه پیدا می‌کند؛ بستن اپ آن را قطع نمی‌کند. چند دقیقه طول می‌کشد.</string>
+    <string name="threexui_service_row">سرویس پنل</string>
+    <string name="threexui_credentials_saved">نام کاربری، رمز، پورت و مسیر مخفی رمزگذاری‌شده روی گوشی ذخیره شد. پنل فعلاً روی HTTP است؛ برای امنیت، داخل پنل گواهی SSL بگیر و ورود دومرحله‌ای را روشن کن.</string>
 </resources>

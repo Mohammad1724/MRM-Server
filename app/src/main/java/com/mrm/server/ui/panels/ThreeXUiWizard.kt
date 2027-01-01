@@ -220,6 +220,7 @@ internal fun ThreeXUiWizard(
     onClose: () -> Unit,
     onInstalled: (ServerProfile) -> Unit
 ) {
+    val context = LocalContext.current
     val panel = PanelCatalog.byId("3x-ui")!!
     val wizardKey = "wizard:3x-ui:" + server.id
     val savedStep = rememberWizardStep(server.id)
@@ -255,7 +256,7 @@ internal fun ThreeXUiWizard(
     )
     val errors = ThreeXUiInstall.validate(options, confirmPassword).toMutableMap()
     if (portText.trim().toIntOrNull() == null) {
-        errors["port"] = "پورت پنل فقط عدد باشد؛ بین ۱۰۲۴ تا ۶۵۵۳۵."
+        errors["port"] = context.getString(R.string.threexui_port_invalid)
     }
     // The chosen port must be free on the server, checked against the
     // precheck snapshot again at form/confirm time.
@@ -264,7 +265,7 @@ internal fun ThreeXUiWizard(
     fun fieldError(key: String) = if (submitted) errors[key] else null
 
     fun sshPassword(): String? = vault.get(server.id).also {
-        if (it == null) error = "رمز این سرور روی گوشی پیدا نشد؛ سرور را ویرایش و رمز را دوباره وارد کن."
+        if (it == null) error = context.getString(R.string.common_vault_password_missing)
     }
 
     fun runPrecheck() {
@@ -273,7 +274,7 @@ internal fun ThreeXUiWizard(
         checking = true
         error = null
         ops.launch(
-            "precheck", "پیش‌بررسی نصب پنل", foreground = false,
+            "precheck", context.getString(R.string.wizard_op_precheck_panel), foreground = false,
             // Read-only: never single-flighted against this family's install.
             exclusive = false, impact = OperationImpact.READ_ONLY
         ) {
@@ -285,9 +286,9 @@ internal fun ThreeXUiWizard(
                     succeed()
                 },
                 {
-                    error = "پیش‌بررسی انجام نشد؛ سرور پاسخ نداد یا ورود رد شد. جزئیات فنی: " +
+                    error = context.getString(R.string.wizard_precheck_failed, it.message ?: it.javaClass.simpleName) +
                         (it.message ?: it.javaClass.simpleName)
-                    fail(it.message ?: "پیش‌بررسی انجام نشد")
+                    fail(it.message ?: context.getString(R.string.wizard_precheck_failed_short))
                 }
             )
         }
@@ -306,12 +307,12 @@ internal fun ThreeXUiWizard(
 
     fun finishChecks(password: String) {
         ops.launch(
-            "finish", "بررسی وضعیت نصب", foreground = false,
+            "finish", context.getString(R.string.wizard_op_finish), foreground = false,
             exclusive = false, impact = OperationImpact.READ_ONLY
         ) {
             JschSshClient().exec(server, password, ThreeXUiInstall.healthCommand(options))
                 .onSuccess { health = ThreeXUiInstall.parseHealth(it.stdout) }
-            if (health != null) succeed() else markUnknown("وضعیت نصب از سرور خوانده نشد")
+            if (health != null) succeed() else markUnknown(context.getString(R.string.wizard_health_unknown))
             onInstalled(server.copy(panel = "3x-ui", panelChecked = true))
             step = WizardStep.RESULT
         }
@@ -336,15 +337,15 @@ internal fun ThreeXUiWizard(
                     "${options.adminUsername}\n${options.adminPassword}\n${options.port}\n${options.normalizedPath}"
                 )
             }.getOrDefault(false)) {
-            error = "اطلاعات مدیر روی گوشی ذخیره نشد؛ برای امنیت نصب شروع نمی‌شود."
+            error = context.getString(R.string.pasarguard_admin_not_stored)
             return
         }
         step = WizardStep.INSTALLING
         progress = PasarGuardInstall.InstallProgress(PasarGuardInstall.InstallState.RUNNING, null, "")
-        val started = ops.launch("install", "نصب پنل 3x-ui", cancellable = false) {
+        val started = ops.launch("install", context.getString(R.string.threexui_op_install), cancellable = false) {
             val launched = launchDetached(server, password, ThreeXUiInstall.launchSpec(options))
             if (!launchConfirmed(launched)) {
-                error = "نصب شروع نشد؛ سرور پاسخ نداد. جزئیات فنی: " +
+                error = context.getString(R.string.wizard_install_start_failed, launchFailureDetail(launched)) +
                     launchFailureDetail(launched)
                 step = WizardStep.CONFIRM
                 return@launch
@@ -362,14 +363,17 @@ internal fun ThreeXUiWizard(
                     finishChecks(password)
                 }
                 PasarGuardInstall.InstallState.FAILED -> {
-                    fail("نصب روی سرور ناموفق بود")
+                    fail(context.getString(R.string.wizard_install_failed))
                     step = WizardStep.RESULT
                 }
                 else -> {
                     // D3 + R9: no terminal state inside the poll window; the
                     // install may still be running, so record UNKNOWN.
-                    markUnknown("نتیجهٔ نصب هنوز معلوم نیست")
-                    error = "وضعیت نصب دیگر از سرور گرفته نشد یا انتظار بیش از حد طول کشید؛ نصب روی سرور ادامه دارد. لاگ کامل روی سرور در " + PersianFormat.isolate(ThreeXUiInstall.LOG_PATH) + " است."
+                    markUnknown(context.getString(R.string.wizard_install_unknown))
+                    error = context.getString(
+                        R.string.wizard_install_lost,
+                        PersianFormat.isolate(ThreeXUiInstall.LOG_PATH)
+                    )
                     progress = progress.copy(state = PasarGuardInstall.InstallState.FAILED)
                     step = WizardStep.RESULT
                 }
@@ -384,13 +388,13 @@ internal fun ThreeXUiWizard(
 
     SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 16) {
         AppPageHeader(
-            title = PersianFormat.mixed("نصب 3x-ui"),
+            title = PersianFormat.mixed(stringResource(R.string.threexui_title)),
             subtitle = when (step) {
-                WizardStep.PRECHECK -> PersianFormat.mixed("گام ۱ از ۳: پیش‌بررسی سرور")
-                WizardStep.FORM -> PersianFormat.mixed("گام ۲ از ۳: پورت، مسیر مخفی و مدیر پنل")
-                WizardStep.CONFIRM -> PersianFormat.mixed("گام ۳ از ۳: تأیید نهایی")
-                WizardStep.INSTALLING -> PersianFormat.loading("در حال نصب روی سرور…")
-                WizardStep.RESULT -> "نتیجهٔ نصب"
+                WizardStep.PRECHECK -> PersianFormat.mixed(stringResource(R.string.wizard_step_precheck))
+                WizardStep.FORM -> PersianFormat.mixed(stringResource(R.string.threexui_step_form))
+                WizardStep.CONFIRM -> PersianFormat.mixed(stringResource(R.string.wizard_step_confirm))
+                WizardStep.INSTALLING -> PersianFormat.loading(stringResource(R.string.wizard_installing))
+                WizardStep.RESULT -> stringResource(R.string.wizard_result_title)
             },
             onBack = {
                 when (step) {
@@ -416,7 +420,7 @@ internal fun ThreeXUiWizard(
                         CircularProgressIndicator(Modifier.size(20.dp), color = Accent, strokeWidth = 2.dp)
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            PersianFormat.loading("در حال پیش‌بررسی…"),
+                            PersianFormat.loading(stringResource(R.string.wizard_precheck_loading)),
                             color = TextPrimary, fontSize = 13.sp
                         )
                     }
@@ -433,43 +437,43 @@ internal fun ThreeXUiWizard(
                             disabledContainerColor = Raised,
                             disabledContentColor = Muted
                         )
-                    ) { Text("ادامه", fontWeight = FontWeight.Bold, fontSize = 15.sp) }
+                    ) { Text(stringResource(R.string.wizard_continue), fontWeight = FontWeight.Bold, fontSize = 15.sp) }
                 }
                 if (!checking && precheck == null) {
                     OutlinedButton(
                         onClick = { runPrecheck() },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                    ) { Text("تلاش دوباره", color = TextPrimary, fontWeight = FontWeight.Bold) }
+                    ) { Text(stringResource(R.string.wizard_retry), color = TextPrimary, fontWeight = FontWeight.Bold) }
                 }
             }
             WizardStep.FORM -> {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Field(
-                        label = "پورت پنل", value = portText,
-                        placeholder = "مثلاً 2053",
-                        supporting = "پورت تصادفی امن‌تر است؛ اگر اشغال باشد جلوتر نمی‌رویم.",
+                        label = stringResource(R.string.threexui_port_label), value = portText,
+                        placeholder = stringResource(R.string.threexui_port_placeholder),
+                        supporting = stringResource(R.string.threexui_port_supporting),
                         error = fieldError("port") ?: if (submitted) portBlocker else null,
                         keyboardType = KeyboardType.Number, imeAction = ImeAction.Next, ltr = true
                     ) { portText = it.filter(Char::isDigit).take(5) }
                     Field(
-                        label = "مسیر مخفی پنل", value = webBasePath,
-                        placeholder = "مثلاً aB3xY9kLmN2p",
-                        supporting = "نشانی پنل همین مسیر را دارد؛ طولانی و تصادفی نگهش دار.",
+                        label = stringResource(R.string.threexui_path_label), value = webBasePath,
+                        placeholder = stringResource(R.string.threexui_path_placeholder),
+                        supporting = stringResource(R.string.threexui_path_supporting),
                         error = fieldError("webBasePath"),
                         keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next, ltr = true
                     ) { webBasePath = it }
                     Field(
-                        label = "نام کاربری مدیر پنل", value = adminUsername,
-                        placeholder = "مثلاً admin", error = fieldError("adminUsername"),
+                        label = stringResource(R.string.pasarguard_admin_user_label), value = adminUsername,
+                        placeholder = stringResource(R.string.pasarguard_admin_user_placeholder), error = fieldError("adminUsername"),
                         keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next, ltr = true
                     ) { adminUsername = it }
                     PasswordField(
-                        label = "رمز مدیر پنل", value = adminPassword,
-                        supporting = "رمزگذاری‌شده روی همین گوشی ذخیره می‌شود و روی سرور فقط در فایل موقت ۶۰۰ می‌ماند که بعد از نصب پاک می‌شود.",
+                        label = stringResource(R.string.pasarguard_admin_pass_label), value = adminPassword,
+                        supporting = stringResource(R.string.threexui_pass_supporting),
                         error = fieldError("adminPassword"), imeAction = ImeAction.Next
                     ) { adminPassword = it }
                     PasswordField(
-                        label = "تکرار رمز مدیر پنل", value = confirmPassword,
+                        label = stringResource(R.string.pasarguard_admin_pass_confirm), value = confirmPassword,
                         error = fieldError("confirmPassword"), imeAction = ImeAction.Done
                     ) { confirmPassword = it }
                     Button(
@@ -479,24 +483,24 @@ internal fun ThreeXUiWizard(
                         },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = AccentInk)
-                    ) { Text("ادامه", fontWeight = FontWeight.Bold, fontSize = 15.sp) }
+                    ) { Text(stringResource(R.string.wizard_continue), fontWeight = FontWeight.Bold, fontSize = 15.sp) }
                 }
             }
             WizardStep.CONFIRM -> {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    DetailRow("سرور", server.name, ltr = true)
-                    DetailRow("نشانی", server.host, ltr = true)
-                    DetailRow("پورت پنل", PersianFormat.isolate(options.port.toString()))
-                    DetailRow("مسیر مخفی", "/${options.normalizedPath}/", ltr = true)
-                    DetailRow("مدیر پنل", options.adminUsername, ltr = true)
-                    DetailRow("رمز مدیر", "••••••••")
+                    DetailRow(stringResource(R.string.wizard_server), server.name, ltr = true)
+                    DetailRow(stringResource(R.string.wizard_address), server.host, ltr = true)
+                    DetailRow(stringResource(R.string.threexui_port_label), PersianFormat.isolate(options.port.toString()))
+                    DetailRow(stringResource(R.string.threexui_path_row), "/${options.normalizedPath}/", ltr = true)
+                    DetailRow(stringResource(R.string.pasarguard_admin_row), options.adminUsername, ltr = true)
+                    DetailRow(stringResource(R.string.pasarguard_admin_pass_row), "••••••••")
                     DetailRow(
-                        "نشانی پنل",
+                        stringResource(R.string.threexui_panel_url_row),
                         ThreeXUiInstall.dashboardUrl(options, server.host), ltr = true
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        PersianFormat.mixed("نصب‌کنندهٔ رسمی 3x-ui روی سرور اجرا می‌شود و سرویس x-ui را نصب می‌کند. نصب در پس‌زمینهٔ سرور ادامه پیدا می‌کند؛ بستن اپ آن را قطع نمی‌کند. چند دقیقه طول می‌کشد."),
+                        PersianFormat.mixed(stringResource(R.string.threexui_install_body)),
                         color = Warn, fontSize = 12.sp
                     )
                     Spacer(Modifier.height(8.dp))
@@ -504,7 +508,7 @@ internal fun ThreeXUiWizard(
                         onClick = { startInstall() },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = AppControlShape,
                         colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = AccentInk)
-                    ) { Text("شروع نصب", color = AccentInk, fontWeight = FontWeight.Bold, fontSize = 16.sp) }
+                    ) { Text(stringResource(R.string.wizard_start_install), color = AccentInk, fontWeight = FontWeight.Bold, fontSize = 16.sp) }
                 }
             }
             WizardStep.INSTALLING -> {
@@ -513,7 +517,7 @@ internal fun ThreeXUiWizard(
                         CircularProgressIndicator(Modifier.size(20.dp), color = Accent, strokeWidth = 2.dp)
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            "نصب در پس‌زمینهٔ سرور در حال انجام است؛ هر چند ثانیه وضعیت را می‌گیریم.",
+                            stringResource(R.string.wizard_installing_body),
                             color = TextPrimary, fontSize = 13.sp
                         )
                     }
@@ -534,30 +538,39 @@ internal fun ThreeXUiWizard(
             WizardStep.RESULT -> {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (progress.state == PasarGuardInstall.InstallState.DONE) {
-                        Text("✓ نصب تمام شد", color = Accent, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        Text(stringResource(R.string.wizard_installed), color = Accent, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                         health?.let { h ->
-                            DetailRow("فایل‌های پنل", if (h.filesPresent) "هست" else "پیدا نشد")
                             DetailRow(
-                                "سرویس پنل",
-                                if (h.serviceActive) "فعال است" else "فعال نیست"
+                stringResource(R.string.pasarguard_files_row),
+                if (h.filesPresent) stringResource(R.string.wizard_yes)
+                else stringResource(R.string.wizard_not_found)
+            )
+                            DetailRow(
+                                stringResource(R.string.threexui_service_row),
+                                if (h.serviceActive) stringResource(R.string.wizard_service_active)
+                else stringResource(R.string.wizard_service_inactive)
                             )
-                            DetailRow("داشبورد", if (h.dashboardReachable) "پاسخ می‌دهد" else "هنوز پاسخ نمی‌دهد")
+                            DetailRow(
+                stringResource(R.string.pasarguard_dashboard_row),
+                if (h.dashboardReachable) stringResource(R.string.pasarguard_dashboard_ok)
+                else stringResource(R.string.pasarguard_dashboard_pending)
+            )
                         }
                         Spacer(Modifier.height(4.dp))
-                        Text("اطلاعات ورود مدیر", color = Muted, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Text(stringResource(R.string.pasarguard_credentials_title), color = Muted, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                         DetailRow(
-                            "نشانی پنل",
+                            stringResource(R.string.threexui_panel_url_row),
                             ThreeXUiInstall.dashboardUrl(options, server.host),
                             ltr = true, copyable = true
                         )
-                        DetailRow("نام کاربری", options.adminUsername, ltr = true, copyable = true)
-                        DetailRow("رمز", options.adminPassword, ltr = true, copyable = true)
+                        DetailRow(stringResource(R.string.pasarguard_username_row), options.adminUsername, ltr = true, copyable = true)
+                        DetailRow(stringResource(R.string.pasarguard_password_row), options.adminPassword, ltr = true, copyable = true)
                         Text(
-                            "نام کاربری، رمز، پورت و مسیر مخفی رمزگذاری‌شده روی گوشی ذخیره شد. پنل فعلاً روی HTTP است؛ برای امنیت، داخل پنل گواهی SSL بگیر و ورود دومرحله‌ای را روشن کن.",
+                            stringResource(R.string.threexui_credentials_saved),
                             color = Warn, fontSize = 12.sp
                         )
                     } else {
-                        Text("✕ نصب کامل نشد", color = Danger, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        Text(stringResource(R.string.wizard_install_incomplete), color = Danger, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                         progress.exitCode?.let {
                             Text(PersianFormat.exitCode(it), color = Muted, fontSize = 12.sp)
                         }
@@ -574,7 +587,7 @@ internal fun ThreeXUiWizard(
                             }
                         }
                         Text(
-                            "لاگ کامل روی سرور در ${PersianFormat.isolate(ThreeXUiInstall.LOG_PATH)} است.",
+                            stringResource(R.string.wizard_log_path, PersianFormat.isolate(ThreeXUiInstall.LOG_PATH)),
                             color = Faint, fontSize = 12.sp
                         )
                         WizardFailureRecovery { step = WizardStep.FORM }
@@ -584,7 +597,7 @@ internal fun ThreeXUiWizard(
                         onClick = { closeWizard() },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = AccentInk)
-                    ) { Text("بستن", color = AccentInk, fontWeight = FontWeight.Bold, fontSize = 15.sp) }
+                    ) { Text(stringResource(R.string.wizard_close), color = AccentInk, fontWeight = FontWeight.Bold, fontSize = 15.sp) }
                 }
             }
         }
