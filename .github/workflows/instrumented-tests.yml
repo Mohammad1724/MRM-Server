@@ -70,16 +70,19 @@ jobs:
           emulator-options: >-
             -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
             -no-snapshot -camera-back none -camera-front none
+          # set +e: a failed adb probe must never abort the script before Gradle
+          # runs; pipefail keeps Gradle's own status as the step's status.
           script: |
+            set +e
+            set -o pipefail
             if [ "${{ matrix.tablet }}" = "true" ]; then
               adb shell wm size 1600x1000
               adb shell wm density 160
             fi
             # The window is the input of the breakpoint rule, so it is printed as
             # evidence instead of being assumed.
-            adb shell wm size | tr -d '\r' | sed 's/^/::notice::/'
-            adb shell wm density | tr -d '\r' | sed 's/^/::notice::/'
-            ./gradlew :app:connectedDebugAndroidTest --console=plain
+            echo "::notice::[${{ matrix.label }}] window=$(adb shell wm size 2>/dev/null | tr -d '\r') density=$(adb shell wm density 2>/dev/null | tr -d '\r')"
+            ./gradlew :app:connectedDebugAndroidTest --console=plain 2>&1 | tee gradle-connected.log
       # Same honesty rule as the build job: publish how many tests actually ran,
       # because "the job is green" says nothing on its own.
       - name: Instrumented test summary
@@ -107,6 +110,38 @@ jobs:
               print("::warning::no instrumented test result XML found; nothing was executed")
           print("::notice::[${{ matrix.label }}] Instrumented tests executed: %d in %d classes, failed: %d, skipped: %d"
                 % (total, classes, failed, skipped))
+          PYANN
+      # Mirrors the build job: a red emulator run must say why. Gradle's own
+      # output is scanned for Kotlin/adb errors before the generic fallback fires.
+      - name: Explain a failed emulator run
+        if: failure()
+        run: |
+          python3 - <<'PYANN'
+          import glob
+          import os
+          import re
+
+          seen = []
+
+          def add(msg):
+              msg = " ".join(str(msg).split())[:300]
+              if msg and msg not in seen:
+                  seen.append(msg)
+
+          for log in sorted(glob.glob("gradle-*.log")):
+              with open(log, encoding="utf-8", errors="replace") as handle:
+                  for line in handle:
+                      if re.search(r"(^e: |error: |FAILED|Execution failed|Caused by:|INSTALL_FAILED)", line):
+                          add("%s: %s" % (log, line))
+          if not seen:
+              for log in sorted(glob.glob("gradle-*.log"))[-1:]:
+                  with open(log, encoding="utf-8", errors="replace") as handle:
+                      for line in handle.readlines()[-15:]:
+                          add("%s: %s" % (log, line.rstrip()))
+          if not seen:
+              add("no gradle log was written; the emulator script stopped before Gradle")
+          for message in seen[:20]:
+              print("::error::%s" % message)
           PYANN
       - name: Publish instrumented failures as annotations
         if: failure()
