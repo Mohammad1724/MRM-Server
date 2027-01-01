@@ -74,9 +74,18 @@ android {
  }
 }
 dependencies {
- implementation("androidx.core:core-ktx:1.20.0")
- implementation("androidx.activity:activity-compose:1.13.1")
- implementation(platform("androidx.compose:compose-bom:2026.12.00"))
+// Lint's GradleDependency nag wants the newest version of these four, and the
+// newest is not usable here: androidx.core 1.20.0, compose-ui 1.13.1 (BOM
+// 2026.12.00), activity-compose 1.13.1 and work 2.12.0 all declare "requires
+// Android Gradle plugin 9.1.0 or higher" and compileSdk 37 (verified in run
+// 53178424763, see PHASE-H-REPORT §2.14). That is a toolchain migration of its
+// own, so these lines are pinned one step below it, on purpose.
+//noinspection GradleDependency
+ implementation("androidx.core:core-ktx:1.17.0")
+//noinspection GradleDependency
+ implementation("androidx.activity:activity-compose:1.10.1")
+//noinspection GradleDependency
+ implementation(platform("androidx.compose:compose-bom:2025.04.01"))
  implementation("androidx.compose.ui:ui")
  // @Preview lives in the main source set (design-system preview), so
  // release compilation needs the annotation too, not just debug.
@@ -84,13 +93,15 @@ dependencies {
  implementation("androidx.compose.material3:material3")
  implementation("androidx.compose.material:material-icons-extended")
  implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
- implementation("androidx.work:work-runtime-ktx:2.12.0")
+//noinspection GradleDependency
+ implementation("androidx.work:work-runtime-ktx:2.11.0")
  implementation("androidx.biometric:biometric:1.4.0")
  // Maintained JSch fork: SOCKS5 + HTTP CONNECT proxy support for SSH.
  implementation("com.github.mwiede:jsch:0.2.24")
  testImplementation("junit:junit:4.13.2")
  // Phase F: test-only UI harness. Nothing here ships in the APK.
- androidTestImplementation(platform("androidx.compose:compose-bom:2026.12.00"))
+//noinspection GradleDependency
+ androidTestImplementation(platform("androidx.compose:compose-bom:2025.04.01"))
  androidTestImplementation("androidx.compose.ui:ui-test-junit4")
  androidTestImplementation("androidx.test.ext:junit:1.3.0")
  debugImplementation("androidx.compose.ui:ui-test-manifest")
