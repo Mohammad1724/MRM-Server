@@ -70,19 +70,25 @@ jobs:
           emulator-options: >-
             -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
             -no-snapshot -camera-back none -camera-front none
-          # set +e: a failed adb probe must never abort the script before Gradle
-          # runs; pipefail keeps Gradle's own status as the step's status.
+          # The runner executes this with a POSIX shell (dash on Ubuntu), so no
+          # bash-isms: no `set -o pipefail`, no PIPESTATUS. The log is captured with
+          # redirection instead of `tee`, and the exit status is carried by hand so
+          # a failed adb probe can never mask (or pre-empt) Gradle's result.
           script: |
             set +e
-            set -o pipefail
             if [ "${{ matrix.tablet }}" = "true" ]; then
               adb shell wm size 1600x1000
               adb shell wm density 160
             fi
             # The window is the input of the breakpoint rule, so it is printed as
             # evidence instead of being assumed.
-            echo "::notice::[${{ matrix.label }}] window=$(adb shell wm size 2>/dev/null | tr -d '\r') density=$(adb shell wm density 2>/dev/null | tr -d '\r')"
-            ./gradlew :app:connectedDebugAndroidTest --console=plain 2>&1 | tee gradle-connected.log
+            wm_size=$(adb shell wm size 2>/dev/null | tr -d '\r')
+            wm_density=$(adb shell wm density 2>/dev/null | tr -d '\r')
+            echo "::notice::[${{ matrix.label }}] window=${wm_size} density=${wm_density}"
+            ./gradlew :app:connectedDebugAndroidTest --console=plain > gradle-connected.log 2>&1
+            status=$?
+            cat gradle-connected.log
+            exit $status
       # Same honesty rule as the build job: publish how many tests actually ran,
       # because "the job is green" says nothing on its own.
       - name: Instrumented test summary
