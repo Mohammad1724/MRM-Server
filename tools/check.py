@@ -4449,9 +4449,33 @@ for path in EXTRACTED_SCREENS:
         errors.append(f"extracted screen file missing: {path}")
     elif f"internal fun {source_file.stem}(" not in source_file.read_text():
         errors.append(f"{path} must keep one internal composable named after the file")
+# stringResource() is a composable call. A semantics lambda is not a composable
+# scope, so reading a resource there fails to compile — it has caught this work
+# twice (LockScreen, then three spots in FileComponents). Compile is still the
+# only proof, but this catches the mistake before the build does.
+def _semantics_blocks(text):
+    for m in re.finditer(r"\.(?:semantics|clearAndSetSemantics) \{", text):
+        depth, i = 1, m.end()
+        while depth and i < len(text):
+            if text[i] == "{":
+                depth += 1
+            elif text[i] == "}":
+                depth -= 1
+            i += 1
+        yield text[:m.start()].count("\n") + 1, text[m.end():i]
+
+for _rel in [str(x.relative_to(root)) for x in sorted((root/"app/src/main/java").rglob("*.kt"))]:
+    _text = (root/_rel).read_text()
+    for _line, _block in _semantics_blocks(_text):
+        if "stringResource(" in _block:
+            errors.append(
+                f"{_rel}:{_line} stringResource() inside a semantics block; "
+                "use context.getString()"
+            )
+
 # Phase G ratchet: the Persian text budget only goes down. Migration moves text
 # into strings.xml; nothing may add new inline literals while that is in progress.
-PERSIAN_LITERAL_BUDGET = 3188
+PERSIAN_LITERAL_BUDGET = 3125
 _persian_total = 0
 for _f in sorted((root/"app/src/main/java").rglob("*.kt")):
     _code = re.sub(r"/\*.*?\*/", "", _f.read_text(), flags=re.DOTALL)

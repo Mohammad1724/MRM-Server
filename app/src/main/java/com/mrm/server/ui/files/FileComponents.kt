@@ -180,6 +180,7 @@ fun FilesHeader(
  */
 @Composable
 fun FileDiskBar(diskPercent: Int?, diskLabel: String?) {
+    val context = LocalContext.current
     if (diskPercent == null && diskLabel == null) return
     PremiumCard(
         Modifier.fillMaxWidth(),
@@ -216,7 +217,7 @@ fun FileDiskBar(diskPercent: Int?, diskLabel: String?) {
                         .clip(RoundedCornerShape(999.dp))
                         .semantics {
                             contentDescription =
-                                stringResource(R.string.files_disk_full, PersianFormat.percent(diskPercent))
+                                context.getString(R.string.files_disk_full, PersianFormat.percent(diskPercent))
                         },
                     color = if (diskPercent >= 90) {
                         MrmColors.Warning
@@ -311,7 +312,7 @@ fun FileSortRow(
                 enabled = enabled,
                 modifier = Modifier.heightIn(min = MrmSpacing.MinTouchTarget)
                     .semantics {
-                        contentDescription = stringResource(R.string.files_show_hidden_desc)
+                        contentDescription = context.getString(R.string.files_show_hidden_desc)
                         selected = showHidden
                     },
                 leadingIcon = {
@@ -855,6 +856,7 @@ fun FileTransferCard(
     totalBytes: Long?,
     onCancel: () -> Unit
 ) {
+    val context = LocalContext.current
     PremiumCard(Modifier.fillMaxWidth(), elevated = true) {
         Column(verticalArrangement = Arrangement.spacedBy(MrmSpacing.Xs)) {
             Row(
