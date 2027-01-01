@@ -1536,12 +1536,13 @@ internal fun OptimizeTaskRow(
     warning: Boolean = false,
     good: Boolean = false
 ) {
+    val context = LocalContext.current
     UpdateUnifiedRow(
         title = state?.let { task.actionLabel(it) } ?: task.label,
         subtitle = when {
-            checking -> "در حال بررسی وضعیت…"
-            failed -> "بررسی انجام نشد؛ دوباره تلاش کن"
-            state == null -> "وضعیت بررسی نشده"
+            checking -> context.getString(R.string.common_checking_status)
+            failed -> context.getString(R.string.common_failed_retry)
+            state == null -> context.getString(R.string.common_status_unchecked)
             else -> task.stateLabel(state)
         },
         icon = taskIcon(task),
@@ -1566,35 +1567,33 @@ internal fun QdiscMenu(
     dimmed: Boolean,
     onTask: (MaintenanceTask) -> Unit
 ) {
+    val context = LocalContext.current
     var expanded by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth()) {
         UpdateUnifiedRow(
-            title = "صف شبکه (fq_codel / CAKE)",
+            title = context.getString(R.string.opt_qdisc_row_title),
             subtitle = when {
-                checking -> "در حال خواندن صف فعلی…"
-                failed -> "بررسی انجام نشد؛ دوباره تلاش کن"
-                state == null -> "وضعیت بررسی نشده"
-                state.qdiscKind != null -> "صف فعلی: ${state.qdiscKind}" +
-                    if (state.mrmQdiscApplied == true) "؛ تنظیم اپ است" else ""
-                state.defaultQdisc != null -> "صف پیش‌فرض: ${state.defaultQdisc}"
-                else -> "صف فعلی نامعلوم است"
+                checking -> context.getString(R.string.opt_qdisc_loading)
+                failed -> context.getString(R.string.common_failed_retry)
+                state == null -> context.getString(R.string.common_status_unchecked)
+                state.qdiscKind != null -> context.getString(R.string.opt_qdisc_current, state.qdiscKind.orEmpty()) +
+                    if (state.mrmQdiscApplied == true) context.getString(R.string.opt_qdisc_applied_suffix) else ""
+                state.defaultQdisc != null -> context.getString(R.string.opt_qdisc_default, state.defaultQdisc.orEmpty())
+                else -> context.getString(R.string.opt_qdisc_unknown)
             },
             icon = Icons.Default.Queue,
             iconTone = if (state?.mrmQdiscApplied == true) {
                 SuccessGreen
             } else null,
             warning = state?.mrmBbrApplied == true,
-            info = "fq_codel و CAKE تأخیر زیر بار را برای ریله و تانل " +
-                "کم می‌کنند. صف قبلی برای برگشت ذخیره می‌شود. اگر " +
-                "BBR اپ فعال باشد، اول باید خاموش شود چون با صف fq " +
-                "کار می‌کند.",
+            info = context.getString(R.string.opt_qdisc_info),
             expanded = expanded,
             dimmed = dimmed
         ) { expanded = !expanded }
         if (expanded) {
             HorizontalDivider(color = LineSoft)
             UpdateUnifiedRow(
-                title = "انتخاب صف fq_codel",
+                title = context.getString(R.string.opt_qdisc_fq_title),
                 subtitle = MaintenanceTask.QDISC_FQ_CODEL.stateLabel(
                     state ?: MaintenanceState()
                 ),
@@ -1610,7 +1609,7 @@ internal fun QdiscMenu(
             )
             HorizontalDivider(color = LineSoft)
             UpdateUnifiedRow(
-                title = "انتخاب صف CAKE",
+                title = context.getString(R.string.opt_qdisc_cake_title),
                 subtitle = MaintenanceTask.QDISC_CAKE.stateLabel(
                     state ?: MaintenanceState()
                 ),
@@ -1627,8 +1626,8 @@ internal fun QdiscMenu(
             if (state?.qdiscBackupPresent == true) {
                 HorizontalDivider(color = LineSoft)
                 UpdateUnifiedRow(
-                    title = "برگشت به صف قبلی",
-                    subtitle = "صف قبل از انتخاب با این اپ برگردانده می‌شود",
+                    title = context.getString(R.string.opt_qdisc_restore_title),
+                    subtitle = context.getString(R.string.opt_qdisc_restore_subtitle),
                     icon = Icons.Default.History,
                     dimmed = dimmed,
                     showChevron = false,
@@ -1654,26 +1653,24 @@ internal fun DnsMenu(
     dimmed: Boolean,
     onTask: (MaintenanceTask) -> Unit
 ) {
+    val context = LocalContext.current
     var expanded by rememberSaveable { mutableStateOf(false) }
     var customText by rememberSaveable { mutableStateOf("") }
     val customServers = DnsProviders.parseCustom(customText)
     val currentTask = state?.let { DnsProviders.matchingTask(it.dnsServers) }
     Column(Modifier.fillMaxWidth()) {
         UpdateUnifiedRow(
-            title = "تعویض DNS",
+            title = context.getString(R.string.opt_dns_row_title),
             subtitle = when {
-                checking -> "در حال خواندن DNS فعلی…"
-                failed -> "بررسی انجام نشد؛ دوباره تلاش کن"
-                state == null -> "وضعیت بررسی نشده"
-                state.dnsServers.isEmpty() -> "DNS فعلی نامعلوم است"
-                else -> "فعلی: ${DnsProviders.currentLabel(state)}"
+                checking -> context.getString(R.string.opt_dns_loading)
+                failed -> context.getString(R.string.common_failed_retry)
+                state == null -> context.getString(R.string.common_status_unchecked)
+                state.dnsServers.isEmpty() -> context.getString(R.string.opt_dns_unknown)
+                else -> context.getString(R.string.opt_dns_current, DnsProviders.currentLabel(state))
             },
             icon = Icons.Default.Dns,
             iconTone = if (state?.mrmDnsApplied == true) SuccessGreen else null,
-            info = "شکن و 403 و الکترو و رادار و بگذر برای باز شدن " +
-                "سرویس‌های محدود به IP ایران‌اند؛ کلادفلر و گوگل و Quad9 " +
-                "جهانی‌اند. قبل از تعویض بکاپ گرفته می‌شود، بعد از تعویض " +
-                "حل نام تست می‌شود و اگر رد شود وضعیت قبلی خودکار برمی‌گردد.",
+            info = context.getString(R.string.opt_dns_info),
             expanded = expanded,
             dimmed = dimmed
         ) { expanded = !expanded }
@@ -1682,8 +1679,8 @@ internal fun DnsMenu(
                 HorizontalDivider(color = LineSoft)
                 UpdateUnifiedRow(
                     title = DnsProviders.labelFor(task),
-                    subtitle = servers.joinToString(" و ") +
-                        if (task == currentTask) "؛ فعلی" else "",
+                    subtitle = servers.joinToString(" " + context.getString(R.string.common_and_separator) + " ") +
+                        if (task == currentTask) context.getString(R.string.opt_dns_current_suffix) else "",
                     icon = if (task == currentTask) {
                         Icons.Default.CheckCircle
                     } else Icons.Default.Dns,
@@ -1695,8 +1692,8 @@ internal fun DnsMenu(
             }
             HorizontalDivider(color = LineSoft)
             UpdateUnifiedRow(
-                title = "تست سرعت DNSها",
-                subtitle = "سرعت پاسخ هر هشت DNS و DNS فعلی از خود سرور؛ بدون تغییر تنظیم",
+                title = context.getString(R.string.opt_dns_speed_title),
+                subtitle = context.getString(R.string.opt_dns_speed_subtitle),
                 icon = Icons.Default.Speed,
                 dimmed = dimmed,
                 showChevron = false,
@@ -1708,12 +1705,12 @@ internal fun DnsMenu(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Field(
-                    label = "DNS دلخواه",
+                    label = context.getString(R.string.opt_dns_custom_label),
                     value = customText,
                     placeholder = "1.1.1.1 1.0.0.1",
-                    supporting = "یک یا دو آدرس IPv4 با فاصله جدا کن",
+                    supporting = context.getString(R.string.opt_dns_custom_supporting),
                     error = if (customText.isNotBlank() && customServers.isEmpty()) {
-                        "آدرس معتبر نیست؛ یک یا دو IPv4 درست وارد کن"
+                        context.getString(R.string.opt_dns_custom_invalid)
                     } else null,
                     keyboardType = KeyboardType.Text,
                     imeAction = ImeAction.Done,
@@ -1728,14 +1725,14 @@ internal fun DnsMenu(
                     enabled = !dimmed && customServers.isNotEmpty(),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("اعمال DNS دلخواه", color = TextPrimary, fontWeight = FontWeight.Bold)
+                    Text(context.getString(R.string.opt_dns_custom_apply), color = TextPrimary, fontWeight = FontWeight.Bold)
                 }
             }
             if (state?.mrmDnsBackup == true) {
                 HorizontalDivider(color = LineSoft)
                 UpdateUnifiedRow(
-                    title = "برگشت به DNS پیش‌فرض",
-                    subtitle = "وضعیت قبل از اولین تعویض با این اپ برمی‌گردد",
+                    title = context.getString(R.string.opt_dns_restore_title),
+                    subtitle = context.getString(R.string.opt_dns_restore_subtitle),
                     icon = Icons.Default.History,
                     dimmed = dimmed,
                     showChevron = false,
@@ -1750,11 +1747,12 @@ internal fun DnsMenu(
 internal fun OptimizationStatusCard(
     task: MaintenanceTask, state: MaintenanceState?, checking: Boolean, failed: Boolean
 ) {
+    val context = LocalContext.current
     // Compact status for confirmation/result only; the optimize
     // list itself carries status inside its action rows (1.4.49).
     val title = when {
         task == MaintenanceTask.BBR -> "BBR"
-        task == MaintenanceTask.TIME_SYNC -> "همگام‌سازی ساعت"
+        task == MaintenanceTask.TIME_SYNC -> context.getString(R.string.opt_time_sync_title)
         task.isDnsTask -> "DNS"
         else -> task.label
     }
@@ -1803,17 +1801,17 @@ internal fun OptimizationStatusCard(
         else -> task.isDnsTask && state.dnsServers.isNotEmpty()
     }
     val subtitle = when {
-        checking -> "در حال بررسی وضعیت…"
-        failed -> "بررسی انجام نشد"
-        state == null -> "وضعیت بررسی نشده"
+        checking -> context.getString(R.string.common_checking_status)
+        failed -> context.getString(R.string.update_probe_failed)
+        state == null -> context.getString(R.string.common_status_unchecked)
         task == MaintenanceTask.BBR -> buildString {
             append(task.stateLabel(state))
-            state.defaultQdisc?.let { append("؛ صف $it") }
+            state.defaultQdisc?.let { append(context.getString(R.string.opt_bbr_qdisc_suffix, it)) }
             if (state.bbrActive == true && state.mrmBbrApplied == false) {
-                append("؛ تنظیم دستی یا خارج از اپ است")
+                append(context.getString(R.string.opt_bbr_manual_suffix))
             }
             if (state.mrmBbrApplied == true && state.bbrBackupPresent == false) {
-                append("؛ پشتیبان مقدارهای قبلی پیدا نشد")
+                append(context.getString(R.string.opt_bbr_backup_missing_suffix))
             }
         }
         task == MaintenanceTask.TIME_SYNC -> buildString {
@@ -1821,13 +1819,13 @@ internal fun OptimizationStatusCard(
             val clock = PersianFormat.serverClock(
                 state.serverClockEpochSeconds, state.timezone
             )
-            clock?.let { append("؛ ساعت سرور $it") }
+            clock?.let { append(context.getString(R.string.opt_time_clock_suffix, it)) }
             if (clock != null) {
-                append("؛ منطقهٔ زمانی ${state.timezone ?: "UTC"}")
+                append(context.getString(R.string.opt_time_timezone_suffix, state.timezone ?: "UTC")UTC"}")
                 PersianFormat.timezoneDifferenceNote(state.timezone)?.let {
-                    append("؛ $it")
+                    append(context.getString(R.string.opt_time_note_suffix, it))
                 }
-            } else state.timezone?.let { append("؛ منطقهٔ زمانی $it") }
+                        } else state.timezone?.let { append(context.getString(R.string.opt_time_timezone_suffix, it)) }
         }
         else -> task.stateLabel(state)
     }
@@ -1857,27 +1855,34 @@ internal fun OptimizationConfirmation(
     task: MaintenanceTask, state: MaintenanceState?, probing: Boolean, failed: Boolean, status: String?,
     onRetry: () -> Unit, onConfirm: () -> Unit, onCancel: () -> Unit
 ) {
+    val context = LocalContext.current
     val hint = task.optimizationHint(state)
     val blocker = state?.let { task.blocker(it) }
     if (!probing && !failed && hint != OptimizationHint.NONE) {
         val (title, detail, tone) = when (hint) {
-            OptimizationHint.BBR_EXTERNAL -> Triple("BBR از قبل فعال است", blocker ?: "تنظیم خارج از اپ دست نمی‌خورد.", SuccessGreen)
-            OptimizationHint.BBR_UNSUPPORTED -> Triple("کرنل از BBR پشتیبانی نمی‌کند", blocker ?: "تنظیم شبکه عوض نمی‌شود.", Warn)
-            OptimizationHint.BBR_UNSAFE -> Triple("فایل تنظیم امن نیست", blocker ?: "برای جلوگیری از تغییر فایل دیگری، عملیات انجام نمی‌شود.", Danger)
-            OptimizationHint.TIME_SYNCED -> Triple("ساعت همین حالا همگام است", if (state?.ntpEnabled == true)
-                "روشن بودن NTP و همگام بودن ساعت تأیید شد؛ تغییری لازم نیست." else "همگام بودن ساعت تأیید شد؛ تغییری لازم نیست.", SuccessGreen)
-            OptimizationHint.TIME_UNSUPPORTED -> Triple("ابزار همگام‌سازی پیدا نشد", blocker ?: "تنظیم ساعت عوض نمی‌شود.", Warn)
-            OptimizationHint.DNS_ALREADY -> Triple(
-                "DNS همین حالا ${DnsProviders.labelFor(task)} است",
-                "سرور همین حالا از همین DNS استفاده می‌کند؛ تغییری لازم نیست.",
+                        OptimizationHint.BBR_EXTERNAL -> Triple(context.getString(R.string.opt_hint_bbr_external_title), blocker ?: context.getString(R.string.opt_hint_manual_untouched), SuccessGreen)
+                        OptimizationHint.BBR_UNSUPPORTED -> Triple(context.getString(R.string.opt_hint_bbr_unsupported_title), blocker ?: context.getString(R.string.opt_hint_network_untouched), Warn)
+                        OptimizationHint.BBR_UNSAFE -> Triple(context.getString(R.string.opt_hint_bbr_unsafe_title), blocker ?: context.getString(R.string.opt_hint_bbr_unsafe_detail), Danger)
+            OptimizationHint.TIME_SYNCED -> Triple(
+                context.getString(R.string.opt_hint_time_synced_title),
+                if (state?.ntpEnabled == true) context.getString(R.string.opt_hint_time_synced_ntp)
+                else context.getString(R.string.opt_hint_time_synced_plain),
                 SuccessGreen
             )
-            OptimizationHint.ZRAM_EXTERNAL -> Triple("zram از قبل فعال است", blocker ?: "تنظیم خارج از اپ دست نمی‌خورد.", SuccessGreen)
-            OptimizationHint.ZRAM_UNSUPPORTED -> Triple("کرنل از zram پشتیبانی نمی‌کند", blocker ?: "چیزی عوض نمی‌شود.", Warn)
-            OptimizationHint.EARLYOOM_EXTERNAL -> Triple("earlyoom از قبل فعال است", blocker ?: "تنظیم خارج از اپ دست نمی‌خورد.", SuccessGreen)
-            OptimizationHint.QDISC_ALREADY -> Triple("همین صف از قبل فعال است", "صف فعلی سرور همین انتخاب است؛ تغییری لازم نیست.", SuccessGreen)
-            OptimizationHint.RPS_SINGLE_CORE -> Triple("سرور فقط یک هسته دارد", blocker ?: "RPS روی یک هسته فایده‌ای ندارد.", Warn)
-            OptimizationHint.RECIDIVE_EXTERNAL -> Triple("مسدودی بلندمدت از قبل فعال است", blocker ?: "تنظیم خارج از اپ دست نمی‌خورد.", SuccessGreen)
+                        OptimizationHint.TIME_UNSUPPORTED -> Triple(context.getString(R.string.opt_hint_time_tooling_missing), blocker ?: context.getString(R.string.opt_hint_time_untouched), Warn)
+            OptimizationHint.DNS_ALREADY -> Triple(
+            OptimizationHint.DNS_ALREADY -> Triple(
+                context.getString(R.string.opt_hint_dns_already, DnsProviders.labelFor(task)),
+                context.getString(R.string.opt_hint_dns_already_detail),
+                SuccessGreen
+            )
+            )
+                        OptimizationHint.ZRAM_EXTERNAL -> Triple(context.getString(R.string.opt_hint_zram_external_title), blocker ?: context.getString(R.string.opt_hint_manual_untouched), SuccessGreen)
+                        OptimizationHint.ZRAM_UNSUPPORTED -> Triple(context.getString(R.string.opt_hint_zram_unsupported_title), blocker ?: context.getString(R.string.opt_hint_nothing_changes), Warn)
+                        OptimizationHint.EARLYOOM_EXTERNAL -> Triple(context.getString(R.string.opt_hint_earlyoom_external_title), blocker ?: context.getString(R.string.opt_hint_manual_untouched), SuccessGreen)
+                        OptimizationHint.QDISC_ALREADY -> Triple(context.getString(R.string.opt_hint_qdisc_already_title), context.getString(R.string.opt_hint_qdisc_already_detail), SuccessGreen)
+                        OptimizationHint.RPS_SINGLE_CORE -> Triple(context.getString(R.string.opt_hint_single_core_title), blocker ?: context.getString(R.string.opt_hint_single_core_detail), Warn)
+                        OptimizationHint.RECIDIVE_EXTERNAL -> Triple(context.getString(R.string.opt_hint_recidive_external_title), blocker ?: context.getString(R.string.opt_hint_manual_untouched), SuccessGreen)
             OptimizationHint.NONE -> Triple("", "", Muted)
         }
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1885,10 +1890,10 @@ internal fun OptimizationConfirmation(
             if (tone == SuccessGreen || tone == Danger) {
                 Text(PersianFormat.mixed(title), color = tone, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                 Text(PersianFormat.mixed(detail), color = Muted, fontSize = 12.sp, lineHeight = 19.sp)
-                if (tone == SuccessGreen) Text("هیچ تغییری انجام نشد.", color = Muted, fontSize = 12.sp)
+                if (tone == SuccessGreen) Text(context.getString(R.string.opt_no_change_done), color = Muted, fontSize = 12.sp)
             } else UpdateNotice(title, detail)
             OutlinedButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) {
-                Text("برگشت", color = TextPrimary, fontWeight = FontWeight.Bold)
+                Text(context.getString(R.string.opt_back), color = TextPrimary, fontWeight = FontWeight.Bold)
             }
         }
         return
@@ -1902,31 +1907,31 @@ internal fun OptimizationConfirmation(
             Icon(taskIcon(task), null, tint = Accent, modifier = Modifier.size(24.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(PersianFormat.mixed(when {
-                    task == MaintenanceTask.BBR && state?.mrmBbrApplied == true -> "تأیید حذف تنظیم BBR"
-                    task.isDnsTask && task != MaintenanceTask.DNS_SPEED_TEST -> "تأیید تعویض DNS"
-                    task == MaintenanceTask.DNS_SPEED_TEST -> "تأیید تست سرعت DNSها"
-                    task.isFirewallTask -> "تأیید تغییر فایروال"
-                    else -> "تأیید تغییر تنظیم"
+                    task == MaintenanceTask.BBR && state?.mrmBbrApplied == true -> context.getString(R.string.opt_confirm_title_bbr_remove)
+                    task.isDnsTask && task != MaintenanceTask.DNS_SPEED_TEST -> context.getString(R.string.opt_confirm_title_dns_swap)
+                    task == MaintenanceTask.DNS_SPEED_TEST -> context.getString(R.string.opt_confirm_title_dns_speed)
+                    task.isFirewallTask -> context.getString(R.string.opt_confirm_title_firewall)
+                    else -> context.getString(R.string.opt_confirm_title_generic)
                 }),
                     color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                Text("هنوز هیچ تغییری انجام نشده است.", color = Muted, fontSize = 12.sp)
+                Text(context.getString(R.string.opt_nothing_changed_yet), color = Muted, fontSize = 12.sp)
             }
         }
         Text(task.description, color = TextPrimary, fontSize = 13.sp, lineHeight = 20.sp)
         if (probing) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             CircularProgressIndicator(Modifier.size(18.dp), color = Accent, strokeWidth = 2.dp)
-            Text("در حال بررسی تازهٔ وضعیت سرور…", color = Muted, fontSize = 12.sp)
+            Text(context.getString(R.string.opt_fresh_check_loading), color = Muted, fontSize = 12.sp)
         } else if (failed || state == null) {
-            UpdateNotice("وضعیت تازه گرفته نشد", status ?: "برای تأیید، اول وضعیت سرور باید بررسی شود.")
+                        UpdateNotice(context.getString(R.string.opt_fresh_failed_title), status ?: context.getString(R.string.opt_fresh_failed_detail))
             OutlinedButton(onClick = onRetry, modifier = Modifier.fillMaxWidth()) {
-                Text("بررسی دوباره", color = TextPrimary)
+                Text(context.getString(R.string.common_retry), color = TextPrimary)
             }
         } else {
             OptimizationStatusCard(task, state, false, false)
             task.confirmationDetails(state)?.let { Text(PersianFormat.mixed(it), color = Muted, fontSize = 12.sp, lineHeight = 19.sp) }
-            blocker?.let { UpdateNotice("الان قابل اجرا نیست", it) }
+                        blocker?.let { UpdateNotice(context.getString(R.string.opt_blocked_title), it) }
         }
-        UpdateNotice("خطر", task.risk)
+                UpdateNotice(context.getString(R.string.opt_risk_title), task.risk)
         Text(task.reversible, color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
         Button(
             onClick = onConfirm, enabled = state != null && blocker == null && !probing && !failed,
@@ -1936,18 +1941,18 @@ internal fun OptimizationConfirmation(
         ) {
             Text(when {
                 task == MaintenanceTask.BBR && state?.mrmBbrApplied == true ->
-                    "تأیید و حذف تنظیم BBR"
-                task == MaintenanceTask.BBR -> "تأیید و فعال‌سازی BBR"
-                task == MaintenanceTask.TIME_SYNC -> "تأیید و روشن کردن NTP"
-                task == MaintenanceTask.DNS_SPEED_TEST -> "تأیید و شروع تست سرعت"
-                task == MaintenanceTask.DNS_RESTORE -> "تأیید و برگشت به DNS پیش‌فرض"
-                task.isDnsTask -> "تأیید و تعویض DNS"
-                state != null -> "تأیید و ${task.actionLabel(state)}"
-                else -> "تأیید و اجرا"
+                    context.getString(R.string.opt_confirm_bbr_remove)
+                task == MaintenanceTask.BBR -> context.getString(R.string.opt_confirm_bbr_enable)
+                task == MaintenanceTask.TIME_SYNC -> context.getString(R.string.opt_confirm_ntp_enable)
+                task == MaintenanceTask.DNS_SPEED_TEST -> context.getString(R.string.opt_confirm_dns_speed)
+                task == MaintenanceTask.DNS_RESTORE -> context.getString(R.string.opt_confirm_dns_restore)
+                task.isDnsTask -> context.getString(R.string.opt_confirm_dns_swap)
+                state != null -> context.getString(R.string.opt_confirm_with_action, task.actionLabel(state))
+                else -> context.getString(R.string.opt_confirm_execute)
             }, fontWeight = FontWeight.Bold)
         }
         OutlinedButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) {
-            Text("لغو و برگشت", color = TextPrimary)
+            Text(context.getString(R.string.opt_cancel_back), color = TextPrimary)
         }
     }
 }
@@ -1992,14 +1997,15 @@ internal fun UpdateDetailsCard(
     serverOsName: String?,
     kernel: String?
 ) {
+    val context = LocalContext.current
     // Collapsed by default, below the history: reference info,
     // not part of the operations flow (user asked why it was
     // always on screen). One tap expands it.
     var expanded by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth()) {
         UpdateUnifiedRow(
-            title = "جزئیات سرور و بسته‌ها",
-            subtitle = "سیستم‌عامل، کرنل، مدیر بسته و بسته‌های نگه‌داشته‌شده",
+            title = context.getString(R.string.update_details_title),
+            subtitle = context.getString(R.string.update_details_subtitle),
             icon = Icons.Default.Info,
             expanded = expanded,
             onClick = { expanded = !expanded }
@@ -2010,49 +2016,46 @@ internal fun UpdateDetailsCard(
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
         val osName = state?.osName ?: serverOsName
-        if (osName != null) UpdateDetailRow("سیستم‌عامل", osName, latinValue = true)
-        if (kernel != null) UpdateDetailRow("کرنل", kernel, latinValue = true)
-        state?.packageManager?.let { UpdateDetailRow("مدیر بسته", it) }
+        if (osName != null) UpdateDetailRow(context.getString(R.string.update_row_os), osName, latinValue = true)
+        if (kernel != null) UpdateDetailRow(context.getString(R.string.update_row_kernel), kernel, latinValue = true)
+        state?.packageManager?.let { UpdateDetailRow(context.getString(R.string.update_row_package_manager), it) }
         state?.updateCacheEpochSeconds?.let { epoch ->
             PersianFormat.checkedAtEpoch(epoch)
-                ?.removePrefix("آخرین بررسی: ")?.let { whenLabel ->
-                    UpdateDetailRow("آخرین تازه‌سازی فهرست", whenLabel)
+                                ?.removePrefix(PersianFormat.CHECKED_LABEL_PREFIX)?.let { whenLabel ->
+                    UpdateDetailRow(context.getString(R.string.update_row_cache_refresh), whenLabel)
                 }
         }
         when (state?.rebootRequired) {
             true -> UpdateDetailRow(
-                "نیاز به ری‌استارت", "بله؛ برای فعال شدن بعضی آپدیت‌ها", Warn
+                                context.getString(R.string.update_row_reboot), context.getString(R.string.update_reboot_yes), Warn
             )
-            false -> UpdateDetailRow("نیاز به ری‌استارت", "نه", Muted)
+                        false -> UpdateDetailRow(context.getString(R.string.update_row_reboot), context.getString(R.string.update_no), Muted)
             null -> Unit
         }
         when (state?.unattendedActive) {
-            true -> UpdateDetailRow("آپدیت خودکار امنیتی", "فعال است", Accent)
-            false -> UpdateDetailRow("آپدیت خودکار امنیتی", "فعال نیست", Warn)
+                        true -> UpdateDetailRow(context.getString(R.string.update_row_unattended), context.getString(R.string.update_active), Accent)
+                        false -> UpdateDetailRow(context.getString(R.string.update_row_unattended), context.getString(R.string.update_inactive), Warn)
             null -> Unit
         }
         state?.diskFreeKb?.let {
-            UpdateDetailRow("فضای خالی دیسک", PersianFormat.gib(it))
+                        UpdateDetailRow(context.getString(R.string.update_row_disk_free), PersianFormat.gib(it))
         }
         if ((state?.phasedUpdates ?: 0) > 0) UpdateDetailRow(
-            "بسته‌های مرحله‌ای",
-            "${PersianFormat.digits(state?.phasedUpdates ?: 0)} بسته؛ فعلاً نصب نمی‌شوند",
+            context.getString(R.string.update_row_phased),
+            context.getString(R.string.update_phased_value, PersianFormat.digits(state?.phasedUpdates ?: 0)),
             Warn
         )
         if ((state?.keptBackUpdates ?: 0) > 0) UpdateDetailRow(
-            "بسته‌های نگه‌داشته‌شده",
-            "${PersianFormat.digits(state?.keptBackUpdates ?: 0)} بسته؛ وابستگی تازه می‌خواهند",
+            context.getString(R.string.update_row_kept_back),
+            context.getString(R.string.update_kept_value, PersianFormat.digits(state?.keptBackUpdates ?: 0)),
             Warn
         )
         if ((state?.phasedUpdates ?: 0) > 0) Text(
-            "چرا مرحله‌ای‌ها می‌مانند؟ اوبونتو بعضی آپدیت‌ها را تدریجی " +
-                "برای سرورها آزاد می‌کند؛ آپدیت و آپگرید زودتر نصبشان " +
-                "نمی‌کنند و باید صبر کنی تا نوبت این سرور برسد.",
+            context.getString(R.string.update_phased_why),
             color = Muted, fontSize = 12.sp, lineHeight = 17.sp
         )
         if ((state?.keptBackUpdates ?: 0) > 0) Text(
-            "چرا نگه‌داشته‌شده‌ها می‌مانند؟ آپگرید معمولی وابستگی تازه " +
-                "نصب نمی‌کند؛ برای آن‌ها «آپگرید کامل سرور» جداست.",
+            context.getString(R.string.update_kept_why),
             color = Muted, fontSize = 12.sp, lineHeight = 17.sp
         )
         // Package sources: aggregate counts per suite from the
@@ -2064,24 +2067,24 @@ internal fun UpdateDetailsCard(
             .orEmpty()
         if (sources.isNotEmpty()) {
             Text(
-                "منابع بسته‌های منتظر", color = Muted, fontSize = 13.sp,
+                context.getString(R.string.update_sources_title), color = Muted, fontSize = 13.sp,
                 lineHeight = 18.sp, fontWeight = FontWeight.SemiBold
             )
             sources.take(4).forEach { (suite, count) ->
                 UpdateDetailRow(
                     PersianFormat.latinPhrase(suite),
-                    "${PersianFormat.digits(count)} بسته"
+                    context.getString(R.string.update_source_count, PersianFormat.digits(count))
                 )
             }
             if (sources.size > 4) Text(
                 PersianFormat.mixed(
-                    "و ${PersianFormat.digits(sources.size - 4)} منبع دیگر"
+                    context.getString(R.string.update_more_sources, PersianFormat.digits(sources.size - 4))
                 ),
                 color = Faint, fontSize = 12.sp, lineHeight = 17.sp
             )
         }
         if (state == null && osName == null && kernel == null) Text(
-            "جزئیات هنوز بررسی نشده است.",
+            context.getString(R.string.update_details_unprobed),
             color = Muted, fontSize = 12.sp, lineHeight = 17.sp
         )
         }
@@ -2096,10 +2099,10 @@ internal fun UpdateHistoryCard(history: List<OperationHistoryRecord>) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth()) {
         UpdateUnifiedRow(
-            title = "تاریخچهٔ آخرین عملیات",
+            title = context.getString(R.string.update_history_title),
             subtitle = if (history.isEmpty()) {
-                "هنوز عملیاتی ثبت نشده"
-            } else "${PersianFormat.digits(history.size)} نتیجهٔ ثبت‌شده",
+                context.getString(R.string.update_history_empty)
+            } else context.getString(R.string.update_history_count, PersianFormat.digits(history.size)),
             icon = Icons.Default.History,
             expanded = expanded,
             onClick = { expanded = !expanded }
@@ -2109,21 +2112,22 @@ internal fun UpdateHistoryCard(history: List<OperationHistoryRecord>) {
             Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+    val context = LocalContext.current
         if (history.isEmpty()) {
             Text(
-                "هنوز عملیاتی از این صفحه ثبت نشده؛ بعد از اولین آپدیت، آپگرید یا تعویض میرور، نتیجه‌اش اینجا دیده می‌شود.",
+                context.getString(R.string.update_history_empty_body),
                 color = Muted, fontSize = 12.sp, lineHeight = 17.sp
             )
         } else {
             history.take(5).forEach { record ->
                 val (outcome, tone) = when (record.succeeded) {
-                    true -> "تمام شد" to Accent
-                    false -> "ناموفق" to Danger
-                    null -> "نتیجه نامعلوم" to Warn
+                                        true -> context.getString(R.string.update_outcome_done) to Accent
+                                        false -> context.getString(R.string.update_outcome_failed) to Danger
+                                        null -> context.getString(R.string.update_outcome_unknown) to Warn
                 }
                 val whenLabel = PersianFormat.checkedAtEpoch(
                     record.finishedAtEpochSeconds
-                )?.removePrefix("آخرین بررسی: ")
+                                )?.removePrefix(PersianFormat.CHECKED_LABEL_PREFIX)
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 3.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -2188,6 +2192,7 @@ internal fun UpdateUnifiedRow(
     clickableRow: Boolean = true,
     onClick: () -> Unit
 ) {
+    val context = LocalContext.current
     // Dimmed (an operation is running) fades the row like disabled
     // but taps still redirect to the live operation view.
     val faded = !enabled || dimmed
@@ -2201,7 +2206,7 @@ internal fun UpdateUnifiedRow(
             )
             .semantics {
                 if (expanded != null) {
-                    stateDescription = if (expanded) "باز است" else "بسته است"
+                                        stateDescription = if (expanded) context.getString(R.string.common_expanded_state) else context.getString(R.string.common_collapsed_state)
                 }
             }
             .padding(horizontal = 14.dp, vertical = 9.dp),
@@ -2233,7 +2238,7 @@ internal fun UpdateUnifiedRow(
                     modifier = Modifier.weight(1f, fill = false)
                 )
                 if (info != null) {
-                    InfoBadge(open = infoOpen, label = "توضیح $title") {
+                                        InfoBadge(open = infoOpen, label = context.getString(R.string.common_info_badge_label, title)) {
                         infoOpen = !infoOpen
                     }
                 }

@@ -562,4 +562,134 @@
     <string name="backup_deleted">بکاپ حذف شد.</string>
     <string name="backup_delete_failed_detail">حذف انجام نشد: %1$s</string>
     <string name="backup_delete_failed">حذف انجام نشد</string>
+    <!-- Shared status words used by many sections -->
+    <string name="common_checking_status">در حال بررسی وضعیت…</string>
+    <string name="common_failed_retry">بررسی انجام نشد؛ دوباره تلاش کن</string>
+    <string name="common_status_unchecked">وضعیت بررسی نشده</string>
+    <string name="common_retry">بررسی دوباره</string>
+    <string name="common_and_separator">و</string>
+    <string name="common_expanded_state">باز است</string>
+    <string name="common_collapsed_state">بسته است</string>
+    <string name="common_info_badge_label">توضیح %1$s</string>
+
+    <!-- Optimize page: queue discipline rows -->
+    <string name="opt_qdisc_row_title">صف شبکه (fq_codel / CAKE)</string>
+    <string name="opt_qdisc_loading">در حال خواندن صف فعلی…</string>
+    <string name="opt_qdisc_current">صف فعلی: %1$s</string>
+    <string name="opt_qdisc_applied_suffix">؛ تنظیم اپ است</string>
+    <string name="opt_qdisc_default">صف پیش‌فرض: %1$s</string>
+    <string name="opt_qdisc_unknown">صف فعلی نامعلوم است</string>
+    <string name="opt_qdisc_info">fq_codel و CAKE تأخیر زیر بار را برای ریله و تانل کم می‌کنند. صف قبلی برای برگشت ذخیره می‌شود. اگر BBR اپ فعال باشد، اول باید خاموش شود چون با صف fq کار می‌کند.</string>
+    <string name="opt_qdisc_fq_title">انتخاب صف fq_codel</string>
+    <string name="opt_qdisc_cake_title">انتخاب صف CAKE</string>
+    <string name="opt_qdisc_restore_title">برگشت به صف قبلی</string>
+    <string name="opt_qdisc_restore_subtitle">صف قبل از انتخاب با این اپ برگردانده می‌شود</string>
+
+    <!-- Optimize page: DNS rows -->
+    <string name="opt_dns_row_title">تعویض DNS</string>
+    <string name="opt_dns_loading">در حال خواندن DNS فعلی…</string>
+    <string name="opt_dns_unknown">DNS فعلی نامعلوم است</string>
+    <string name="opt_dns_current">فعلی: %1$s</string>
+    <string name="opt_dns_info">شکن و 403 و الکترو و رادار و بگذر برای باز شدن سرویس‌های محدود به IP ایران‌اند؛ کلادفلر و گوگل و Quad9 جهانی‌اند. قبل از تعویض بکاپ گرفته می‌شود، بعد از تعویض حل نام تست می‌شود و اگر رد شود وضعیت قبلی خودکار برمی‌گردد.</string>
+    <string name="opt_dns_current_suffix">؛ فعلی</string>
+    <string name="opt_dns_speed_title">تست سرعت DNSها</string>
+    <string name="opt_dns_speed_subtitle">سرعت پاسخ هر هشت DNS و DNS فعلی از خود سرور؛ بدون تغییر تنظیم</string>
+    <string name="opt_dns_custom_label">DNS دلخواه</string>
+    <string name="opt_dns_custom_supporting">یک یا دو آدرس IPv4 با فاصله جدا کن</string>
+    <string name="opt_dns_custom_invalid">آدرس معتبر نیست؛ یک یا دو IPv4 درست وارد کن</string>
+    <string name="opt_dns_custom_apply">اعمال DNS دلخواه</string>
+    <string name="opt_dns_restore_title">برگشت به DNS پیش‌فرض</string>
+    <string name="opt_dns_restore_subtitle">وضعیت قبل از اولین تعویض با این اپ برمی‌گردد</string>
+    <string name="opt_time_sync_title">همگام‌سازی ساعت</string>
+
+    <!-- Optimize page: compact status suffixes -->
+    <string name="opt_bbr_qdisc_suffix">؛ صف %1$s</string>
+    <string name="opt_bbr_manual_suffix">؛ تنظیم دستی یا خارج از اپ است</string>
+    <string name="opt_bbr_backup_missing_suffix">؛ پشتیبان مقدارهای قبلی پیدا نشد</string>
+    <string name="opt_time_clock_suffix">؛ ساعت سرور %1$s</string>
+    <string name="opt_time_timezone_suffix">؛ منطقهٔ زمانی %1$s</string>
+    <string name="opt_time_note_suffix">؛ %1$s</string>
+
+    <!-- Optimize page: pre-action hints -->
+    <string name="opt_hint_manual_untouched">تنظیم خارج از اپ دست نمی‌خورد.</string>
+    <string name="opt_hint_bbr_external_title">BBR از قبل فعال است</string>
+    <string name="opt_hint_bbr_unsupported_title">کرنل از BBR پشتیبانی نمی‌کند</string>
+    <string name="opt_hint_network_untouched">تنظیم شبکه عوض نمی‌شود.</string>
+    <string name="opt_hint_bbr_unsafe_title">فایل تنظیم امن نیست</string>
+    <string name="opt_hint_bbr_unsafe_detail">برای جلوگیری از تغییر فایل دیگری، عملیات انجام نمی‌شود.</string>
+    <string name="opt_hint_time_synced_title">ساعت همین حالا همگام است</string>
+    <string name="opt_hint_time_synced_ntp">روشن بودن NTP و همگام بودن ساعت تأیید شد؛ تغییری لازم نیست.</string>
+    <string name="opt_hint_time_synced_plain">همگام بودن ساعت تأیید شد؛ تغییری لازم نیست.</string>
+    <string name="opt_hint_time_tooling_missing">ابزار همگام‌سازی پیدا نشد</string>
+    <string name="opt_hint_time_untouched">تنظیم ساعت عوض نمی‌شود.</string>
+    <string name="opt_hint_dns_already">DNS همین حالا %1$s است</string>
+    <string name="opt_hint_dns_already_detail">سرور همین حالا از همین DNS استفاده می‌کند؛ تغییری لازم نیست.</string>
+    <string name="opt_hint_zram_external_title">zram از قبل فعال است</string>
+    <string name="opt_hint_zram_unsupported_title">کرنل از zram پشتیبانی نمی‌کند</string>
+    <string name="opt_hint_nothing_changes">چیزی عوض نمی‌شود.</string>
+    <string name="opt_hint_earlyoom_external_title">earlyoom از قبل فعال است</string>
+    <string name="opt_hint_qdisc_already_title">همین صف از قبل فعال است</string>
+    <string name="opt_hint_qdisc_already_detail">صف فعلی سرور همین انتخاب است؛ تغییری لازم نیست.</string>
+    <string name="opt_hint_single_core_title">سرور فقط یک هسته دارد</string>
+    <string name="opt_hint_single_core_detail">RPS روی یک هسته فایده‌ای ندارد.</string>
+    <string name="opt_hint_recidive_external_title">مسدودی بلندمدت از قبل فعال است</string>
+    <string name="opt_no_change_done">هیچ تغییری انجام نشد.</string>
+    <string name="opt_back">برگشت</string>
+
+    <!-- Optimize page: confirmation dialog -->
+    <string name="opt_confirm_title_bbr_remove">تأیید حذف تنظیم BBR</string>
+    <string name="opt_confirm_title_dns_swap">تأیید تعویض DNS</string>
+    <string name="opt_confirm_title_dns_speed">تأیید تست سرعت DNSها</string>
+    <string name="opt_confirm_title_firewall">تأیید تغییر فایروال</string>
+    <string name="opt_confirm_title_generic">تأیید تغییر تنظیم</string>
+    <string name="opt_nothing_changed_yet">هنوز هیچ تغییری انجام نشده است.</string>
+    <string name="opt_fresh_check_loading">در حال بررسی تازهٔ وضعیت سرور…</string>
+    <string name="opt_fresh_failed_title">وضعیت تازه گرفته نشد</string>
+    <string name="opt_fresh_failed_detail">برای تأیید، اول وضعیت سرور باید بررسی شود.</string>
+    <string name="opt_blocked_title">الان قابل اجرا نیست</string>
+    <string name="opt_risk_title">خطر</string>
+    <string name="opt_confirm_bbr_remove">تأیید و حذف تنظیم BBR</string>
+    <string name="opt_confirm_bbr_enable">تأیید و فعال‌سازی BBR</string>
+    <string name="opt_confirm_ntp_enable">تأیید و روشن کردن NTP</string>
+    <string name="opt_confirm_dns_speed">تأیید و شروع تست سرعت</string>
+    <string name="opt_confirm_dns_restore">تأیید و برگشت به DNS پیش‌فرض</string>
+    <string name="opt_confirm_dns_swap">تأیید و تعویض DNS</string>
+    <string name="opt_confirm_with_action">تأیید و %1$s</string>
+    <string name="opt_confirm_execute">تأیید و اجرا</string>
+    <string name="opt_cancel_back">لغو و برگشت</string>
+
+    <!-- Update page: server and package details -->
+    <string name="update_probe_failed">بررسی انجام نشد</string>
+    <string name="update_details_title">جزئیات سرور و بسته‌ها</string>
+    <string name="update_details_subtitle">سیستم‌عامل، کرنل، مدیر بسته و بسته‌های نگه‌داشته‌شده</string>
+    <string name="update_row_os">سیستم‌عامل</string>
+    <string name="update_row_kernel">کرنل</string>
+    <string name="update_row_package_manager">مدیر بسته</string>
+    <string name="update_row_cache_refresh">آخرین تازه‌سازی فهرست</string>
+    <string name="update_row_reboot">نیاز به ری‌استارت</string>
+    <string name="update_reboot_yes">بله؛ برای فعال شدن بعضی آپدیت‌ها</string>
+    <string name="update_no">نه</string>
+    <string name="update_row_unattended">آپدیت خودکار امنیتی</string>
+    <string name="update_active">فعال است</string>
+    <string name="update_inactive">فعال نیست</string>
+    <string name="update_row_disk_free">فضای خالی دیسک</string>
+    <string name="update_row_phased">بسته‌های مرحله‌ای</string>
+    <string name="update_phased_value">%1$s بسته؛ فعلاً نصب نمی‌شوند</string>
+    <string name="update_row_kept_back">بسته‌های نگه‌داشته‌شده</string>
+    <string name="update_kept_value">%1$s بسته؛ وابستگی تازه می‌خواهند</string>
+    <string name="update_phased_why">چرا مرحله‌ای‌ها می‌مانند؟ اوبونتو بعضی آپدیت‌ها را تدریجی برای سرورها آزاد می‌کند؛ آپدیت و آپگرید زودتر نصبشان نمی‌کنند و باید صبر کنی تا نوبت این سرور برسد.</string>
+    <string name="update_kept_why">چرا نگه‌داشته‌شده‌ها می‌مانند؟ آپگرید معمولی وابستگی تازه نصب نمی‌کند؛ برای آن‌ها «آپگرید کامل سرور» جداست.</string>
+    <string name="update_sources_title">منابع بسته‌های منتظر</string>
+    <string name="update_source_count">%1$s بسته</string>
+    <string name="update_more_sources">و %1$s منبع دیگر</string>
+    <string name="update_details_unprobed">جزئیات هنوز بررسی نشده است.</string>
+
+    <!-- Update page: operation history -->
+    <string name="update_history_title">تاریخچهٔ آخرین عملیات</string>
+    <string name="update_history_empty">هنوز عملیاتی ثبت نشده</string>
+    <string name="update_history_count">%1$s نتیجهٔ ثبت‌شده</string>
+    <string name="update_history_empty_body">هنوز عملیاتی از این صفحه ثبت نشده؛ بعد از اولین آپدیت، آپگرید یا تعویض میرور، نتیجه‌اش اینجا دیده می‌شود.</string>
+    <string name="update_outcome_done">تمام شد</string>
+    <string name="update_outcome_failed">ناموفق</string>
+    <string name="update_outcome_unknown">نتیجه نامعلوم</string>
 </resources>

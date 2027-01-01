@@ -106,6 +106,12 @@ object PersianFormat {
         value?.takeIf { it > 0 }?.let { "$RLM${isolate(digits(it))} هسته" }
 
     /** «آخرین بررسی ⁦۰۸:۰۰⁩» — clock token isolated, phrase stays RTL. */
+    /**
+     * Leading phrase of [checkedAt] and [checkedAtEpoch]. Callers that only want the
+     * time strip it instead of re-typing it, so the two can never drift apart.
+     */
+    const val CHECKED_LABEL_PREFIX = "آخرین بررسی"
+
     fun checkedAt(hour: Int, minute: Int): String {
         val hh = digits(hour.coerceIn(0, 23).toString().padStart(2, '0'))
         val mm = digits(minute.coerceIn(0, 59).toString().padStart(2, '0'))

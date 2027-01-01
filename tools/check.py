@@ -896,8 +896,8 @@ if opt_seg_1449.count("info = ") < 6:
 # Radar/Bogzar/Cloudflare/Google/Quad9/custom, speed test,
 # restore), VPN network profile, nofile ceiling, zram. Real
 # status in each row, every change reversible, same flat rows.
-for required in ("DnsMenu(", "تعویض DNS", "تست سرعت DNSها",
-                 "برگشت به DNS پیش‌فرض", "DNS دلخواه",
+for required in ("DnsMenu(", "R.string.opt_dns_row_title", "R.string.opt_dns_speed_title",
+                 "R.string.opt_dns_restore_title", "R.string.opt_dns_custom_label",
                  "MaintenanceTask.NET_PROFILE", "MaintenanceTask.NOFILE_LIMIT",
                  "MaintenanceTask.ZRAM"):
     if required not in optimize_area:
@@ -3268,7 +3268,7 @@ for required in ("UpdateUnifiedRow(", "MaintenanceTask.BBR.actionLabel",
 opt_confirm = ui_function("OptimizationConfirmation")
 for required in ("task.optimizationHint(state)", "OptimizationHint.BBR_EXTERNAL", "OptimizationHint.BBR_UNSUPPORTED",
                  "OptimizationHint.TIME_SYNCED", "OptimizationHint.TIME_UNSUPPORTED", "state != null && blocker == null && !probing && !failed",
-                 "تأیید و فعال‌سازی BBR", "تأیید و روشن کردن NTP", "لغو و برگشت"):
+                 "R.string.opt_confirm_bbr_enable", "R.string.opt_confirm_ntp_enable", "R.string.opt_cancel_back"):
     if required not in opt_confirm:
         errors.append(f"optimization confirmation safety missing: {required}")
 opt_operation = ui_function("OptimizationOperationCard")
@@ -3595,7 +3595,7 @@ upd = "".join(ui_function(n) for n in
                "UpdateConfirmation", "UpdateOperationCard", "MirrorOperationCard",
                "OperationCardShell", "UpdateUnifiedRow"))
 for required in ("latinValue = true",
-                 'UpdateDetailRow("نیاز به ری‌استارت", "نه", Muted)',
+                 "context.getString(R.string.update_row_reboot), context.getString(R.string.update_no)",
                  "OperationCardShell(", "dimmed = !enabled",
                  "PersianFormat.latinPhrase(suite)"):
     if required not in upd:
@@ -4476,7 +4476,7 @@ for _rel in [str(x.relative_to(root)) for x in sorted((root/"app/src/main/java")
 
 # Phase G ratchet: the Persian text budget only goes down. Migration moves text
 # into strings.xml; nothing may add new inline literals while that is in progress.
-PERSIAN_LITERAL_BUDGET = 2765
+PERSIAN_LITERAL_BUDGET = 2628
 _persian_total = 0
 for _f in sorted((root/"app/src/main/java").rglob("*.kt")):
     _code = re.sub(r"/\*.*?\*/", "", _f.read_text(), flags=re.DOTALL)
@@ -4594,6 +4594,10 @@ STRINGS_MIGRATED = (
 # the budget is the number of Persian literals still allowed in the file and it
 # may only go down. A file leaves this map only when it reaches zero.
 STRINGS_PARTIAL_BUDGET = {
+    # MainActivity is the last and largest file (170 left after the update/optimize
+    # pass). Every remaining literal is either a nav/dock label, a screen title or an
+    # operation log line; each pass lowers this number and never raises it.
+    "app/src/main/java/com/mrm/server/MainActivity.kt": 170,
     # One literal is a search key, not text: the precheck reports a busy port with
     # a Persian sentence and the wizard looks for "اشغال" inside it. Moving that
     # word to resources would break the match, so the file keeps exactly one.
