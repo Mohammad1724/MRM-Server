@@ -278,7 +278,7 @@ internal fun BackupSection(
     fun sshPassword(): String? = vault.get(server.id).also {
         if (it == null) {
             failed = true
-            status = "رمز این سرور روی گوشی پیدا نشد؛ سرور را ویرایش و رمز را دوباره وارد کن."
+            status = context.getString(R.string.common_vault_password_missing)
         }
     }
 
@@ -287,9 +287,9 @@ internal fun BackupSection(
         probing = true
         if (!afterOp) {
             failed = false
-            status = PersianFormat.loading("در حال بررسی بکاپ‌ها…")
+            status = PersianFormat.loading(context.getString(R.string.backup_loading_probe))
         }
-        probes.launch("probe", "بررسی بکاپ‌ها", foreground = false) {
+        probes.launch("probe", context.getString(R.string.backup_op_probe), foreground = false) {
             val result = JschSshClient().exec(server, password, BackupProbe.command)
             probing = false
             result.fold(
@@ -304,8 +304,8 @@ internal fun BackupSection(
                 },
                 { e ->
                     failed = true
-                    status = "بررسی انجام نشد: ${PersianFormat.isolate(e.message ?: e.javaClass.simpleName)}"
-                    fail(e.message ?: "بررسی بکاپ‌ها انجام نشد")
+                    status = context.getString(R.string.backup_probe_failed_detail, PersianFormat.isolate(e.message ?: e.javaClass.simpleName))
+                    fail(e.message ?: context.getString(R.string.backup_probe_failed))
                 }
             )
         }
@@ -322,7 +322,7 @@ internal fun BackupSection(
         busyOp = op
         failed = false
         log = ""
-        status = PersianFormat.loading("${op.label} در پس‌زمینهٔ سرور شروع شد…")
+        status = PersianFormat.loading(context.getString(R.string.backup_op_started, op.label))
         // Detached on the server with nohup: cancelling the poller would only
         // hide the truth, so this operation is not offered as cancellable.
         val start = ops.launch(
@@ -339,7 +339,7 @@ internal fun BackupSection(
             if (!launchConfirmed(launched)) {
                 busyOp = null
                 failed = true
-                status = "شروع نشد: ${PersianFormat.isolate(launchFailureDetail(launched))}"
+                status = context.getString(R.string.backup_start_failed, PersianFormat.isolate(launchFailureDetail(launched)))
                 return@launch
             }
             var polls = 0
@@ -360,8 +360,10 @@ internal fun BackupSection(
                         break
                     }
                     status = PersianFormat.loading(
-                        "ارتباط با سرور قطع شد؛ تلاش دوباره (" +
-                            PersianFormat.digits(pollFailures) + "/۵)…"
+                        context.getString(
+                            R.string.backup_reconnecting,
+                            PersianFormat.digits(pollFailures)
+                        )
                     )
                     continue
                 }
@@ -381,21 +383,28 @@ internal fun BackupSection(
                     PasarGuardInstall.InstallState.FAILED -> {
                         busyOp = null
                         failed = true
-                        status = "${op.label} ناموفق بود (کد خروج ${PersianFormat.isolate(PersianFormat.digits(progress.exitCode ?: -1))})؛ لاگ پایین را ببین."
-                        fail(error = "کد خروج ${progress.exitCode ?: -1}")
+                        status = context.getString(
+                            R.string.backup_op_failed_code,
+                            op.label,
+                            PersianFormat.isolate(PersianFormat.digits(progress.exitCode ?: -1))
+                        )
+                        fail(error = context.getString(R.string.files_exit_code, progress.exitCode ?: -1))
                         probe(afterOp = true)
                         return@launch
                     }
-                    else -> status = PersianFormat.loading("${op.label} در حال انجام است…")
+                    else -> status = PersianFormat.loading(context.getString(R.string.backup_op_running, op.label))
                 }
             }
             busyOp = null
             failed = true
             status = if (linkLost) {
-                "ارتباط با سرور قطع شد و وضعیت واقعی نامعلوم است؛ کار ممکن است روی سرور ادامه داشته باشد. با «بررسی دوباره» نتیجه را بگیر. لاگ: " +
+                context.getString(
+                    R.string.backup_unknown_link_lost,
+                    PersianFormat.isolate(BackupRun.logPath(op))
+                ) +
                     PersianFormat.isolate(BackupRun.logPath(op))
             } else {
-                "هنوز تمام نشده؛ کار روی سرور ادامه دارد و لاگش در ${PersianFormat.isolate(BackupRun.logPath(op))} است."
+                context.getString(R.string.backup_not_finished, PersianFormat.isolate(BackupRun.logPath(op)))
             }
             // D3 + R9: unknown outcome keeps the irreversible family locked
             // until a fresh probe resolves it.
@@ -405,14 +414,14 @@ internal fun BackupSection(
             busyOp = null
             failed = true
             status = if (start.snapshot.phase == OperationPhase.UNKNOWN) {
-                "وضعیت عملیات قبلی بکاپ نامعلوم است؛ اول «بررسی دوباره» را بزن تا وضعیت تعیین تکلیف شود."
+                context.getString(R.string.backup_previous_unknown)
             } else {
-                "یک عملیات دیگر روی این سرور در حال اجراست؛ تا پایانش صبر کن."
+                context.getString(R.string.files_transfer_busy)
             }
         } else if (start is OperationStart.AlreadyRunning) {
             busyOp = null
             failed = true
-            status = "همین عملیات از قبل در حال اجراست؛ تا پایانش صبر کن."
+            status = context.getString(R.string.backup_same_running)
         }
     }
 
@@ -429,7 +438,7 @@ internal fun BackupSection(
         transferTarget = file.name
         transferring = true
         failed = false
-        status = PersianFormat.loading("دانلود بکاپ…")
+        status = PersianFormat.loading(context.getString(R.string.backup_loading_download))
         // Phase 2 (transfer correctness): the archive is streamed into a
         // private cache file first, the exact byte count is verified, and only
         // then is it copied into the document the user picked. A failed or
@@ -449,8 +458,8 @@ internal fun BackupSection(
         }
         val start = transfers.launch(
             "download:" + file.name,
-            "دانلود بکاپ",
-            onCancelled = { abort("دانلود لغو شد؛ فایل ناقص روی گوشی ذخیره نشد.") }
+            context.getString(R.string.backup_op_download),
+            onCancelled = { abort(context.getString(R.string.files_download_cancelled)) }
         ) {
             var written = 0L
             val chunks = BackupRun.chunkCount(file.sizeBytes)
@@ -459,7 +468,10 @@ internal fun BackupSection(
                 temp.outputStream().use { out ->
                     for (index in 0 until chunks) {
                         status = PersianFormat.loading(
-                            "دانلود بکاپ… بخش ${PersianFormat.digits(index + 1)} از ${PersianFormat.digits(chunks)}"
+                            context.getString(
+                    R.string.backup_download_chunk,
+                    PersianFormat.digits(index + 1), PersianFormat.digits(chunks)
+                )
                         )
                         update(
                             progress = (written.toFloat() / file.sizeBytes.coerceAtLeast(1L))
@@ -476,11 +488,14 @@ internal fun BackupSection(
                     }
                 }
                 check(written == file.sizeBytes) {
-                    "حجم دانلود کامل نیست: $written از ${file.sizeBytes}"
+                    context.getString(
+                        R.string.backup_download_size_mismatch,
+                        written, file.sizeBytes
+                    )
                 }
                 context.contentResolver.openOutputStream(uri)?.use { dest ->
                     temp.inputStream().use { src -> src.copyTo(dest) }
-                } ?: error("فایل مقصد باز نشد")
+                } ?: error(context.getString(R.string.files_dest_open_failed))
             } catch (cancelled: CancellationException) {
                 // A cancellation is never reported as a finished download.
                 throw cancelled
@@ -494,13 +509,16 @@ internal fun BackupSection(
             transferTarget = null
             if (failure == null) {
                 failed = false
-                status = "بکاپ دانلود شد (${file.sizeLabel}). جایی امن نگهش دار؛ کانفیگ‌ها رمز و کلید دارند."
+                status = context.getString(R.string.backup_downloaded, file.sizeLabel)
                 // D3: byte count was verified and the copy into the picked
                 // document completed.
                 succeed()
             } else {
-                fail(failure.message ?: "دانلود کامل نشد")
-                abort("دانلود کامل نشد: ${PersianFormat.isolate(failure.message ?: failure.javaClass.simpleName)}")
+                fail(failure.message ?: context.getString(R.string.files_download_failed))
+                abort(context.getString(
+                    R.string.files_download_failed_detail,
+                    PersianFormat.isolate(failure.message ?: failure.javaClass.simpleName)
+                ))
             }
         }
         if (start !is OperationStart.Started) {
@@ -509,7 +527,7 @@ internal fun BackupSection(
             transferTarget = null
             failed = true
             status = blockedByServerLock(start)
-                ?: "یک انتقال دیگر روی این سرور در حال اجراست؛ تا پایانش صبر کن."
+                ?: context.getString(R.string.files_transfer_busy)
         }
     }
 
@@ -526,17 +544,17 @@ internal fun BackupSection(
         transferTarget = "upload"
         transferring = true
         failed = false
-        status = PersianFormat.loading("آپلود بکاپ…")
+        status = PersianFormat.loading(context.getString(R.string.backup_loading_upload))
         val start = transfers.launch(
             "upload",
-            "آپلود بکاپ",
+            context.getString(R.string.backup_op_upload),
             onCancelled = {
                 transferring = false
                 transferTarget = null
                 failed = true
                 // D4: never claim the temp file is gone unless the cleanup was
                 // confirmed; a cancelled transfer may leave /tmp/<name>.part.
-                status = "آپلود لغو شد؛ نسخهٔ ناقص ساخته نشد. اگر فایل موقت روی سرور مانده باشد، از مدیر فایل پاکش کن."
+                status = context.getString(R.string.files_upload_cancelled_hint)
             }
         ) {
             var stagedName: String? = null
@@ -556,20 +574,20 @@ internal fun BackupSection(
                     cal.get(java.util.Calendar.MINUTE), cal.get(java.util.Calendar.SECOND)
                 )
                 val name = BackupNames.uploadName(displayName, stamp)
-                    ?: error("فقط آرشیو tar.gz یا tar.gz.enc قبول می‌شود")
+                    ?: error(context.getString(R.string.backup_upload_archive_only))
                 stagedName = name
                 val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                    ?: error("فایل خوانده نشد")
-                check(bytes.isNotEmpty()) { "فایل خالی است" }
+                    ?: error(context.getString(R.string.backup_upload_read_failed))
+                check(bytes.isNotEmpty()) { context.getString(R.string.backup_upload_empty_file) }
                 check(bytes.size <= BackupRun.MAX_UPLOAD_BYTES) {
-                    "آرشیو بزرگ‌تر از ۱۰۰ مگابایت با این روش آپلود نمی‌شود"
+                    context.getString(R.string.backup_upload_too_big)
                 }
                 var offset = 0
                 var first = true
                 while (offset < bytes.size) {
                     val end = minOf(offset + BackupRun.UPLOAD_CHUNK_BYTES, bytes.size)
                     status = PersianFormat.loading(
-                        "آپلود بکاپ… ${PersianFormat.digits(end * 100 / bytes.size)}٪"
+                        context.getString(R.string.backup_upload_progress, PersianFormat.digits(end * 100 / bytes.size))
                     )
                     update(progress = (end.toFloat() / bytes.size).coerceIn(0f, 1f))
                     val chunk = android.util.Base64.encodeToString(
@@ -589,12 +607,12 @@ internal fun BackupSection(
                 ).getOrThrow()
                 val stagedSize = parseSizeLine(stagedProbe.stdout)
                 check(stagedSize != null && stagedSize == bytes.size.toLong()) {
-                    "حجم آپلود روی سرور کامل نیست؛ نسخهٔ ناقص ساخته نشد"
+                    context.getString(R.string.backup_upload_size_mismatch)
                 }
                 val finalizeResult = JschSshClient().exec(
                     server, password, BackupRun.finalizeUploadCommand(name)
                 ).getOrThrow()
-                check(finalizeResult.stdout.contains("done")) { "انتقال آرشیو به پوشهٔ بکاپ ناموفق بود" }
+                check(finalizeResult.stdout.contains("done")) { context.getString(R.string.backup_upload_move_failed) }
                 finalized = true
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -619,14 +637,17 @@ internal fun BackupSection(
             transferTarget = null
             if (failure == null) {
                 failed = false
-                status = "آرشیو آپلود شد: ${PersianFormat.isolate(stagedName.orEmpty())}؛ حالا در فهرست بکاپ‌هاست."
+                status = context.getString(R.string.backup_uploaded, PersianFormat.isolate(stagedName.orEmpty()))
                 // D3: staged size verified and the atomic rename reported done.
                 succeed()
                 probe(afterOp = true)
             } else {
                 failed = true
-                status = "آپلود کامل نشد: ${PersianFormat.isolate(failure.message ?: failure.javaClass.simpleName)}"
-                fail(failure.message ?: "آپلود کامل نشد")
+                status = context.getString(
+                    R.string.backup_upload_failed_detail,
+                    PersianFormat.isolate(failure.message ?: failure.javaClass.simpleName)
+                )
+                fail(failure.message ?: context.getString(R.string.files_upload_failed))
             }
         }
         if (start !is OperationStart.Started) {
@@ -634,7 +655,7 @@ internal fun BackupSection(
             transferTarget = null
             failed = true
             status = blockedByServerLock(start)
-                ?: "یک انتقال دیگر روی این سرور در حال اجراست؛ تا پایانش صبر کن."
+                ?: context.getString(R.string.files_transfer_busy)
         }
     }
 
@@ -660,7 +681,8 @@ internal fun BackupSection(
                     Spacer(Modifier.width(8.dp))
                 }
                 Text(
-                    if (state == null) "بررسی بکاپ‌ها" else "بررسی دوباره",
+                    if (state == null) stringResource(R.string.backup_refresh)
+                else stringResource(R.string.backup_refresh_again),
                     color = LocalContentColor.current, fontWeight = FontWeight.Bold
                 )
             }
@@ -798,7 +820,7 @@ internal fun BackupSection(
                 }
 
                 Text(
-                    PersianFormat.mixed("بکاپ‌های روی سرور (${PersianFormat.digits(current.files.size)})"),
+                    PersianFormat.mixed(stringResource(R.string.backup_list_title, PersianFormat.digits(current.files.size))),
                     color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold
                 )
                 if (current.files.isEmpty()) {
@@ -841,7 +863,7 @@ internal fun BackupSection(
                             // Server timestamps are Gregorian; say so
                             // instead of letting them read as Jalali.
                             if (file.modifiedEpochSeconds > 0) {
-                                "$dateLabel میلادی · ${file.sizeLabel}"
+                                stringResource(R.string.backup_file_meta, dateLabel, file.sizeLabel)
                             } else "$dateLabel · ${file.sizeLabel}",
                             color = Muted, fontSize = 12.sp
                         )
@@ -939,10 +961,18 @@ internal fun BackupSection(
                 Text(stringResource(R.string.backup_schedule_title), color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 Text(
                     PersianFormat.mixed(
-                        "وضعیت فعلی: ${current.schedule.label}" +
-                            if (current.schedule != BackupSchedule.OFF) {
-                                "، نگه‌داری ${PersianFormat.digits(current.keepCount)} نسخهٔ آخر" +
-                                    if (current.scheduledEncrypted) "، رمزگذاری‌شده" else "، بدون رمز"
+                        stringResource(
+                            if (current.schedule != BackupSchedule.OFF) R.string.backup_schedule_summary_on
+                            else R.string.backup_schedule_summary_off,
+                            current.schedule.label,
+                            PersianFormat.digits(current.keepCount)
+                        ) + if (current.schedule != BackupSchedule.OFF) {
+                            if (current.scheduledEncrypted) {
+                                stringResource(R.string.backup_schedule_summary_encrypted)
+                            } else {
+                                stringResource(R.string.backup_schedule_summary_plain)
+                            }
+                        } else ""
                             } else ""
                     ),
                     color = Muted, fontSize = 12.sp
@@ -968,7 +998,7 @@ internal fun BackupSection(
                             FilterChip(
                                 selected = effectiveKeep == keep,
                                 onClick = { keepChoice = keep },
-                                label = { Text(PersianFormat.mixed("${PersianFormat.digits(keep)} نسخه"), fontSize = 12.sp) },
+                                label = { Text(PersianFormat.mixed(stringResource(R.string.backup_keep_count, PersianFormat.digits(keep))), fontSize = 12.sp) },
                                 colors = chipColors()
                             )
                         }
@@ -1036,7 +1066,7 @@ internal fun BackupSection(
                 }
                 if (scheduleDirty && scheduleValidationAttempted && schedulePassphraseError != null) {
                     Text(
-                        "برای بکاپ خودکار رمزگذاری‌شده اول رمز بکاپ بالا را کامل کن: $schedulePassphraseError",
+                        stringResource(R.string.backup_schedule_pass_incomplete, schedulePassphraseError),
                         color = Danger, fontSize = 12.sp
                     )
                 }
@@ -1076,9 +1106,12 @@ internal fun BackupSection(
             text = {
                 Text(
                     PersianFormat.mixed(
-                        "از ${targets.joinToString("، ") { it.label }} آرشیو گرفته می‌شود" +
-                            (if (encrypt) " و با رمز تو رمزگذاری می‌شود" else " و بدون رمز ذخیره می‌شود") +
-                            ". آرشیو روی خود سرور می‌ماند؛ برای امنیت واقعی دانلودش کن. دیتابیس داخل Volume داکر در آرشیو نیست."
+                        stringResource(
+                            R.string.backup_confirm_body,
+                            targets.joinToString(stringResource(R.string.panel_list_separator)) { it.label },
+                            if (encrypt) " " + stringResource(R.string.backup_confirm_encrypted)
+                            else " " + stringResource(R.string.backup_confirm_plain)
+                        )
                     )
                 )
             },
@@ -1091,7 +1124,7 @@ internal fun BackupSection(
                             BackupOp.CREATE,
                             BackupRun.createBody(targets, encrypt),
                             if (encrypt) passphrase else null,
-                            "بکاپ ساخته شد و در فهرست پایین آمد."
+                            stringResource(R.string.backup_created)
                         )
                     },
                     colors = ButtonDefaults.buttonColors(
@@ -1120,13 +1153,17 @@ internal fun BackupSection(
                 Text(
                     PersianFormat.mixed(
                         if (effectiveSchedule == BackupSchedule.OFF) {
-                            "بکاپ خودکار خاموش و رمز ذخیره‌شده روی سرور پاک می‌شود؛ آرشیوهای موجود می‌مانند."
+                            stringResource(R.string.backup_schedule_off_warning)
                         } else {
-                            "بکاپ ${effectiveSchedule.label} ساعت ۰۳:۳۰ سرور از همهٔ پنل‌ها و تانل‌های موجود گرفته می‌شود و فقط ${PersianFormat.digits(effectiveKeep)} نسخهٔ آخر می‌ماند؛ قدیمی‌ترها خودکار پاک می‌شوند." +
-                                if (effectiveScheduleEncrypt) {
-                                    " رمز روی سرور با دسترسی فقط root ذخیره می‌شود."
-                                } else {
-                                    " آرشیوها بدون رمز روی سرور می‌مانند."
+                        stringResource(
+                            R.string.backup_schedule_on,
+                            effectiveSchedule.label,
+                            PersianFormat.digits(effectiveKeep)
+                        ) + if (effectiveScheduleEncrypt) {
+                            " " + stringResource(R.string.backup_schedule_pass_on)
+                        } else {
+                            " " + stringResource(R.string.backup_schedule_pass_off)
+                        }
                                 }
                         }
                     )
@@ -1145,7 +1182,7 @@ internal fun BackupSection(
                             if (effectiveSchedule != BackupSchedule.OFF && effectiveScheduleEncrypt) {
                                 passphrase
                             } else null,
-                            "تنظیم بکاپ خودکار اعمال شد."
+                            stringResource(R.string.backup_schedule_applied)
                         )
                     },
                     colors = ButtonDefaults.buttonColors(
@@ -1170,7 +1207,7 @@ internal fun BackupSection(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         PersianFormat.mixed(
-                            "«${file.name}» روی کانفیگ و دادهٔ فعلی سرور نوشته می‌شود و وضعیت فعلی جایگزین می‌شود. قبل از ریستور خودکار یک بکاپ ایمنی از وضعیت فعلی گرفته می‌شود. پنل و تانل لحظه‌ای قطع و دوباره روشن می‌شوند. دیتابیس داخل Volume داکر ریستور نمی‌شود. فایل کنترل یکپارچگی لازم است؛ اگر ندارد، آرشیو را دوباره از همین اپ آپلود کن."
+                            stringResource(R.string.backup_restore_body, file.name)
                         ),
                         color = Warn
                     )
@@ -1213,7 +1250,7 @@ internal fun BackupSection(
                             BackupOp.RESTORE,
                             BackupRun.restoreBody(file),
                             if (file.encrypted) restorePassphrase else null,
-                            "ریستور تمام شد؛ پنل و تانل‌ها را خودت بررسی کن."
+                            stringResource(R.string.backup_restored)
                         )
                     },
                     enabled = restoreAck,
@@ -1239,7 +1276,7 @@ internal fun BackupSection(
             text = {
                 Text(
                     PersianFormat.mixed(
-                        "«${file.name}» از روی سرور پاک می‌شود و برنمی‌گردد. اگر نسخهٔ دانلودشده نداری، اول دانلودش کن."
+                        stringResource(R.string.backup_delete_body, file.name)
                     )
                 )
             },
@@ -1249,7 +1286,7 @@ internal fun BackupSection(
                         deleteFile = null
                         val password = sshPassword() ?: return@Button
                         transferring = true
-                        val started = ops.launch("delete:" + file.name, "حذف بکاپ", cancellable = false) {
+                        val started = ops.launch("delete:" + file.name, context.getString(R.string.backup_op_delete), cancellable = false) {
                             val result = JschSshClient().exec(
                                 server, password, BackupRun.deleteCommand(file.name)
                             )
@@ -1257,15 +1294,18 @@ internal fun BackupSection(
                             result.fold(
                                 {
                                     failed = false
-                                    status = "بکاپ حذف شد."
+                                    status = context.getString(R.string.backup_deleted)
                                     // D3: the delete command exited 0.
                                     succeed()
                                     probe(afterOp = true)
                                 },
                                 { e ->
                                     failed = true
-                                    status = "حذف انجام نشد: ${PersianFormat.isolate(e.message ?: e.javaClass.simpleName)}"
-                                    fail(e.message ?: "حذف انجام نشد")
+                                    status = context.getString(
+                        R.string.backup_delete_failed_detail,
+                        PersianFormat.isolate(e.message ?: e.javaClass.simpleName)
+                    )
+                                    fail(e.message ?: context.getString(R.string.backup_delete_failed))
                                 }
                             )
                         }
