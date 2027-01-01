@@ -330,7 +330,7 @@ internal fun TunnelWizard(
 
     fun sshPassword(): String? = vault.get(server.id).also {
         if (it == null) {
-            error = context.getString(R.string.tunnel_wizard_no_password)
+            error = context.getString(R.string.common_vault_password_missing)
         }
     }
 

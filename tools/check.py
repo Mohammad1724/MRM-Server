@@ -3300,8 +3300,8 @@ if tool_row.count("maxLines = 2") < 2:
 
 # File manager: show a clear loading state while the previous listing is still visible.
 file_ui = ui_function("FileManagerScreen")
-for required in ("if (loading && currentListing != null)", "در حال تازه‌سازی فهرست…",
-                 "فهرست قبلی تا پایان بررسی نمایش داده می‌شود."):
+for required in ("if (loading && currentListing != null)", "R.string.files_refreshing",
+                 "R.string.files_refreshing_hint"):
     if required not in file_ui:
         errors.append(f"file manager loading feedback missing: {required}")
 # 1.4.22: search/breadcrumb/entry presentation lives in ui/files;
@@ -3310,8 +3310,8 @@ for required in ("if (loading && currentListing != null)", "در حال تازه
 # is gated there plus its wiring here.
 for required in ("val hiddenOnly = search.isBlank() && !showHidden",
                  "entries.all { it.name.startsWith(\".\") }",
-                 "فقط فایل‌های مخفی در فهرست فعلی هستند",
-                 "showHidden = true", "نمایش فایل‌های مخفی",
+                 "R.string.files_empty_hidden",
+                 "showHidden = true", "R.string.files_show_hidden_desc",
                  "FileBreadcrumb(", "onCrumb = { load(it) }"):
     if required not in file_ui:
         errors.append(f"file manager search/empty state missing: {required}")
@@ -3640,12 +3640,12 @@ for required in ("loadFailure = null", "val previousPath = listing?.path", "list
                  "load(retryLoadTarget ?: currentListing?.path ?: path)",
                  "loadFailure = target to message", "PersianFormat.isolate(target)",
                  "retryLoadTarget?.let { target ->", "onClick = { load(target) }",
-                 "تلاش دوباره", 'if (retryLoadTarget != "~")', '{ load("~") }'):
+                 "R.string.files_retry", 'if (retryLoadTarget != "~")', '{ load("~") }'):
     if required not in file_ui:
         errors.append(f"file manager folder navigation/retry missing: {required}")
 if not re.search(r'if \(parsed != null\) \{\s*val previousPath = listing\?\.path\s*if \(previousPath != null &&\s*FileManager\.normalizePath\(previousPath\) != FileManager\.normalizePath\(parsed\.path\)\s*\) search = ""\s*listing = parsed', file_ui):
     errors.append("file manager search must reset only after a successful, different folder")
-if not re.search(r'\} else \{\s*val message = "پوشه باز نشد.*?failed = true\s*status = message\s*loadFailure = target to message', file_ui, re.DOTALL):
+if not re.search(r'\} else \{\s*val message = context\.getString\(\s*R\.string\.files_open_failed_full.*?failed = true\s*status = message\s*loadFailure = target to message', file_ui, re.DOTALL):
     errors.append("file manager must associate the failed target with its current error")
 if not re.search(r'status\?\.let \{ message ->.*?retryLoadTarget\?\.let \{ target ->.*?onClick = \{ load\(target\) \}', file_ui, re.DOTALL):
     errors.append("file manager retry must be shown beside the current folder error")
@@ -4475,7 +4475,7 @@ for _rel in [str(x.relative_to(root)) for x in sorted((root/"app/src/main/java")
 
 # Phase G ratchet: the Persian text budget only goes down. Migration moves text
 # into strings.xml; nothing may add new inline literals while that is in progress.
-PERSIAN_LITERAL_BUDGET = 3125
+PERSIAN_LITERAL_BUDGET = 3039
 _persian_total = 0
 for _f in sorted((root/"app/src/main/java").rglob("*.kt")):
     _code = re.sub(r"/\*.*?\*/", "", _f.read_text(), flags=re.DOTALL)
@@ -4582,6 +4582,7 @@ STRINGS_MIGRATED = (
     "app/src/main/java/com/mrm/server/ui/servers/AddServerScreen.kt",
     "app/src/main/java/com/mrm/server/ui/tunnels/TunnelWizard.kt",
     "app/src/main/java/com/mrm/server/ui/files/FileComponents.kt",
+    "app/src/main/java/com/mrm/server/ui/files/FileManagerScreen.kt",
 )
 
 # Some files mix user-facing labels with text that must stay in code (operation

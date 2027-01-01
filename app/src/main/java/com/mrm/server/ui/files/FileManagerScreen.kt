@@ -62,6 +62,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -107,6 +108,7 @@ import com.mrm.server.TextButton
 import com.mrm.server.TextPrimary
 import com.mrm.server.blockedByServerLock
 import com.mrm.server.health.HealthScheduler
+import com.mrm.server.R
 import com.mrm.server.model.*
 import com.mrm.server.model.FileConflictMode
 import com.mrm.server.model.FileManager
@@ -252,7 +254,7 @@ internal fun FileManagerScreen(
     fun password(): String? = vault.get(server.id).also {
         if (it == null) {
             failed = true
-            status = "رمز این سرور روی گوشی پیدا نشد؛ سرور را ویرایش و رمز را دوباره وارد کن."
+            status = context.getString(R.string.common_vault_password_missing)
         }
     }
 
@@ -265,7 +267,7 @@ internal fun FileManagerScreen(
             failed = false
             status = null
         }
-        reads.launch("load", "باز کردن پوشه", foreground = false) {
+        reads.launch("load", context.getString(R.string.files_op_open_folder), foreground = false) {
             val direct = JschSshClient().exec(
                 server, pass, FileManager.listCommand(target, useSudo = false)
             )
@@ -299,14 +301,20 @@ internal fun FileManagerScreen(
                 succeed()
                 if (!preserveStatus) status = null
             } else {
-                val message = "پوشه باز نشد؛ شاید وجود ندارد یا اجازهٔ خواندنش را نداری." +
-                    " مسیر: ${PersianFormat.isolate(target)}" +
-                    (lastError?.takeIf { it.isNotBlank() }
-                        ?.let { " جزئیات: ${PersianFormat.isolate(it.take(240))}" } ?: "")
+                val message = context.getString(
+                    R.string.files_open_failed_full,
+                    PersianFormat.isolate(target)
+                ) + (lastError?.takeIf { it.isNotBlank() }
+                    ?.let {
+                        " " + context.getString(
+                            R.string.files_open_failed_detail,
+                            PersianFormat.isolate(it.take(240))
+                        )
+                    } ?: "")
                 failed = true
                 status = message
                 loadFailure = target to message
-                fail(lastError ?: "پوشه باز نشد")
+                fail(lastError ?: context.getString(R.string.files_open_failed_short))
             }
         }
     }
@@ -352,24 +360,30 @@ internal fun FileManagerScreen(
                         load(listing?.path ?: path, preserveStatus = true)
                     } else {
                         failed = true
-                        fail(error = "کد خروج ${r.exitCode}")
+                        fail(error = context.getString(R.string.files_exit_code, r.exitCode))
                         status = when (r.exitCode) {
-                            17 -> "انجام نشد؛ فایل یا پوشه‌ای با همین نام از قبل هست."
-                            18 -> "انجام نشد؛ پوشه را نمی‌شود داخل خودش کپی یا جابه‌جا کرد."
-                            19 -> "انجام نشد؛ مقصد همان جای فعلی است."
-                            20 -> "انجام نشد؛ فایل یا پوشه پیدا نشد."
-                            else -> "انجام نشد (کد خروج ${PersianFormat.digits(r.exitCode)}): " +
+                            17 -> context.getString(R.string.files_err_exists)
+                            18 -> context.getString(R.string.files_err_self)
+                            19 -> context.getString(R.string.files_err_same)
+                            20 -> context.getString(R.string.files_err_missing)
+                            else -> context.getString(
+                                R.string.files_action_failed_detail,
+                                PersianFormat.digits(r.exitCode),
                                 PersianFormat.isolate(
                                     r.stderr.trim().take(300)
                                         .ifBlank { r.stdout.trim().take(300) }
                                 )
+                            )
                         }
                     }
                 },
                 { e ->
                     failed = true
-                    fail(e.message ?: "انجام نشد")
-                    status = "انجام نشد: ${PersianFormat.isolate(e.message ?: e.javaClass.simpleName)}"
+                    fail(e.message ?: context.getString(R.string.files_action_failed_short))
+                    status = context.getString(
+                        R.string.files_action_failed_status,
+                        PersianFormat.isolate(e.message ?: e.javaClass.simpleName)
+                    )
                 }
             )
         }
@@ -386,7 +400,7 @@ internal fun FileManagerScreen(
         val destination = listing?.path ?: path
         val sameDirectory = FileManager.parentPath(source) == destination
         if (clipboardMove && sameDirectory) {
-            status = "این مورد همین‌جاست؛ جابه‌جایی لازم نیست."
+            status = context.getString(R.string.files_already_there)
             clipboardPath = null
             clipboardName = null
             return
@@ -395,11 +409,13 @@ internal fun FileManagerScreen(
             FileConflictMode.KEEP_BOTH
         } else conflict
         runOperation(
-            if (clipboardMove) "جابه‌جایی $name" else "کپی $name",
+            if (clipboardMove) context.getString(R.string.files_move_named, name)
+                    else context.getString(R.string.files_copy_named, name),
             FileManager.copyMoveCommand(
                 source, destination, clipboardMove, mode, useSudoForWrite()
             ),
-            if (clipboardMove) "«$name» جابه‌جا شد." else "«$name» کپی شد.",
+            if (clipboardMove) context.getString(R.string.files_moved_named, name)
+                    else context.getString(R.string.files_copied_named, name),
             timeoutMs = 15 * 60_000,
             onSuccess = {
                 if (clipboardMove) {
@@ -427,7 +443,7 @@ internal fun FileManagerScreen(
         selected = null
         propertiesLoading = true
         failed = false
-        reads.launch("properties", "خواندن مشخصات فایل", foreground = false) {
+        reads.launch("properties", context.getString(R.string.files_op_properties), foreground = false) {
             val target = entryPath(entry)
             var result = JschSshClient().exec(
                 server, pass, FileManager.propertiesCommand(target, useSudo = false)
@@ -450,8 +466,8 @@ internal fun FileManagerScreen(
                 succeed()
             } else {
                 failed = true
-                status = "مشخصات گرفته نشد؛ فایل شاید حذف شده یا اجازه‌اش را نداری."
-                fail("مشخصات فایل خوانده نشد")
+                status = context.getString(R.string.files_properties_failed)
+                fail(context.getString(R.string.files_properties_not_read))
             }
         }
     }
@@ -462,7 +478,7 @@ internal fun FileManagerScreen(
         val useChunk = listing?.privileged == true ||
             (!entry.readable && listing?.sudoAvailable == true)
         cancelTransfer = false
-        transferLabel = "دانلود ${entry.name}"
+        transferLabel = context.getString(R.string.files_download_named, entry.name)
         transferDone = 0L
         transferTotal = entry.sizeBytes
         failed = false
@@ -484,8 +500,8 @@ internal fun FileManagerScreen(
         }
         val start = transfers.launch(
             "download:" + entry.name,
-            "دانلود ${entry.name}",
-            onCancelled = { abortDownload("دانلود لغو شد؛ فایل ناقص روی گوشی ذخیره نشد.") }
+            context.getString(R.string.files_download_named, entry.name),
+            onCancelled = { abortDownload(context.getString(R.string.files_download_cancelled)) }
         ) {
             val session = this
             var thrown: Throwable? = null
@@ -498,12 +514,12 @@ internal fun FileManagerScreen(
                                 ((entry.sizeBytes + FileManager.DOWNLOAD_CHUNK_BYTES - 1) /
                                     FileManager.DOWNLOAD_CHUNK_BYTES).toInt()
                             for (index in 0 until chunks) {
-                                check(!cancelTransfer && !session.isCancelled) { "انتقال لغو شد" }
+                                check(!cancelTransfer && !session.isCancelled) { context.getString(R.string.files_transfer_cancelled) }
                                 val result = JschSshClient().exec(
                                     server, pass,
                                     FileManager.downloadChunkCommand(source, index, useSudo = true)
                                 ).getOrThrow()
-                                check(result.exitCode == 0) { "خواندن فایل از سرور ناموفق بود" }
+                                check(result.exitCode == 0) { context.getString(R.string.files_read_failed) }
                                 val bytes = android.util.Base64.decode(
                                     result.stdout.trim(), android.util.Base64.DEFAULT
                                 )
@@ -519,15 +535,15 @@ internal fun FileManagerScreen(
                                 isCancelled = { cancelTransfer || session.isCancelled }
                             ).getOrThrow()
                         }
-                    } ?: error("فایل موقت روی گوشی ساخته نشد")
+                    } ?: error(context.getString(R.string.files_temp_local_failed))
                 }
                 if (entry.kind != RemoteEntryKind.SYMLINK && written != entry.sizeBytes) {
-                    error("حجم دانلود کامل نیست؛ فایل روی سرور شاید هم‌زمان تغییر کرده باشد")
+                    error(context.getString(R.string.files_download_size_mismatch))
                 }
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     context.contentResolver.openOutputStream(uri)?.use { output ->
                         temp.inputStream().use { input -> input.copyTo(output) }
-                    } ?: error("فایل مقصد روی گوشی باز نشد")
+                    } ?: error(context.getString(R.string.files_dest_open_failed))
                 }
             } catch (cancelled: CancellationException) {
                 // A cancellation is never shown as a finished download.
@@ -543,18 +559,23 @@ internal fun FileManagerScreen(
             cancelTransfer = false
             if (failure == null) {
                 failed = false
-                status = "«${entry.name}» دانلود شد (${PersianFormat.bytes(entry.sizeBytes)})."
+                status = context.getString(
+                R.string.files_downloaded,
+                entry.name, PersianFormat.bytes(entry.sizeBytes)
+            )
                 // D3: size verified and the copy into the picked document done.
                 succeed()
             } else if (wasCancelled) {
                 // D2/D3: a real cancel is CANCELLED, not a failure.
-                finishAs(OperationPhase.CANCELLED, detail = "انتقال لغو شد")
-                abortDownload("دانلود لغو شد؛ فایل ناقص روی گوشی ذخیره نشد.")
+                finishAs(OperationPhase.CANCELLED, detail = context.getString(R.string.files_transfer_cancelled))
+                abortDownload(context.getString(R.string.files_download_cancelled))
             } else {
-                fail(failure.message ?: "دانلود کامل نشد")
+                fail(failure.message ?: context.getString(R.string.files_download_failed))
                 abortDownload(
-                    "دانلود کامل نشد: " +
+                    context.getString(
+                        R.string.files_download_failed_detail,
                         PersianFormat.isolate(failure.message ?: failure.javaClass.simpleName)
+                    )
                 )
             }
         }
@@ -564,7 +585,7 @@ internal fun FileManagerScreen(
             cancelTransfer = false
             failed = true
             status = blockedByServerLock(start)
-                ?: "یک انتقال دیگر روی این سرور در حال اجراست؛ تا پایانش صبر کن."
+                ?: context.getString(R.string.files_transfer_busy)
         }
     }
 
@@ -582,27 +603,27 @@ internal fun FileManagerScreen(
         val useSudo = useSudoForWrite()
         if (useSudo && size != null && size > FileManager.MAX_PRIVILEGED_UPLOAD_BYTES) {
             failed = true
-            status = "این پوشه فقط با sudo قابل نوشتن است و آپلود چنین فایل بزرگی از این مسیر امن نیست؛ اول پوشهٔ قابل نوشتن انتخاب کن."
+            status = context.getString(R.string.files_sudo_readonly_upload)
             return
         }
         val tempName = ".mrm-upload-${UUID.randomUUID()}"
         val tempPath = FileManager.joinPath(destination, tempName) ?: return
         cancelTransfer = false
-        transferLabel = "آپلود $name"
+        transferLabel = context.getString(R.string.files_upload_named, name)
         transferDone = 0L
         transferTotal = size
         failed = false
         status = null
         val start = transfers.launch(
             "upload",
-            "آپلود $name",
+            context.getString(R.string.files_upload_named, name),
             onCancelled = {
                 transferLabel = null
                 cancelTransfer = false
                 failed = true
                 // D4: the confirmed-cleanup claim only belongs to the failure
                 // path, which knows tempRemoved; a cancel may leave the temp file.
-                status = "آپلود لغو شد؛ نسخهٔ ناقص ساخته نشد. اگر فایل موقت روی سرور مانده باشد، از مدیر فایل پاکش کن."
+                status = context.getString(R.string.files_upload_cancelled_hint)
             }
         ) {
             val session = this
@@ -619,7 +640,7 @@ internal fun FileManagerScreen(
                             val readBuffer = ByteArray(FileManager.UPLOAD_CHUNK_BYTES)
                             var reading = true
                             while (reading) {
-                                check(!cancelTransfer && !session.isCancelled) { "انتقال لغو شد" }
+                                check(!cancelTransfer && !session.isCancelled) { context.getString(R.string.files_transfer_cancelled) }
                                 var filled = 0
                                 while (filled < readBuffer.size) {
                                     val read = input.read(
@@ -637,7 +658,7 @@ internal fun FileManagerScreen(
                                             )
                                         ).getOrThrow()
                                         check(result.exitCode == 0) {
-                                            "ساخت فایل موقت روی سرور ناموفق بود"
+                                            context.getString(R.string.files_upload_temp_failed)
                                         }
                                     }
                                     reading = false
@@ -647,7 +668,7 @@ internal fun FileManagerScreen(
                                     total + filled <=
                                         FileManager.MAX_PRIVILEGED_UPLOAD_BYTES
                                 ) {
-                                    "فایل برای آپلود با sudo بیش از حد بزرگ است"
+                                    context.getString(R.string.files_upload_sudo_too_big)
                                 }
                                 val chunk = android.util.Base64.encodeToString(
                                     readBuffer.copyOf(filled),
@@ -660,7 +681,7 @@ internal fun FileManagerScreen(
                                     )
                                 ).getOrThrow()
                                 check(result.exitCode == 0) {
-                                    "نوشتن فایل روی سرور ناموفق بود"
+                                    context.getString(R.string.files_upload_write_failed)
                                 }
                                 first = false
                                 total += filled
@@ -675,10 +696,10 @@ internal fun FileManagerScreen(
                                 isCancelled = { cancelTransfer || session.isCancelled }
                             ).getOrThrow()
                         }
-                    } ?: error("فایل روی گوشی خوانده نشد")
+                    } ?: error(context.getString(R.string.files_local_read_failed))
                 }
-                check(!cancelTransfer && !session.isCancelled) { "انتقال لغو شد" }
-                check(uploadedBytes > 0L) { "فایلی برای آپلود خوانده نشد" }
+                check(!cancelTransfer && !session.isCancelled) { context.getString(R.string.files_transfer_cancelled) }
+                check(uploadedBytes > 0L) { context.getString(R.string.files_upload_empty) }
                 // Phase 2: the staged byte count is verified before the temp
                 // file is renamed, so a short transfer can never become a
                 // truncated file under the final name.
@@ -687,7 +708,7 @@ internal fun FileManagerScreen(
                 ).getOrThrow()
                 val remoteSize = parseSizeLine(staged.stdout)
                 check(remoteSize != null && remoteSize == uploadedBytes) {
-                    "حجم فایل روی سرور با فایل اصلی یکی نیست؛ نسخهٔ ناقص ساخته نشد"
+                    context.getString(R.string.files_upload_size_mismatch)
                 }
                 val finalizedResult = JschSshClient().exec(
                     server, pass,
@@ -695,9 +716,9 @@ internal fun FileManagerScreen(
                 ).getOrThrow()
                 check(finalizedResult.exitCode == 0) {
                     if (finalizedResult.exitCode == 17) {
-                        "فایلی با همین نام از قبل هست"
+                        context.getString(R.string.files_upload_name_exists)
                     } else {
-                        "قرار دادن فایل در پوشهٔ مقصد ناموفق بود"
+                        context.getString(R.string.files_upload_move_failed)
                     }
                 }
                 finalized = true
@@ -729,7 +750,7 @@ internal fun FileManagerScreen(
             cancelTransfer = false
             if (failure == null) {
                 failed = false
-                status = "«$name» آپلود شد."
+                status = context.getString(R.string.files_uploaded, name)
                 // D3: staged size verified on the server and the atomic rename
                 // succeeded.
                 succeed()
@@ -738,17 +759,19 @@ internal fun FileManagerScreen(
                 failed = true
                 if (wasCancelled) {
                     // D2/D3: a real cancel is CANCELLED, not a failure.
-                    finishAs(OperationPhase.CANCELLED, detail = "انتقال لغو شد")
+                    finishAs(OperationPhase.CANCELLED, detail = context.getString(R.string.files_transfer_cancelled))
                 } else {
-                    fail(failure.message ?: "آپلود کامل نشد")
+                    fail(failure.message ?: context.getString(R.string.files_upload_failed))
                 }
                 status = when {
                     wasCancelled && tempRemoved ->
-                        "آپلود لغو شد و فایل موقت از سرور پاک شد."
+                        context.getString(R.string.files_upload_cancelled_cleaned)
                     wasCancelled ->
-                        "آپلود لغو شد؛ فایل موقت روی سرور ماند و باید دستی پاک شود."
-                    else -> "آپلود کامل نشد: " +
-                        PersianFormat.isolate(failure.message ?: failure.javaClass.simpleName)
+                        context.getString(R.string.files_upload_cancelled_leftover)
+                    else -> context.getString(
+                            R.string.files_upload_failed_detail,
+                            PersianFormat.isolate(failure.message ?: failure.javaClass.simpleName)
+                        )
                 }
             }
         }
@@ -757,7 +780,7 @@ internal fun FileManagerScreen(
             cancelTransfer = false
             failed = true
             status = blockedByServerLock(start)
-                ?: "یک انتقال دیگر روی این سرور در حال اجراست؛ تا پایانش صبر کن."
+                ?: context.getString(R.string.files_transfer_busy)
         }
     }
 
@@ -785,7 +808,7 @@ internal fun FileManagerScreen(
         val validation = FileManager.validateName(name)
         if (validation != null) {
             failed = true
-            status = "نام فایل برای سرور معتبر نیست: $validation"
+            status = context.getString(R.string.files_invalid_name, validation)
             return@rememberLauncherForActivityResult
         }
         pendingUploadUri = uri
@@ -845,10 +868,10 @@ internal fun FileManagerScreen(
                 serverName = server.name,
                 hostLabel = "${server.host}:${server.port}",
                 statusLabel = when (server.status) {
-                    ServerStatus.ONLINE -> "آنلاین"
-                    ServerStatus.WARNING -> "هشدار"
-                    ServerStatus.OFFLINE -> "آفلاین"
-                    ServerStatus.UNKNOWN -> "بررسی نشده"
+                    ServerStatus.ONLINE -> stringResource(R.string.files_status_online)
+                    ServerStatus.WARNING -> stringResource(R.string.files_status_warning)
+                    ServerStatus.OFFLINE -> stringResource(R.string.files_status_offline)
+                    ServerStatus.UNKNOWN -> stringResource(R.string.files_status_unknown)
                 },
                 status = when (server.status) {
                     ServerStatus.ONLINE -> MrmStatus.Success
@@ -862,8 +885,10 @@ internal fun FileManagerScreen(
                 diskPercent = currentListing?.diskPercent,
                 diskLabel = currentListing?.let { current ->
                     if (current.diskAvailableKb != null) {
-                        "فضای آزاد: " +
+                        context.getString(
+                            R.string.files_disk_free,
                             PersianFormat.kibibytes(current.diskAvailableKb)
+                        )
                     } else {
                         null
                     }
@@ -893,8 +918,10 @@ internal fun FileManagerScreen(
                         entry.isDirectory
                     }
                     val fileCount = visibleEntries.size - folderCount
-                    "${PersianFormat.digits(folderCount)} پوشه · " +
-                        "${PersianFormat.digits(fileCount)} فایل"
+                    context.getString(
+                        R.string.files_count_summary,
+                        PersianFormat.digits(folderCount), PersianFormat.digits(fileCount)
+                    )
                 },
                 crumbs = crumbs,
                 showRoot = crumbs.none { it.second == "/" },
@@ -937,7 +964,7 @@ internal fun FileManagerScreen(
             status?.let { message ->
                 if (failed && retryLoadTarget != null && currentListing == null) {
                     ErrorState(
-                        title = "پوشه باز نشد",
+                        title = stringResource(R.string.files_load_failed_title),
                         message = message,
                         onRetry = { load(retryLoadTarget) }
                     )
@@ -958,7 +985,7 @@ internal fun FileManagerScreen(
                                     modifier = Modifier.heightIn(min = 48.dp)
                                 ) {
                                     Text(
-                                        "تلاش دوباره",
+                                        stringResource(R.string.files_retry),
                                         color = MrmColors.Primary,
                                         fontWeight = FontWeight.SemiBold
                                     )
@@ -969,16 +996,16 @@ internal fun FileManagerScreen(
                 }
             }
             if (propertiesLoading) {
-                LoadingState(PersianFormat.loading("در حال گرفتن مشخصات…"))
+                LoadingState(PersianFormat.loading(stringResource(R.string.files_loading_properties)))
             }
             if (loading && currentListing != null) {
                 PremiumCard(Modifier.fillMaxWidth()) {
                     Column(verticalArrangement = Arrangement.spacedBy(MrmSpacing.Xxs)) {
                         LoadingState(
-                            PersianFormat.loading("در حال تازه‌سازی فهرست…")
+                            PersianFormat.loading(stringResource(R.string.files_refreshing))
                         )
                         Text(
-                            "فهرست قبلی تا پایان بررسی نمایش داده می‌شود.",
+                            stringResource(R.string.files_refreshing_hint),
                             color = MrmColors.SecondaryText,
                             style = MaterialTheme.typography.bodySmall,
                             softWrap = true
@@ -989,14 +1016,14 @@ internal fun FileManagerScreen(
 
             when {
                 loading && currentListing == null -> {
-                    LoadingState(PersianFormat.loading("در حال باز کردن پوشه…"))
+                    LoadingState(PersianFormat.loading(stringResource(R.string.files_opening_folder)))
                 }
                 currentListing == null -> {
                     FilesEmptyState(
-                        title = "فایل‌ها هنوز باز نشده‌اند",
-                        message = "پوشهٔ خانه را باز کن تا فایل‌های سرور دیده شوند.",
+                        title = stringResource(R.string.files_not_opened_title),
+                        message = stringResource(R.string.files_not_opened_message),
                         actionText = if (retryLoadTarget != "~") {
-                            "باز کردن پوشهٔ خانه"
+                            stringResource(R.string.files_open_home)
                         } else {
                             null
                         },
@@ -1013,21 +1040,21 @@ internal fun FileManagerScreen(
                         currentListing.entries.all { it.name.startsWith(".") }
                     FilesEmptyState(
                         title = when {
-                            search.isNotBlank() -> "چیزی با این جستجو پیدا نشد"
-                            hiddenOnly -> "فقط فایل‌های مخفی در فهرست فعلی هستند"
-                            else -> "این پوشه خالی است"
+                            search.isNotBlank() -> stringResource(R.string.files_empty_search)
+                            hiddenOnly -> stringResource(R.string.files_empty_hidden)
+                            else -> stringResource(R.string.files_empty_folder)
                         },
                         message = when {
                             search.isNotBlank() ->
-                                "نام دیگری را جستجو کن یا جستجو را پاک کن."
+                                stringResource(R.string.files_empty_search_hint)
                             hiddenOnly ->
-                                "برای دیدنشان نمایش فایل‌های مخفی را روشن کن."
+                                stringResource(R.string.files_empty_hidden_hint)
                             else ->
-                                "با «ایجاد جدید» پوشه بساز یا فایل آپلود کن."
+                                stringResource(R.string.files_empty_folder_hint)
                         },
                         actionText = when {
-                            search.isNotEmpty() -> "پاک کردن جستجو"
-                            hiddenOnly -> "نمایش فایل‌های مخفی"
+                            search.isNotEmpty() -> stringResource(R.string.files_clear_search)
+                            hiddenOnly -> stringResource(R.string.files_show_hidden_desc)
                             else -> null
                         },
                         onAction = when {
@@ -1039,7 +1066,7 @@ internal fun FileManagerScreen(
                 }
                 else -> {
                     if (folders.isNotEmpty()) {
-                        FilesSectionHeader("پوشه‌ها")
+                        FilesSectionHeader(stringResource(R.string.files_section_folders))
                         folders.forEach { entry ->
                             FileEntryCard(
                                 entry = entry,
@@ -1053,7 +1080,7 @@ internal fun FileManagerScreen(
                         }
                     }
                     if (files.isNotEmpty()) {
-                        FilesSectionHeader("فایل‌ها")
+                        FilesSectionHeader(stringResource(R.string.files_section_files))
                         files.forEach { entry ->
                             FileEntryCard(
                                 entry = entry,
@@ -1074,14 +1101,21 @@ internal fun FileManagerScreen(
                     }
                     if (visibleEntries.size > renderedEntries.size) {
                         SecondaryButton(
-                            text = "نمایش بیشتر (${PersianFormat.digits(renderedEntries.size)} از ${PersianFormat.digits(visibleEntries.size)})",
+                            text = stringResource(
+                            R.string.files_show_more,
+                            PersianFormat.digits(renderedEntries.size),
+                            PersianFormat.digits(visibleEntries.size)
+                        ),
                             onClick = { renderLimit += 200 },
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
                     if (currentListing.truncated) {
                         Text(
-                            "فقط ${PersianFormat.digits(FileManager.MAX_ENTRIES)} مورد اول گرفته شد؛ جستجو هم فقط روی همین‌هاست. برای بقیه وارد زیرپوشه شو.",
+                            stringResource(
+                                R.string.files_truncated_warning,
+                                PersianFormat.digits(FileManager.MAX_ENTRIES)
+                            ),
                             color = MrmColors.Warning,
                             style = MaterialTheme.typography.bodySmall,
                             softWrap = true
@@ -1116,7 +1150,7 @@ internal fun FileManagerScreen(
                         clipboardName = entry.name
                         clipboardMove = false
                         selected = null
-                        status = "«${entry.name}» برای کپی انتخاب شد؛ به پوشهٔ مقصد برو و چسباندن را بزن."
+                        status = context.getString(R.string.files_copy_selected_hint, entry.name)
                         failed = false
                     }
                 },
@@ -1126,7 +1160,7 @@ internal fun FileManagerScreen(
                         clipboardName = entry.name
                         clipboardMove = true
                         selected = null
-                        status = "«${entry.name}» برای جابه‌جایی انتخاب شد؛ به پوشهٔ مقصد برو و چسباندن را بزن."
+                        status = context.getString(R.string.files_move_selected_hint, entry.name)
                         failed = false
                     }
                 },
@@ -1164,10 +1198,10 @@ internal fun FileManagerScreen(
             containerColor = Surface, titleContentColor = TextPrimary,
             textContentColor = Muted,
             onDismissRequest = { showMkdir = false },
-            title = { Text("پوشهٔ تازه", fontWeight = FontWeight.Bold) },
+            title = { Text(stringResource(R.string.files_new_folder), fontWeight = FontWeight.Bold) },
             text = {
                 Field(
-                    label = "نام پوشه",
+                    label = stringResource(R.string.files_folder_name_label),
                     value = newFolderName,
                     error = if (newFolderName.isEmpty()) null else validation,
                     imeAction = ImeAction.Done,
@@ -1180,22 +1214,22 @@ internal fun FileManagerScreen(
                         val name = newFolderName
                         showMkdir = false
                         runOperation(
-                            "ساخت پوشهٔ $name",
+                            context.getString(R.string.files_making_folder, name),
                             FileManager.mkdirCommand(
                                 listing?.path ?: path, name, useSudoForWrite()
                             ),
-                            "پوشهٔ «$name» ساخته شد."
+                            context.getString(R.string.files_folder_created, name)
                         )
                     },
                     enabled = validation == null && !busy,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = Accent, contentColor = AccentInk
                     )
-                ) { Text("بساز", color = AccentInk, fontWeight = FontWeight.Bold) }
+                ) { Text(stringResource(R.string.files_make), color = AccentInk, fontWeight = FontWeight.Bold) }
             },
             dismissButton = {
                 OutlinedButton(onClick = { showMkdir = false }) {
-                    Text("لغو", color = TextPrimary)
+                    Text(stringResource(R.string.files_cancel), color = TextPrimary)
                 }
             }
         )
@@ -1207,12 +1241,12 @@ internal fun FileManagerScreen(
             containerColor = Surface, titleContentColor = TextPrimary,
             textContentColor = Muted,
             onDismissRequest = { renameEntry = null },
-            title = { Text("تغییر نام", fontWeight = FontWeight.Bold) },
+            title = { Text(stringResource(R.string.files_action_rename), fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(PersianFormat.mixed("نام تازه برای ${entry.name}"))
+                    Text(PersianFormat.mixed(stringResource(R.string.files_rename_prompt, entry.name)))
                     Field(
-                        label = "نام تازه",
+                        label = stringResource(R.string.files_new_name_label),
                         value = renameText,
                         error = if (renameText.isEmpty()) null else validation,
                         imeAction = ImeAction.Done,
@@ -1226,22 +1260,22 @@ internal fun FileManagerScreen(
                         val newName = renameText
                         renameEntry = null
                         runOperation(
-                            "تغییر نام ${entry.name}",
+                            context.getString(R.string.files_renaming, entry.name),
                             FileManager.renameCommand(
                                 entryPath(entry), newName, useSudoForWrite()
                             ),
-                            "نام به «$newName» تغییر کرد."
+                            context.getString(R.string.files_renamed, newName)
                         )
                     },
                     enabled = validation == null && renameText != entry.name && !busy,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = Accent, contentColor = AccentInk
                     )
-                ) { Text("تغییر بده", color = AccentInk, fontWeight = FontWeight.Bold) }
+                ) { Text(stringResource(R.string.files_rename_confirm), color = AccentInk, fontWeight = FontWeight.Bold) }
             },
             dismissButton = {
                 OutlinedButton(onClick = { renameEntry = null }) {
-                    Text("لغو", color = TextPrimary)
+                    Text(stringResource(R.string.files_cancel), color = TextPrimary)
                 }
             }
         )
@@ -1249,25 +1283,23 @@ internal fun FileManagerScreen(
 
     deleteEntry?.let { entry ->
         ConfirmationDialog(
-            title = "حذف شود؟",
+            title = stringResource(R.string.files_delete_title),
             message = PersianFormat.mixed(
-                "«${entry.name}» از ${entryPath(entry)} حذف می‌شود." +
-                    if (entry.isDirectory) {
-                        "\n\nاین پوشه و همهٔ داخلش پاک می‌شود و برگشتی ندارد."
-                    } else {
-                        "\n\nاین کار برگشتی ندارد."
+                stringResource(R.string.files_delete_message, entry.name, entryPath(entry)) +
+                    if (entry.isDirectory) stringResource(R.string.files_delete_dir_suffix)
+                    else stringResource(R.string.files_delete_suffix)
                     }
             ),
-            confirmText = "حذف کن",
+            confirmText = stringResource(R.string.files_delete_confirm),
             destructive = true,
             onDismiss = { deleteEntry = null },
             onConfirm = {
                 if (!busy) {
                     deleteEntry = null
                     runOperation(
-                        "حذف ${entry.name}",
+                        context.getString(R.string.files_deleting, entry.name),
                         FileManager.deleteCommand(entryPath(entry), useSudoForWrite()),
-                        "«${entry.name}» حذف شد.",
+                        context.getString(R.string.files_deleted, entry.name),
                         timeoutMs = 15 * 60_000
                     )
                 }
@@ -1280,11 +1312,11 @@ internal fun FileManagerScreen(
             containerColor = Surface, titleContentColor = TextPrimary,
             textContentColor = Muted,
             onDismissRequest = { pasteConflict = false },
-            title = { Text("هم‌نام وجود دارد", fontWeight = FontWeight.Bold) },
+            title = { Text(stringResource(R.string.files_conflict_title), fontWeight = FontWeight.Bold) },
             text = {
                 Text(
                     PersianFormat.mixed(
-                        "در این پوشه موردی با نام ${clipboardName.orEmpty()} هست. جایگزینی آن را کامل و برگشت‌ناپذیر پاک می‌کند. چه کار کنم؟"
+                        stringResource(R.string.files_conflict_paste_message, clipboardName.orEmpty())
                     )
                 )
             },
@@ -1297,19 +1329,19 @@ internal fun FileManagerScreen(
                     colors = ButtonDefaults.buttonColors(
                         containerColor = Accent, contentColor = AccentInk
                     )
-                ) { Text("هر دو را نگه دار", color = AccentInk, fontWeight = FontWeight.Bold) }
+                ) { Text(stringResource(R.string.files_keep_both), color = AccentInk, fontWeight = FontWeight.Bold) }
             },
             dismissButton = {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     OutlinedButton(onClick = { pasteConflict = false }) {
-                        Text("لغو", color = TextPrimary)
+                        Text(stringResource(R.string.files_cancel), color = TextPrimary)
                     }
                     OutlinedButton(
                         onClick = {
                             pasteConflict = false
                             paste(FileConflictMode.REPLACE)
                         }
-                    ) { Text("جایگزین کن", color = Danger) }
+                    ) { Text(stringResource(R.string.files_replace), color = Danger) }
                 }
             }
         )
@@ -1325,11 +1357,11 @@ internal fun FileManagerScreen(
                 pendingUploadName = null
                 pendingUploadSize = null
             },
-            title = { Text("هم‌نام وجود دارد", fontWeight = FontWeight.Bold) },
+            title = { Text(stringResource(R.string.files_conflict_title), fontWeight = FontWeight.Bold) },
             text = {
                 Text(
                     PersianFormat.mixed(
-                        "در این پوشه فایلی با نام ${pendingUploadName.orEmpty()} هست. جایگزینی آن را برگشت‌ناپذیر پاک می‌کند و مجوزش را نگه می‌دارد. چه کار کنم؟"
+                        stringResource(R.string.files_conflict_upload_message, pendingUploadName.orEmpty())
                     )
                 )
             },
@@ -1350,7 +1382,7 @@ internal fun FileManagerScreen(
                     colors = ButtonDefaults.buttonColors(
                         containerColor = Accent, contentColor = AccentInk
                     )
-                ) { Text("هر دو را نگه دار", color = AccentInk, fontWeight = FontWeight.Bold) }
+                ) { Text(stringResource(R.string.files_keep_both), color = AccentInk, fontWeight = FontWeight.Bold) }
             },
             dismissButton = {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1361,7 +1393,7 @@ internal fun FileManagerScreen(
                             pendingUploadName = null
                             pendingUploadSize = null
                         }
-                    ) { Text("لغو", color = TextPrimary) }
+                    ) { Text(stringResource(R.string.files_cancel), color = TextPrimary) }
                     OutlinedButton(
                         onClick = {
                             val uri = pendingUploadUri
@@ -1375,7 +1407,7 @@ internal fun FileManagerScreen(
                                 upload(uri, name, size, FileConflictMode.REPLACE)
                             }
                         }
-                    ) { Text("جایگزین کن", color = Danger) }
+                    ) { Text(stringResource(R.string.files_replace), color = Danger) }
                 }
             }
         )
@@ -1388,7 +1420,7 @@ internal fun FileManagerScreen(
             onDismissRequest = { properties = null },
             title = {
                 Text(
-                    PersianFormat.mixed("مشخصات ${FileManager.baseName(item.path)}"),
+                    PersianFormat.mixed(stringResource(R.string.files_properties_of, FileManager.baseName(item.path))),
                     fontWeight = FontWeight.Bold
                 )
             },
@@ -1397,44 +1429,47 @@ internal fun FileManagerScreen(
                     Modifier.heightIn(max = 520.dp)
                         .verticalScroll(rememberScrollState())
                 ) {
-                    DetailRow("مسیر", item.path, ltr = true, copyable = true)
-                    DetailRow("نوع", item.kindLabel)
+                    DetailRow(stringResource(R.string.files_detail_path), item.path, ltr = true, copyable = true)
+                    DetailRow(stringResource(R.string.files_detail_type), item.kindLabel)
                     DetailRow(
-                        "حجم",
+                        stringResource(R.string.files_detail_size),
                         PersianFormat.bytes(item.directorySizeBytes ?: item.sizeBytes)
                     )
                     if (item.directorySizeBytes != null && item.sizeBytes != null) {
-                        DetailRow("حجم خود پوشه", PersianFormat.bytes(item.sizeBytes))
+                        DetailRow(stringResource(R.string.files_detail_folder_size), PersianFormat.bytes(item.sizeBytes))
                     }
-                    DetailRow("مجوز", "${item.modeOctal} · ${item.modeSymbolic}", ltr = true)
-                    DetailRow("مالک", item.owner, ltr = true)
-                    DetailRow("گروه", item.group, ltr = true)
+                    DetailRow(stringResource(R.string.files_detail_mode), "${item.modeOctal} · ${item.modeSymbolic}", ltr = true)
+                    DetailRow(stringResource(R.string.files_detail_owner), item.owner, ltr = true)
+                    DetailRow(stringResource(R.string.files_detail_group), item.group, ltr = true)
                     DetailRow(
-                        "تغییر (میلادی)",
+                        stringResource(R.string.files_detail_modified),
                         PersianFormat.fileDate(item.modifiedEpochSeconds)
                     )
                     DetailRow(
-                        "دسترسی (میلادی)",
+                        stringResource(R.string.files_detail_accessed),
                         PersianFormat.fileDate(item.accessedEpochSeconds)
                     )
                     DetailRow(
-                        "تغییر وضعیت (میلادی)",
+                        stringResource(R.string.files_detail_changed),
                         PersianFormat.fileDate(item.changedEpochSeconds)
                     )
                     item.symlinkTarget?.let {
-                        DetailRow("هدف پیوند", it, ltr = true, copyable = true)
+                        DetailRow(stringResource(R.string.files_detail_symlink_target), it, ltr = true, copyable = true)
                     }
                     DetailRow("inode", item.inode, ltr = true)
                     DetailRow(
-                        "پیوندها",
-                        item.links?.let { PersianFormat.digits(it) } ?: "نامشخص"
+                        stringResource(R.string.files_detail_links),
+                        item.links?.let { PersianFormat.digits(it) } ?: stringResource(R.string.files_detail_unknown)
                     )
-                    item.filesystem?.let { DetailRow("فایل‌سیستم", it, ltr = true) }
+                    item.filesystem?.let { DetailRow(stringResource(R.string.files_detail_filesystem), it, ltr = true) }
                     if (item.diskTotalKb != null && item.diskAvailableKb != null) {
                         DetailRow(
-                            "فضای آزاد دیسک",
-                            "${PersianFormat.kibibytes(item.diskAvailableKb)} از " +
+                            stringResource(R.string.files_detail_disk_free),
+                            stringResource(
+                                R.string.files_detail_disk_free_value,
+                                PersianFormat.kibibytes(item.diskAvailableKb),
                                 PersianFormat.kibibytes(item.diskTotalKb)
+                            )
                         )
                     }
                 }
@@ -1445,7 +1480,7 @@ internal fun FileManagerScreen(
                     colors = ButtonDefaults.buttonColors(
                         containerColor = Accent, contentColor = AccentInk
                     )
-                ) { Text("بستن", color = AccentInk, fontWeight = FontWeight.Bold) }
+                ) { Text(stringResource(R.string.files_close), color = AccentInk, fontWeight = FontWeight.Bold) }
             }
         )
     }
