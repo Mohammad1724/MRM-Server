@@ -22,6 +22,11 @@ jobs:
     timeout-minutes: 45
     strategy:
       fail-fast: false
+      # One emulator at a time. On 2027-01-01 all three jobs died ~2.5 minutes in,
+      # inside the emulator step and before Gradle ever ran, when they started in
+      # parallel on the hosted pool; serialising removes the KVM/nested-virtualisation
+      # contention that is the likely cause. The cost is wall-clock time, not coverage.
+      max-parallel: 1
       matrix:
         include:
           - api: 26
