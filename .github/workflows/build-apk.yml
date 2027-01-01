@@ -74,7 +74,7 @@ jobs:
                   line = (loc.get("line") if loc is not None else "?") or "?"
                   message = " ".join((issue.get("message") or "").split())[:180]
                   seen_here = first_seen.setdefault(issue_id, [])
-                  if len(seen_here) < 4:
+                  if len(seen_here) < 12:
                       seen_here.append(
                           "%s:%s %s" % (where.split("MRM-Server/")[-1], line, message)
                       )
