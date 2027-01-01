@@ -83,7 +83,7 @@ dependencies {
  implementation("androidx.compose.ui:ui-tooling-preview")
  implementation("androidx.compose.material3:material3")
  implementation("androidx.compose.material:material-icons-extended")
- implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+ implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
  implementation("androidx.work:work-runtime-ktx:2.11.0")
  implementation("androidx.biometric:biometric:1.4.0")
  // Maintained JSch fork: SOCKS5 + HTTP CONNECT proxy support for SSH.
