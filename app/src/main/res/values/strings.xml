@@ -692,4 +692,56 @@
     <string name="update_outcome_done">تمام شد</string>
     <string name="update_outcome_failed">ناموفق</string>
     <string name="update_outcome_unknown">نتیجه نامعلوم</string>
+    <!-- Mirror page -->
+    <string name="mirror_title">میرور</string>
+    <string name="mirror_subtitle_ayeneh">آینهٔ ابزار توسعه</string>
+    <string name="mirror_subtitle_apt">apt و آینه</string>
+    <string name="mirror_apt_title">میرور apt</string>
+    <string name="mirror_apt_absent_dnf">روی این سرور نیست (dnf)</string>
+    <string name="mirror_apt_absent_dnf_info">این سرور dnf دارد؛ میرور apt برایش نیست.</string>
+    <string name="mirror_backup_title">بکاپ میرور قبلی</string>
+    <string name="mirror_backup_present_when">هست؛ %1$s</string>
+    <string name="mirror_backup_present">هست</string>
+    <string name="mirror_speed_title">تست سرعت و انتخاب بهترین میرور</string>
+    <string name="mirror_current">میرور فعلی: %1$s</string>
+    <string name="mirror_loading">در حال خواندن…</string>
+    <string name="mirror_not_read">هنوز خوانده نشده</string>
+    <string name="mirror_speed_info">برای آپدیت و آپگرید بسته‌های خود سرور است؛ سریع‌ترین میرور انتخاب می‌شود و تعویض با بکاپ و برگشت خودکار است</string>
+    <string name="mirror_restore_title">برگشت به میرور قبلی</string>
+    <string name="mirror_restore_info">منابع apt از بکاپ قبلی برمی‌گردند؛ برگشت هم برگشت‌پذیر است</string>
+    <string name="mirror_ayeneh_test_title">تست سرعت آینه</string>
+    <string name="mirror_ayeneh_install_title">نصب و تست آینه</string>
+    <string name="mirror_ayeneh_prefix">آینهٔ ابزار توسعه: %1$s</string>
+    <string name="mirror_ayeneh_installed">نصب است</string>
+    <string name="mirror_ayeneh_not_installed">نصب نیست</string>
+    <string name="mirror_ayeneh_unchecked">بررسی نشده</string>
+    <string name="mirror_ayeneh_info">برای pip و npm و Gradle و Maven است، نه apt؛ %1$s</string>
+    <string name="mirror_ayeneh_why_installed">هر سه رجیستری PyPI و npm و Gradle بنچمارک می‌شوند و بسته‌ای نصب نمی‌شود</string>
+    <string name="mirror_ayeneh_why_build">از سورس پین‌شده ساخته و بعد تست می‌شود</string>
+    <string name="mirror_ayeneh_why_missing">ابزار لازم روی سرور نیست و فایل بدون تأیید امضا نصب نمی‌شود</string>
+    <string name="mirror_ayeneh_why_check">اول وضعیت سرور بررسی می‌شود</string>
+    <string name="mirror_fresh_failed_title">وضعیت تازه معلوم نیست</string>
+    <string name="mirror_confirm_speed">تأیید و تست سرعت میرورها</string>
+    <string name="mirror_confirm_restore">تأیید و برگشت به میرور قبلی</string>
+    <string name="mirror_confirm_ayeneh_speed">تأیید و تست سرعت آینه</string>
+    <string name="mirror_confirm_ayeneh_install">تأیید و نصب آینه</string>
+    <string name="mirror_running_speed">تست سرعت میرورها در حال انجام</string>
+    <string name="mirror_running_restore">برگشت میرور در حال انجام</string>
+    <string name="mirror_running_ayeneh">آینه در حال انجام</string>
+    <string name="mirror_running_subtitle">اگر برگردی، کار روی سرور ادامه دارد؛ از داشبورد و همین صفحه قابل پیگیری است.</string>
+    <string name="mirror_phase_fresh">در حال بررسی وضعیت تازهٔ سرور</string>
+    <string name="mirror_summary_unchanged">میرور فعلی سریع‌ترین بود و هیچ فایلی عوض نشد.</string>
+    <string name="mirror_summary_done">میرور تازه انتخاب شد، از منابع قبلی بکاپ هست و آپدیت فهرست با میرور تازه موفق بود.</string>
+    <string name="mirror_summary_restored">منابع apt از بکاپ قبلی برگشتند و آپدیت فهرست موفق بود.</string>
+    <string name="mirror_summary_rollback">تغییر جواب نداد و منابع قبلی خودکار برگشتند.</string>
+    <string name="mirror_summary_benchmark">هر سه رجیستری PyPI و npm و Gradle تست شدند؛ رتبهٔ میرورها در خروجی دستور است.</string>
+
+    <!-- Shared buttons and badge labels -->
+    <string name="common_cancel">لغو</string>
+    <string name="common_warning">هشدار</string>
+    <string name="update_metric_installable">قابل نصب</string>
+    <string name="update_metric_security">امنیتی</string>
+    <string name="update_metric_download">حجم دانلود</string>
+    <string name="update_button">آپدیت</string>
+    <string name="update_back_to_actions">برگشت به فهرست دکمه‌ها</string>
 </resources>

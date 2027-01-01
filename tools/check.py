@@ -826,7 +826,7 @@ if "clip(MrmShapes.Card).background(MrmColors.Surface)" not in radar_text or "cl
 update_1445 = ui_function("UpdateActions")
 update_area = "".join(ui_function(n) for n in
                       ("UpdateActions", "MirrorMenu", "UpdateUnavailableCard"))
-if update_area.count('title = "میرور"') != 1:
+if update_area.count("title = context.getString(R.string.mirror_title)") != 1:
     errors.append("1.4.45: mirror must be exactly one menu row")
 update_sizes_1445 = {float(x) for x in re.findall(
     r"fontSize\s*=\s*([0-9]+(?:\.[0-9]+)?)\.sp", update_1445)}
@@ -850,7 +850,7 @@ mirror_menu_seg = ui_source.split("fun MirrorMenu(", 1)[1].split(
 if 'title = "میرور فعلی apt"' in mirror_menu_seg or \
         "آینه برای pip" in mirror_menu_seg:
     errors.append("1.4.47: separate mirror/Ayeneh fact rows are back")
-for required in ('subtitle = "میرور فعلی: "', 'subtitle = "آینهٔ ابزار توسعه: "',
+for required in ("R.string.mirror_current", "R.string.mirror_ayeneh_prefix",
                  "PersianFormat.latinPhrase(it)", "info = "):
     if required not in mirror_menu_seg:
         errors.append(f"1.4.47 mirror subtitle/help missing: {required}")
@@ -2155,7 +2155,7 @@ if "command = logCommand" not in ui_source:
 update_1445 = ui_function("UpdateActions")
 update_area = "".join(ui_function(n) for n in
                       ("UpdateActions", "MirrorMenu", "UpdateUnavailableCard"))
-if update_area.count('title = "میرور"') != 1:
+if update_area.count("title = context.getString(R.string.mirror_title)") != 1:
     errors.append("1.4.45: mirror must be exactly one menu row")
 update_sizes_1445 = {float(x) for x in re.findall(
     r"fontSize\s*=\s*([0-9]+(?:\.[0-9]+)?)\.sp", update_1445)}
@@ -3212,7 +3212,7 @@ if 'title = "تازه‌کردن فهرست بسته‌ها"' in main:
     errors.append("the standalone package-list action must be labelled آپدیت")
 if 'MaintenanceTask.PACKAGE_REFRESH -> "آپدیت"' not in home:
     errors.append("the update task header must use the same short label")
-if 'Text("آپدیت", fontSize = 15.sp, fontWeight = FontWeight.Bold)' not in ui_function("UpdateUnavailableCard"):
+if "context.getString(R.string.update_button), fontSize = 15.sp" not in ui_function("UpdateUnavailableCard"):
     errors.append("the empty-state refresh button must be labelled آپدیت")
 for required in ("الان بسته‌ای برای نصب نیست", "پیشرفته؛ فقط وقتی وابستگی تازه لازم است", "وضعیت نگه‌داشته‌شده‌ها نامعلوم است"):
     if required not in update_actions:
@@ -4476,7 +4476,7 @@ for _rel in [str(x.relative_to(root)) for x in sorted((root/"app/src/main/java")
 
 # Phase G ratchet: the Persian text budget only goes down. Migration moves text
 # into strings.xml; nothing may add new inline literals while that is in progress.
-PERSIAN_LITERAL_BUDGET = 2628
+PERSIAN_LITERAL_BUDGET = 2571
 _persian_total = 0
 for _f in sorted((root/"app/src/main/java").rglob("*.kt")):
     _code = re.sub(r"/\*.*?\*/", "", _f.read_text(), flags=re.DOTALL)
@@ -4594,10 +4594,10 @@ STRINGS_MIGRATED = (
 # the budget is the number of Persian literals still allowed in the file and it
 # may only go down. A file leaves this map only when it reaches zero.
 STRINGS_PARTIAL_BUDGET = {
-    # MainActivity is the last and largest file (170 left after the update/optimize
-    # pass). Every remaining literal is either a nav/dock label, a screen title or an
-    # operation log line; each pass lowers this number and never raises it.
-    "app/src/main/java/com/mrm/server/MainActivity.kt": 170,
+    # MainActivity is the last and largest file (113 left after the update/optimize
+    # and mirror passes). Every remaining literal is either a nav/dock label, a screen
+    # title or an operation log line; each pass lowers this number and never raises it.
+    "app/src/main/java/com/mrm/server/MainActivity.kt": 113,
     # One literal is a search key, not text: the precheck reports a busy port with
     # a Persian sentence and the wizard looks for "اشغال" inside it. Moving that
     # word to resources would break the match, so the file keeps exactly one.

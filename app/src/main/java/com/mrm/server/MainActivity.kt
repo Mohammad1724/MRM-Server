@@ -2306,12 +2306,13 @@ internal fun MirrorMenu(
     onMirrorRestore: () -> Unit,
     onAyeneh: () -> Unit
 ) {
+    val context = LocalContext.current
     var expanded by rememberSaveable { mutableStateOf(false) }
     val dnf = state?.packageManager == "dnf"
     Column(Modifier.fillMaxWidth()) {
         UpdateUnifiedRow(
-            title = "میرور",
-            subtitle = if (dnf) "آینهٔ ابزار توسعه" else "apt و آینه",
+            title = context.getString(R.string.mirror_title),
+                        subtitle = if (dnf) context.getString(R.string.mirror_subtitle_ayeneh) else context.getString(R.string.mirror_subtitle_apt),
             icon = Icons.Default.SwapHoriz,
             expanded = expanded,
             dimmed = dimmed
@@ -2326,29 +2327,32 @@ internal fun MirrorMenu(
             HorizontalDivider(color = LineSoft)
             if (dnf) {
                 MirrorStatusRow(
-                    title = "میرور apt",
-                    value = "روی این سرور نیست (dnf)",
-                    info = "این سرور dnf دارد؛ میرور apt برایش نیست."
+                    title = context.getString(R.string.mirror_apt_title),
+                    value = context.getString(R.string.mirror_apt_absent_dnf),
+                    info = context.getString(R.string.mirror_apt_absent_dnf_info)
                 )
                 HorizontalDivider(color = LineSoft)
             } else {
                 if (state?.aptMirrorBackup == true) {
                     val whenLabel = state.aptMirrorBackupEpochSeconds?.let { epoch ->
-                        PersianFormat.checkedAtEpoch(epoch)?.removePrefix("آخرین بررسی: ")
+                                                PersianFormat.checkedAtEpoch(epoch)?.removePrefix(PersianFormat.CHECKED_LABEL_PREFIX)
                     }
                     MirrorStatusRow(
-                        title = "بکاپ میرور قبلی",
-                        value = if (whenLabel != null) "هست؛ $whenLabel" else "هست",
+                        title = context.getString(R.string.mirror_backup_title),
+                                                value = if (whenLabel != null) context.getString(R.string.mirror_backup_present_when, whenLabel) else context.getString(R.string.mirror_backup_present),
                         valueTone = Accent
                     )
                     HorizontalDivider(color = LineSoft)
                 }
                 UpdateUnifiedRow(
-                    title = "تست سرعت و انتخاب بهترین میرور",
-                    subtitle = "میرور فعلی: " + (state?.aptMirror?.let {
-                        PersianFormat.latinPhrase(it)
-                    } ?: if (checking) "در حال خواندن…" else "هنوز خوانده نشده"),
-                    info = "برای آپدیت و آپگرید بسته‌های خود سرور است؛ سریع‌ترین میرور انتخاب می‌شود و تعویض با بکاپ و برگشت خودکار است",
+                    title = context.getString(R.string.mirror_speed_title),
+                    subtitle = context.getString(
+                        R.string.mirror_current,
+                        state?.aptMirror?.let { PersianFormat.latinPhrase(it) }
+                            ?: if (checking) context.getString(R.string.mirror_loading)
+                            else context.getString(R.string.mirror_not_read)
+                    ),
+                    info = context.getString(R.string.mirror_speed_info),
                     icon = Icons.Default.Speed,
                     dimmed = dimmed,
                     showChevron = false,
@@ -2357,9 +2361,9 @@ internal fun MirrorMenu(
                 if (state?.aptMirrorBackup == true) {
                     HorizontalDivider(color = LineSoft)
                     UpdateUnifiedRow(
-                        title = "برگشت به میرور قبلی",
+                        title = context.getString(R.string.mirror_restore_title),
                         subtitle = "",
-                        info = "منابع apt از بکاپ قبلی برمی‌گردند؛ برگشت هم برگشت‌پذیر است",
+                        info = context.getString(R.string.mirror_restore_info),
                         icon = Icons.Default.History,
                         dimmed = dimmed,
                         onClick = onMirrorRestore
@@ -2368,21 +2372,27 @@ internal fun MirrorMenu(
                 HorizontalDivider(color = LineSoft)
             }
             UpdateUnifiedRow(
-                title = if (state?.ayenehInstalled == true) "تست سرعت آینه" else "نصب و تست آینه",
-                subtitle = "آینهٔ ابزار توسعه: " + when (state?.ayenehInstalled) {
-                    true -> "نصب است"
-                    false -> "نصب نیست"
-                    null -> "بررسی نشده"
-                },
-                info = "برای pip و npm و Gradle و Maven است، نه apt؛ " + when {
-                    state?.ayenehInstalled == true ->
-                        "هر سه رجیستری PyPI و npm و Gradle بنچمارک می‌شوند و بسته‌ای نصب نمی‌شود"
-                    state?.gitAvailable == true && state.cargoAvailable == true ->
-                        "از سورس پین‌شده ساخته و بعد تست می‌شود"
-                    state?.ayenehInstalled == false ->
-                        "ابزار لازم روی سرور نیست و فایل بدون تأیید امضا نصب نمی‌شود"
-                    else -> "اول وضعیت سرور بررسی می‌شود"
-                },
+                                title = if (state?.ayenehInstalled == true) context.getString(R.string.mirror_ayeneh_test_title) else context.getString(R.string.mirror_ayeneh_install_title),
+                subtitle = context.getString(
+                    R.string.mirror_ayeneh_prefix,
+                    when (state?.ayenehInstalled) {
+                        true -> context.getString(R.string.mirror_ayeneh_installed)
+                        false -> context.getString(R.string.mirror_ayeneh_not_installed)
+                        null -> context.getString(R.string.mirror_ayeneh_unchecked)
+                    }
+                ),
+                info = context.getString(
+                    R.string.mirror_ayeneh_info,
+                    when {
+                        state?.ayenehInstalled == true ->
+                            context.getString(R.string.mirror_ayeneh_why_installed)
+                        state?.gitAvailable == true && state.cargoAvailable == true ->
+                            context.getString(R.string.mirror_ayeneh_why_build)
+                        state?.ayenehInstalled == false ->
+                            context.getString(R.string.mirror_ayeneh_why_missing)
+                        else -> context.getString(R.string.mirror_ayeneh_why_check)
+                    }
+                ),
                 icon = Icons.Default.SwapHoriz,
                 dimmed = dimmed,
                 showChevron = false,
@@ -2404,6 +2414,7 @@ private fun MirrorStatusRow(
     latinValue: Boolean = false,
     info: String? = null
 ) {
+    val context = LocalContext.current
     var infoOpen by rememberSaveable(title) { mutableStateOf(false) }
     // 1.4.46: same 14/9 padding as UpdateUnifiedRow; the value sits
     // in a framed inset box so a fact never reads as a tappable row.
@@ -2414,7 +2425,7 @@ private fun MirrorStatusRow(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(PersianFormat.mixed(title), color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
-            if (info != null) InfoBadge(open = infoOpen, label = "توضیح $title") { infoOpen = !infoOpen }
+                        if (info != null) InfoBadge(open = infoOpen, label = context.getString(R.string.common_info_badge_label, title)) { infoOpen = !infoOpen }
         }
         Text(
             if (latinValue) PersianFormat.latinPhrase(value) else PersianFormat.mixed(value),
@@ -2442,6 +2453,7 @@ internal fun MirrorConfirmation(
     onConfirm: () -> Unit,
     onCancel: () -> Unit
 ) {
+    val context = LocalContext.current
     val blocker = state?.let { task.blocker(it) }
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(LivingRaised)
@@ -2465,7 +2477,7 @@ internal fun MirrorConfirmation(
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    "هنوز هیچ تغییری انجام نشده است.",
+                    context.getString(R.string.opt_nothing_changed_yet),
                     color = Muted, fontSize = 12.sp, lineHeight = 17.sp
                 )
             }
@@ -2482,18 +2494,18 @@ internal fun MirrorConfirmation(
                 Modifier.size(17.dp), color = Accent, strokeWidth = 2.dp
             )
             Text(
-                "در حال بررسی تازهٔ وضعیت سرور…",
+                context.getString(R.string.opt_fresh_check_loading),
                 color = Muted, fontSize = 12.sp, lineHeight = 18.sp,
                 modifier = Modifier.weight(1f)
             )
         } else if (failed || state == null) {
             UpdateNotice(
-                "وضعیت تازه معلوم نیست",
+                context.getString(R.string.mirror_fresh_failed_title),
                 status ?: "برای تأیید، اول وضعیت سرور باید بررسی شود."
             )
             TextButton(onClick = onRetry, modifier = Modifier.heightIn(min = 48.dp)) {
                 Text(
-                    "بررسی دوباره", color = Accent, fontSize = 13.sp,
+                    context.getString(R.string.common_retry), color = Accent, fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold
                 )
             }
@@ -2504,9 +2516,9 @@ internal fun MirrorConfirmation(
                     color = Muted, fontSize = 12.sp, lineHeight = 19.sp
                 )
             }
-            if (blocker != null) UpdateNotice("الان قابل اجرا نیست", blocker)
+                        if (blocker != null) UpdateNotice(context.getString(R.string.opt_blocked_title), blocker)
         }
-        UpdateNotice("خطر", task.risk)
+                UpdateNotice(context.getString(R.string.opt_risk_title), task.risk)
         Text(
             PersianFormat.mixed(task.reversible),
             color = Muted, fontSize = 12.sp, lineHeight = 18.sp
@@ -2522,13 +2534,13 @@ internal fun MirrorConfirmation(
         ) {
             Text(
                 when {
-                    probing -> "در حال بررسی وضعیت…"
+                    probing -> context.getString(R.string.common_checking_status)
                     task == MaintenanceTask.APT_MIRROR ->
-                        "تأیید و تست سرعت میرورها"
+                        context.getString(R.string.mirror_confirm_speed)
                     task == MaintenanceTask.APT_MIRROR_RESTORE ->
-                        "تأیید و برگشت به میرور قبلی"
-                    state?.ayenehInstalled == true -> "تأیید و تست سرعت آینه"
-                    else -> "تأیید و نصب آینه"
+                        context.getString(R.string.mirror_confirm_restore)
+                    state?.ayenehInstalled == true -> context.getString(R.string.mirror_confirm_ayeneh_speed)
+                    else -> context.getString(R.string.mirror_confirm_ayeneh_install)
                 },
                 fontSize = 15.sp, fontWeight = FontWeight.Bold
             )
@@ -2537,7 +2549,7 @@ internal fun MirrorConfirmation(
             onClick = onCancel,
             modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
         ) {
-            Text("لغو", color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Text(context.getString(R.string.common_cancel), color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -2555,19 +2567,20 @@ internal fun MirrorOperationCard(
     startedAt: Long,
     onRetry: (() -> Unit)? = null
 ) {
+    val context = LocalContext.current
     OperationCardShell(
         task = task, result = result, running = running, checking = checking,
         elapsed = elapsed, log = log, status = status, failed = failed,
         startedAt = startedAt, onRetry = onRetry,
         runningTitle = when (task) {
-            MaintenanceTask.APT_MIRROR -> "تست سرعت میرورها در حال انجام"
-            MaintenanceTask.APT_MIRROR_RESTORE -> "برگشت میرور در حال انجام"
-            else -> "آینه در حال انجام"
+            MaintenanceTask.APT_MIRROR -> context.getString(R.string.mirror_running_speed)
+            MaintenanceTask.APT_MIRROR_RESTORE -> context.getString(R.string.mirror_running_restore)
+            else -> context.getString(R.string.mirror_running_ayeneh)
         },
-        runningSubtitle = "اگر برگردی، کار روی سرور ادامه دارد؛ از داشبورد و همین صفحه قابل پیگیری است.",
+        runningSubtitle = context.getString(R.string.mirror_running_subtitle),
         doneSubtitle = null,
         phaseLabel = if (checking) {
-            "در حال بررسی وضعیت تازهٔ سرور"
+            context.getString(R.string.mirror_phase_fresh)
         } else {
             MaintenanceFeedback.phase(task, log)
         },
@@ -2579,15 +2592,15 @@ internal fun MirrorOperationCard(
         summary = {
             val summary = when {
                 log.contains("mirror unchanged") ->
-                    "میرور فعلی سریع‌ترین بود و هیچ فایلی عوض نشد."
+                    context.getString(R.string.mirror_summary_unchanged)
                 log.contains("mirror done") ->
-                    "میرور تازه انتخاب شد، از منابع قبلی بکاپ هست و آپدیت فهرست با میرور تازه موفق بود."
+                    context.getString(R.string.mirror_summary_done)
                 log.contains("mirror restored") ->
-                    "منابع apt از بکاپ قبلی برگشتند و آپدیت فهرست موفق بود."
+                    context.getString(R.string.mirror_summary_restored)
                 log.contains("mirror rollback done") ->
-                    "تغییر جواب نداد و منابع قبلی خودکار برگشتند."
+                    context.getString(R.string.mirror_summary_rollback)
                 log.contains("benchmark complete") ->
-                    "هر سه رجیستری PyPI و npm و Gradle تست شدند؛ رتبهٔ میرورها در خروجی دستور است."
+                    context.getString(R.string.mirror_summary_benchmark)
                 else -> null
             }
             summary?.let {
@@ -2635,13 +2648,14 @@ internal fun UpdateRunningBar() {
 
 @Composable
 internal fun UpdateMetrics(overview: UpdateOverview) {
+    val context = LocalContext.current
     Row(
         Modifier.fillMaxWidth().padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        UpdateMetric("قابل نصب", overview.installable?.let { PersianFormat.isolate(PersianFormat.digits(it)) } ?: "—")
-        UpdateMetric("امنیتی", overview.security?.let { PersianFormat.isolate(PersianFormat.digits(it)) } ?: "—")
-        UpdateMetric("حجم دانلود", overview.downloadBytes?.let { PersianFormat.bytes(it) } ?: "—")
+        UpdateMetric(context.getString(R.string.update_metric_installable), overview.installable?.let { PersianFormat.isolate(PersianFormat.digits(it)) } ?: "—")
+        UpdateMetric(context.getString(R.string.update_metric_security), overview.security?.let { PersianFormat.isolate(PersianFormat.digits(it)) } ?: "—")
+        UpdateMetric(context.getString(R.string.update_metric_download), overview.downloadBytes?.let { PersianFormat.bytes(it) } ?: "—")
     }
 }
 
@@ -2717,6 +2731,7 @@ private fun UpdateActionButton(
 
 @Composable
 internal fun UpdateNotice(title: String, detail: String) {
+    val context = LocalContext.current
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
             .background(MrmAppColors.WarningContainer)
@@ -2726,7 +2741,7 @@ internal fun UpdateNotice(title: String, detail: String) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
-            Icons.Default.Warning, "هشدار", tint = Warn,
+            Icons.Default.Warning, context.getString(R.string.common_warning), tint = Warn,
             modifier = Modifier.size(22.dp)
         )
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -2746,6 +2761,7 @@ internal fun UpdateNotice(title: String, detail: String) {
 internal fun UpdateUnavailableCard(
     title: String, detail: String, tone: Color, onBack: () -> Unit, onRefresh: (() -> Unit)? = null
 ) {
+    val context = LocalContext.current
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(LivingRaised)
             .border(1.dp, LivingLine, RoundedCornerShape(14.dp)).padding(14.dp),
@@ -2764,12 +2780,12 @@ internal fun UpdateUnavailableCard(
             onClick = onRefresh, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
             colors = ButtonDefaults.buttonColors(containerColor = AccentButton, contentColor = AccentInk)
         ) {
-            Text("آپدیت", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Text(context.getString(R.string.update_button), fontSize = 15.sp, fontWeight = FontWeight.Bold)
         } else OutlinedButton(
             onClick = onBack, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
         ) {
             Text(
-                "برگشت به فهرست دکمه‌ها", color = TextPrimary, fontSize = 15.sp,
+                context.getString(R.string.update_back_to_actions), color = TextPrimary, fontSize = 15.sp,
                 fontWeight = FontWeight.Bold
             )
         }
