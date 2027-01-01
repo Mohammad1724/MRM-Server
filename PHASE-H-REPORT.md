@@ -53,9 +53,27 @@
 
 ---
 
+## ۲.۵) سه تست جدید روی دستگاه — طول عمر state بعد از بازسازی Activity
+
+`app/src/androidTest/java/com/mrm/server/SavedStateTest.kt` با `StateRestorationTester.emulateSavedInstanceStateRestore()` که ترکیب را دقیقاً مثل تغییر پیکربندی دور می‌ریزد و از نو می‌سازد:
+
+1. **`processStateOutlivesActivityRecreationButRememberDoesNot`** — بعد از بازسازی، شمارندهٔ `rememberProcessState` هنوز ۲ است، و کنترلِ `remember` ساده به ۰ برگشته. **کنترل مهم است:** بدون آن، «مقدار سر جایش است» هیچ چیزی را ثابت نمی‌کند چون معلوم نیست ترکیب واقعاً بازسازی شده.
+2. **`wizardStepRestoresIntoConfirmNotInstalling`** — قاعدهٔ مستند: polling بعد از مرگ پروسه ادامه پیدا نمی‌کند، پس `INSTALLING` به `CONFIRM` برمی‌گردد نه یک spinner مرده.
+3. **`infoNoteStaysOpenAcrossRecreation`** — یادداشت «!» که `rememberSaveable` است بعد از بازسازی باز می‌ماند.
+
+| Run | نتیجه |
+|---|---|
+| `53100717408` | ❌ ۷ تست اجرا شد، ۱ شکست — تست به‌جای «action label» سراغ contentDescription رفته بود |
+| `53101382317` | ❌ `0 in 0 classes` — خطای کامپایل: `import androidx.compose.ui.test.onNode` وجود ندارد (`onNode` متد روی rule است) |
+| **`53102096122`** | ✅ **`Instrumented tests executed: 7 in 1 classes, failed: 0, skipped: 0`** |
+
+**یافتهٔ دسترس‌پذیری (پیشنهاد، اعمال نشده):** `InfoBadge` برچسبش را با `clickable(onClickLabel = …)` می‌دهد، یعنی **action label**، نه نامِ گره. نتیجه: badge نه contentDescription دارد و نه متن؛ TalkBack آن را به‌عنوان کنترلِ بی‌نام می‌خواند. افزودن `semantics { contentDescription = label }` یک تغییر تجربهٔ کاربری است (خوانش صفحه‌خوان عوض می‌شود) و طبق قاعدهٔ «بدون پاس دستگاه تغییر ظاهری نمی‌دهیم»، **بدون تأیید تو اعمال نشد** — فقط تست را با واقعیت موجود هم‌تراز کردم.
+
+---
+
 ## ۳) چیزهایی که «باز» ماندند (صادقانه)
 
-- تست ابزارداری فقط **۴ تست در ۱ فایل** است: هیچ تستی برای بازسازی Activity/چرخش صفحه، فونت بزرگ واقعی یا RTL وجود ندارد — با اینکه `rememberProcessState`/`rememberOperationHost` (فاز ۲) دقیقاً برای همین ساخته شدند.
+- تست ابزارداری حالا **۷ تست در ۲ فایل** است؛ بازسازی Activity پوشش دارد، ولی هنوز تستی برای RTL یا چیدمان تبلت وجود ندارد.
 - شبیه‌ساز فقط **API 34 / pixel_5**: `minSdk = 26` و هیچ پروفایل tablet اجرا نمی‌شود، پس بازبینی چیدمان تبلت (باقی‌ماندهٔ فاز E) هنوز خودکار نیست.
 - ثبت کرش روی گوشی وجود ندارد (بدون dependency جدید ممکن است، ولی سطح UI لازم دارد → تصمیم محصولی).
 - ۱۰ رشتهٔ inline باقی‌مانده در `MainActivity` (سه تابع بدون `Context`) و `values-en` — کار ناتمام فاز G.
@@ -65,4 +83,4 @@
 ## ۴) وضعیت
 
 - کد اپ: **صفر تغییر رفتاری** در این فاز؛ تنها `themes.xml` یک صفت بی‌اثر کم کرد و دو رشته `//noinspection` گرفتند.
-- CI: `gates OK` · `210 / 0 / 0` · `assembleRelease` · `assembleDebugAndroidTest` · **۴ تست ابزارداری اجراشده** · lint با ۰ خطا.
+- CI: `gates OK` · `210 / 0 / 0` · `assembleRelease` · `assembleDebugAndroidTest` · **۷ تست ابزارداری اجراشده** · lint با ۰ خطا (۲۳ هشدار/اطلاعات).
