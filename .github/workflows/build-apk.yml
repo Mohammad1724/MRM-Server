@@ -30,8 +30,7 @@ jobs:
       # Phase H: lint runs and reports, but does not block the APK yet. The first
       # real numbers decide whether we fix the findings or freeze them in a
       # baseline; pretending it is enforced before that would be someone's guess.
-      - name: Lint (report only)
-        continue-on-error: true
+      - name: Lint (errors are fatal, warnings are not)
         run: |
           chmod +x gradlew
           set -o pipefail

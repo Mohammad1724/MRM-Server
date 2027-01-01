@@ -45,12 +45,13 @@ android {
  }
  compileOptions { sourceCompatibility=JavaVersion.VERSION_17; targetCompatibility=JavaVersion.VERSION_17 }
  kotlinOptions { jvmTarget="17" }
- // Phase H: report-only lint until the first run tells us the real count.
- // abortOnError=false means the APK pipeline is never blocked by a style or
- // resource finding; the CI summary prints how many of each we actually have.
+ // Phase H: lint runs on every push and the CI summary prints how many findings of
+ // each severity exist, plus a sample location for every id.
  // checkReleaseBuilds=false keeps assembleRelease from running lint a second time.
  lint {
-  abortOnError = false
+  // Errors fail the build; warnings never do. The first full run found six errors,
+  // all of which are now resolved, so this can bite from here on.
+  abortOnError = true
   checkReleaseBuilds = false
   xmlReport = true
   textReport = true
