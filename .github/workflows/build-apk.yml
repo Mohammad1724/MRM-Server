@@ -224,18 +224,25 @@ jobs:
 
           # Every gradle step tees its own log; a compile failure can land in any of
           # them (lint compiles too), so scan the whole set.
+          pattern = re.compile(
+              r"(^e: |error: |FAILED|Execution failed|Caused by:"
+              r"|Dependency '|issues were found|compile against"
+              r"|requires Android Gradle [Pp]lugin"
+              r"|found with path|Duplicate|exceptions were raised)"
+          )
           for log in sorted(glob.glob("gradle-*.log")):
               if not os.path.exists(log):
                   continue
               with open(log, encoding="utf-8", errors="replace") as handle:
-                  for line in handle:
-                      if re.search(
-                          r"(^e: |error: |FAILED|Execution failed|Caused by:"
-                          r"|Dependency '|issues were found|compile against"
-                          r"|requires Android Gradle [Pp]lugin)",
-                          line,
-                      ):
-                          add(line)
+                  lines = [line.rstrip() for line in handle]
+              # Gradle wraps the real cause over several lines ("N files found
+              # with path 'META-INF/…' from inputs: …"). A one-line match hides
+              # exactly the part that says what to fix, so few lines follow each
+              # hit are carried along.
+              for index, line in enumerate(lines):
+                  if pattern.search(line):
+                      for follow in lines[index:index + 4]:
+                          add(follow)
 
           for path in glob.glob("app/build/test-results/**/*.xml", recursive=True):
               try:
