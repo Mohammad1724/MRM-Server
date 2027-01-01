@@ -73,12 +73,17 @@ jobs:
                   where = (loc.get("file") if loc is not None else "?") or "?"
                   line = (loc.get("line") if loc is not None else "?") or "?"
                   message = " ".join((issue.get("message") or "").split())[:180]
-                  first_seen.setdefault(
-                      issue_id, "%s:%s %s" % (where.split("MRM-Server/")[-1], line, message)
-                  )
+                  seen_here = first_seen.setdefault(issue_id, [])
+                  if len(seen_here) < 4:
+                      seen_here.append(
+                          "%s:%s %s" % (where.split("MRM-Server/")[-1], line, message)
+                      )
           for issue_id, count in by_issue.most_common():
+              places = first_seen.get(issue_id) or ["?"]
               print("::notice::lint: %s x%d first at %s"
-                    % (issue_id, count, first_seen.get(issue_id, "?")))
+                    % (issue_id, count, places[0]))
+              for extra in places[1:]:
+                  print("::notice::lint: %s also at %s" % (issue_id, extra))
           # Errors only, with location: these are the candidates for a real bug
           # (an API above minSdk, a format-argument mismatch), so they are printed
           # in full rather than counted.
