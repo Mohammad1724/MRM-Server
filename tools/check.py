@@ -47,7 +47,13 @@ ui_source = main + "\n" + extracted_source
 # read it too, so moving a string out of Kotlin is never mistaken for deleting it.
 strings_xml = root/"app/src/main/res/values/strings.xml"
 strings_source = strings_xml.read_text() if strings_xml.exists() else ""
-ui_source = main + "\n" + extracted_source + "\n" + strings_source
+# Every .kt under ui/ is part of the UI corpus, not only the files that phase F
+# extracted: a component file that nobody listed is still on screen, and a text
+# gate that cannot see it is a gate that passes by accident.
+_ui_files_source = "\n".join(
+    (root/path).read_text()
+    for path in sorted((root/"app/src/main/java/com/mrm/server/ui").rglob("*.kt")))
+ui_source = main + "\n" + extracted_source + "\n" + _ui_files_source + "\n" + strings_source
 
 # "required in ui_source" means: this feature exists somewhere in the UI. The
 # screens live in MainActivity plus the extracted files, so a presence gate must
@@ -772,8 +778,7 @@ if "heightIn(min = 56.dp)" not in upd_row_seg or "Modifier.size(22.dp)" not in u
     errors.append("update row must stay a flat 56dp row with a bare 22dp icon")
 if "RoundedCornerShape(18.dp)" in upd_row_seg or "Modifier.size(44.dp)" in upd_row_seg or "containerColor" in upd_row_seg:
     errors.append("update row must not regress to a big card (18dp radius / 44dp tile)")
-upd_overview_seg = ui_source.split("fun UpdateOverviewCard(", 1)[1].split(
-    "fun UpdateRunningBar(", 1)[0]
+upd_overview_seg = (root/"app/src/main/java/com/mrm/server/ui/update/UpdateOverviewCard.kt").read_text()
 if "RoundedCornerShape(14.dp)" not in upd_overview_seg or "fontSize = 20.sp" in upd_overview_seg:
     errors.append("update overview must stay a slim radius-14 strip (dashboard scale)")
 if "chipCount" not in upd_overview_seg:
@@ -1307,7 +1312,8 @@ for required in ("fun FilesHeader", "fun FileDiskBar", "fun FileSearchBar",
                  "PremiumCard", "PrimaryButton", "StatusBadge",
                  "SectionHeader", "EmptyState", "ProgressIndicator",
                  "MrmColors.Background", "MinTouchTarget",
-                 "مدیریت فایل‌ها", "ایجاد جدید", "مخفی‌ها", "فضای آزاد",
+                 "R.string.files_header_title", "R.string.files_new_action",
+                 "R.string.files_hidden_chip", "R.string.files_preview_disk",
                  "PersianFormat.mixed(entry.name)",
                  "PersianFormat.fileListMeta(entry.modifiedEpochSeconds)",
                  "fileEntryIcon(entry), contentDescription = null"):
@@ -2454,7 +2460,8 @@ for required in ("fun FilesHeader", "fun FileDiskBar", "fun FileSearchBar",
                  "PremiumCard", "PrimaryButton", "StatusBadge",
                  "SectionHeader", "EmptyState", "ProgressIndicator",
                  "MrmColors.Background", "MinTouchTarget",
-                 "مدیریت فایل‌ها", "ایجاد جدید", "مخفی‌ها", "فضای آزاد",
+                 "R.string.files_header_title", "R.string.files_new_action",
+                 "R.string.files_hidden_chip", "R.string.files_preview_disk",
                  "PersianFormat.mixed(entry.name)",
                  "PersianFormat.fileListMeta(entry.modifiedEpochSeconds)",
                  "fileEntryIcon(entry), contentDescription = null"):
@@ -3308,9 +3315,9 @@ for required in ("val hiddenOnly = search.isBlank() && !showHidden",
                  "FileBreadcrumb(", "onCrumb = { load(it) }"):
     if required not in file_ui:
         errors.append(f"file manager search/empty state missing: {required}")
-for required in ("trailingIcon = if (value.isNotEmpty())", "پاک کردن جستجو",
+for required in ("trailingIcon = if (value.isNotEmpty())", "R.string.files_clear_search",
                  "horizontalScroll(rememberScrollState())",
-                 "پوشهٔ فعلی: $label", "PersianFormat.mixed(label)",
+                 "R.string.files_current_folder", "PersianFormat.mixed(label)",
                  "PersianFormat.mixed(entry.name)",
                  "fileEntryIcon(entry), contentDescription = null",
                  "PersianFormat.isolate(hostLabel)"):
@@ -4550,6 +4557,7 @@ STRINGS_MIGRATED = (
     "app/src/main/java/com/mrm/server/ui/lock/LockScreen.kt",
     "app/src/main/java/com/mrm/server/ui/servers/AddServerScreen.kt",
     "app/src/main/java/com/mrm/server/ui/tunnels/TunnelWizard.kt",
+    "app/src/main/java/com/mrm/server/ui/files/FileComponents.kt",
 )
 
 # Some files mix user-facing labels with text that must stay in code (operation
