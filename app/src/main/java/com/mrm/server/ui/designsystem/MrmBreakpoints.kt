@@ -1,5 +1,8 @@
 package com.mrm.server.ui.designsystem
 
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
 /**
@@ -29,3 +32,11 @@ object MrmBreakpoints {
      */
     val MaxContentWidth = 720.dp
 }
+
+/**
+ * The one place the reading-width cap is applied: fill the window, then stop at
+ * [MrmBreakpoints.MaxContentWidth] (the parent centres the column). Kept as a
+ * modifier so a device test can measure the real rule instead of a copy of it.
+ */
+fun Modifier.mrmContentWidth(): Modifier =
+    widthIn(max = MrmBreakpoints.MaxContentWidth).fillMaxWidth()

@@ -4420,8 +4420,10 @@ if not breakpoints.exists():
     errors.append("layout breakpoints (MrmBreakpoints.kt) are missing")
 elif "val MaxContentWidth" not in breakpoints.read_text():
     errors.append("MrmBreakpoints must declare MaxContentWidth")
-if main.count("MrmBreakpoints.MaxContentWidth") < 2:
+if main.count("Modifier.mrmContentWidth()") < 2:
     errors.append("the content column and the bottom dock must both respect MaxContentWidth")
+elif "MaxContentWidth" not in breakpoints.read_text():
+    errors.append("mrmContentWidth must clamp to MaxContentWidth")
 
 # Phase F (architecture): extracted screens live in one place each. One
 # definition, in its own file, and MainActivity must not grow them back.

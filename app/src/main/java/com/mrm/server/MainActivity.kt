@@ -122,6 +122,7 @@ import com.mrm.server.ui.designsystem.mrmMotionEnabled
 import com.mrm.server.ui.designsystem.mrmScreenTransition
 import com.mrm.server.ui.designsystem.MrmAppShapes
 import com.mrm.server.ui.designsystem.MrmBreakpoints
+import com.mrm.server.ui.designsystem.mrmContentWidth
 import com.mrm.server.ui.files.FileManagerScreen
 import com.mrm.server.ui.terminal.TerminalScreen
 import com.mrm.server.ui.tunnels.TunnelsScreen
@@ -573,7 +574,7 @@ fun MrmServerApp(vault: CredentialVault) {
         // as before; the gradient background still fills the whole window.
         // Keep every screen title below the status bar.
         Column(
-            Modifier.widthIn(max = MrmBreakpoints.MaxContentWidth).fillMaxWidth()
+            Modifier.mrmContentWidth()
                 .fillMaxHeight().statusBarsPadding().navigationBarsPadding()
         ) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -825,7 +826,7 @@ private fun HorizontalDock(
             .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 8.dp)
     ) {
         Row(
-            Modifier.widthIn(max = MrmBreakpoints.MaxContentWidth).fillMaxWidth()
+            Modifier.mrmContentWidth()
                 .clip(RoundedCornerShape(14.dp))
                 .background(MrmAppColors.Surface)
                 .border(1.dp, MrmAppColors.CardBorder, RoundedCornerShape(14.dp))

@@ -14,8 +14,20 @@ permissions:
   contents: read
 jobs:
   instrumented:
+    # Two ends of the supported range: the minSdk floor this app promises, and the
+    # current release image. fail-fast stays off so a red API 26 does not hide
+    # whether API 34 is fine.
+    name: instrumented (API ${{ matrix.api }})
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - api: 26
+            arch: x86
+          - api: 34
+            arch: x86_64
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -40,9 +52,9 @@ jobs:
       - name: Run instrumented tests on the emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          api-level: ${{ matrix.api }}
           target: google_apis
-          arch: x86_64
+          arch: ${{ matrix.arch }}
           profile: pixel_5
           disable-animations: true
           emulator-options: >-
@@ -74,7 +86,7 @@ jobs:
                       skipped += 1
           if total == 0:
               print("::warning::no instrumented test result XML found; nothing was executed")
-          print("::notice::Instrumented tests executed: %d in %d classes, failed: %d, skipped: %d"
+          print("::notice::[API ${{ matrix.api }}] Instrumented tests executed: %d in %d classes, failed: %d, skipped: %d"
                 % (total, classes, failed, skipped))
           PYANN
       - name: Publish instrumented failures as annotations
@@ -110,7 +122,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: instrumented-reports
+          name: instrumented-reports-api${{ matrix.api }}
           path: |
             app/build/reports/androidTests/
             app/build/outputs/androidTest-results/
