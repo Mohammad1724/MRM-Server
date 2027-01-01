@@ -65,7 +65,7 @@ android {
  packaging { resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" } }
 }
 dependencies {
- implementation("androidx.core:core-ktx:1.15.0")
+ implementation("androidx.core:core-ktx:1.20.0")
  implementation("androidx.activity:activity-compose:1.9.3")
  // Kept at 2024.12.01 on purpose: Compose 1.8+ in newer BOMs needs the
  // Compose Compiler Gradle plugin and Kotlin 2.x, which is a toolchain
@@ -78,16 +78,14 @@ dependencies {
  implementation("androidx.compose.material3:material3")
  implementation("androidx.compose.material:material-icons-extended")
  implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
- implementation("androidx.work:work-runtime-ktx:2.10.0")
- implementation("androidx.biometric:biometric:1.1.0")
+ implementation("androidx.work:work-runtime-ktx:2.12.0")
+ implementation("androidx.biometric:biometric:1.4.0")
  // Maintained JSch fork: SOCKS5 + HTTP CONNECT proxy support for SSH.
  implementation("com.github.mwiede:jsch:0.2.24")
  testImplementation("junit:junit:4.13.2")
  // Phase F: test-only UI harness. Nothing here ships in the APK.
  androidTestImplementation(platform("androidx.compose:compose-bom:2024.12.01"))
  androidTestImplementation("androidx.compose.ui:ui-test-junit4")
- // 1.3.x expects a newer compileSdk/AGP than this build uses;
- // revisit together with the targetSdk decision.
- androidTestImplementation("androidx.test.ext:junit:1.2.1")
+ androidTestImplementation("androidx.test.ext:junit:1.3.0")
  debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
