@@ -14,3 +14,6 @@ app/src/main/assets/licenses/Vazirmatn-OFL.txt
 # Python bytecode from tools/ (py_compile, pycache)
 __pycache__/
 *.pyc
+
+# Generated icon previews (tools/render_icon_preview.py runs locally, not in CI).
+docs/preview/
