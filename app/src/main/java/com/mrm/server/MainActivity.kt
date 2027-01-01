@@ -2313,6 +2313,10 @@ private fun InfoBadge(open: Boolean, label: String, onToggle: () -> Unit) {
     val tone = if (open) Accent else Muted
     Box(
         Modifier.size(24.dp)
+            // The visible glyph is only «!», so the badge needs a real name: the
+            // click label alone is announced only from the actions menu, which
+            // leaves a screen-reader user with an unnamed control.
+            .semantics { contentDescription = label }
             .clickable(onClickLabel = label, role = Role.Button, onClick = onToggle),
         contentAlignment = Alignment.Center
     ) {
