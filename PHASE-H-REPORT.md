@@ -160,6 +160,32 @@
 
 ---
 
+## ۲.۹) `DiscouragedApi` — `R.font.*` ممکن نبود، ولی «قانون فونت» حالا آزمون دارد
+
+`vazirmatnFamily` فونت را با نام (`resources.getIdentifier`) پیدا می‌کند، و lint این را `DiscouragedApi` می‌داند. قبل از هر تغییری بررسی شد که آیا اصلاً می‌شود به `R.font.vazirmatn_regular` رفت:
+
+- `app/src/main/res/font/` در مخزن **وجود ندارد**؛ `app/src/main/res/font/vazirmatn_*.ttf` در `.gitignore` است و `tools/fetch_vazirmatn.py` آن‌ها را فقط در CI می‌سازد (`build-apk.yml:27`, `instrumented-tests.yml:43`).
+- پس `R.font.*` در یک checkout تازه اصلاً **کامپایل نمی‌شود**؛ جست‌وجوی نامی عمدی است، نه سهل‌انگاری.
+
+نتیجه: `@SuppressLint("DiscouragedApi")` با همین دلیل روی تابع، بدون هیچ تغییر رفتاری.
+
+در همان تابع، قاعده از جست‌وجوی منبع جدا شد: `vazirmatnFamily(fontResId: (String) -> Int)` منطق خالص است و `vazirmatnFamily(context)` فقط منبع را تزریق می‌کند. با این کار سه وعده‌ای که تا امروز فقط در کامنت بود، در `app/src/test/java/com/mrm/server/VazirmatnFamilyTest.kt` (JVM، بدون دستگاه) سنجیده می‌شود:
+
+| آزمون | چه چیزی را می‌گیرد |
+|---|---|
+| `allFourWeightsResolveIntoOneFamily` | چهار وزن، به ترتیب Normal/Medium/SemiBold/Bold |
+| `eachWeightComesFromItsOwnGeneratedFile` | هر وزن از فایل خودش؛ تغییر نام یک ttf بدون به‌روزکردن فهرست، قرمز می‌شود |
+| `oneMissingWeightFallsBackToTheSystemFamilyAsAWhole` | یک وزن گم‌شده ⇒ کل خانواده `SansSerif`، نه ترکیب دو فونت |
+| `aCheckoutWithoutGeneratedFontsStillRenders` | checkout بدون فونت کرش نمی‌کند |
+
+| Run (کامیت) | نتیجه |
+|---|---|
+| `53112803100`/`53112803073` (`bb0938f`) | ✅ **`214 in 17 classes, failed: 0`** · **`14 in 1 classes, failed: 0`** روی API 26 و 34 · lint **۱۱ یافته، ۰ خطا** |
+
+یافته‌های باقی‌مانده از این پس همه «تصمیم» هستند، نه دیباگ: `GradleDependency` ۷ (ارتقای نسخهٔ کتابخانه‌ها، جدا و با ریسک)، `MonochromeLauncherIcon` ۲ و `OldTargetApi` ۱ (ظاهر/انتشار)، `DataExtractionRules` ۱ (چه چیزی بکاپ شود).
+
+---
+
 ## ۳) چیزهایی که «باز» ماندند (صادقانه)
 
 - تست ابزارداری حالا **۱۴ تست در ۴ فایل** است: بازسازی Activity، سقف عرض محتوا و آینه‌شدن RTL پوشش دارند. پرچم `ltr = true` در `Field` هنوز پوشش عددی ندارد (بخش ۲.۸).
@@ -172,4 +198,4 @@
 ## ۴) وضعیت
 
 - کد اپ: **صفر تغییر رفتاری** در این فاز؛ `themes.xml` یک صفت بی‌اثر کم کرد، `OperationService` دو شاخهٔ مرده دور انداخت، آیکن‌ها فقط پوشه عوض کردند و دو رشته/دو کامپوزبل `//noinspection`/`@SuppressLint` با دلیل گرفتند.
-- CI: `gates OK` · `210 / 0 / 0` · `assembleRelease` · `assembleDebugAndroidTest` · **۱۴ تست ابزارداری روی API 26 و ۱۴ تست روی API 34** · lint با ۰ خطا و **۱۲ هشدار**.
+- CI: `gates OK` · `214 / 0 / 0` · `assembleRelease` · `assembleDebugAndroidTest` · **۱۴ تست ابزارداری روی API 26 و ۱۴ تست روی API 34** · lint با ۰ خطا و **۱۱ هشدار**.
