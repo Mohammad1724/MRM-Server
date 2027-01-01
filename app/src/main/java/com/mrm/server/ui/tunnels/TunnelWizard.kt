@@ -62,6 +62,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -109,6 +110,7 @@ import com.mrm.server.Mono
 import com.mrm.server.Muted
 import com.mrm.server.OutlinedButton
 import com.mrm.server.PasswordField
+import com.mrm.server.R
 import com.mrm.server.Raised
 import com.mrm.server.SurfaceCard
 import com.mrm.server.TermBg
@@ -328,7 +330,7 @@ internal fun TunnelWizard(
 
     fun sshPassword(): String? = vault.get(server.id).also {
         if (it == null) {
-            error = "رمز این سرور روی گوشی پیدا نشد؛ سرور را ویرایش و رمز را دوباره وارد کن."
+            error = context.getString(R.string.tunnel_wizard_no_password)
         }
     }
 
@@ -338,7 +340,7 @@ internal fun TunnelWizard(
         checking = true
         error = null
         ops.launch(
-            "precheck", "پیش‌بررسی نصب تانل", foreground = false,
+            "precheck", context.getString(R.string.tunnel_wizard_precheck_title), foreground = false,
             exclusive = false, impact = OperationImpact.READ_ONLY
         ) {
             val result = JschSshClient().exec(server, password, TunnelPrecheckProbe.command)
@@ -349,9 +351,11 @@ internal fun TunnelWizard(
                     succeed()
                 },
                 {
-                    error = "پیش‌بررسی انجام نشد؛ سرور پاسخ نداد یا ورود رد شد. جزئیات فنی: " +
-                        (it.message ?: it.javaClass.simpleName)
-                    fail(it.message ?: "پیش‌بررسی تانل انجام نشد")
+                    error = context.getString(
+                        R.string.tunnel_wizard_precheck_failed,
+                        it.message ?: it.javaClass.simpleName
+                    )
+                    fail(it.message ?: context.getString(R.string.tunnel_wizard_precheck_failed_short))
                 }
             )
         }
@@ -370,7 +374,7 @@ internal fun TunnelWizard(
 
     fun finishChecks(password: String) {
         ops.launch(
-            "finish", "بررسی وضعیت نصب تانل", foreground = false,
+            "finish", context.getString(R.string.tunnel_wizard_finish_title), foreground = false,
             exclusive = false, impact = OperationImpact.READ_ONLY
         ) {
             JschSshClient().exec(
@@ -391,13 +395,13 @@ internal fun TunnelWizard(
                 )
             }.getOrDefault(false)
             // D3: the tunnel health read is the evidence of a finished install.
-            if (health != null) succeed() else markUnknown("وضعیت نصب تانل خوانده نشد")
+            if (health != null) succeed() else markUnknown(context.getString(R.string.tunnel_wizard_health_unknown))
             if (saved) {
                 JschSshClient().exec(
                     server, password, TunnelInstall.deleteHandoverCommand(tunnel)
                 )
             } else {
-                error = "اطلاعات تانل روی گوشی ذخیره نشد؛ فایل تحویل برای امنیت روی سرور نگه داشته شد. آن را همین‌جا کپی کن."
+                error = context.getString(R.string.tunnel_wizard_delivery_not_saved)
             }
             step = WizardStep.RESULT
         }
@@ -417,14 +421,20 @@ internal fun TunnelWizard(
         progress = PasarGuardInstall.InstallProgress(
             PasarGuardInstall.InstallState.RUNNING, null, ""
         )
-        val started = ops.launch("install", "نصب تانل " + tunnel.name, cancellable = false) {
+        val started = ops.launch(
+            "install",
+            context.getString(R.string.tunnel_wizard_install_title, tunnel.name),
+            cancellable = false
+        ) {
             val launched = launchDetached(
                 server, password,
                 TunnelInstall.launchSpec(tunnel, options, server.host)
             )
             if (!launchConfirmed(launched)) {
-                error = "نصب شروع نشد؛ سرور پاسخ نداد. جزئیات فنی: " +
+                error = context.getString(
+                    R.string.tunnel_wizard_install_start_failed,
                     launchFailureDetail(launched)
+                )
                 step = WizardStep.CONFIRM
                 return@launch
             }
@@ -442,15 +452,17 @@ internal fun TunnelWizard(
                     finishChecks(password)
                 }
                 PasarGuardInstall.InstallState.FAILED -> {
-                    fail("نصب روی سرور ناموفق بود")
+                    fail(context.getString(R.string.tunnel_wizard_install_failed))
                     step = WizardStep.RESULT
                 }
                 else -> {
                     // D3 + R9: no terminal state inside the poll window; the
                     // install may still be running, so record UNKNOWN.
-                    markUnknown("نتیجهٔ نصب هنوز معلوم نیست")
-                    error = "وضعیت نصب دیگر از سرور گرفته نشد یا انتظار بیش از حد طول کشید؛ نصب روی سرور ادامه دارد. لاگ کامل روی سرور در " +
-                        PersianFormat.isolate(TunnelInstall.logPath(tunnel)) + " است."
+                    markUnknown(context.getString(R.string.tunnel_wizard_install_unknown))
+                    error = context.getString(
+                        R.string.tunnel_wizard_install_lost,
+                        PersianFormat.isolate(TunnelInstall.logPath(tunnel))
+                    )
                     progress = progress.copy(
                         state = PasarGuardInstall.InstallState.FAILED
                     )
@@ -467,13 +479,15 @@ internal fun TunnelWizard(
 
     SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 16) {
         AppPageHeader(
-            title = PersianFormat.mixed("نصب ${tunnel.name}"),
+            title = PersianFormat.mixed(
+                stringResource(R.string.tunnel_wizard_header_install, tunnel.name)
+            ),
             subtitle = when (step) {
-                WizardStep.PRECHECK -> PersianFormat.mixed("گام ۱ از ۳: پیش‌بررسی سرور")
-                WizardStep.FORM -> PersianFormat.mixed("گام ۲ از ۳: تنظیمات تانل")
-                WizardStep.CONFIRM -> PersianFormat.mixed("گام ۳ از ۳: تأیید نهایی")
-                WizardStep.INSTALLING -> PersianFormat.loading("در حال نصب روی سرور…")
-                WizardStep.RESULT -> "نتیجهٔ نصب"
+                WizardStep.PRECHECK -> PersianFormat.mixed(stringResource(R.string.tunnel_wizard_step_precheck))
+                WizardStep.FORM -> PersianFormat.mixed(stringResource(R.string.tunnel_wizard_step_form))
+                WizardStep.CONFIRM -> PersianFormat.mixed(stringResource(R.string.tunnel_wizard_step_confirm))
+                WizardStep.INSTALLING -> PersianFormat.loading(stringResource(R.string.tunnel_wizard_installing))
+                WizardStep.RESULT -> stringResource(R.string.tunnel_wizard_result_title)
             },
             onBack = {
                 when (step) {
@@ -501,7 +515,7 @@ internal fun TunnelWizard(
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            PersianFormat.loading("در حال پیش‌بررسی…"),
+                            PersianFormat.loading(stringResource(R.string.tunnel_wizard_precheck_loading)),
                             color = TextPrimary, fontSize = 13.sp
                         )
                     }
@@ -509,17 +523,22 @@ internal fun TunnelWizard(
                 precheck?.let { result ->
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         DetailRow(
-                            "سیستم‌عامل",
-                            result.osName ?: "خوانده نشد", ltr = true
-                        )
-                        DetailRow("معماری", result.arch ?: "خوانده نشد", ltr = true)
-                        DetailRow(
-                            "دسترسی نصب",
-                            if (result.canElevate) "root یا sudo بدون رمز" else "ندارد"
+                            stringResource(R.string.tunnel_wizard_os),
+                            result.osName ?: stringResource(R.string.tunnel_wizard_not_read), ltr = true
                         )
                         DetailRow(
-                            "سرویس systemd",
-                            if (result.systemdAvailable == true) "هست" else "پیدا نشد"
+                            stringResource(R.string.tunnel_wizard_arch),
+                            result.arch ?: stringResource(R.string.tunnel_wizard_not_read), ltr = true
+                        )
+                        DetailRow(
+                            stringResource(R.string.tunnel_wizard_access),
+                            if (result.canElevate) stringResource(R.string.tunnel_wizard_root_passwordless)
+                            else stringResource(R.string.tunnel_wizard_none)
+                        )
+                        DetailRow(
+                            stringResource(R.string.tunnel_wizard_systemd),
+                            if (result.systemdAvailable == true) stringResource(R.string.tunnel_wizard_yes)
+                            else stringResource(R.string.tunnel_wizard_not_found)
                         )
                         result.blockers(tunnel, options).forEach { blocker ->
                             Text(
@@ -544,20 +563,23 @@ internal fun TunnelWizard(
                             disabledContainerColor = Raised,
                             disabledContentColor = Muted
                         )
-                    ) { Text("ادامه", fontWeight = FontWeight.Bold, fontSize = 15.sp) }
+                    ) { Text(stringResource(R.string.tunnel_wizard_continue), fontWeight = FontWeight.Bold, fontSize = 15.sp) }
                 }
                 if (!checking && precheck == null) {
                     OutlinedButton(
                         onClick = { runPrecheck() },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                    ) { Text("تلاش دوباره", color = TextPrimary, fontWeight = FontWeight.Bold) }
+                    ) { Text(
+                            stringResource(R.string.tunnel_wizard_retry),
+                            color = TextPrimary, fontWeight = FontWeight.Bold
+                        ) }
                 }
             }
             WizardStep.FORM -> {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     val roleOptions = TunnelSetup.roles(tunnel)
                     if (roleOptions.size > 1) {
-                        Text("نقش این سرور", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.tunnel_wizard_role_label), color = Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         Row(
                             Modifier.horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -574,8 +596,8 @@ internal fun TunnelWizard(
                     }
                     if (TunnelSetup.needsRemote(tunnel, role)) {
                         Field(
-                            label = "نشانی سرور مقابل", value = remoteHost,
-                            placeholder = "مثلاً server.example.com",
+                            label = stringResource(R.string.tunnel_wizard_remote_host), value = remoteHost,
+                            placeholder = stringResource(R.string.tunnel_wizard_remote_host_placeholder),
                             error = fieldError("remoteHost"),
                             keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next, ltr = true
                         ) { remoteHost = it }
@@ -583,8 +605,9 @@ internal fun TunnelWizard(
                         // was a dead field (model: needsRemotePort).
                         if (TunnelSetup.needsRemotePort(tunnel, role)) {
                             Field(
-                                label = "پورت سرور مقابل", value = remotePortText,
-                                placeholder = "مثلاً 443",
+                                label = stringResource(R.string.tunnel_wizard_remote_port),
+                                value = remotePortText,
+                                placeholder = stringResource(R.string.tunnel_wizard_port_placeholder),
                                 error = fieldError("remotePort"),
                                 keyboardType = KeyboardType.Number, imeAction = ImeAction.Next, ltr = true
                             ) { remotePortText = it.filter(Char::isDigit).take(5) }
@@ -593,8 +616,8 @@ internal fun TunnelWizard(
                     if (TunnelSetup.needsPort(tunnel, role)) {
                         Field(
                             label = TunnelSetup.portLabel(tunnel, role), value = portText,
-                            placeholder = "مثلاً 443",
-                            supporting = "اگر اشغال باشد در پیش‌بررسی جلوتر نمی‌رویم؛ در فایروال ارائه‌دهنده هم باید باز باشد.",
+                            placeholder = stringResource(R.string.tunnel_wizard_port_placeholder),
+                            supporting = stringResource(R.string.tunnel_wizard_port_supporting),
                             error = fieldError("port"),
                             keyboardType = KeyboardType.Number, imeAction = ImeAction.Next, ltr = true
                         ) { portText = it.filter(Char::isDigit).take(5) }
@@ -603,8 +626,8 @@ internal fun TunnelWizard(
                         Field(
                             label = TunnelSetup.secondaryLabel(tunnel),
                             value = secondaryPortText,
-                            placeholder = "مثلاً 443",
-                            supporting = "کاربر نهایی به همین پورت روی سرور ورودی وصل می‌شود.",
+                            placeholder = stringResource(R.string.tunnel_wizard_port_placeholder),
+                            supporting = stringResource(R.string.tunnel_wizard_secondary_supporting),
                             error = fieldError("secondaryPort"),
                             keyboardType = KeyboardType.Number, imeAction = ImeAction.Next, ltr = true
                         ) { secondaryPortText = it.filter(Char::isDigit).take(5) }
@@ -613,7 +636,7 @@ internal fun TunnelWizard(
                         Field(
                             label = TunnelSetup.localLabel(tunnel, role),
                             value = localPortText,
-                            placeholder = "مثلاً 443",
+                            placeholder = stringResource(R.string.tunnel_wizard_port_placeholder),
                             error = fieldError("localPort"),
                             keyboardType = KeyboardType.Number, imeAction = ImeAction.Next, ltr = true
                         ) { localPortText = it.filter(Char::isDigit).take(5) }
@@ -621,12 +644,12 @@ internal fun TunnelWizard(
                     if (TunnelSetup.needsDomain(tunnel, role)) {
                         Field(
                             label = TunnelSetup.domainLabel(tunnel), value = domain,
-                            placeholder = "مثلاً vpn.example.com",
+                            placeholder = stringResource(R.string.tunnel_wizard_domain_placeholder),
                             supporting = when (tunnel.id) {
-                                "hysteria2" -> "با دامنه و رکورد درست، گواهی واقعی گرفته می‌شود؛ خالی یعنی گواهی خودامضا با پین."
-                                "tuic" -> "فقط نام SNI است؛ گواهی خودامضا ساخته می‌شود."
-                                "tailscale" -> "همین نام در کنسول Tailscale دیده می‌شود."
-                                else -> "سایت واقعی پشت این دامنه برای Reality استفاده می‌شود."
+                                "hysteria2" -> stringResource(R.string.tunnel_wizard_domain_hysteria2)
+                                "tuic" -> stringResource(R.string.tunnel_wizard_domain_tuic)
+                                "tailscale" -> stringResource(R.string.tunnel_wizard_domain_tailscale)
+                                else -> stringResource(R.string.tunnel_wizard_domain_default)
                             },
                             error = fieldError("domain"),
                             keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next, ltr = true
@@ -634,8 +657,8 @@ internal fun TunnelWizard(
                     }
                     if (TunnelSetup.needsEmail(tunnel) && domain.isNotBlank()) {
                         Field(
-                            label = "ایمیل گواهی SSL", value = email,
-                            placeholder = "مثلاً admin@example.com",
+                            label = stringResource(R.string.tunnel_wizard_email), value = email,
+                            placeholder = stringResource(R.string.tunnel_wizard_email_placeholder),
                             error = fieldError("email"),
                             keyboardType = KeyboardType.Email, imeAction = ImeAction.Next, ltr = true
                         ) { email = it }
@@ -643,7 +666,7 @@ internal fun TunnelWizard(
                     if (TunnelSetup.needsUsername(tunnel, role)) {
                         Field(
                             label = TunnelSetup.usernameLabel(tunnel), value = username,
-                            placeholder = "مثلاً mrm",
+                            placeholder = stringResource(R.string.tunnel_wizard_username_placeholder),
                             error = fieldError("username"),
                             keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next, ltr = true
                         ) { username = it }
@@ -651,7 +674,7 @@ internal fun TunnelWizard(
                     if (TunnelSetup.needsExtra(tunnel, role)) {
                         Field(
                             label = TunnelSetup.extraLabel(tunnel, role), value = extra,
-                            placeholder = "از اطلاعات تحویل سمت مقابل",
+                            placeholder = stringResource(R.string.tunnel_wizard_extra_placeholder),
                             error = fieldError("extra"),
                             keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next, ltr = true
                         ) { extra = it }
@@ -659,12 +682,12 @@ internal fun TunnelWizard(
                     if (TunnelSetup.needsPath(tunnel, role)) {
                         Field(
                             label = if (role == TunnelRole.RELAY) {
-                                "شناسهٔ کوتاه Reality خروجی"
+                                stringResource(R.string.tunnel_wizard_path_relay)
                             } else {
-                                "شناسهٔ کوتاه Reality"
+                                stringResource(R.string.tunnel_wizard_path)
                             },
                             value = path,
-                            placeholder = "مثلاً a1b2c3d4",
+                            placeholder = stringResource(R.string.tunnel_wizard_path_placeholder),
                             error = fieldError("path"),
                             keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next, ltr = true
                         ) { path = it }
@@ -672,7 +695,7 @@ internal fun TunnelWizard(
                     if (TunnelSetup.needsSecret(tunnel, role)) {
                         PasswordField(
                             label = TunnelSetup.secretLabel(tunnel, role), value = secret,
-                            supporting = "رمزگذاری‌شده روی گوشی ذخیره می‌شود و در لاگ نصب نمی‌آید.",
+                            supporting = stringResource(R.string.tunnel_wizard_secret_supporting),
                             error = fieldError("secret"), imeAction = ImeAction.Done
                         ) { secret = it }
                     }
@@ -685,12 +708,12 @@ internal fun TunnelWizard(
                         ) {
                             Column(Modifier.weight(1f)) {
                                 Text(
-                                    "خروجی اینترنت (Exit Node)",
+                                    stringResource(R.string.tunnel_wizard_exit_node),
                                     color = TextPrimary, fontSize = 14.sp,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    "تأیید نهایی در کنسول سرویس با خودت است.",
+                                    stringResource(R.string.tunnel_wizard_exit_node_hint),
                                     color = Muted, fontSize = 12.sp
                                 )
                             }
@@ -727,21 +750,21 @@ internal fun TunnelWizard(
                         colors = ButtonDefaults.buttonColors(
                             containerColor = Accent, contentColor = AccentInk
                         )
-                    ) { Text("ادامه", fontWeight = FontWeight.Bold, fontSize = 15.sp) }
+                    ) { Text(stringResource(R.string.tunnel_wizard_continue), fontWeight = FontWeight.Bold, fontSize = 15.sp) }
                 }
             }
             WizardStep.CONFIRM -> {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    DetailRow("سرور", server.name, ltr = true)
-                    DetailRow("نشانی", server.host, ltr = true)
+                    DetailRow(stringResource(R.string.tunnel_wizard_server), server.name, ltr = true)
+                    DetailRow(stringResource(R.string.tunnel_wizard_address), server.host, ltr = true)
                     DetailRow(
-                        "نقش",
+                        stringResource(R.string.tunnel_wizard_role),
                         TunnelSetup.roles(tunnel).firstOrNull { it.first == role }?.second
                             ?: role.name
                     )
                     if (TunnelSetup.needsRemote(tunnel, role)) {
                         DetailRow(
-                            "سرور مقابل",
+                            stringResource(R.string.tunnel_wizard_remote),
                             if (TunnelSetup.needsRemotePort(tunnel, role)) {
                                 "${options.remoteHost}:${options.remotePort}"
                             } else options.remoteHost,
@@ -774,7 +797,7 @@ internal fun TunnelWizard(
                     Spacer(Modifier.height(8.dp))
                     Text(
                         PersianFormat.mixed(
-                            "${tunnel.name} ${tunnel.version} با روش رسمی روی سرور نصب و سرویس systemd آن فعال می‌شود. نصب در پس‌زمینهٔ سرور ادامه پیدا می‌کند؛ بستن اپ آن را قطع نمی‌کند."
+                            stringResource(R.string.tunnel_wizard_install_body, tunnel.name, tunnel.version)
                         ),
                         color = Warn, fontSize = 12.sp
                     )
@@ -794,7 +817,7 @@ internal fun TunnelWizard(
                         )
                     ) {
                         Text(
-                            "شروع نصب", color = AccentInk,
+                            stringResource(R.string.tunnel_wizard_start_install), color = AccentInk,
                             fontWeight = FontWeight.Bold, fontSize = 16.sp
                         )
                     }
@@ -808,7 +831,7 @@ internal fun TunnelWizard(
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            "نصب در پس‌زمینهٔ سرور در حال انجام است؛ هر چند ثانیه وضعیت را می‌گیریم.",
+                            stringResource(R.string.tunnel_wizard_installing_body),
                             color = TextPrimary, fontSize = 13.sp
                         )
                     }
@@ -833,27 +856,29 @@ internal fun TunnelWizard(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (progress.state == PasarGuardInstall.InstallState.DONE) {
                         Text(
-                            "✓ نصب تمام شد", color = Accent,
+                            stringResource(R.string.tunnel_wizard_installed), color = Accent,
                             fontWeight = FontWeight.Bold, fontSize = 16.sp
                         )
                         health?.let { h ->
                             DetailRow(
-                                "سرویس",
-                                if (h.serviceActive) "فعال است" else "فعال نیست"
+                                stringResource(R.string.tunnel_wizard_service),
+                                if (h.serviceActive) stringResource(R.string.tunnel_wizard_service_active)
+                                else stringResource(R.string.tunnel_wizard_service_inactive)
                             )
                             DetailRow(
-                                "پورت شنود",
-                                if (h.listening) "باز است" else "هنوز دیده نمی‌شود"
+                                stringResource(R.string.tunnel_wizard_listen_port),
+                                if (h.listening) stringResource(R.string.tunnel_wizard_listening)
+                                else stringResource(R.string.tunnel_wizard_not_listening)
                             )
-                            DetailRow("نام سرویس", h.unit, ltr = true)
+                            DetailRow(stringResource(R.string.tunnel_wizard_service_name), h.unit, ltr = true)
                         }
                         Text(
-                            "فعال بودن سرویس یعنی نصب انجام شده؛ اثبات نهایی تونل، اتصال کلاینت یا سمت مقابل است.",
+                            stringResource(R.string.tunnel_wizard_evidence),
                             color = Faint, fontSize = 12.sp
                         )
                         handover?.let { text ->
                             Text(
-                                "اطلاعات تحویل سمت مقابل",
+                                stringResource(R.string.tunnel_wizard_handover),
                                 color = Muted, fontWeight = FontWeight.Bold, fontSize = 13.sp
                             )
                             CompositionLocalProvider(
@@ -879,7 +904,8 @@ internal fun TunnelWizard(
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                             ) {
                                 Text(
-                                    if (copied) "کپی شد" else "کپی اطلاعات تحویل",
+                                    if (copied) stringResource(R.string.tunnel_wizard_copied)
+                                    else stringResource(R.string.tunnel_wizard_copy_handover),
                                     color = TextPrimary, fontWeight = FontWeight.Bold
                                 )
                             }
@@ -889,12 +915,12 @@ internal fun TunnelWizard(
                             color = Warn, fontSize = 12.sp
                         )
                         Text(
-                            "اطلاعات تحویل رمزگذاری‌شده روی گوشی ذخیره و از سرور پاک شد.",
+                            stringResource(R.string.tunnel_wizard_handover_saved),
                             color = Faint, fontSize = 12.sp
                         )
                     } else {
                         Text(
-                            "✕ نصب کامل نشد", color = Danger,
+                            stringResource(R.string.tunnel_wizard_install_incomplete), color = Danger,
                             fontWeight = FontWeight.Bold, fontSize = 16.sp
                         )
                         progress.exitCode?.let {
@@ -916,7 +942,10 @@ internal fun TunnelWizard(
                             }
                         }
                         Text(
-                            "لاگ کامل روی سرور در ${PersianFormat.isolate(TunnelInstall.logPath(tunnel))} است.",
+                            stringResource(
+                                R.string.tunnel_wizard_log_path,
+                                PersianFormat.isolate(TunnelInstall.logPath(tunnel))
+                            ),
                             color = Faint, fontSize = 12.sp
                         )
                         WizardFailureRecovery { step = WizardStep.FORM }
@@ -930,7 +959,7 @@ internal fun TunnelWizard(
                         )
                     ) {
                         Text(
-                            "بستن", color = AccentInk,
+                            stringResource(R.string.tunnel_wizard_close), color = AccentInk,
                             fontWeight = FontWeight.Bold, fontSize = 15.sp
                         )
                     }

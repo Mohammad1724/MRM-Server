@@ -3705,7 +3705,9 @@ if "startInstall()" in recovery_ui or "closeWizard()" in recovery_ui:
     errors.append("wizard failure recovery must not launch an install or close the wizard")
 for name in ("PasarGuardWizard", "ThreeXUiWizard", "GenericPanelWizard", "TunnelWizard"):
     wizard = ui_function(name)
-    if not re.search(r'✕ نصب کامل نشد.*?WizardFailureRecovery \{ step = WizardStep\.FORM \}.*?onClick = \{ closeWizard\(\) \}', wizard, re.DOTALL):
+    # TunnelWizard's failure heading now comes from strings.xml; the panel wizards
+    # still hold theirs. Either form satisfies the gate, the ordering does not move.
+    if not re.search(r'(?:✕ نصب کامل نشد|R\.string\.tunnel_wizard_install_incomplete).*?WizardFailureRecovery \{ step = WizardStep\.FORM \}.*?onClick = \{ closeWizard\(\) \}', wizard, re.DOTALL):
         errors.append(f"{name} must offer edit-only recovery in its failed result")
 
 # UX backup: show shared passphrase fields for manual or scheduled encryption and gate schedule apply by real changes.
@@ -4442,7 +4444,7 @@ for path in EXTRACTED_SCREENS:
         errors.append(f"{path} must keep one internal composable named after the file")
 # Phase G ratchet: the Persian text budget only goes down. Migration moves text
 # into strings.xml; nothing may add new inline literals while that is in progress.
-PERSIAN_LITERAL_BUDGET = 3269
+PERSIAN_LITERAL_BUDGET = 3188
 _persian_total = 0
 for _f in sorted((root/"app/src/main/java").rglob("*.kt")):
     _code = re.sub(r"/\*.*?\*/", "", _f.read_text(), flags=re.DOTALL)
@@ -4547,6 +4549,7 @@ STRINGS_MIGRATED = (
     "app/src/main/java/com/mrm/server/ui/settings/SettingsScreen.kt",
     "app/src/main/java/com/mrm/server/ui/lock/LockScreen.kt",
     "app/src/main/java/com/mrm/server/ui/servers/AddServerScreen.kt",
+    "app/src/main/java/com/mrm/server/ui/tunnels/TunnelWizard.kt",
 )
 
 # Some files mix user-facing labels with text that must stay in code (operation
