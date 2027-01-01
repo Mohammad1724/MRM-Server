@@ -45,6 +45,17 @@ android {
  }
  compileOptions { sourceCompatibility=JavaVersion.VERSION_17; targetCompatibility=JavaVersion.VERSION_17 }
  kotlinOptions { jvmTarget="17" }
+ // Phase H: report-only lint until the first run tells us the real count.
+ // abortOnError=false means the APK pipeline is never blocked by a style or
+ // resource finding; the CI summary prints how many of each we actually have.
+ // checkReleaseBuilds=false keeps assembleRelease from running lint a second time.
+ lint {
+  abortOnError = false
+  checkReleaseBuilds = false
+  xmlReport = true
+  textReport = true
+  checkDependencies = false
+ }
  buildFeatures { compose=true }
  composeOptions { kotlinCompilerExtensionVersion="1.5.14" }
  packaging { resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" } }

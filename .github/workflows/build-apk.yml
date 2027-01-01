@@ -27,6 +27,45 @@ jobs:
         run: python3 tools/fetch_vazirmatn.py
       - name: Repository gates
         run: python3 tools/check.py
+      # Phase H: lint runs and reports, but does not block the APK yet. The first
+      # real numbers decide whether we fix the findings or freeze them in a
+      # baseline; pretending it is enforced before that would be someone's guess.
+      - name: Lint (report only)
+        continue-on-error: true
+        run: |
+          chmod +x gradlew
+          set -o pipefail
+          ./gradlew :app:lintRelease --console=plain 2>&1 | tee gradle-lint.log
+      - name: Lint summary
+        if: always()
+        run: |
+          python3 - <<'PYANN'
+          import collections
+          import glob
+          import xml.etree.ElementTree as ET
+
+          paths = sorted(glob.glob("app/build/reports/lint-results-*.xml"))
+          if not paths:
+              print("::warning::no lint result XML found; lint did not run or did not report")
+              raise SystemExit(0)
+          by_severity = collections.Counter()
+          by_issue = collections.Counter()
+          for path in paths:
+              try:
+                  root = ET.parse(path).getroot()
+              except Exception:
+                  continue
+              for issue in root.iter("issue"):
+                  severity = issue.get("severity", "?")
+                  by_severity[severity] += 1
+                  by_issue[issue.get("id", "?")] += 1
+          total = sum(by_severity.values())
+          summary = ", ".join("%s=%d" % (k, v) for k, v in sorted(by_severity.items())) or "none"
+          print("::notice::Lint findings: %d (%s)" % (total, summary))
+          for issue_id, count in by_issue.most_common(8):
+              print("::notice::lint: %s x%d" % (issue_id, count))
+          PYANN
+
       - name: Stable signing keystore (decrypt or bootstrap)
         if: github.event_name != 'pull_request'
         env:
