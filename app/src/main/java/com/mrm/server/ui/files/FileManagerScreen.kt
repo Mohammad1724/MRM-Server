@@ -1288,7 +1288,6 @@ internal fun FileManagerScreen(
                 stringResource(R.string.files_delete_message, entry.name, entryPath(entry)) +
                     if (entry.isDirectory) stringResource(R.string.files_delete_dir_suffix)
                     else stringResource(R.string.files_delete_suffix)
-                    }
             ),
             confirmText = stringResource(R.string.files_delete_confirm),
             destructive = true,
