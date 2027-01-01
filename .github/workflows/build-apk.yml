@@ -229,7 +229,12 @@ jobs:
                   continue
               with open(log, encoding="utf-8", errors="replace") as handle:
                   for line in handle:
-                      if re.search(r"(^e: |error: |FAILED|Execution failed|Caused by:)", line):
+                      if re.search(
+                          r"(^e: |error: |FAILED|Execution failed|Caused by:"
+                          r"|Dependency '|issues were found|compile against"
+                          r"|requires Android Gradle [Pp]lugin)",
+                          line,
+                      ):
                           add(line)
 
           for path in glob.glob("app/build/test-results/**/*.xml", recursive=True):
@@ -262,9 +267,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: build-logs
-          path: |
-            gradle-tests.log
-            gradle-assemble.log
+          path: gradle-*.log
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
