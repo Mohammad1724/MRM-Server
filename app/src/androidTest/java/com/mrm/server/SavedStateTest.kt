@@ -9,11 +9,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNode
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -132,8 +135,16 @@ class SavedStateTest {
         }
         val label = InstrumentationRegistry.getInstrumentation().targetContext
             .getString(R.string.common_info_badge_label, title)
+        // The «!» badge carries its label as the click action's label, not as a
+        // content description; that is how it is exposed today, so the test reads it
+        // the same way instead of pretending otherwise.
+        val badge = compose.onNode(
+            SemanticsMatcher("badge with click label \"$label\"") { node ->
+                node.config.getOrNull(SemanticsActions.OnClick)?.label == label
+            }
+        )
         compose.onNodeWithText(note).assertDoesNotExist()
-        compose.onNodeWithContentDescription(label).performClick()
+        badge.performClick()
         compose.onNodeWithText(note).assertIsDisplayed()
 
         tester.emulateSavedInstanceStateRestore()
