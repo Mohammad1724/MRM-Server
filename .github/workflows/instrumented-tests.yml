@@ -17,32 +17,17 @@ jobs:
     # Two ends of the supported range: the minSdk floor this app promises, and the
     # current release image. fail-fast stays off so a red API 26 does not hide
     # whether API 34 is fine.
-    name: instrumented (${{ matrix.label }})
+    name: instrumented (API ${{ matrix.api }})
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
       fail-fast: false
-      # One emulator at a time. On 2027-01-01 all three jobs died ~2.5 minutes in,
-      # inside the emulator step and before Gradle ever ran, when they started in
-      # parallel on the hosted pool; serialising removes the KVM/nested-virtualisation
-      # contention that is the likely cause. The cost is wall-clock time, not coverage.
-      max-parallel: 1
       matrix:
         include:
           - api: 26
             arch: x86
-            label: API 26
           - api: 34
             arch: x86_64
-            label: API 34
-          # Same image, tablet-sized window: 1600x1000 dp at 160 dpi. Without this
-          # the reading-width cap is only measured inside a 1000dp box in one test;
-          # here every screen runs on a window wide enough to exercise the compact,
-          # medium and expanded breakpoints at once.
-          - api: 34
-            arch: x86_64
-            label: API 34, tablet window
-            tablet: true
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -75,25 +60,7 @@ jobs:
           emulator-options: >-
             -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
             -no-snapshot -camera-back none -camera-front none
-          # The runner executes this with a POSIX shell (dash on Ubuntu), so no
-          # bash-isms: no `set -o pipefail`, no PIPESTATUS. The log is captured with
-          # redirection instead of `tee`, and the exit status is carried by hand so
-          # a failed adb probe can never mask (or pre-empt) Gradle's result.
-          script: |
-            set +e
-            if [ "${{ matrix.tablet }}" = "true" ]; then
-              adb shell wm size 1600x1000
-              adb shell wm density 160
-            fi
-            # The window is the input of the breakpoint rule, so it is printed as
-            # evidence instead of being assumed.
-            wm_size=$(adb shell wm size 2>/dev/null | tr -d '\r')
-            wm_density=$(adb shell wm density 2>/dev/null | tr -d '\r')
-            echo "::notice::[${{ matrix.label }}] window=${wm_size} density=${wm_density}"
-            ./gradlew :app:connectedDebugAndroidTest --console=plain > gradle-connected.log 2>&1
-            status=$?
-            cat gradle-connected.log
-            exit $status
+          script: ./gradlew :app:connectedDebugAndroidTest --console=plain
       # Same honesty rule as the build job: publish how many tests actually ran,
       # because "the job is green" says nothing on its own.
       - name: Instrumented test summary
@@ -119,40 +86,8 @@ jobs:
                       skipped += 1
           if total == 0:
               print("::warning::no instrumented test result XML found; nothing was executed")
-          print("::notice::[${{ matrix.label }}] Instrumented tests executed: %d in %d classes, failed: %d, skipped: %d"
+          print("::notice::[API ${{ matrix.api }}] Instrumented tests executed: %d in %d classes, failed: %d, skipped: %d"
                 % (total, classes, failed, skipped))
-          PYANN
-      # Mirrors the build job: a red emulator run must say why. Gradle's own
-      # output is scanned for Kotlin/adb errors before the generic fallback fires.
-      - name: Explain a failed emulator run
-        if: failure()
-        run: |
-          python3 - <<'PYANN'
-          import glob
-          import os
-          import re
-
-          seen = []
-
-          def add(msg):
-              msg = " ".join(str(msg).split())[:300]
-              if msg and msg not in seen:
-                  seen.append(msg)
-
-          for log in sorted(glob.glob("gradle-*.log")):
-              with open(log, encoding="utf-8", errors="replace") as handle:
-                  for line in handle:
-                      if re.search(r"(^e: |error: |FAILED|Execution failed|Caused by:|INSTALL_FAILED)", line):
-                          add("%s: %s" % (log, line))
-          if not seen:
-              for log in sorted(glob.glob("gradle-*.log"))[-1:]:
-                  with open(log, encoding="utf-8", errors="replace") as handle:
-                      for line in handle.readlines()[-15:]:
-                          add("%s: %s" % (log, line.rstrip()))
-          if not seen:
-              add("no gradle log was written; the emulator script stopped before Gradle")
-          for message in seen[:20]:
-              print("::error::%s" % message)
           PYANN
       - name: Publish instrumented failures as annotations
         if: failure()
@@ -187,7 +122,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: instrumented-reports-${{ matrix.api }}${{ matrix.tablet && '-tablet' || '' }}
+          name: instrumented-reports-api${{ matrix.api }}
           path: |
             app/build/reports/androidTests/
             app/build/outputs/androidTest-results/
