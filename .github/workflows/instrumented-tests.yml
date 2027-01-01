@@ -17,7 +17,7 @@ jobs:
     # Two ends of the supported range: the minSdk floor this app promises, and the
     # current release image. fail-fast stays off so a red API 26 does not hide
     # whether API 34 is fine.
-    name: instrumented (API ${{ matrix.api }})
+    name: instrumented (${{ matrix.label }})
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -26,8 +26,18 @@ jobs:
         include:
           - api: 26
             arch: x86
+            label: API 26
           - api: 34
             arch: x86_64
+            label: API 34
+          # Same image, tablet-sized window: 1600x1000 dp at 160 dpi. Without this
+          # the reading-width cap is only measured inside a 1000dp box in one test;
+          # here every screen runs on a window wide enough to exercise the compact,
+          # medium and expanded breakpoints at once.
+          - api: 34
+            arch: x86_64
+            label: API 34, tablet window
+            tablet: true
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -60,7 +70,16 @@ jobs:
           emulator-options: >-
             -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
             -no-snapshot -camera-back none -camera-front none
-          script: ./gradlew :app:connectedDebugAndroidTest --console=plain
+          script: |
+            if [ "${{ matrix.tablet }}" = "true" ]; then
+              adb shell wm size 1600x1000
+              adb shell wm density 160
+            fi
+            # The window is the input of the breakpoint rule, so it is printed as
+            # evidence instead of being assumed.
+            adb shell wm size | tr -d '\r' | sed 's/^/::notice::/'
+            adb shell wm density | tr -d '\r' | sed 's/^/::notice::/'
+            ./gradlew :app:connectedDebugAndroidTest --console=plain
       # Same honesty rule as the build job: publish how many tests actually ran,
       # because "the job is green" says nothing on its own.
       - name: Instrumented test summary
@@ -86,7 +105,7 @@ jobs:
                       skipped += 1
           if total == 0:
               print("::warning::no instrumented test result XML found; nothing was executed")
-          print("::notice::[API ${{ matrix.api }}] Instrumented tests executed: %d in %d classes, failed: %d, skipped: %d"
+          print("::notice::[${{ matrix.label }}] Instrumented tests executed: %d in %d classes, failed: %d, skipped: %d"
                 % (total, classes, failed, skipped))
           PYANN
       - name: Publish instrumented failures as annotations
@@ -122,7 +141,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: instrumented-reports-api${{ matrix.api }}
+          name: instrumented-reports-${{ matrix.api }}${{ matrix.tablet && '-tablet' || '' }}
           path: |
             app/build/reports/androidTests/
             app/build/outputs/androidTest-results/
