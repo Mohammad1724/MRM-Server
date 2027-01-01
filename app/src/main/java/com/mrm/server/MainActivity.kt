@@ -2092,6 +2092,7 @@ internal fun UpdateDetailsCard(
 
 @Composable
 internal fun UpdateHistoryCard(history: List<OperationHistoryRecord>) {
+    val context = LocalContext.current
     // Last on the page and collapsed by default: past results are
     // reference, not the next action. One row, same as the others.
     var expanded by rememberSaveable { mutableStateOf(false) }
@@ -2110,7 +2111,6 @@ internal fun UpdateHistoryCard(history: List<OperationHistoryRecord>) {
             Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-    val context = LocalContext.current
         if (history.isEmpty()) {
             Text(
                 context.getString(R.string.update_history_empty_body),
