@@ -1123,7 +1123,7 @@ internal fun BackupSection(
                             BackupOp.CREATE,
                             BackupRun.createBody(targets, encrypt),
                             if (encrypt) passphrase else null,
-                            stringResource(R.string.backup_created)
+                            context.getString(R.string.backup_created)
                         )
                     },
                     colors = ButtonDefaults.buttonColors(
@@ -1180,7 +1180,7 @@ internal fun BackupSection(
                             if (effectiveSchedule != BackupSchedule.OFF && effectiveScheduleEncrypt) {
                                 passphrase
                             } else null,
-                            stringResource(R.string.backup_schedule_applied)
+                            context.getString(R.string.backup_schedule_applied)
                         )
                     },
                     colors = ButtonDefaults.buttonColors(
@@ -1248,7 +1248,7 @@ internal fun BackupSection(
                             BackupOp.RESTORE,
                             BackupRun.restoreBody(file),
                             if (file.encrypted) restorePassphrase else null,
-                            stringResource(R.string.backup_restored)
+                            context.getString(R.string.backup_restored)
                         )
                     },
                     enabled = restoreAck,
