@@ -367,7 +367,7 @@ internal fun PanelsScreen(
                 icon = panelIcon(panel.id),
                 name = panel.name,
                 typeLabel = if (detected) "روی این سرور فعال است"
-                else panelTypeLabel(panel.id),
+                else panelTypeLabel(LocalContext.current, panel.id),
                 badgeText = badgeText,
                 badgeStatus = badgeStatus,
                 installed = detected,

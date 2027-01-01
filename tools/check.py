@@ -152,11 +152,11 @@ if "LinearProgressIndicator(" in main:
 # terminal in the dock; the server list is only a picker from home.
 if "statusBarsPadding()" not in main:
     errors.append("root content must apply statusBarsPadding() so titles clear the status bar")
-if "Screen.HOME" not in main or "ابزار سرور" not in main:
+if "Screen.HOME" not in main or "R.string.dock_tools" not in main:
     errors.append("server-tools destination missing from dock")
 dock = ui_source.split("fun HorizontalDock", 1)[1].split("fun SurfaceCard", 1)[0]
-dock_labels = re.findall(r'Triple\(Screen\.\w+, Icons\.Default\.\w+, "([^"]+)"\)', dock)
-if dock_labels != ["ابزار سرور", "پنل‌ها", "تانل‌ها", "فایل‌ها", "بیشتر"]:
+dock_labels = re.findall(r'Triple\(Screen\.\w+, Icons\.Default\.\w+, context\.getString\(R\.string\.(\w+)\)\)', dock)
+if dock_labels != ["dock_tools", "dock_panels", "dock_tunnels", "dock_files", "dock_more"]:
     errors.append(f"dock must be tools/panels/tunnels/files/more only, got {dock_labels}")
 if "Triple(Screen.TERMINAL" in dock:
     errors.append("terminal must stay out of the dock (advanced-only inside home)")
@@ -169,7 +169,7 @@ if "contentAlignment = Alignment.Center" not in servers_screen:
 empty_card = ui_source.split("fun EmptyServersCard", 1)[1].split("fun EmptyServersScreen", 1)[0]
 if "height(72.dp)" not in empty_card or "height(104.dp)" in empty_card:
     errors.append("empty-state card must stay compact (72dp icon-tile area)")
-if "contentColor = AccentInk" not in empty_card or 'Text("افزودن سرور", color = AccentInk' not in empty_card:
+if "contentColor = AccentInk" not in empty_card or "Text(context.getString(R.string.servers_add), color = AccentInk" not in empty_card:
     errors.append("add-server button text must be AccentInk on the green accent")
 # Add-server form defects fixed 2026-12-21 from the on-phone screenshot:
 # no TAP hero eating the screen, a back button, examples, password
@@ -178,8 +178,8 @@ if "contentColor = AccentInk" not in empty_card or 'Text("افزودن سرور"
 add_screen = ui_source.split("fun AddServerScreen", 1)[1].split("fun fieldColors", 1)[0]
 if '"TAP"' in add_screen or "height(170.dp)" in add_screen:
     errors.append("add-server TAP hero card must stay removed/compact")
-for required in ("BackHandler", 'Icons.Default.ArrowForward', '"برگشت"',
-                 "VisibilityOff", '"نمایش رمز"', '"پنهان کردن رمز"',
+for required in ("BackHandler", 'Icons.Default.ArrowForward', "R.string.common_back",
+                 "VisibilityOff", "R.string.password_show", "R.string.password_hide",
                  "validateFields", "isError", "imePadding()",
                  "مثلاً فرانکفورت", "مثلاً server.example.com"):
     if required not in ui_source:
@@ -490,8 +490,8 @@ if "۱۵ دقیقه" not in ui_source or "مدیریت باتری سامسونگ
 # empty-state title must match the tapped tab.
 for required in ("servers.resolveSelected(savedSelectedId)",
                  "updated.resolveSelected(selected?.id)",
-                 'EmptyServersScreen("ترمینال")',
-                 "title: String = \"سرورها\""):
+                 "EmptyServersScreen(context.getString(R.string.nav_terminal))",
+                 "title: String? = null"):
     if required not in ui_source:
         errors.append(f"selection/terminal empty-state fix missing: {required}")
 if "mutableStateOf<ServerProfile?>(null)" in main:
@@ -1394,7 +1394,7 @@ for required in ("enum class PanelFilter", "fun PanelsHeader",
 for required in ("PanelsHeader(", "PanelServerCard(", "PanelFilterRow(",
                  "PanelCard(", "PanelMetaLine(", "PanelsEmptyState(",
                  "PanelFilter.INSTALLED", "PanelFilter.INSTALLABLE",
-                 "server.panelChecked", "panelTypeLabel(panel.id)",
+                 "server.panelChecked", "panelTypeLabel(LocalContext.current, panel.id)",
                  "ConfirmationDialog(", "ErrorState("):
     if required not in ui_source:
         errors.append(f"1.4.19 panels wiring missing: {required}")
@@ -1873,8 +1873,8 @@ if "۱۵ دقیقه" not in ui_source or "مدیریت باتری سامسونگ
 # empty-state title must match the tapped tab.
 for required in ("servers.resolveSelected(savedSelectedId)",
                  "updated.resolveSelected(selected?.id)",
-                 'EmptyServersScreen("ترمینال")',
-                 "title: String = \"سرورها\""):
+                 "EmptyServersScreen(context.getString(R.string.nav_terminal))",
+                 "title: String? = null"):
     if required not in ui_source:
         errors.append(f"selection/terminal empty-state fix missing: {required}")
 if "mutableStateOf<ServerProfile?>(null)" in main:
@@ -2542,7 +2542,7 @@ for required in ("enum class PanelFilter", "fun PanelsHeader",
 for required in ("PanelsHeader(", "PanelServerCard(", "PanelFilterRow(",
                  "PanelCard(", "PanelMetaLine(", "PanelsEmptyState(",
                  "PanelFilter.INSTALLED", "PanelFilter.INSTALLABLE",
-                 "server.panelChecked", "panelTypeLabel(panel.id)",
+                 "server.panelChecked", "panelTypeLabel(LocalContext.current, panel.id)",
                  "ConfirmationDialog(", "ErrorState("):
     if required not in ui_source:
         errors.append(f"1.4.19 panels wiring missing: {required}")
@@ -2784,7 +2784,10 @@ for required in ("fun ToolGroupRow", "fun MoreScreen", "fun ResourcesSummary",
                  "downloadFile", "uploadFile", "cancelTransfer"):
     if required not in ui_source:
         errors.append(f"living-core/file-manager UI missing: {required}")
-for label in ("ابزار سرور", "پنل‌ها", "تانل‌ها", "فایل‌ها", "بیشتر", "آپدیت و آپگرید", "فایروال و Fail2Ban"):
+for res_name in ("dock_tools", "dock_panels", "dock_tunnels", "dock_files", "dock_more"):
+    if f"R.string.{res_name}" not in ui_source:
+        errors.append(f"section label missing: {res_name}")
+for label in ("آپدیت و آپگرید", "فایروال و Fail2Ban"):
     if f'"{label}"' not in ui_source:
         errors.append(f"section label missing: {label}")
 files_src = (root/"app/src/main/java/com/mrm/server/model/FileManager.kt").read_text()
@@ -3463,7 +3466,7 @@ for required in ("pin.length !in PinLock.MIN_LENGTH..PinLock.MAX_LENGTH",
         errors.append(f"lock page-01 fix missing: {required}")
 corrupt_ui = ui_function("CorruptSecurityLockScreen")
 for required in ("Settings.ACTION_APPLICATION_DETAILS_SETTINGS",
-                 "باز کردن تنظیمات برنامه", "پاک کردن داده"):
+                 "R.string.security_open_settings", "R.string.security_recovery_steps"):
     if required not in corrupt_ui:
         errors.append(f"corrupt recovery settings action missing: {required}")
 if "verticalScroll(rememberScrollState())" not in corrupt_ui:
@@ -3503,8 +3506,8 @@ for required in ("var moreOrigin by rememberSaveable", "fun backFromNested()",
                  "onSettings = { moreOrigin = true; screen = Screen.SETTINGS }",
                  "onServers = { moreOrigin = true; screen = Screen.SERVERS }",
                  "onBack = { moreOrigin = false; screen = Screen.MORE }",
-                 "backDescription = if (moreOrigin) \"برگشت به بیشتر\" else \"برگشت به خانه\"",
-                 "backDescription = if (moreOrigin) \"برگشت به بیشتر\" else \"برگشت به سرور\""):
+                 "backDescription = if (moreOrigin) context.getString(R.string.common_back_to_more) else context.getString(R.string.common_back_to_home)",
+                 "backDescription = if (moreOrigin) context.getString(R.string.common_back_to_more) else context.getString(R.string.common_back_to_server)"):
     if required not in root_ui:
         errors.append(f"navigation origin/back behavior missing: {required}")
 root_back = re.search(r'BackHandler\(enabled = !sectionBusy && screen in listOf\((.*?)\)\)', root_ui, re.DOTALL)
@@ -3680,7 +3683,7 @@ if not re.search(r'logTarget = unit.*?GraphicalActions\.logCommand\(unit\?\.name
 # UX catalogs/wizards: searchable catalogs and explicit, non-automatic recovery from failed installs.
 search_ui = ui_function("CatalogSearch")
 for required in ("OutlinedTextField(", "value = query", "onValueChange = onQueryChange",
-                 "Icons.Default.Search, null", "Icons.Default.Close, \"پاک کردن جستجو\"",
+                 "Icons.Default.Search, null", "R.string.catalog_clear_search",
                  "singleLine = true", "ImeAction.Search", "if (query.isNotBlank() && !hasResults)",
                  "Text(emptyMessage", "TextButton(onClick = { onQueryChange(\"\") })"):
     if required not in search_ui:
@@ -3705,8 +3708,8 @@ for name, item, plural, label in (("PanelsScreen", "panel", "Panels", "جستج�
     if f"{item.capitalize()}Catalog.all.forEach" in catalog:
         errors.append(f"{name} must render its filtered catalog, not the unfiltered list")
 recovery_ui = ui_function("WizardFailureRecovery")
-for required in ("OutlinedButton(", "onClick = onEdit", "بازگشت به تنظیمات",
-                 "نصب را دوباره شروع نمی‌کند", "heightIn(min = 48.dp)"):
+for required in ("OutlinedButton(", "onClick = onEdit", "R.string.wizard_back_to_settings",
+                 "R.string.wizard_fail_settings_kept", "heightIn(min = 48.dp)"):
     if required not in recovery_ui:
         errors.append(f"wizard failure recovery control missing: {required}")
 if "startInstall()" in recovery_ui or "closeWizard()" in recovery_ui:
@@ -3720,9 +3723,9 @@ for name in ("PasarGuardWizard", "ThreeXUiWizard", "GenericPanelWizard", "Tunnel
 
 # UX backup: show shared passphrase fields for manual or scheduled encryption and gate schedule apply by real changes.
 backup_fields = ui_function("BackupPassphraseFields")
-for required in ("PasswordField(", "رمز بکاپ", "تکرار رمز بکاپ", "onPassphraseChange",
-                 "onConfirmChange", "onSaveChange", "toggleable(value = save, role = Role.Switch)",
-                 "ذخیرهٔ رمز در خزانهٔ رمزگذاری‌شدهٔ گوشی"):
+for required in ("PasswordField(", "R.string.backup_pass_label", "R.string.backup_pass_confirm",
+                 "onPassphraseChange", "onConfirmChange", "onSaveChange",
+                 "toggleable(value = save, role = Role.Switch)", "R.string.backup_pass_store"):
     if required not in backup_fields:
         errors.append(f"shared backup passphrase fields missing: {required}")
 backup_ui = ui_function("BackupSection")
@@ -4476,7 +4479,7 @@ for _rel in [str(x.relative_to(root)) for x in sorted((root/"app/src/main/java")
 
 # Phase G ratchet: the Persian text budget only goes down. Migration moves text
 # into strings.xml; nothing may add new inline literals while that is in progress.
-PERSIAN_LITERAL_BUDGET = 2571
+PERSIAN_LITERAL_BUDGET = 2468
 _persian_total = 0
 for _f in sorted((root/"app/src/main/java").rglob("*.kt")):
     _code = re.sub(r"/\*.*?\*/", "", _f.read_text(), flags=re.DOTALL)
@@ -4594,10 +4597,13 @@ STRINGS_MIGRATED = (
 # the budget is the number of Persian literals still allowed in the file and it
 # may only go down. A file leaves this map only when it reaches zero.
 STRINGS_PARTIAL_BUDGET = {
-    # MainActivity is the last and largest file (113 left after the update/optimize
-    # and mirror passes). Every remaining literal is either a nav/dock label, a screen
-    # title or an operation log line; each pass lowers this number and never raises it.
-    "app/src/main/java/com/mrm/server/MainActivity.kt": 113,
+    # MainActivity: ten literals left in three helpers that take no Context today.
+    #   blockedByServerLock (4) is called from 14 places in 9 files;
+    #   launchFailureDetail (2) from 6 places in 6 files;
+    #   serverStatusLabel (4) from 4 places in 2 files.
+    # Handing them a Context touches eight files that are already finished, so they
+    # wait for a pass of their own; the number may only go down.
+    "app/src/main/java/com/mrm/server/MainActivity.kt": 10,
     # One literal is a search key, not text: the precheck reports a busy port with
     # a Persian sentence and the wizard looks for "اشغال" inside it. Moving that
     # word to resources would break the match, so the file keeps exactly one.

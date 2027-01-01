@@ -744,4 +744,105 @@
     <string name="update_metric_download">حجم دانلود</string>
     <string name="update_button">آپدیت</string>
     <string name="update_back_to_actions">برگشت به فهرست دکمه‌ها</string>
+    <!-- Navigation, dock and section shell -->
+    <string name="nav_home">خانه</string>
+    <string name="nav_files">فایل‌ها</string>
+    <string name="nav_health">سلامت</string>
+    <string name="nav_services">سرویس‌ها</string>
+    <string name="nav_server_tasks">کارهای سرور</string>
+    <string name="nav_backup">بکاپ</string>
+    <string name="nav_terminal">ترمینال</string>
+    <string name="common_back">برگشت</string>
+    <string name="common_back_to_more">برگشت به بیشتر</string>
+    <string name="common_back_to_home">برگشت به خانه</string>
+    <string name="common_back_to_server">برگشت به سرور</string>
+    <string name="common_dismiss">انصراف</string>
+    <string name="screen_services_title">سرویس‌ها و لاگ‌ها</string>
+    <string name="screen_maintenance_title">نگهداری سرور</string>
+    <string name="screen_maintenance_subtitle">پاک‌سازی، امنیت و کارهای سرور</string>
+    <string name="screen_backup_title">بکاپ و ریستور</string>
+    <string name="screen_health_title">سلامت و تشخیص</string>
+    <string name="dock_tools">ابزار سرور</string>
+    <string name="dock_panels">پنل‌ها</string>
+    <string name="dock_tunnels">تانل‌ها</string>
+    <string name="dock_files">فایل‌ها</string>
+    <string name="dock_more">بیشتر</string>
+
+    <!-- Server list, empty states and status words -->
+    <string name="servers_title">سرورها</string>
+    <string name="servers_add">افزودن سرور</string>
+    <string name="metric_online">آنلاین</string>
+    <string name="metric_panels">پنل</string>
+    <string name="metric_warnings">هشدار</string>
+    <string name="metric_cpu">پردازنده</string>
+    <string name="metric_ram">رم</string>
+    <string name="metric_disk">دیسک</string>
+    <string name="empty_first_server">اولین سرورت را اضافه کن</string>
+    <string name="empty_first_server_body">نشانی و رمز سرور را بده؛ اتصال را همان‌جا تست می‌کنیم.</string>
+    <string name="password_hide">پنهان کردن رمز</string>
+    <string name="password_show">نمایش رمز</string>
+
+    <!-- Server resources and backup passphrase fields -->
+    <string name="resources_cpu_cores">%1$s هسته</string>
+    <string name="resources_load1">بار ۱ دقیقه‌ای %1$s</string>
+    <string name="resources_unchecked">بررسی نشده</string>
+    <string name="backup_pass_label">رمز بکاپ</string>
+    <string name="backup_pass_supporting">حداقل ۱۲ حرف؛ برای ریستور همین رمز لازم است.</string>
+    <string name="backup_pass_confirm">تکرار رمز بکاپ</string>
+    <string name="backup_pass_store">ذخیرهٔ رمز در خزانهٔ رمزگذاری‌شدهٔ گوشی</string>
+    <string name="detail_copy_action">کپی %1$s</string>
+    <string name="catalog_clear_search">پاک کردن جستجو</string>
+
+    <!-- Panel catalog types -->
+    <string name="panel_type_pasarguard">پنل فروش با نود جدا و چند هسته</string>
+    <string name="panel_type_threexui">پنل سبک Xray روی همان سرور</string>
+    <string name="panel_type_sui">پنل sing-box</string>
+    <string name="panel_type_rebecca">پنل هم‌خانوادهٔ PasarGuard</string>
+    <string name="panel_type_marzban">پنل قدیمی، بدون نگهداری فعال</string>
+    <string name="panel_type_hiddify">مدیر ضدسانسور همه‌کاره، فقط سرور خالی</string>
+    <string name="panel_type_remnawave">پنل داکری با ریورس‌پروکسی Caddy</string>
+    <string name="panel_type_marzneshin">پنل داکری با نود هم‌نشین</string>
+    <string name="panel_type_txui">فورک فعال 3x-ui</string>
+    <string name="panel_type_outline">سرور Shadowsocks، بدون پنل وب</string>
+    <string name="panel_type_wgeasy">پنل وب WireGuard و AmneziaWG</string>
+    <string name="panel_type_netbird">VPN مش WireGuard با داشبورد</string>
+    <string name="panel_type_generic">پنل مدیریت سرور</string>
+
+    <!-- Install precheck rows -->
+    <string name="precheck_os">سیستم‌عامل</string>
+    <string name="precheck_arch">معماری</string>
+    <string name="precheck_unknown">نامعلوم</string>
+    <string name="precheck_access">دسترسی</string>
+    <string name="precheck_sudo_nopass">sudo بدون رمز</string>
+    <string name="precheck_no_install_access">بدون دسترسی نصب</string>
+    <string name="precheck_docker">داکر</string>
+    <string name="precheck_docker_absent">نصب نیست</string>
+    <string name="precheck_ram">رم</string>
+    <string name="precheck_disk_free">فضای آزاد دیسک</string>
+    <string name="precheck_panels">پنل‌های موجود</string>
+    <string name="precheck_none">هیچ‌کدام</string>
+    <string name="precheck_port">پورت پنل</string>
+    <string name="precheck_port_busy">اشغال است</string>
+    <string name="precheck_port_free">آزاد است</string>
+    <string name="precheck_ok">✓ پیش‌بررسی انجام شد؛ مانعی برای نصب نیست.</string>
+
+    <!-- Wizard recovery and tunnel management -->
+    <string name="wizard_fail_settings_kept">تنظیمات فعلی حفظ می‌شوند؛ این دکمه نصب را دوباره شروع نمی‌کند.</string>
+    <string name="wizard_back_to_settings">بازگشت به تنظیمات</string>
+    <string name="tunnel_manage_vault_missing">رمز این سرور روی گوشی پیدا نشد؛ سرور را ویرایش و رمز را دوباره وارد کن.</string>
+    <string name="tunnel_manage_op">مدیریت تانل</string>
+    <string name="tunnel_manage_done">انجام شد.</string>
+    <string name="tunnel_manage_no_reply">انجام نشد؛ سرور پاسخ نداد. جزئیات فنی: %1$s</string>
+    <string name="tunnel_manage_failed">مدیریت تانل انجام نشد</string>
+    <string name="tunnel_stop_confirm">سرویس تانل متوقف و غیرفعال می‌شود؛ کانفیگ روی سرور می‌ماند و با پیکربندی دوباره برمی‌گردد.</string>
+    <string name="tunnel_restart_confirm">سرویس تانل ری‌استارت می‌شود و اتصال‌های فعلی چند لحظه قطع می‌شوند.</string>
+    <string name="threshold_decrease">کم کردن %1$s</string>
+    <string name="threshold_increase">زیاد کردن %1$s</string>
+
+    <!-- Corrupt security settings screen -->
+    <string name="security_open_settings_failed">تنظیمات برنامه باز نشد؛ از تنظیمات اندروید، بخش «برنامه‌ها»، MRM Server را پیدا کن و وارد «فضای ذخیره‌سازی» شو.</string>
+    <string name="security_unreadable_title">تنظیمات امنیت خوانده نشد</string>
+    <string name="security_unreadable_body">تنظیمات قفل اپ روی گوشی هست ولی رمزگشایی یا اعتبارسنجی نمی‌شود؛ برای امنیت، اپ قفل می‌ماند و بدون PIN باز نمی‌شود.</string>
+    <string name="security_recovery_steps">بازیابی: ۱) دکمه زیر را بزن تا تنظیمات برنامه باز شود. ۲) از بخش «فضای ذخیره‌سازی»، گزینه «پاک کردن داده» را بزن. ۳) بعد سرورها را دوباره اضافه کن. پاک‌کردن داده، سرورها و رمزهای ذخیره‌شده روی گوشی را حذف می‌کند؛ خود سرورها و پنل‌هایشان دست نمی‌خورند.</string>
+    <string name="security_open_settings">باز کردن تنظیمات برنامه</string>
 </resources>

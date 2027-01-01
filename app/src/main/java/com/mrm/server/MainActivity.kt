@@ -421,6 +421,7 @@ class MainActivity : FragmentActivity() {
 
 @Composable
 fun MrmServerApp(vault: CredentialVault) {
+    val context = LocalContext.current
     // Screen + selection survive process death (saved as plain name/id
     // strings); the live objects are re-resolved from persisted data.
     var savedScreenName by rememberSaveable { mutableStateOf(Screen.HOME.name) }
@@ -592,7 +593,7 @@ fun MrmServerApp(vault: CredentialVault) {
                         servers,
                         onAdd = { screen = Screen.ADD },
                         onBack = { backFromNested() },
-                        backDescription = if (moreOrigin) "برگشت به بیشتر" else "برگشت به خانه"
+                        backDescription = if (moreOrigin) context.getString(R.string.common_back_to_more) else context.getString(R.string.common_back_to_home)
                     ) {
                         selected = it; moreOrigin = false; screen = Screen.HOME
                     }
@@ -649,10 +650,10 @@ fun MrmServerApp(vault: CredentialVault) {
                             },
                             onTerminal = { moreOrigin = false; screen = Screen.TERMINAL }
                         )
-                    } ?: EmptyServersScreen("خانه") { screen = Screen.ADD }
+                    } ?: EmptyServersScreen(context.getString(R.string.nav_home)) { screen = Screen.ADD }
                     Screen.FILES -> servers.resolveSelected(selected?.id)?.let {
                         FileManagerScreen(it, vault) { screen = Screen.HOME }
-                    } ?: EmptyServersScreen("فایل‌ها") { screen = Screen.ADD }
+                    } ?: EmptyServersScreen(context.getString(R.string.nav_files)) { screen = Screen.ADD }
                     Screen.HEALTH -> servers.resolveSelected(selected?.id)?.let { current ->
                         HealthPage(
                             server = current,
@@ -662,10 +663,10 @@ fun MrmServerApp(vault: CredentialVault) {
                             onBusyChange = { sectionBusy = it },
                             onBack = { screen = Screen.HOME }
                         )
-                    } ?: EmptyServersScreen("سلامت") { screen = Screen.ADD }
+                    } ?: EmptyServersScreen(context.getString(R.string.nav_health)) { screen = Screen.ADD }
                     Screen.SERVICES -> servers.resolveSelected(selected?.id)?.let { current ->
                         ServerSectionPage(
-                            title = "سرویس‌ها و لاگ‌ها",
+                            title = context.getString(R.string.screen_services_title),
                             subtitle = current.name,
                             icon = Icons.Default.Apps,
                             backEnabled = !sectionBusy,
@@ -676,11 +677,11 @@ fun MrmServerApp(vault: CredentialVault) {
                                 onBusyChange = { sectionBusy = it }
                             )
                         }
-                    } ?: EmptyServersScreen("سرویس‌ها") { screen = Screen.ADD }
+                    } ?: EmptyServersScreen(context.getString(R.string.nav_services)) { screen = Screen.ADD }
                     Screen.MAINTENANCE -> servers.resolveSelected(selected?.id)?.let { current ->
                         ServerSectionPage(
-                            title = "نگهداری سرور",
-                            subtitle = "پاک‌سازی، امنیت و کارهای سرور",
+                            title = context.getString(R.string.screen_maintenance_title),
+                            subtitle = context.getString(R.string.screen_maintenance_subtitle),
                             icon = Icons.Default.Build,
                             backEnabled = !sectionBusy,
                             onBack = { screen = Screen.HOME }
@@ -713,10 +714,10 @@ fun MrmServerApp(vault: CredentialVault) {
                                 }
                             )
                         }
-                    } ?: EmptyServersScreen("کارهای سرور") { screen = Screen.ADD }
+                    } ?: EmptyServersScreen(context.getString(R.string.nav_server_tasks)) { screen = Screen.ADD }
                     Screen.BACKUP -> servers.resolveSelected(selected?.id)?.let { current ->
                         ServerSectionPage(
-                            title = "بکاپ و ریستور",
+                            title = context.getString(R.string.screen_backup_title),
                             subtitle = current.name,
                             icon = Icons.Default.Backup,
                             backEnabled = !sectionBusy,
@@ -727,13 +728,13 @@ fun MrmServerApp(vault: CredentialVault) {
                                 onBusyChange = { sectionBusy = it }
                             )
                         }
-                    } ?: EmptyServersScreen("بکاپ") { screen = Screen.ADD }
+                    } ?: EmptyServersScreen(context.getString(R.string.nav_backup)) { screen = Screen.ADD }
                     Screen.TERMINAL -> servers.resolveSelected(selected?.id)?.let {
                         TerminalScreen(
                             it, vault, onBack = { backFromNested() },
-                            backDescription = if (moreOrigin) "برگشت به بیشتر" else "برگشت به سرور"
+                            backDescription = if (moreOrigin) context.getString(R.string.common_back_to_more) else context.getString(R.string.common_back_to_server)
                         )
-                    } ?: EmptyServersScreen("ترمینال") { screen = Screen.ADD }
+                    } ?: EmptyServersScreen(context.getString(R.string.nav_terminal)) { screen = Screen.ADD }
                     Screen.PANELS -> PanelsScreen(
                         servers = servers,
                         initialServer = selected,
@@ -809,14 +810,15 @@ private fun HorizontalDock(
     enabled: Boolean = true,
     onSelect: (Screen) -> Unit
 ) {
+    val context = LocalContext.current
     // Section dock (stage 1, 1.4.0): server tools, panels, tunnels,
     // files, more. Settings/terminal/servers live under «بیشتر».
     val items = listOf(
-        Triple(Screen.HOME, Icons.Default.Speed, "ابزار سرور"),
-        Triple(Screen.PANELS, Icons.Default.Dashboard, "پنل‌ها"),
-        Triple(Screen.TUNNELS, Icons.Default.Hub, "تانل‌ها"),
-        Triple(Screen.FILES, Icons.Default.Folder, "فایل‌ها"),
-        Triple(Screen.MORE, Icons.Default.Apps, "بیشتر")
+        Triple(Screen.HOME, Icons.Default.Speed, context.getString(R.string.dock_tools)),
+        Triple(Screen.PANELS, Icons.Default.Dashboard, context.getString(R.string.dock_panels)),
+        Triple(Screen.TUNNELS, Icons.Default.Hub, context.getString(R.string.dock_tunnels)),
+        Triple(Screen.FILES, Icons.Default.Folder, context.getString(R.string.dock_files)),
+        Triple(Screen.MORE, Icons.Default.Apps, context.getString(R.string.dock_more))
     )
     Box(
         Modifier.fillMaxWidth()
@@ -984,10 +986,11 @@ internal fun AppPageHeader(
     icon: ImageVector? = null,
     onBack: (() -> Unit)? = null,
     backEnabled: Boolean = true,
-    backDescription: String = "برگشت",
+    backDescription: String? = null,
     compact: Boolean = false,
     actions: (@Composable RowScope.() -> Unit)? = null
 ) {
+    val context = LocalContext.current
     Row(
         Modifier.fillMaxWidth().heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1002,7 +1005,7 @@ internal fun AppPageHeader(
                     .border(1.dp, LivingLine, RoundedCornerShape(16.dp))
             ) {
                 Icon(
-                    Icons.Default.ArrowForward, backDescription,
+                    Icons.Default.ArrowForward, backDescription ?: context.getString(R.string.common_back),
                     tint = if (backEnabled) TextPrimary else Faint
                 )
             }
@@ -1042,16 +1045,17 @@ private fun ServersScreen(
     servers: List<ServerProfile>,
     onAdd: () -> Unit,
     onBack: (() -> Unit)? = null,
-    backDescription: String = "برگشت به خانه",
+    backDescription: String? = null,
     onOpen: (ServerProfile) -> Unit
 ) {
+    val context = LocalContext.current
     BackHandler(enabled = onBack != null) { onBack?.invoke() }
     Column(
         Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         AppPageHeader(
-            title = "سرورها",
+            title = context.getString(R.string.servers_title),
             onBack = onBack,
             backDescription = backDescription,
             actions = {
@@ -1062,7 +1066,7 @@ private fun ServersScreen(
                         onClick = onAdd,
                         modifier = Modifier.size(48.dp).clip(RoundedCornerShape(16.dp)).background(Accent)
                     ) {
-                        Icon(Icons.Default.Add, "افزودن سرور", tint = AccentInk)
+                        Icon(Icons.Default.Add, context.getString(R.string.servers_add), tint = AccentInk)
                     }
                 }
             }
@@ -1078,10 +1082,10 @@ private fun ServersScreen(
             }
             SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 12) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    MiniMetric("سرورها", PersianFormat.isolate(PersianFormat.digits(servers.size)), Modifier.weight(1f))
-                    MiniMetric("آنلاین", PersianFormat.isolate(PersianFormat.digits(online)), Modifier.weight(1f))
-                    MiniMetric("پنل", PersianFormat.isolate(PersianFormat.digits(panels)), Modifier.weight(1f))
-                    MiniMetric("هشدار", PersianFormat.isolate(PersianFormat.digits(warnings)), Modifier.weight(1f))
+                    MiniMetric(context.getString(R.string.servers_title), PersianFormat.isolate(PersianFormat.digits(servers.size)), Modifier.weight(1f))
+                    MiniMetric(context.getString(R.string.metric_online), PersianFormat.isolate(PersianFormat.digits(online)), Modifier.weight(1f))
+                    MiniMetric(context.getString(R.string.metric_panels), PersianFormat.isolate(PersianFormat.digits(panels)), Modifier.weight(1f))
+                    MiniMetric(context.getString(R.string.metric_warnings), PersianFormat.isolate(PersianFormat.digits(warnings)), Modifier.weight(1f))
                 }
             }
         }
@@ -1125,9 +1129,9 @@ private fun ServersScreen(
                         }
                         Spacer(Modifier.height(8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            MiniMetric("پردازنده", PersianFormat.percent(server.cpuPercent), Modifier.weight(1f))
-                            MiniMetric("رم", PersianFormat.percent(server.ramPercent), Modifier.weight(1f))
-                            MiniMetric("دیسک", PersianFormat.percent(server.diskPercent), Modifier.weight(1f))
+                            MiniMetric(context.getString(R.string.metric_cpu), PersianFormat.percent(server.cpuPercent), Modifier.weight(1f))
+                            MiniMetric(context.getString(R.string.metric_ram), PersianFormat.percent(server.ramPercent), Modifier.weight(1f))
+                            MiniMetric(context.getString(R.string.metric_disk), PersianFormat.percent(server.diskPercent), Modifier.weight(1f))
                         }
                         if (server.diskPercent != null) {
                             Spacer(Modifier.height(8.dp))
@@ -1165,11 +1169,11 @@ private fun EmptyServersCard(onAdd: () -> Unit) {
             ) { Icon(Icons.Default.Storage, null, tint = Accent, modifier = Modifier.size(24.dp)) }
         }
         Text(
-            "اولین سرورت را اضافه کن", color = TextPrimary,
+            context.getString(R.string.empty_first_server), color = TextPrimary,
             fontWeight = FontWeight.Bold, fontSize = 16.sp, lineHeight = 24.sp
         )
         Text(
-            "نشانی و رمز سرور را بده؛ اتصال را همان‌جا تست می‌کنیم.",
+            context.getString(R.string.empty_first_server_body),
             color = Muted, fontSize = 13.sp, lineHeight = 21.sp
         )
         Spacer(Modifier.height(8.dp))
@@ -1177,12 +1181,13 @@ private fun EmptyServersCard(onAdd: () -> Unit) {
             onClick = onAdd,
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = RoundedCornerShape(10.dp),
             colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = AccentInk)
-        ) { Text("افزودن سرور", color = AccentInk, fontWeight = FontWeight.Bold) }
+        ) { Text(context.getString(R.string.servers_add), color = AccentInk, fontWeight = FontWeight.Bold) }
     }
 }
 
 @Composable
-private fun EmptyServersScreen(title: String = "سرورها", onAdd: () -> Unit) {
+private fun EmptyServersScreen(title: String? = null, onAdd: () -> Unit) {
+    val context = LocalContext.current
     Column(
         Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -1190,7 +1195,7 @@ private fun EmptyServersScreen(title: String = "سرورها", onAdd: () -> Unit
         // Title must match the tapped tab: the terminal tab used to show
         // «سرورها» over the empty card, which read as the servers tab
         // having lost the saved server.
-        AppPageHeader(title = title)
+        AppPageHeader(title = title ?: context.getString(R.string.servers_title))
         EmptyServersCard(onAdd)
     }
 }
@@ -1317,6 +1322,7 @@ internal fun PasswordField(
     ltr: Boolean = true,
     onChange: (String) -> Unit
 ) {
+    val context = LocalContext.current
     var visible by remember { mutableStateOf(false) }
     OutlinedTextField(
         value = value,
@@ -1342,7 +1348,7 @@ internal fun PasswordField(
             IconButton(onClick = { visible = !visible }) {
                 Icon(
                     if (visible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                    contentDescription = if (visible) "پنهان کردن رمز" else "نمایش رمز",
+                    contentDescription = if (visible) context.getString(R.string.password_hide) else context.getString(R.string.password_show),
                     tint = Muted
                 )
             }
@@ -1387,6 +1393,7 @@ private fun ServerSectionPage(
     onBack: () -> Unit,
     content: @Composable () -> Unit
 ) {
+    val context = LocalContext.current
     BackHandler(enabled = backEnabled) { onBack() }
     Box(Modifier.fillMaxSize()) {
         Column(
@@ -1400,7 +1407,7 @@ private fun ServerSectionPage(
                 icon = icon,
                 onBack = onBack,
                 backEnabled = backEnabled,
-                backDescription = "برگشت به خانه"
+                backDescription = context.getString(R.string.common_back_to_home)
             )
             content()
         }
@@ -1416,6 +1423,7 @@ private fun HealthPage(
     onBusyChange: (Boolean) -> Unit = {},
     onBack: () -> Unit
 ) {
+    val context = LocalContext.current
     var sharedUpdates by remember(server.id) {
         mutableStateOf(
             UpdateCountCodec.decode(
@@ -1424,7 +1432,7 @@ private fun HealthPage(
         )
     }
     ServerSectionPage(
-        title = "سلامت و تشخیص",
+        title = context.getString(R.string.screen_health_title),
         subtitle = server.name,
         icon = Icons.Default.Favorite,
         backEnabled = backEnabled,
@@ -2501,7 +2509,7 @@ internal fun MirrorConfirmation(
         } else if (failed || state == null) {
             UpdateNotice(
                 context.getString(R.string.mirror_fresh_failed_title),
-                status ?: "برای تأیید، اول وضعیت سرور باید بررسی شود."
+                status ?: context.getString(R.string.opt_fresh_failed_detail)
             )
             TextButton(onClick = onRetry, modifier = Modifier.heightIn(min = 48.dp)) {
                 Text(
@@ -2903,15 +2911,16 @@ private fun MoreScreen(
 
 @Composable
 internal fun ResourcesSummary(server: ServerProfile) {
+    val context = LocalContext.current
     // Real measured snapshot only; unknown fields stay «بررسی نشده».
     DashboardResourcesCard(
         cpuPercent = server.cpuPercent,
         cpuDetail = listOfNotNull(
-            server.cpuCores?.let { "${PersianFormat.digits(it)} هسته" },
+            server.cpuCores?.let { context.getString(R.string.resources_cpu_cores, PersianFormat.digits(it)) },
             server.loadAverage?.let {
-                "بار ۱ دقیقه‌ای ${PersianFormat.isolate(PersianFormat.digits(String.format(java.util.Locale.US, "%.2f", it)))}"
+                context.getString(R.string.resources_load1, PersianFormat.isolate(PersianFormat.digits(String.format(java.util.Locale.US, "%.2f", it))))%.2f", it)))}"
             }
-        ).joinToString(" · ").ifBlank { "بررسی نشده" },
+        ).joinToString(" · ").ifBlank { context.getString(R.string.resources_unchecked) },
         ramPercent = server.ramPercent,
         ramDetail = PersianFormat.usedOfTotal(server.ramUsedKb, server.ramTotalKb),
         diskPercent = server.diskPercent,
@@ -2928,20 +2937,21 @@ internal fun BackupPassphraseFields(
     onConfirmChange: (String) -> Unit,
     onSaveChange: (Boolean) -> Unit
 ) {
+    val context = LocalContext.current
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         PasswordField(
-            "رمز بکاپ", passphrase,
-            supporting = "حداقل ۱۲ حرف؛ برای ریستور همین رمز لازم است.",
+            context.getString(R.string.backup_pass_label), passphrase,
+            supporting = context.getString(R.string.backup_pass_supporting),
             onChange = onPassphraseChange
         )
-        PasswordField("تکرار رمز بکاپ", confirm, onChange = onConfirmChange)
+        PasswordField(context.getString(R.string.backup_pass_confirm), confirm, onChange = onConfirmChange)
         Row(
             Modifier.fillMaxWidth().toggleable(value = save, role = Role.Switch) { onSaveChange(it) },
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                "ذخیرهٔ رمز در خزانهٔ رمزگذاری‌شدهٔ گوشی",
+                context.getString(R.string.backup_pass_store),
                 color = Muted, fontSize = 12.sp, modifier = Modifier.weight(1f)
             )
             Switch(
@@ -3001,7 +3011,7 @@ internal fun DetailRow(
                 modifier = Modifier.size(48.dp)
             ) {
                 Icon(
-                    Icons.Default.ContentCopy, "کپی $label",
+                    Icons.Default.ContentCopy, context.getString(R.string.detail_copy_action, label),
                     tint = Muted, modifier = Modifier.size(18.dp)
                 )
             }
@@ -3114,6 +3124,7 @@ internal fun CatalogSearch(
     hasResults: Boolean,
     onQueryChange: (String) -> Unit
 ) {
+    val context = LocalContext.current
     OutlinedTextField(
         value = query,
         onValueChange = onQueryChange,
@@ -3122,7 +3133,7 @@ internal fun CatalogSearch(
         trailingIcon = if (query.isNotEmpty()) {
             {
                 IconButton(onClick = { onQueryChange("") }, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Default.Close, "پاک کردن جستجو", tint = Muted)
+                    Icon(Icons.Default.Close, context.getString(R.string.catalog_clear_search), tint = Muted)
                 }
             }
         } else null,
@@ -3136,27 +3147,27 @@ internal fun CatalogSearch(
         SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 16) {
             Text(emptyMessage, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
             TextButton(onClick = { onQueryChange("") }) {
-                Text("پاک کردن جستجو", color = Accent)
+                Text(context.getString(R.string.catalog_clear_search), color = Accent)
             }
         }
     }
 }
 
 /** Short catalog type per panel, from its real description. */
-internal fun panelTypeLabel(id: String): String = when (id) {
-    "pasarguard" -> "پنل فروش با نود جدا و چند هسته"
-    "3x-ui" -> "پنل سبک Xray روی همان سرور"
-    "s-ui" -> "پنل sing-box"
-    "rebecca" -> "پنل هم‌خانوادهٔ PasarGuard"
-    "marzban" -> "پنل قدیمی، بدون نگهداری فعال"
-    "hiddify" -> "مدیر ضدسانسور همه‌کاره، فقط سرور خالی"
-    "remnawave" -> "پنل داکری با ریورس‌پروکسی Caddy"
-    "marzneshin" -> "پنل داکری با نود هم‌نشین"
-    "tx-ui" -> "فورک فعال 3x-ui"
-    "outline" -> "سرور Shadowsocks، بدون پنل وب"
-    "wg-easy" -> "پنل وب WireGuard و AmneziaWG"
-    "netbird" -> "VPN مش WireGuard با داشبورد"
-    else -> "پنل مدیریت سرور"
+internal fun panelTypeLabel(context: Context, id: String): String = when (id) {
+        "pasarguard" -> context.getString(R.string.panel_type_pasarguard)
+        "3x-ui" -> context.getString(R.string.panel_type_threexui)
+        "s-ui" -> context.getString(R.string.panel_type_sui)
+        "rebecca" -> context.getString(R.string.panel_type_rebecca)
+        "marzban" -> context.getString(R.string.panel_type_marzban)
+        "hiddify" -> context.getString(R.string.panel_type_hiddify)
+        "remnawave" -> context.getString(R.string.panel_type_remnawave)
+        "marzneshin" -> context.getString(R.string.panel_type_marzneshin)
+        "tx-ui" -> context.getString(R.string.panel_type_txui)
+        "outline" -> context.getString(R.string.panel_type_outline)
+        "wg-easy" -> context.getString(R.string.panel_type_wgeasy)
+        "netbird" -> context.getString(R.string.panel_type_netbird)
+        else -> context.getString(R.string.panel_type_generic)
 }
 
 /** Small status pill shared by panels, services, backups and maintenance. */
@@ -3183,29 +3194,30 @@ internal fun PanelBadge(label: String, color: Color) {
 
 @Composable
 internal fun PrecheckResult(panel: PanelInfo, precheck: PanelPrecheck) {
+    val context = LocalContext.current
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        DetailRow("سیستم‌عامل", precheck.osName ?: "نامعلوم", ltr = true)
-        DetailRow("معماری", precheck.arch ?: "نامعلوم", ltr = true)
+        DetailRow(context.getString(R.string.precheck_os), precheck.osName ?: context.getString(R.string.precheck_unknown), ltr = true)
+        DetailRow(context.getString(R.string.precheck_arch), precheck.arch ?: context.getString(R.string.precheck_unknown), ltr = true)
         DetailRow(
-            "دسترسی",
+            context.getString(R.string.precheck_access),
             when {
                 precheck.isRoot == true -> "root"
-                precheck.passwordlessSudo == true -> "sudo بدون رمز"
-                else -> "بدون دسترسی نصب"
+                precheck.passwordlessSudo == true -> context.getString(R.string.precheck_sudo_nopass)
+                else -> context.getString(R.string.precheck_no_install_access)
             }
         )
-        DetailRow("داکر", precheck.dockerVersion ?: "نصب نیست", ltr = true)
-        DetailRow("رم", PersianFormat.gib(precheck.ramTotalKb))
-        DetailRow("فضای آزاد دیسک", PersianFormat.gib(precheck.diskFreeKb))
+        DetailRow(context.getString(R.string.precheck_docker), precheck.dockerVersion ?: context.getString(R.string.precheck_docker_absent), ltr = true)
+        DetailRow(context.getString(R.string.precheck_ram), PersianFormat.gib(precheck.ramTotalKb))
+        DetailRow(context.getString(R.string.precheck_disk_free), PersianFormat.gib(precheck.diskFreeKb))
         DetailRow(
-            "پنل‌های موجود",
-            if (precheck.existingPanels.isEmpty()) "هیچ‌کدام" else precheck.existingPanels.joinToString("، "),
+            context.getString(R.string.precheck_panels),
+            if (precheck.existingPanels.isEmpty()) context.getString(R.string.precheck_none) else precheck.existingPanels.joinToString(context.getString(R.string.panel_list_separator)),
             ltr = precheck.existingPanels.isNotEmpty()
         )
         panel.panelPort?.let { port ->
             DetailRow(
-                "پورت پنل",
-                if (port in precheck.listeningPorts) "اشغال است" else "آزاد است"
+                context.getString(R.string.precheck_port),
+                if (port in precheck.listeningPorts) context.getString(R.string.precheck_port_busy) else context.getString(R.string.precheck_port_free)
             )
         }
         precheck.blockers(panel).forEach {
@@ -3215,7 +3227,7 @@ internal fun PrecheckResult(panel: PanelInfo, precheck: PanelPrecheck) {
             Text(PersianFormat.mixed("⚠ $it"), color = Warn, fontSize = 12.sp)
         }
         if (precheck.blockers(panel).isEmpty()) {
-            Text("✓ پیش‌بررسی انجام شد؛ مانعی برای نصب نیست.", color = Accent, fontSize = 12.sp)
+            Text(context.getString(R.string.precheck_ok), color = Accent, fontSize = 12.sp)
         }
     }
 }
@@ -3314,16 +3326,17 @@ internal fun rememberWizardStep(vararg keys: Any?): MutableState<WizardStep> {
 
 @Composable
 internal fun WizardFailureRecovery(onEdit: () -> Unit) {
+    val context = LocalContext.current
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
-            "تنظیمات فعلی حفظ می‌شوند؛ این دکمه نصب را دوباره شروع نمی‌کند.",
+            context.getString(R.string.wizard_fail_settings_kept),
             color = Muted, fontSize = 12.sp
         )
         OutlinedButton(
             onClick = onEdit,
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = AppControlShape
         ) {
-            Text("بازگشت به تنظیمات", color = TextPrimary, fontWeight = FontWeight.Bold)
+            Text(context.getString(R.string.wizard_back_to_settings), color = TextPrimary, fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -3335,6 +3348,7 @@ internal fun TunnelManageActions(
     vault: CredentialVault,
     unit: String = TunnelInstall.unitName(tunnel)
 ) {
+    val context = LocalContext.current
     // Phase 2 (CR-01): manage actions survive an Activity rebuild.
     val tunnelKey = "tunnel-manage:" + server.id + ":" + tunnel.id
     var confirm by remember(server.id, tunnel.id) {
@@ -3350,12 +3364,12 @@ internal fun TunnelManageActions(
         val password = vault.get(server.id)
         if (password == null) {
             failed = true
-            output = "رمز این سرور روی گوشی پیدا نشد؛ سرور را ویرایش و رمز را دوباره وارد کن."
+            output = context.getString(R.string.tunnel_manage_vault_missing)
             return
         }
         running = action
         failed = false
-        val started = ops.launch("action:" + action.name, "مدیریت تانل", cancellable = false) {
+        val started = ops.launch("action:" + action.name, context.getString(R.string.tunnel_manage_op), cancellable = false) {
             val result = JschSshClient().exec(
                 server, password, TunnelInstall.manageCommand(tunnel, action, unit)
             )
@@ -3363,16 +3377,18 @@ internal fun TunnelManageActions(
             result.fold(
                 { exec ->
                     output = (exec.stdout + exec.stderr).trim()
-                        .ifBlank { "انجام شد." }
+                        .ifBlank { context.getString(R.string.tunnel_manage_done) }
                     failed = exec.exitCode != 0
                     // D3: the manage command ran; its exit code is the verdict.
-                    if (exec.exitCode == 0) succeed() else fail(error = "کد خروج ${exec.exitCode}")
+                    if (exec.exitCode == 0) succeed() else fail(error = context.getString(R.string.files_exit_code, exec.exitCode))
                 },
                 {
                     failed = true
-                    output = "انجام نشد؛ سرور پاسخ نداد. جزئیات فنی: " +
-                        (it.message ?: it.javaClass.simpleName)
-                    fail(it.message ?: "مدیریت تانل انجام نشد")
+                    output = context.getString(
+                        R.string.tunnel_manage_no_reply,
+                        it.message ?: it.javaClass.simpleName
+                    )
+                    fail(it.message ?: context.getString(R.string.tunnel_manage_failed))
                 }
             )
         }
@@ -3387,14 +3403,14 @@ internal fun TunnelManageActions(
         ConfirmationDialog(
             title = PersianFormat.mixed("${action.label} ${tunnel.name}"),
             message = if (action == TunnelInstall.ManageAction.STOP) {
-                "سرویس تانل متوقف و غیرفعال می‌شود؛ کانفیگ روی سرور می‌ماند و با پیکربندی دوباره برمی‌گردد."
+                context.getString(R.string.tunnel_stop_confirm)
             } else {
-                "سرویس تانل ری‌استارت می‌شود و اتصال‌های فعلی چند لحظه قطع می‌شوند."
+                context.getString(R.string.tunnel_restart_confirm)
             },
             confirmText = action.label,
             onConfirm = { confirm = null; run(action) },
             onDismiss = { confirm = null },
-            dismissText = "انصراف",
+            dismissText = context.getString(R.string.common_dismiss),
             destructive = action == TunnelInstall.ManageAction.STOP
         )
     }
@@ -3448,6 +3464,7 @@ internal fun ThresholdRow(
     canIncrease: Boolean,
     onDelta: (Int) -> Unit
 ) {
+    val context = LocalContext.current
     Row(
         Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -3458,7 +3475,7 @@ internal fun ThresholdRow(
             onClick = { onDelta(-1) }, enabled = canDecrease,
             modifier = Modifier.size(48.dp).clip(AppControlShape)
                 .background(if (canDecrease) Raised else Surface)
-        ) { Icon(Icons.Default.Remove, "کم کردن $label", tint = if (canDecrease) TextPrimary else Muted) }
+        ) { Icon(Icons.Default.Remove, context.getString(R.string.threshold_decrease, label), tint = if (canDecrease) TextPrimary else Muted) }
         Text(
             value, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold,
             fontFamily = Mono, modifier = Modifier.width(72.dp), textAlign = TextAlign.Center
@@ -3467,7 +3484,7 @@ internal fun ThresholdRow(
             onClick = { onDelta(1) }, enabled = canIncrease,
             modifier = Modifier.size(48.dp).clip(AppControlShape)
                 .background(if (canIncrease) Raised else Surface)
-        ) { Icon(Icons.Default.Add, "زیاد کردن $label", tint = if (canIncrease) TextPrimary else Muted) }
+        ) { Icon(Icons.Default.Add, context.getString(R.string.threshold_increase, label), tint = if (canIncrease) TextPrimary else Muted) }
     }
 }
 
@@ -3509,8 +3526,7 @@ private fun CorruptSecurityLockScreen() {
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         if (runCatching { context.startActivity(intent) }.isFailure) {
-            settingsError = "تنظیمات برنامه باز نشد؛ از تنظیمات اندروید، بخش «برنامه‌ها»، " +
-                "MRM Server را پیدا کن و وارد «فضای ذخیره‌سازی» شو."
+            settingsError = context.getString(R.string.security_open_settings_failed)
         }
     }
     Column(
@@ -3526,20 +3542,17 @@ private fun CorruptSecurityLockScreen() {
         )
         Spacer(Modifier.height(16.dp))
         Box(Modifier.semantics { heading() }) {
-            AppHeaderTitle("تنظیمات امنیت خوانده نشد", centered = true)
+            AppHeaderTitle(context.getString(R.string.security_unreadable_title), centered = true)
         }
         Spacer(Modifier.height(8.dp))
         Text(
-            "تنظیمات قفل اپ روی گوشی هست ولی رمزگشایی یا اعتبارسنجی نمی‌شود؛ برای امنیت، اپ قفل می‌ماند و بدون PIN باز نمی‌شود.",
+            context.getString(R.string.security_unreadable_body),
             color = Muted, fontSize = 13.sp, textAlign = TextAlign.Center,
             modifier = Modifier.widthIn(max = 440.dp)
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            "بازیابی: ۱) دکمه زیر را بزن تا تنظیمات برنامه باز شود. " +
-                "۲) از بخش «فضای ذخیره‌سازی»، گزینه «پاک کردن داده» را بزن. " +
-                "۳) بعد سرورها را دوباره اضافه کن. پاک‌کردن داده، سرورها و رمزهای " +
-                "ذخیره‌شده روی گوشی را حذف می‌کند؛ خود سرورها و پنل‌هایشان دست نمی‌خورند.",
+            context.getString(R.string.security_recovery_steps),
             color = Warn, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
             textAlign = TextAlign.Center,
             modifier = Modifier.widthIn(max = 440.dp)
@@ -3554,7 +3567,7 @@ private fun CorruptSecurityLockScreen() {
             Icon(Icons.Default.Settings, null, tint = TextPrimary,
                 modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            Text("باز کردن تنظیمات برنامه", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+            Text(context.getString(R.string.security_open_settings), fontWeight = FontWeight.Bold, fontSize = 15.sp)
         }
         settingsError?.let {
             Spacer(Modifier.height(8.dp))
