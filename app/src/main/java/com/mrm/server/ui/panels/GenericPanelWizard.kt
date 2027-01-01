@@ -230,6 +230,7 @@ internal fun GenericPanelWizard(
     onClose: () -> Unit,
     onInstalled: (ServerProfile) -> Unit
 ) {
+    val context = LocalContext.current
     val wizardKey = "wizard:" + panel.id + ":" + server.id
     val savedStep = rememberWizardStep(server.id, panel.id)
     // Phase 2 (CR-01): an in-flight install survives a rotation.
@@ -280,12 +281,12 @@ internal fun GenericPanelWizard(
     )
     val errors = GenericPanelInstall.validate(panel, options, confirmPassword).toMutableMap()
     if (GenericPanelInstall.needsPort(panel) && portText.trim().toIntOrNull() == null) {
-        errors["port"] = "پورت فقط عدد باشد؛ بین ۱۰۲۴ تا ۶۵۵۳۵."
+        errors["port"] = context.getString(R.string.generic_port_invalid)
     }
     if (GenericPanelInstall.needsSecondaryPort(panel) &&
         secondaryPortText.trim().toIntOrNull() == null
     ) {
-        errors["secondaryPort"] = "پورت دوم فقط عدد باشد؛ بین ۱۰۲۴ تا ۶۵۵۳۵."
+        errors["secondaryPort"] = context.getString(R.string.generic_secondary_port_invalid)
     }
     // Chosen ports must be free, checked against the precheck snapshot.
     val chosenPorts = buildList {
@@ -294,13 +295,13 @@ internal fun GenericPanelWizard(
     }
     val portBlocker = precheck?.let { result ->
         chosenPorts.firstOrNull { it in result.listeningPorts }
-            ?.let { "پورت ${PersianFormat.isolate(it.toString())} روی سرور اشغال است؛ پورت دیگری انتخاب کن." }
+            ?.let { context.getString(R.string.generic_port_busy, PersianFormat.isolate(it.toString())) }
     }
     fun fieldError(key: String) = if (submitted) errors[key] else null
 
     fun sshPassword(): String? = vault.get(server.id).also {
         if (it == null) {
-            error = "رمز این سرور روی گوشی پیدا نشد؛ سرور را ویرایش و رمز را دوباره وارد کن."
+            error = context.getString(R.string.common_vault_password_missing)
         }
     }
 
@@ -310,7 +311,7 @@ internal fun GenericPanelWizard(
         checking = true
         error = null
         ops.launch(
-            "precheck", "پیش‌بررسی نصب پنل", foreground = false,
+            "precheck", context.getString(R.string.wizard_op_precheck_panel), foreground = false,
             // Read-only: never single-flighted against this family's install.
             exclusive = false, impact = OperationImpact.READ_ONLY
         ) {
@@ -322,9 +323,9 @@ internal fun GenericPanelWizard(
                     succeed()
                 },
                 {
-                    error = "پیش‌بررسی انجام نشد؛ سرور پاسخ نداد یا ورود رد شد. جزئیات فنی: " +
+                    error = context.getString(R.string.wizard_precheck_failed, it.message ?: it.javaClass.simpleName) +
                         (it.message ?: it.javaClass.simpleName)
-                    fail(it.message ?: "پیش‌بررسی انجام نشد")
+                    fail(it.message ?: context.getString(R.string.wizard_precheck_failed_short))
                 }
             )
         }
@@ -343,7 +344,7 @@ internal fun GenericPanelWizard(
 
     fun finishChecks(password: String) {
         ops.launch(
-            "finish", "بررسی وضعیت نصب", foreground = false,
+            "finish", context.getString(R.string.wizard_op_finish), foreground = false,
             exclusive = false, impact = OperationImpact.READ_ONLY
         ) {
             JschSshClient().exec(
@@ -373,9 +374,9 @@ internal fun GenericPanelWizard(
                     JschSshClient().exec(server, password, command)
                 }
             } else {
-                error = "اطلاعات پنل روی گوشی ذخیره نشد؛ اگر لینک یا کلید محرمانه نمایش داده شد، همین‌جا کپی و امن نگهش دار."
+                error = context.getString(R.string.generic_panel_not_stored)
             }
-            if (health != null) succeed() else markUnknown("وضعیت نصب از سرور خوانده نشد")
+            if (health != null) succeed() else markUnknown(context.getString(R.string.wizard_health_unknown))
             onInstalled(server.copy(panel = panel.name, panelChecked = true))
             step = WizardStep.RESULT
         }
@@ -395,13 +396,13 @@ internal fun GenericPanelWizard(
         progress = PasarGuardInstall.InstallProgress(
             PasarGuardInstall.InstallState.RUNNING, null, ""
         )
-        val started = ops.launch("install", "نصب پنل " + panel.name, cancellable = false) {
+        val started = ops.launch("install", context.getString(R.string.generic_op_install, panel.name) + panel.name, cancellable = false) {
             val launched = launchDetached(
                 server, password,
                 GenericPanelInstall.launchSpec(panel, options, server.host)
             )
             if (!launchConfirmed(launched)) {
-                error = "نصب شروع نشد؛ سرور پاسخ نداد. جزئیات فنی: " +
+                error = context.getString(R.string.wizard_install_start_failed, launchFailureDetail(launched)) +
                     launchFailureDetail(launched)
                 step = WizardStep.CONFIRM
                 return@launch
@@ -420,15 +421,17 @@ internal fun GenericPanelWizard(
                     finishChecks(password)
                 }
                 PasarGuardInstall.InstallState.FAILED -> {
-                    fail("نصب روی سرور ناموفق بود")
+                    fail(context.getString(R.string.wizard_install_failed))
                     step = WizardStep.RESULT
                 }
                 else -> {
                     // D3 + R9: no terminal state inside the poll window; the
                     // install may still be running, so record UNKNOWN.
-                    markUnknown("نتیجهٔ نصب هنوز معلوم نیست")
-                    error = "وضعیت نصب دیگر از سرور گرفته نشد یا انتظار بیش از حد طول کشید؛ نصب روی سرور ادامه دارد. لاگ کامل روی سرور در " +
-                        PersianFormat.isolate(GenericPanelInstall.logPath(panel)) + " است."
+                    markUnknown(context.getString(R.string.wizard_install_unknown))
+                    error = context.getString(
+                        R.string.wizard_install_lost,
+                        PersianFormat.isolate(GenericPanelInstall.logPath(panel))
+                    )
                     progress = progress.copy(
                         state = PasarGuardInstall.InstallState.FAILED
                     )
@@ -445,13 +448,13 @@ internal fun GenericPanelWizard(
 
     SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 16) {
         AppPageHeader(
-            title = PersianFormat.mixed("نصب ${panel.name}"),
+            title = PersianFormat.mixed(stringResource(R.string.generic_title, panel.name)),
             subtitle = when (step) {
-                WizardStep.PRECHECK -> PersianFormat.mixed("گام ۱ از ۳: پیش‌بررسی سرور")
-                WizardStep.FORM -> PersianFormat.mixed("گام ۲ از ۳: تنظیمات نصب")
-                WizardStep.CONFIRM -> PersianFormat.mixed("گام ۳ از ۳: تأیید نهایی")
-                WizardStep.INSTALLING -> PersianFormat.loading("در حال نصب روی سرور…")
-                WizardStep.RESULT -> "نتیجهٔ نصب"
+                WizardStep.PRECHECK -> PersianFormat.mixed(stringResource(R.string.wizard_step_precheck))
+                WizardStep.FORM -> PersianFormat.mixed(stringResource(R.string.generic_step_form))
+                WizardStep.CONFIRM -> PersianFormat.mixed(stringResource(R.string.wizard_step_confirm))
+                WizardStep.INSTALLING -> PersianFormat.loading(stringResource(R.string.wizard_installing))
+                WizardStep.RESULT -> stringResource(R.string.wizard_result_title)
             },
             onBack = {
                 when (step) {
@@ -479,7 +482,7 @@ internal fun GenericPanelWizard(
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            PersianFormat.loading("در حال پیش‌بررسی…"),
+                            PersianFormat.loading(stringResource(R.string.wizard_precheck_loading)),
                             color = TextPrimary, fontSize = 13.sp
                         )
                     }
@@ -496,13 +499,13 @@ internal fun GenericPanelWizard(
                             disabledContainerColor = Raised,
                             disabledContentColor = Muted
                         )
-                    ) { Text("ادامه", fontWeight = FontWeight.Bold, fontSize = 15.sp) }
+                    ) { Text(stringResource(R.string.wizard_continue), fontWeight = FontWeight.Bold, fontSize = 15.sp) }
                 }
                 if (!checking && precheck == null) {
                     OutlinedButton(
                         onClick = { runPrecheck() },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                    ) { Text("تلاش دوباره", color = TextPrimary, fontWeight = FontWeight.Bold) }
+                    ) { Text(stringResource(R.string.wizard_retry), color = TextPrimary, fontWeight = FontWeight.Bold) }
                 }
             }
             WizardStep.FORM -> {
@@ -512,20 +515,20 @@ internal fun GenericPanelWizard(
                     ) {
                         Field(
                             label = if (GenericPanelInstall.needsDomain(panel)) {
-                                "دامنهٔ پنل"
+                                stringResource(R.string.generic_domain_label)
                             } else {
-                                "دامنهٔ پنل (اختیاری)"
+                                stringResource(R.string.generic_domain_optional_label)
                             },
                             value = domain,
-                            placeholder = "مثلاً panel.example.com",
+                            placeholder = stringResource(R.string.generic_domain_placeholder),
                             supporting = when {
                                 GenericPanelInstall.needsDomain(panel) ->
-                                    "رکورد دامنه باید به همین سرور اشاره کند تا گواهی SSL گرفته شود."
+                                    stringResource(R.string.generic_domain_required_hint)
                                 panel.id == "wg-easy" ->
-                                    "با دامنه، ریورس‌پروکسی HTTPS را خودت وصل کن؛ بدون دامنه، رابط وب فقط با تونل SSH باز می‌شود."
+                                    stringResource(R.string.generic_domain_wg_hint)
                                 panel.id == "outline" ->
-                                    "خالی بماند، نشانی سرور استفاده می‌شود."
-                                else -> "با دامنه، داشبورد با SSL باز می‌شود."
+                                    stringResource(R.string.generic_domain_outline_hint)
+                                else -> stringResource(R.string.generic_domain_default_hint)
                             },
                             error = fieldError("domain"),
                             keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next, ltr = true
@@ -534,16 +537,16 @@ internal fun GenericPanelWizard(
                     if (GenericPanelInstall.needsEmail(panel)) {
                         Field(
                             label = if (GenericPanelInstall.emailRequired(panel)) {
-                                "ایمیل گواهی SSL"
+                                stringResource(R.string.generic_email_label)
                             } else {
-                                "ایمیل گواهی SSL (اختیاری)"
+                                stringResource(R.string.generic_email_optional_label)
                             },
                             value = email,
-                            placeholder = "مثلاً admin@example.com",
+                            placeholder = stringResource(R.string.generic_email_placeholder),
                             supporting = if (panel.id == "rebecca") {
-                                "با ایمیل و دامنه، گواهی SSL خودکار گرفته می‌شود؛ بدون آن داشبورد فقط با تونل SSH باز می‌شود."
+                                stringResource(R.string.generic_email_rebecca_hint)
                             } else {
-                                "برای گواهی Let's Encrypt استفاده می‌شود."
+                                stringResource(R.string.generic_email_default_hint)
                             },
                             error = fieldError("email"),
                             keyboardType = KeyboardType.Email, imeAction = ImeAction.Next, ltr = true
@@ -552,8 +555,8 @@ internal fun GenericPanelWizard(
                     if (GenericPanelInstall.needsPort(panel)) {
                         Field(
                             label = GenericPanelInstall.portLabel(panel), value = portText,
-                            placeholder = "مثلاً 2053",
-                            supporting = "پورت تصادفی امن‌تر است؛ اگر اشغال باشد جلوتر نمی‌رویم.",
+                            placeholder = stringResource(R.string.threexui_port_placeholder),
+                            supporting = stringResource(R.string.threexui_port_supporting),
                             error = fieldError("port") ?: if (submitted) portBlocker else null,
                             keyboardType = KeyboardType.Number, imeAction = ImeAction.Next, ltr = true
                         ) { portText = it.filter(Char::isDigit).take(5) }
@@ -562,34 +565,34 @@ internal fun GenericPanelWizard(
                         Field(
                             label = GenericPanelInstall.secondaryPortLabel(panel),
                             value = secondaryPortText,
-                            placeholder = "مثلاً 2096",
+                            placeholder = stringResource(R.string.generic_secondary_port_placeholder),
                             error = fieldError("secondaryPort"),
                             keyboardType = KeyboardType.Number, imeAction = ImeAction.Next, ltr = true
                         ) { secondaryPortText = it.filter(Char::isDigit).take(5) }
                     }
                     if (GenericPanelInstall.needsPath(panel)) {
                         Field(
-                            label = "مسیر مخفی پنل", value = path,
-                            placeholder = "مثلاً aB3xY9kLmN2p",
-                            supporting = "نشانی پنل همین مسیر را دارد؛ طولانی و تصادفی نگهش دار.",
+                            label = stringResource(R.string.threexui_path_label), value = path,
+                            placeholder = stringResource(R.string.threexui_path_placeholder),
+                            supporting = stringResource(R.string.threexui_path_supporting),
                             error = fieldError("path"),
                             keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next, ltr = true
                         ) { path = it }
                     }
                     if (GenericPanelInstall.needsCredentials(panel)) {
                         Field(
-                            label = "نام کاربری مدیر پنل", value = adminUsername,
-                            placeholder = "مثلاً admin",
+                            label = stringResource(R.string.pasarguard_admin_user_label), value = adminUsername,
+                            placeholder = stringResource(R.string.pasarguard_admin_user_placeholder),
                             error = fieldError("adminUsername"),
                             keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next, ltr = true
                         ) { adminUsername = it }
                         PasswordField(
-                            label = "رمز مدیر پنل", value = adminPassword,
-                            supporting = "رمزگذاری‌شده روی همین گوشی ذخیره می‌شود و روی سرور فقط در فایل موقت ۶۰۰ می‌ماند که بعد از نصب پاک می‌شود.",
+                            label = stringResource(R.string.pasarguard_admin_pass_label), value = adminPassword,
+                            supporting = stringResource(R.string.threexui_pass_supporting),
                             error = fieldError("adminPassword"), imeAction = ImeAction.Next
                         ) { adminPassword = it }
                         PasswordField(
-                            label = "تکرار رمز مدیر پنل", value = confirmPassword,
+                            label = stringResource(R.string.pasarguard_admin_pass_confirm), value = confirmPassword,
                             error = fieldError("confirmPassword"), imeAction = ImeAction.Done
                         ) { confirmPassword = it }
                     }
@@ -610,18 +613,18 @@ internal fun GenericPanelWizard(
                         colors = ButtonDefaults.buttonColors(
                             containerColor = Accent, contentColor = AccentInk
                         )
-                    ) { Text("ادامه", fontWeight = FontWeight.Bold, fontSize = 15.sp) }
+                    ) { Text(stringResource(R.string.wizard_continue), fontWeight = FontWeight.Bold, fontSize = 15.sp) }
                 }
             }
             WizardStep.CONFIRM -> {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    DetailRow("سرور", server.name, ltr = true)
-                    DetailRow("نشانی", server.host, ltr = true)
+                    DetailRow(stringResource(R.string.wizard_server), server.name, ltr = true)
+                    DetailRow(stringResource(R.string.wizard_address), server.host, ltr = true)
                     if (options.domain.isNotBlank()) {
-                        DetailRow("دامنه", options.domain, ltr = true)
+                        DetailRow(stringResource(R.string.pasarguard_domain_row), options.domain, ltr = true)
                     }
                     if (options.email.isNotBlank()) {
-                        DetailRow("ایمیل", options.email, ltr = true)
+                        DetailRow(stringResource(R.string.generic_email_row), options.email, ltr = true)
                     }
                     if (GenericPanelInstall.needsPort(panel)) {
                         DetailRow(
@@ -636,21 +639,21 @@ internal fun GenericPanelWizard(
                         )
                     }
                     if (GenericPanelInstall.needsPath(panel)) {
-                        DetailRow("مسیر مخفی", "/${options.normalizedPath}/", ltr = true)
+                        DetailRow(stringResource(R.string.threexui_path_row), "/${options.normalizedPath}/", ltr = true)
                     }
                     if (GenericPanelInstall.needsCredentials(panel)) {
-                        DetailRow("مدیر پنل", options.adminUsername, ltr = true)
-                        DetailRow("رمز مدیر", "••••••••")
+                        DetailRow(stringResource(R.string.pasarguard_admin_row), options.adminUsername, ltr = true)
+                        DetailRow(stringResource(R.string.pasarguard_admin_pass_row), "••••••••")
                     }
                     DetailRow(
-                        "نشانی پنل",
+                        stringResource(R.string.threexui_panel_url_row),
                         GenericPanelInstall.dashboardUrl(panel, options, server.host),
                         ltr = true
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(
                         PersianFormat.mixed(
-                            "روش رسمی نصب ${panel.name} روی سرور اجرا می‌شود. نصب در پس‌زمینهٔ سرور ادامه پیدا می‌کند؛ بستن اپ آن را قطع نمی‌کند. چند دقیقه طول می‌کشد."
+                            stringResource(R.string.generic_install_body, panel.name)
                         ),
                         color = Warn, fontSize = 12.sp
                     )
@@ -668,7 +671,7 @@ internal fun GenericPanelWizard(
                         )
                     ) {
                         Text(
-                            "شروع نصب", color = AccentInk,
+                            stringResource(R.string.wizard_start_install), color = AccentInk,
                             fontWeight = FontWeight.Bold, fontSize = 16.sp
                         )
                     }
@@ -682,7 +685,7 @@ internal fun GenericPanelWizard(
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            "نصب در پس‌زمینهٔ سرور در حال انجام است؛ هر چند ثانیه وضعیت را می‌گیریم.",
+                            stringResource(R.string.wizard_installing_body),
                             color = TextPrimary, fontSize = 13.sp
                         )
                     }
@@ -707,44 +710,49 @@ internal fun GenericPanelWizard(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (progress.state == PasarGuardInstall.InstallState.DONE) {
                         Text(
-                            "✓ نصب تمام شد", color = Accent,
+                            stringResource(R.string.wizard_installed), color = Accent,
                             fontWeight = FontWeight.Bold, fontSize = 16.sp
                         )
                         health?.let { h ->
                             DetailRow(
-                                "فایل‌های پنل",
-                                if (h.filesPresent) "هست" else "پیدا نشد"
+                                stringResource(R.string.pasarguard_files_row),
+                                if (h.filesPresent) stringResource(R.string.wizard_yes)
+                                else stringResource(R.string.wizard_not_found)
                             )
                             if (h.containers.isNotEmpty()) {
                                 DetailRow(
-                                    "کانتینرها", h.containers.joinToString("، "),
+                                    stringResource(R.string.pasarguard_containers_row),
+                                    h.containers.joinToString(
+                                        stringResource(R.string.panel_list_separator)
+                                    ),
                                     ltr = true
                                 )
                             } else {
                                 DetailRow(
-                                    "سرویس پنل",
-                                    if (h.serviceActive) "فعال است" else "فعال نیست"
+                                    stringResource(R.string.threexui_service_row),
+                                    if (h.serviceActive) stringResource(R.string.wizard_service_active)
+                                    else stringResource(R.string.wizard_service_inactive)
                                 )
                             }
                             DetailRow(
-                                "داشبورد",
-                                if (h.dashboardReachable) "پاسخ می‌دهد"
-                                else "هنوز پاسخ نمی‌دهد"
+                                stringResource(R.string.pasarguard_dashboard_row),
+                                if (h.dashboardReachable) stringResource(R.string.pasarguard_dashboard_ok)
+                                else stringResource(R.string.pasarguard_dashboard_pending)
                             )
                         }
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            "اطلاعات تحویل", color = Muted,
+                            stringResource(R.string.generic_handover_title), color = Muted,
                             fontWeight = FontWeight.Bold, fontSize = 13.sp
                         )
                         DetailRow(
-                            "نشانی پنل",
+                            stringResource(R.string.threexui_panel_url_row),
                             GenericPanelInstall.dashboardUrl(panel, options, server.host, health?.scheme),
                             ltr = true, copyable = true
                         )
                         if (GenericPanelInstall.needsCredentials(panel)) {
-                            DetailRow("نام کاربری", options.adminUsername, ltr = true, copyable = true)
-                            DetailRow("رمز", options.adminPassword, ltr = true, copyable = true)
+                            DetailRow(stringResource(R.string.pasarguard_username_row), options.adminUsername, ltr = true, copyable = true)
+                            DetailRow(stringResource(R.string.pasarguard_password_row), options.adminPassword, ltr = true, copyable = true)
                         }
                         handover?.let { secret ->
                             DetailRow(
@@ -757,12 +765,12 @@ internal fun GenericPanelWizard(
                             color = Warn, fontSize = 12.sp
                         )
                         Text(
-                            "اطلاعات تحویل رمزگذاری‌شده روی گوشی ذخیره شد.",
+                            stringResource(R.string.generic_handover_saved),
                             color = Faint, fontSize = 12.sp
                         )
                     } else {
                         Text(
-                            "✕ نصب کامل نشد", color = Danger,
+                            stringResource(R.string.wizard_install_incomplete), color = Danger,
                             fontWeight = FontWeight.Bold, fontSize = 16.sp
                         )
                         progress.exitCode?.let {
@@ -784,7 +792,10 @@ internal fun GenericPanelWizard(
                             }
                         }
                         Text(
-                            "لاگ کامل روی سرور در ${PersianFormat.isolate(GenericPanelInstall.logPath(panel))} است.",
+                            stringResource(
+                            R.string.wizard_log_path,
+                            PersianFormat.isolate(GenericPanelInstall.logPath(panel))
+                        ),
                             color = Faint, fontSize = 12.sp
                         )
                         WizardFailureRecovery { step = WizardStep.FORM }
@@ -798,7 +809,7 @@ internal fun GenericPanelWizard(
                         )
                     ) {
                         Text(
-                            "بستن", color = AccentInk,
+                            stringResource(R.string.wizard_close), color = AccentInk,
                             fontWeight = FontWeight.Bold, fontSize = 15.sp
                         )
                     }

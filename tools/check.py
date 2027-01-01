@@ -4475,7 +4475,7 @@ for _rel in [str(x.relative_to(root)) for x in sorted((root/"app/src/main/java")
 
 # Phase G ratchet: the Persian text budget only goes down. Migration moves text
 # into strings.xml; nothing may add new inline literals while that is in progress.
-PERSIAN_LITERAL_BUDGET = 2914
+PERSIAN_LITERAL_BUDGET = 2834
 _persian_total = 0
 for _f in sorted((root/"app/src/main/java").rglob("*.kt")):
     _code = re.sub(r"/\*.*?\*/", "", _f.read_text(), flags=re.DOTALL)
@@ -4584,6 +4584,7 @@ STRINGS_MIGRATED = (
     "app/src/main/java/com/mrm/server/ui/files/FileComponents.kt",
     "app/src/main/java/com/mrm/server/ui/files/FileManagerScreen.kt",
     "app/src/main/java/com/mrm/server/ui/panels/PasarGuardWizard.kt",
+    "app/src/main/java/com/mrm/server/ui/panels/GenericPanelWizard.kt",
 )
 
 # Some files mix user-facing labels with text that must stay in code (operation

@@ -481,4 +481,29 @@
     <string name="threexui_install_body">نصب‌کنندهٔ رسمی 3x-ui روی سرور اجرا می‌شود و سرویس x-ui را نصب می‌کند. نصب در پس‌زمینهٔ سرور ادامه پیدا می‌کند؛ بستن اپ آن را قطع نمی‌کند. چند دقیقه طول می‌کشد.</string>
     <string name="threexui_service_row">سرویس پنل</string>
     <string name="threexui_credentials_saved">نام کاربری، رمز، پورت و مسیر مخفی رمزگذاری‌شده روی گوشی ذخیره شد. پنل فعلاً روی HTTP است؛ برای امنیت، داخل پنل گواهی SSL بگیر و ورود دومرحله‌ای را روشن کن.</string>
+    <!-- Generic panel wizard (multi-panel) -->
+    <string name="generic_port_invalid">پورت فقط عدد باشد؛ بین ۱۰۲۴ تا ۶۵۵۳۵.</string>
+    <string name="generic_secondary_port_invalid">پورت دوم فقط عدد باشد؛ بین ۱۰۲۴ تا ۶۵۵۳۵.</string>
+    <string name="generic_port_busy">پورت %1$s روی سرور اشغال است؛ پورت دیگری انتخاب کن.</string>
+    <string name="generic_panel_not_stored">اطلاعات پنل روی گوشی ذخیره نشد؛ اگر لینک یا کلید محرمانه نمایش داده شد، همین‌جا کپی و امن نگهش دار.</string>
+    <string name="generic_op_install">نصب پنل %1$s</string>
+    <string name="generic_title">نصب %1$s</string>
+    <string name="generic_step_form">گام ۲ از ۳: تنظیمات نصب</string>
+    <string name="generic_domain_label">دامنهٔ پنل</string>
+    <string name="generic_domain_optional_label">دامنهٔ پنل (اختیاری)</string>
+    <string name="generic_domain_placeholder">مثلاً panel.example.com</string>
+    <string name="generic_domain_required_hint">رکورد دامنه باید به همین سرور اشاره کند تا گواهی SSL گرفته شود.</string>
+    <string name="generic_domain_wg_hint">با دامنه، ریورس‌پروکسی HTTPS را خودت وصل کن؛ بدون دامنه، رابط وب فقط با تونل SSH باز می‌شود.</string>
+    <string name="generic_domain_outline_hint">خالی بماند، نشانی سرور استفاده می‌شود.</string>
+    <string name="generic_domain_default_hint">با دامنه، داشبورد با SSL باز می‌شود.</string>
+    <string name="generic_email_label">ایمیل گواهی SSL</string>
+    <string name="generic_email_optional_label">ایمیل گواهی SSL (اختیاری)</string>
+    <string name="generic_email_placeholder">مثلاً admin@example.com</string>
+    <string name="generic_email_rebecca_hint">با ایمیل و دامنه، گواهی SSL خودکار گرفته می‌شود؛ بدون آن داشبورد فقط با تونل SSH باز می‌شود.</string>
+    <string name="generic_email_default_hint">برای گواهی Let\'s Encrypt استفاده می‌شود.</string>
+    <string name="generic_secondary_port_placeholder">مثلاً 2096</string>
+    <string name="generic_email_row">ایمیل</string>
+    <string name="generic_install_body">روش رسمی نصب %1$s روی سرور اجرا می‌شود. نصب در پس‌زمینهٔ سرور ادامه پیدا می‌کند؛ بستن اپ آن را قطع نمی‌کند. چند دقیقه طول می‌کشد.</string>
+    <string name="generic_handover_title">اطلاعات تحویل</string>
+    <string name="generic_handover_saved">اطلاعات تحویل رمزگذاری‌شده روی گوشی ذخیره شد.</string>
 </resources>
