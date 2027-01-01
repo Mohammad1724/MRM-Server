@@ -7,6 +7,8 @@
         <item name="android:statusBarColor">#0A1428</item>
         <item name="android:navigationBarColor">#060B18</item>
         <item name="android:windowLightStatusBar">false</item>
-        <item name="android:windowLightNavigationBar">false</item>
+        <!-- android:windowLightNavigationBar is API 27+ and its default is
+             already false, so declaring it only produced a NewApi lint error
+             and changed nothing on any device. Removed, not moved. -->
     </style>
 </resources>
