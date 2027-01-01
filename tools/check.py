@@ -4648,7 +4648,9 @@ for _rel in STRINGS_MIGRATED:
 for _path in sorted((root/"app/src").rglob("*.kt")):
     for _n, _line in enumerate(_path.read_text().split("\n"), 1):
         _bare = re.sub(r"//[^\n]*", "", _line)
-        if re.search(r"mutableStateOf\(\s*-?[0-9]", _bare):
+        if re.search(r"mutableStateOf\(\s*-?[0-9]", _bare) or (
+            "mutableStateOf(" in _bare and re.search(r"currentTimeMillis|nanoTime", _bare)
+        ):
             errors.append(
                 f"{_path.relative_to(root)}:{_n} boxes a numeric literal; "
                 "use mutableInt/Long/FloatStateOf"

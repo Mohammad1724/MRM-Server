@@ -219,7 +219,7 @@ internal fun SecuritySection(
     var repeatPin by remember { mutableStateOf("") }
     var dialogError by remember { mutableStateOf<String?>(null) }
     var dialogErrorField by remember { mutableStateOf<String?>(null) }
-    var nowSeconds by remember { mutableStateOf(System.currentTimeMillis() / 1000) }
+    var nowSeconds by remember { mutableLongStateOf(System.currentTimeMillis() / 1000) }
     val lockedOut = PinLock.isLockedOut(security, nowSeconds)
     LaunchedEffect(dialog, security.lockedUntilEpochSeconds) {
         nowSeconds = System.currentTimeMillis() / 1000
