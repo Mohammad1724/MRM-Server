@@ -3381,6 +3381,7 @@ internal fun TunnelManageActions(
                         .ifBlank { context.getString(R.string.tunnel_manage_done) }
                     failed = exec.exitCode != 0
                     // D3: the manage command ran; its exit code is the verdict.
+                    //noinspection StringFormatMatches
                     if (exec.exitCode == 0) succeed() else fail(error = context.getString(R.string.files_exit_code, exec.exitCode))
                 },
                 {

@@ -3,7 +3,7 @@
      the UI can be translated, spell-checked and reviewed without reading Kotlin.
      The text is byte-identical to what shipped before; only its home changed.
      Naming: <screen>_<meaning>. Formatted entries keep %1$s / %2$s placeholders. -->
-<resources xmlns:tools="http://schemas.android.com/tools">
+<resources>
     <string name="settings_title">تنظیمات</string>
     <string name="settings_back_desc">برگشت به بیشتر</string>
 
@@ -357,8 +357,9 @@
     <string name="files_open_failed_detail">جزئیات: %1$s</string>
     <string name="files_open_failed_short">پوشه باز نشد</string>
     <!-- %s on purpose: callers pass either a raw Int or an already-isolated
-         Persian-digit string, and both must render exactly as before. -->
-    <string name="files_exit_code" tools:ignore="StringFormatMatches">کد خروج %1$s</string>
+         Persian-digit string, and both must render exactly as before. Lint's
+         StringFormatMatches is suppressed at those call sites. -->
+    <string name="files_exit_code">کد خروج %1$s</string>
     <string name="files_err_exists">انجام نشد؛ فایل یا پوشه‌ای با همین نام از قبل هست.</string>
     <string name="files_err_self">انجام نشد؛ پوشه را نمی‌شود داخل خودش کپی یا جابه‌جا کرد.</string>
     <string name="files_err_same">انجام نشد؛ مقصد همان جای فعلی است.</string>
@@ -527,7 +528,7 @@
     <string name="backup_download_chunk">دانلود بکاپ… بخش %1$s از %2$s</string>
     <!-- %s on purpose: the size pair arrives as Long values that String.format
          renders unchanged, so the wording stays byte-identical. -->
-    <string name="backup_download_size_mismatch" tools:ignore="StringFormatMatches">حجم دانلود کامل نیست: %1$s از %2$s</string>
+    <string name="backup_download_size_mismatch">حجم دانلود کامل نیست: %1$s از %2$s</string>
     <string name="backup_downloaded">بکاپ دانلود شد (%1$s). جایی امن نگهش دار؛ کانفیگ‌ها رمز و کلید دارند.</string>
     <string name="backup_loading_upload">آپلود بکاپ…</string>
     <string name="backup_op_upload">آپلود بکاپ</string>

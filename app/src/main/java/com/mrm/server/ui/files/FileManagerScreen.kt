@@ -360,6 +360,7 @@ internal fun FileManagerScreen(
                         load(listing?.path ?: path, preserveStatus = true)
                     } else {
                         failed = true
+                        //noinspection StringFormatMatches
                         fail(error = context.getString(R.string.files_exit_code, r.exitCode))
                         status = when (r.exitCode) {
                             17 -> context.getString(R.string.files_err_exists)

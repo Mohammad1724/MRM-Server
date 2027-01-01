@@ -388,6 +388,7 @@ internal fun BackupSection(
                             op.label,
                             PersianFormat.isolate(PersianFormat.digits(progress.exitCode ?: -1))
                         )
+                        //noinspection StringFormatMatches
                         fail(error = context.getString(R.string.files_exit_code, progress.exitCode ?: -1))
                         probe(afterOp = true)
                         return@launch
@@ -488,6 +489,7 @@ internal fun BackupSection(
                     }
                 }
                 check(written == file.sizeBytes) {
+                    //noinspection StringFormatMatches
                     context.getString(
                         R.string.backup_download_size_mismatch,
                         written, file.sizeBytes

@@ -62,8 +62,21 @@ jobs:
           total = sum(by_severity.values())
           summary = ", ".join("%s=%d" % (k, v) for k, v in sorted(by_severity.items())) or "none"
           print("::notice::Lint findings: %d (%s)" % (total, summary))
-          for issue_id, count in by_issue.most_common(8):
-              print("::notice::lint: %s x%d" % (issue_id, count))
+          first_seen = {}
+          for path in paths:
+              try:
+                  root = ET.parse(path).getroot()
+              except Exception:
+                  continue
+              for issue in root.iter("issue"):
+                  issue_id = issue.get("id", "?")
+                  loc = issue.find("location")
+                  where = (loc.get("file") if loc is not None else "?") or "?"
+                  line = (loc.get("line") if loc is not None else "?") or "?"
+                  first_seen.setdefault(issue_id, "%s:%s" % (where.split("MRM-Server/")[-1], line))
+          for issue_id, count in by_issue.most_common():
+              print("::notice::lint: %s x%d first at %s"
+                    % (issue_id, count, first_seen.get(issue_id, "?")))
           # Errors only, with location: these are the candidates for a real bug
           # (an API above minSdk, a format-argument mismatch), so they are printed
           # in full rather than counted.
