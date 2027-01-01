@@ -1,4 +1,8 @@
-plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
+plugins {
+ id("com.android.application")
+ id("org.jetbrains.kotlin.android")
+ id("org.jetbrains.kotlin.plugin.compose")
+}
 
 // Stable signing: CI decrypts signing/keystore.enc (or generates and
 // commits it on first run) into a runner temp file and passes its path
@@ -58,7 +62,6 @@ android {
   checkDependencies = false
  }
  buildFeatures { compose=true }
- composeOptions { kotlinCompilerExtensionVersion="1.5.14" }
  packaging { resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" } }
 }
 dependencies {
