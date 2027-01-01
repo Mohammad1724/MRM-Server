@@ -1160,6 +1160,7 @@ private fun MiniMetric(label: String, value: String, modifier: Modifier) {
 
 @Composable
 private fun EmptyServersCard(onAdd: () -> Unit) {
+    val context = LocalContext.current
     SurfaceCard(Modifier.fillMaxWidth(), contentPadding = 16) {
         Box(Modifier.fillMaxWidth().height(72.dp), contentAlignment = Alignment.Center) {
             Box(
@@ -2918,7 +2919,7 @@ internal fun ResourcesSummary(server: ServerProfile) {
         cpuDetail = listOfNotNull(
             server.cpuCores?.let { context.getString(R.string.resources_cpu_cores, PersianFormat.digits(it)) },
             server.loadAverage?.let {
-                context.getString(R.string.resources_load1, PersianFormat.isolate(PersianFormat.digits(String.format(java.util.Locale.US, "%.2f", it))))%.2f", it)))}"
+                context.getString(R.string.resources_load1, PersianFormat.isolate(PersianFormat.digits(String.format(java.util.Locale.US, "%.2f", it))))
             }
         ).joinToString(" · ").ifBlank { context.getString(R.string.resources_unchecked) },
         ramPercent = server.ramPercent,
