@@ -207,16 +207,48 @@
 
 ---
 
+## ۲.۱۱) دور چهارم: بکاپ، دسترس‌پذیری، وابستگی‌ها و آخرین رشته‌های MainActivity
+
+### الف) `DataExtractionRules` — دو مرحله، چون پیام واقعی lint تازه دیده شد
+مرحلهٔ اول `android:dataExtractionRules` + `res/xml/data_extraction_rules.xml` بود (هیچ دامنه‌ای بکاپ/انتقال نشود). یافته باز هم ماند و علتش فقط وقتی معلوم شد که خلاصهٔ lint شروع کرد به چاپ **متن** هر یافته: «dataExtractionRules فقط برای اندروید ۱۲+ است و با minSdk 26 باید `android:fullBackupContent` هم بدهی». پس در مرحلهٔ دوم `res/xml/backup_rules.xml` با همان تصمیم اضافه شد و `android:fullBackupContent` به manifest رفت. ✅ بسته شد.
+
+### ب) دسترس‌پذیری `InfoBadge` — با تأیید صریح
+نشان «!» برچسبش را فقط به‌عنوان `onClickLabel` می‌داد، یعنی صفحه‌خوان کنترل را بی‌نام می‌خواند. `Modifier.semantics { contentDescription = label }` اضافه شد و `SavedStateTest` که قبلاً مجبور بود برچسب اقدام کلیک را تطبیق دهد، حالا با `onNodeWithContentDescription(label)` هم ساده‌تر است و هم خودِ رفع نقص را می‌سنجد.
+
+### پ) وابستگی‌ها — پنج ارتقا، دو مورد عمداً عقب
+`core-ktx 1.13.1→1.15.0` · `activity-compose 1.9.1→1.9.3` · `coroutines 1.7.3→1.8.1` · `work 2.9.0→2.10.0` · `jsch 0.2.21→0.2.24`.
+عقب مانده با دلیلِ نوشته‌شده در فایل: `compose-bom 2024.12.01` (Compose 1.8+ به Compose Compiler Gradle plugin و Kotlin 2.x نیاز دارد؛ مهاجرت زنجیرهٔ ابزار است) و `androidx.test.ext:junit 1.2.1` (نسخهٔ ۱.۳ compileSdk/AGP جدیدتر می‌خواهد).
+
+**چرا `GradleDependency` هنوز ۷ است:** lint نسخهٔ موجود را با **آخرین** نسخه می‌سنجد؛ حالا می‌گوید «از 1.15.0 هم جدیدتر هست: 1.20.0». رسیدن به آن‌ها یعنی `compileSdk 36` و AGP/Kotlin 2.x — همان مهاجرت زنجیرهٔ ابزار، نه bump. تصمیم: در وضعیت فعلی پذیرفته و مستند می‌ماند (پنهان نمی‌شود).
+
+### ت) آخرین ده رشتهٔ `MainActivity` — صفر inline
+سه تابع کمکی حالا `Context` می‌گیرند و از `strings.xml` می‌خوانند:
+`blockedByServerLock` (دو جملهٔ قفل سرور) · `serverStatusLabel` (چهار واژهٔ وضعیت) · `launchFailureDetail` («کد خروج %1$s» و «خطای SSH»). در مجموع **۲۸ نقطهٔ فراخوانی در ۱۲ فایل** به‌روز شد و در ۵ فایل (`PasarGuardManageActions`، `ServerDetailScreen`، `MaintenanceSection`، `ServicesLogsSection`، `TerminalScreen`) یک `val context = LocalContext.current` در ابتدای کامپوزبل اضافه شد.
+
+متن رندرشده بیت‌به‌بیت همان است: همان `PersianFormat.isolate(prior.title)` و همان `PersianFormat.digits(exitCode)` به `%1$s` می‌رسند.
+گیت‌ها: `STRINGS_PARTIAL_BUDGET` دیگر `MainActivity` را ندارد؛ `PERSIAN_LITERAL_BUDGET` ۲۴۶۸ → ۲۴۵۸؛ چهار گیت که شکل قدیمی را می‌سنجیدند به `R.string` به‌روز شدند؛ یک گیت «wording drift» اضافه شد که اگر یکی از این چهار جمله عوض شود قرمز می‌کند؛ و برای نشکستن سقف «MainActivity باید کوچک‌تر شود» بدنهٔ دو تابع فشرده شد (۳۶۵۱ → ۳۶۴۷ خط).
+
+### ث) اجرای قرمزِ این دور و درسش
+| Run (کامیت) | نتیجه |
+|---|---|
+| `53118406453` (`b4de748`) | ❌ بیلد قرمز: `val context` داخل یک لامبدای `ops.launch` افتاده بود، یعنی فراخوانی Compose بیرون از @Composable |
+| `53119275116` (`a52b9ba`) | ✅ بعد از انتقال آن خط به ابتدای بدنه؛ ۲۱۴ تست JVM، ۱۴ تست دستگاه روی هر دو API |
+| `53120127747` (`7ee0939`) | ✅ بکاپ کامل شد: lint **۸ یافته، ۰ خطا** |
+
+**درس:** لاگ گام lint هیچ‌جا خوانده نمی‌شد، پس شکست فقط با پیام کلی «Gradle failed» دیده شد. حالا گام تشخیص شکست همهٔ `gradle-*.log`ها را می‌خواند و اگر چیزی نیافت، ۱۵ خط آخر لاگ را چاپ می‌کند. همان تغییر، پیام واقعی `DataExtractionRules` را هم قابل دیدن کرد.
+
+---
+
 ## ۳) چیزهایی که «باز» ماندند (صادقانه)
 
 - تست ابزارداری حالا **۱۴ تست در ۴ فایل** است: بازسازی Activity، سقف عرض محتوا و آینه‌شدن RTL پوشش دارند. پرچم `ltr = true` در `Field` هنوز پوشش عددی ندارد (بخش ۲.۸).
 - شبیه‌ساز حالا **API 26 و API 34** است (بخش ۲.۶)؛ قاعدهٔ عرض محتوا اندازه‌گیری می‌شود، ولی پروفایل تبلت واقعی (نسبت تصویر و تراکم متفاوت) در CI اجرا نمی‌شود.
 - ثبت کرش روی گوشی وجود ندارد (بدون dependency جدید ممکن است، ولی سطح UI لازم دارد → تصمیم محصولی).
-- ۱۰ رشتهٔ inline باقی‌مانده در `MainActivity` (سه تابع بدون `Context`) و `values-en` — کار ناتمام فاز G.
+- `values-en` — فایل locale جدید، بدون تأیید اضافه نمی‌شود. رشته‌ها آماده‌اند: `MainActivity` دیگر هیچ متن inline ندارد.
 
 ---
 
 ## ۴) وضعیت
 
 - کد اپ: **صفر تغییر رفتاری** در این فاز؛ `themes.xml` یک صفت بی‌اثر کم کرد، `OperationService` دو شاخهٔ مرده دور انداخت، آیکن‌ها فقط پوشه عوض کردند و دو رشته/دو کامپوزبل `//noinspection`/`@SuppressLint` با دلیل گرفتند.
-- CI: `gates OK` · `214 / 0 / 0` · `assembleRelease` · `assembleDebugAndroidTest` · **۱۴ تست ابزارداری روی API 26 و ۱۴ تست روی API 34** · lint با ۰ خطا و **۹ هشدار**.
+- CI: `gates OK` · `214 / 0 / 0` · `assembleRelease` · `assembleDebugAndroidTest` · **۱۴ تست ابزارداری روی API 26 و ۱۴ تست روی API 34** · lint با ۰ خطا و **۸ هشدار**.
