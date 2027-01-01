@@ -13,7 +13,7 @@ The geometry below is copied from ic_launcher_foreground.xml and
 ic_launcher_monochrome.xml; if a path changes there, change it here too.
 
 Usage:  pip install pillow && python3 tools/render_icon_preview.py
-Output: docs/preview/launcher-icon-before-after.png (gitignored)
+Output: docs/launcher-icon-before-after.png (+ a small strip)
 """
 import pathlib
 
@@ -80,7 +80,7 @@ def themed_icon(surface_colour, tint) -> Image.Image:
 
 
 def main() -> None:
-    out_dir = pathlib.Path(__file__).resolve().parent.parent / "docs" / "preview"
+    out_dir = pathlib.Path(__file__).resolve().parent.parent / "docs"
     out_dir.mkdir(parents=True, exist_ok=True)
 
     panels = [
