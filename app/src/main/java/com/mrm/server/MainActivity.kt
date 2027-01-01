@@ -1,5 +1,6 @@
 package com.mrm.server
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -1276,6 +1277,13 @@ internal fun fieldColors() = OutlinedTextFieldDefaults.colors(
     cursorColor = Accent
 )
 
+// Lint wants a plain `Modifier` default so a caller can opt out of any built-in
+// size. This is the app's own single-line form field: nearly every call site
+// wants the full row, and the few that do not (AddServerScreen passes
+// `Modifier.weight(1f)`) already supply their own modifier. Switching the
+// default to `Modifier` would resize every other call site, so the style rule
+// is waived here with the reason written down.
+@SuppressLint("ModifierParameter")
 @Composable
 internal fun Field(
     label: String,
@@ -1312,6 +1320,9 @@ internal fun Field(
     )
 }
 
+// Same reasoning as Field above: full row by default, and a caller that needs
+// something else (a weighted slot, say) passes its own modifier.
+@SuppressLint("ModifierParameter")
 @Composable
 internal fun PasswordField(
     label: String,

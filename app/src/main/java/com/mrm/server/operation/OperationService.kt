@@ -155,12 +155,9 @@ class OperationService : Service() {
 
     private fun finishService() {
         runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                stopForeground(STOP_FOREGROUND_REMOVE)
-            } else {
-                @Suppress("DEPRECATION")
-                stopForeground(true)
-            }
+            // minSdk 26, so STOP_FOREGROUND_REMOVE (API 24) is always available;
+            // the deprecated boolean overload has no remaining caller.
+            stopForeground(STOP_FOREGROUND_REMOVE)
         }
         stopSelf()
     }
@@ -174,18 +171,17 @@ class OperationService : Service() {
         running: Int
     ): android.app.Notification {
         val manager = getSystemService(NotificationManager::class.java)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            manager.createNotificationChannel(
-                NotificationChannel(
-                    CHANNEL_ID,
-                    "عملیات در حال اجرا",
-                    NotificationManager.IMPORTANCE_LOW
-                ).apply {
-                    description = "پیشرفت عملیات طولانی سرور"
-                    setShowBadge(false)
-                }
-            )
-        }
+        // minSdk 26 = API level O, so the channel always has to be created.
+        manager.createNotificationChannel(
+            NotificationChannel(
+                CHANNEL_ID,
+                "عملیات در حال اجرا",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "پیشرفت عملیات طولانی سرور"
+                setShowBadge(false)
+            }
+        )
         val open = PendingIntent.getActivity(
             this,
             0,
