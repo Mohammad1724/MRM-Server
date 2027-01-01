@@ -215,6 +215,7 @@ internal fun ServerDetailScreen(
     servers: List<ServerProfile> = emptyList(),
     onSelectServer: (ServerProfile) -> Unit = {}
 ) {
+    val context = LocalContext.current
     var confirmDelete by remember(server.id) { mutableStateOf(false) }
     // Phase 2 (CR-01): a live stats refresh survives rotation.
     var refreshing by rememberProcessState("detail:${server.id}:refreshing") { false }
@@ -567,10 +568,10 @@ internal fun ServerDetailScreen(
     val dashboardStatusLabel = when {
         dashboardRefreshing -> PersianFormat.loading("در حال تازه‌سازی…")
         refreshError != null && server.status != ServerStatus.UNKNOWN ->
-            "آخرین وضعیت: ${serverStatusLabel(server.status)}"
+            "آخرین وضعیت: ${serverStatusLabel(context, server.status)}"
         server.status == ServerStatus.ONLINE -> "آنلاین"
         server.status == ServerStatus.WARNING || server.status == ServerStatus.OFFLINE ->
-            serverStatusLabel(server.status)
+            serverStatusLabel(context, server.status)
         else -> "بررسی نشده"
     }
     val dashboardStatus = when {
@@ -726,7 +727,7 @@ internal fun ServerDetailScreen(
                                         )
                                     }
                                     StatusBadge(
-                                        serverStatusLabel(candidate.status),
+                                        serverStatusLabel(context, candidate.status),
                                         when (candidate.status) {
                                             ServerStatus.ONLINE -> MrmStatus.Success
                                             ServerStatus.WARNING -> MrmStatus.Warning

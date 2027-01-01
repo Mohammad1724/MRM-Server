@@ -810,16 +810,13 @@ fun MrmServerApp(vault: CredentialVault) {
  * return value. Returning the message here keeps those screens from silently
  * doing nothing, without touching their layout.
  */
-internal fun blockedByServerLock(start: OperationStart): String? {
+internal fun blockedByServerLock(context: Context, start: OperationStart): String? {
     if (start !is OperationStart.FamilyBusy) return null
     val prior = start.snapshot
-    return if (prior.phase == OperationPhase.UNKNOWN) {
-        "وضعیت عملیات قبلی روی این سرور نامعلوم است (${PersianFormat.isolate(prior.title)})؛ " +
-            "اول «بررسی دوباره» را بزن تا قفل آزاد شود."
-    } else {
-        "یک عملیات حساس دیگر روی این سرور در حال اجراست (${PersianFormat.isolate(prior.title)})؛ " +
-            "تا پایانش صبر کن."
-    }
+    val title = PersianFormat.isolate(prior.title)
+    return if (prior.phase == OperationPhase.UNKNOWN)
+        context.getString(R.string.operation_lock_unknown_state, title)
+    else context.getString(R.string.operation_lock_busy, title)
 }
 
 @Composable
@@ -1136,7 +1133,7 @@ private fun ServersScreen(
                             }
                             Column(horizontalAlignment = Alignment.End) {
                                 Text(
-                                    serverStatusLabel(server.status), color = serverStatusColor(server.status),
+                                    serverStatusLabel(context, server.status), color = serverStatusColor(server.status),
                                     fontSize = 12.sp, lineHeight = 16.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis
@@ -1219,11 +1216,11 @@ private fun EmptyServersScreen(title: String? = null, onAdd: () -> Unit) {
     }
 }
 
-internal fun serverStatusLabel(status: ServerStatus): String = when (status) {
-    ServerStatus.ONLINE -> "آنلاین"
-    ServerStatus.WARNING -> "هشدار"
-    ServerStatus.OFFLINE -> "آفلاین"
-    ServerStatus.UNKNOWN -> "نامشخص"
+internal fun serverStatusLabel(context: Context, status: ServerStatus): String = when (status) {
+    ServerStatus.ONLINE -> context.getString(R.string.server_status_online)
+    ServerStatus.WARNING -> context.getString(R.string.server_status_warning)
+    ServerStatus.OFFLINE -> context.getString(R.string.server_status_offline)
+    ServerStatus.UNKNOWN -> context.getString(R.string.server_status_unknown)
 }
 
 private fun serverStatusColor(status: ServerStatus): Color = when (status) {
@@ -3286,13 +3283,17 @@ internal suspend fun launchDetached(
 internal fun launchConfirmed(result: Result<SshResult>): Boolean =
     result.getOrNull()?.let { it.exitCode == 0 && it.stdout.contains("launched") } == true
 
-internal fun launchFailureDetail(result: Result<SshResult>): String =
+internal fun launchFailureDetail(context: Context, result: Result<SshResult>): String =
     result.exceptionOrNull()?.message
         ?: result.getOrNull()?.let { r ->
-            (r.stderr.ifBlank { r.stdout }).trim().take(300)
-                .ifBlank { "کد خروج ${PersianFormat.isolate(PersianFormat.digits(r.exitCode))}" }
+            (r.stderr.ifBlank { r.stdout }).trim().take(300).ifBlank {
+                context.getString(
+                    R.string.launch_exit_code,
+                    PersianFormat.isolate(PersianFormat.digits(r.exitCode))
+                )
+            }
         }
-        ?: "خطای SSH"
+        ?: context.getString(R.string.launch_ssh_error)
 
 /**
  * Bounded install polling: at most [maxPolls] polls (5s apart, so the
@@ -3426,7 +3427,7 @@ internal fun TunnelManageActions(
                 }
             )
         }
-        blockedByServerLock(started)?.let { message ->
+        blockedByServerLock(context, started)?.let { message ->
             running = null
             failed = true
             output = message

@@ -238,6 +238,7 @@ internal fun MaintenanceSection(
     onUpdatesChange: (Int, Long) -> Unit = { _, _ -> },
     onStateChange: (MaintenanceState?) -> Unit = {}
 ) {
+    val context = LocalContext.current
     // Phase 2 (CR-01): every piece of operation state below is owned by the
     // process, not by this composition. A rotation, a window resize or a
     // split-screen rebuild therefore re-reads the live operation instead of
@@ -463,7 +464,7 @@ internal fun MaintenanceSection(
                 operationResult = MaintenanceFeedback.result(
                     task, false, freshBefore, null, operationElapsed
                 )
-                status = "شروع نشد: ${PersianFormat.isolate(launchFailureDetail(launched))}"
+                status = "شروع نشد: ${PersianFormat.isolate(launchFailureDetail(context, launched))}"
                 fail("اجرای detached روی سرور تأیید نشد")
                 return@launch
             }

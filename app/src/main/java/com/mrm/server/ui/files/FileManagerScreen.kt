@@ -388,7 +388,7 @@ internal fun FileManagerScreen(
                 }
             )
         }
-        blockedByServerLock(started)?.let { message ->
+        blockedByServerLock(context, started)?.let { message ->
             busyLabel = null
             failed = true
             status = message
@@ -585,7 +585,7 @@ internal fun FileManagerScreen(
             transferLabel = null
             cancelTransfer = false
             failed = true
-            status = blockedByServerLock(start)
+            status = blockedByServerLock(context, start)
                 ?: context.getString(R.string.files_transfer_busy)
         }
     }
@@ -780,7 +780,7 @@ internal fun FileManagerScreen(
             transferLabel = null
             cancelTransfer = false
             failed = true
-            status = blockedByServerLock(start)
+            status = blockedByServerLock(context, start)
                 ?: context.getString(R.string.files_transfer_busy)
         }
     }

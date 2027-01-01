@@ -194,6 +194,7 @@ internal fun TerminalScreen(
     onBack: () -> Unit,
     backDescription: String = "برگشت به سرور"
 ) {
+    val context = LocalContext.current
     var command by remember(server.id) { mutableStateOf("") }
     // Terminal output is LTR; Persian notices must render in their own
     // RTL paragraph. Mixing them into the LTR output reversed the intro
@@ -241,7 +242,7 @@ internal fun TerminalScreen(
                 }
             )
         }
-        blockedByServerLock(started)?.let { message ->
+        blockedByServerLock(context, started)?.let { message ->
             running = false
             notice = message
         }

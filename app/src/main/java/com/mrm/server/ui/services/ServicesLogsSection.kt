@@ -229,6 +229,7 @@ internal fun ServicesLogsSection(
     autoLoad: Boolean = false,
     onBusyChange: (Boolean) -> Unit = {}
 ) {
+    val context = LocalContext.current
     // Phase 2 (CR-01): service actions and log reads outlive the composition.
     val servicesKey = "services:" + server.id
     var services by rememberProcessState<List<ServiceUnit>?>("$servicesKey:list") { null }
@@ -386,7 +387,7 @@ internal fun ServicesLogsSection(
                 }
             )
         }
-        blockedByServerLock(started)?.let { message ->
+        blockedByServerLock(context, started)?.let { message ->
             busyOperation = null
             failed = true
             status = message

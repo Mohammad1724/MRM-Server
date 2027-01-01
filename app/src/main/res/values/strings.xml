@@ -577,6 +577,20 @@
     <string name="common_collapsed_state">بسته است</string>
     <string name="common_info_badge_label">توضیح %1$s</string>
 
+    <!-- Status words for one server row and its detail header -->
+    <string name="server_status_online">آنلاین</string>
+    <string name="server_status_warning">هشدار</string>
+    <string name="server_status_offline">آفلاین</string>
+    <string name="server_status_unknown">نامشخص</string>
+
+    <!-- Why a mutating action was refused: one wording for the whole app -->
+    <string name="operation_lock_unknown_state">وضعیت عملیات قبلی روی این سرور نامعلوم است (%1$s)؛ اول «بررسی دوباره» را بزن تا قفل آزاد شود.</string>
+    <string name="operation_lock_busy">یک عملیات حساس دیگر روی این سرور در حال اجراست (%1$s)؛ تا پایانش صبر کن.</string>
+
+    <!-- Detail shown when a detached launch did not take -->
+    <string name="launch_exit_code">کد خروج %1$s</string>
+    <string name="launch_ssh_error">خطای SSH</string>
+
     <!-- Optimize page: queue discipline rows -->
     <string name="opt_qdisc_row_title">صف شبکه (fq_codel / CAKE)</string>
     <string name="opt_qdisc_loading">در حال خواندن صف فعلی…</string>
