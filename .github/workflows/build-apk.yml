@@ -64,7 +64,35 @@ jobs:
           print("::notice::Lint findings: %d (%s)" % (total, summary))
           for issue_id, count in by_issue.most_common(8):
               print("::notice::lint: %s x%d" % (issue_id, count))
+          # Errors only, with location: these are the candidates for a real bug
+          # (an API above minSdk, a format-argument mismatch), so they are printed
+          # in full rather than counted.
+          shown = 0
+          for path in paths:
+              try:
+                  root = ET.parse(path).getroot()
+              except Exception:
+                  continue
+              for issue in root.iter("issue"):
+                  if issue.get("severity") != "Error":
+                      continue
+                  loc = issue.find("location")
+                  where = (loc.get("file") if loc is not None else "?") or "?"
+                  line = (loc.get("line") if loc is not None else "?") or "?"
+                  text = " ".join((issue.get("message") or "").split())[:220]
+                  print("::error file=%s,line=%s,title=lint %s::%s"
+                        % (where, line, issue.get("id", "?"), text))
+                  shown += 1
+                  if shown >= 15:
+                      raise SystemExit(0)
           PYANN
+      - name: Upload lint reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lint-reports
+          path: app/build/reports/lint-results-*
+          if-no-files-found: ignore
 
       - name: Stable signing keystore (decrypt or bootstrap)
         if: github.event_name != 'pull_request'
