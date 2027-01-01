@@ -973,7 +973,6 @@ internal fun BackupSection(
                                 stringResource(R.string.backup_schedule_summary_plain)
                             }
                         } else ""
-                            } else ""
                     ),
                     color = Muted, fontSize = 12.sp
                 )
@@ -1155,16 +1154,15 @@ internal fun BackupSection(
                         if (effectiveSchedule == BackupSchedule.OFF) {
                             stringResource(R.string.backup_schedule_off_warning)
                         } else {
-                        stringResource(
-                            R.string.backup_schedule_on,
-                            effectiveSchedule.label,
-                            PersianFormat.digits(effectiveKeep)
-                        ) + if (effectiveScheduleEncrypt) {
-                            " " + stringResource(R.string.backup_schedule_pass_on)
-                        } else {
-                            " " + stringResource(R.string.backup_schedule_pass_off)
-                        }
-                                }
+                            stringResource(
+                                R.string.backup_schedule_on,
+                                effectiveSchedule.label,
+                                PersianFormat.digits(effectiveKeep)
+                            ) + if (effectiveScheduleEncrypt) {
+                                " " + stringResource(R.string.backup_schedule_pass_on)
+                            } else {
+                                " " + stringResource(R.string.backup_schedule_pass_off)
+                            }
                         }
                     )
                 )
