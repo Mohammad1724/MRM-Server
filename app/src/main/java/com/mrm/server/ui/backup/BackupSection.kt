@@ -62,6 +62,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -108,6 +109,7 @@ import com.mrm.server.Muted
 import com.mrm.server.OutlinedButton
 import com.mrm.server.PanelBadge
 import com.mrm.server.PasswordField
+import com.mrm.server.R
 import com.mrm.server.Raised
 import com.mrm.server.Surface
 import com.mrm.server.SurfaceCard
@@ -644,7 +646,7 @@ internal fun BackupSection(
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
                 PersianFormat.mixed(
-                    "آرشیو روی خود سرور در ${BackupRun.BACKUP_DIR} می‌ماند؛ دانلودش کن تا بیرون سرور هم نسخه داشته باشی."
+                    stringResource(R.string.backup_archive_stays, BackupRun.BACKUP_DIR)
                 ),
                 color = Muted, fontSize = 12.sp
             )
@@ -694,11 +696,11 @@ internal fun BackupSection(
                 val passphraseFieldsInManual = present.isNotEmpty() && encrypt
                 if (present.isEmpty()) {
                     Text(
-                        "پنل یا تانل شناخته‌شده‌ای روی این سرور پیدا نشد؛ چیزی برای بکاپ نیست.",
+                        stringResource(R.string.backup_no_targets),
                         color = Warn, fontSize = 12.sp
                     )
                 } else {
-                    Text("از چه چیزی بکاپ گرفته شود؟", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.backup_pick_targets), color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     Row(
                         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -706,7 +708,7 @@ internal fun BackupSection(
                         FilterChip(
                             selected = scopeTargetId == null,
                             onClick = { scopeTargetId = null },
-                            label = { Text("همهٔ موارد موجود", fontSize = 12.sp) },
+                            label = { Text(stringResource(R.string.backup_all_items), fontSize = 12.sp) },
                             colors = chipColors()
                         )
                         for (target in present) {
@@ -735,9 +737,9 @@ internal fun BackupSection(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text("رمزگذاری آرشیو", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.backup_encrypt_title), color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                             Text(
-                                PersianFormat.mixed("AES-256؛ رمز را گم کنی آرشیو برنمی‌گردد."),
+                                PersianFormat.mixed(stringResource(R.string.backup_encrypt_hint)),
                                 color = Muted, fontSize = 12.sp
                             )
                         }
@@ -758,7 +760,7 @@ internal fun BackupSection(
                         )
                     }
                     Text(
-                        "دیتابیس داخل Volume داکر در این آرشیو نیست؛ ریستور دادهٔ فعلی را جایگزین می‌کند و قبلش بکاپ ایمنی می‌گیرد.",
+                        stringResource(R.string.backup_db_volume_warning),
                         color = Warn, fontSize = 12.sp, lineHeight = 17.sp
                     )
                     val createBlocker = BackupRun.blocker(current, encrypt)
@@ -791,7 +793,7 @@ internal fun BackupSection(
                         }
                         Icon(Icons.Default.Backup, null, tint = LocalContentColor.current, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("ساخت بکاپ", color = LocalContentColor.current, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.backup_create), color = LocalContentColor.current, fontWeight = FontWeight.Bold)
                     }
                 }
 
@@ -800,7 +802,7 @@ internal fun BackupSection(
                     color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold
                 )
                 if (current.files.isEmpty()) {
-                    Text("هنوز بکاپی روی این سرور نیست.", color = Muted, fontSize = 12.sp)
+                    Text(stringResource(R.string.backup_empty), color = Muted, fontSize = 12.sp)
                 }
                 for (file in current.files) {
                     Column(
@@ -822,7 +824,7 @@ internal fun BackupSection(
                             )
                             if (file.encrypted) {
                                 Spacer(Modifier.width(8.dp))
-                                PanelBadge("رمزگذاری‌شده", Accent)
+                                PanelBadge(stringResource(R.string.backup_encrypted_badge), Accent)
                             }
                         }
                         val dateLabel = if (file.modifiedEpochSeconds > 0) {
@@ -834,7 +836,7 @@ internal fun BackupSection(
                                     format.format(java.util.Date(file.modifiedEpochSeconds * 1000))
                                 )
                             )
-                        } else "نامعلوم"
+                        } else stringResource(R.string.backup_unknown)
                         Text(
                             // Server timestamps are Gregorian; say so
                             // instead of letting them read as Jalali.
@@ -858,7 +860,11 @@ internal fun BackupSection(
                                     Icon(Icons.Default.Download, null, tint = LocalContentColor.current, modifier = Modifier.size(16.dp))
                                 }
                                 Spacer(Modifier.width(4.dp))
-                                Text("دانلود", color = LocalContentColor.current, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text(
+                                    stringResource(R.string.backup_download),
+                                    color = LocalContentColor.current, fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
                             }
                             OutlinedButton(
                                 onClick = {
@@ -876,7 +882,11 @@ internal fun BackupSection(
                                     Icon(Icons.Default.Restore, null, tint = LocalContentColor.current, modifier = Modifier.size(16.dp))
                                 }
                                 Spacer(Modifier.width(4.dp))
-                                Text("ریستور", color = LocalContentColor.current, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text(
+                                    stringResource(R.string.backup_restore),
+                                    color = LocalContentColor.current, fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
                             }
                             OutlinedButton(
                                 onClick = { deleteFile = file },
@@ -885,12 +895,16 @@ internal fun BackupSection(
                             ) {
                                 Icon(Icons.Default.Delete, null, tint = LocalContentColor.current, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("حذف", color = LocalContentColor.current, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text(
+                                    stringResource(R.string.backup_delete),
+                                    color = LocalContentColor.current, fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
                             }
                         }
                         if (!current.canElevate) {
                             Text(
-                                PersianFormat.mixed("برای ریستور، دسترسی root یا sudo بدون رمز تأیید نشده است."),
+                                PersianFormat.mixed(stringResource(R.string.backup_restore_needs_root)),
                                 color = Muted, fontSize = 12.sp
                             )
                         }
@@ -912,17 +926,17 @@ internal fun BackupSection(
                         Icon(Icons.Default.Upload, null, tint = LocalContentColor.current, modifier = Modifier.size(16.dp))
                     }
                     Spacer(Modifier.width(8.dp))
-                    Text("آپلود آرشیو از گوشی", color = LocalContentColor.current, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Text(stringResource(R.string.backup_upload_from_phone), color = LocalContentColor.current, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 }
                 if (transferring && transferTarget == "upload") {
                     status?.let { Text(it, color = if (failed) Danger else TermText, fontSize = 12.sp) }
                 }
                 Text(
-                    "انتقال از SSH است؛ آپلود سقف ۱۰۰ مگابایت دارد.",
+                    stringResource(R.string.backup_upload_limit),
                     color = Faint, fontSize = 12.sp
                 )
 
-                Text("بکاپ خودکار", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.backup_schedule_title), color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 Text(
                     PersianFormat.mixed(
                         "وضعیت فعلی: ${current.schedule.label}" +
@@ -949,7 +963,7 @@ internal fun BackupSection(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("نگه‌داری:", color = Muted, fontSize = 12.sp)
+                        Text(stringResource(R.string.backup_keep_label), color = Muted, fontSize = 12.sp)
                         for (keep in listOf(3, 7, 14, 30)) {
                             FilterChip(
                                 selected = effectiveKeep == keep,
@@ -967,10 +981,10 @@ internal fun BackupSection(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text("رمزگذاری بکاپ خودکار", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.backup_schedule_encrypt_title), color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                             Text(
                                 PersianFormat.mixed(
-                                    "رمز روی خود سرور در /etc/mrm-backup.pass با دسترسی فقط root ذخیره می‌شود؛ هرکس root این سرور شود می‌تواند بخواندش."
+                                    stringResource(R.string.backup_schedule_pass_hint)
                                 ),
                                 color = Warn, fontSize = 12.sp
                             )
@@ -992,7 +1006,7 @@ internal fun BackupSection(
                         )
                     }
                     Text(
-                        "بکاپ خودکار از همهٔ پنل‌ها و تانل‌های موجود گرفته می‌شود و نسخه‌های قدیمی‌تر از سقف نگه‌داری خودکار پاک می‌شوند.",
+                        stringResource(R.string.backup_schedule_body),
                         color = Faint, fontSize = 12.sp
                     )
                 }
@@ -1018,7 +1032,7 @@ internal fun BackupSection(
                     }
                     Icon(Icons.Default.Schedule, null, tint = LocalContentColor.current, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("اعمال بکاپ خودکار", color = LocalContentColor.current, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Text(stringResource(R.string.backup_apply_schedule), color = LocalContentColor.current, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 }
                 if (scheduleDirty && scheduleValidationAttempted && schedulePassphraseError != null) {
                     Text(
@@ -1058,7 +1072,7 @@ internal fun BackupSection(
         AlertDialog(
             containerColor = Surface, titleContentColor = TextPrimary, textContentColor = Muted,
             onDismissRequest = { confirmCreate = false },
-            title = { Text("ساخت بکاپ", fontWeight = FontWeight.Bold) },
+            title = { Text(stringResource(R.string.backup_create), fontWeight = FontWeight.Bold) },
             text = {
                 Text(
                     PersianFormat.mixed(
@@ -1083,11 +1097,11 @@ internal fun BackupSection(
                     colors = ButtonDefaults.buttonColors(
                         containerColor = Accent, contentColor = AccentInk
                     )
-                ) { Text("بگیر", color = AccentInk, fontWeight = FontWeight.Bold) }
+                ) { Text(stringResource(R.string.backup_create_confirm), color = AccentInk, fontWeight = FontWeight.Bold) }
             },
             dismissButton = {
                 OutlinedButton(onClick = { confirmCreate = false }) {
-                    Text("لغو", color = TextPrimary)
+                    Text(stringResource(R.string.backup_cancel), color = TextPrimary)
                 }
             }
         )
@@ -1101,7 +1115,7 @@ internal fun BackupSection(
         AlertDialog(
             containerColor = Surface, titleContentColor = TextPrimary, textContentColor = Muted,
             onDismissRequest = { confirmSchedule = false },
-            title = { Text("بکاپ خودکار", fontWeight = FontWeight.Bold) },
+            title = { Text(stringResource(R.string.backup_schedule_title), fontWeight = FontWeight.Bold) },
             text = {
                 Text(
                     PersianFormat.mixed(
@@ -1137,11 +1151,11 @@ internal fun BackupSection(
                     colors = ButtonDefaults.buttonColors(
                         containerColor = Accent, contentColor = AccentInk
                     )
-                ) { Text("اعمال کن", color = AccentInk, fontWeight = FontWeight.Bold) }
+                ) { Text(stringResource(R.string.backup_apply_confirm), color = AccentInk, fontWeight = FontWeight.Bold) }
             },
             dismissButton = {
                 OutlinedButton(onClick = { confirmSchedule = false }) {
-                    Text("لغو", color = TextPrimary)
+                    Text(stringResource(R.string.backup_cancel), color = TextPrimary)
                 }
             }
         )
@@ -1151,7 +1165,7 @@ internal fun BackupSection(
         AlertDialog(
             containerColor = Surface, titleContentColor = TextPrimary, textContentColor = Muted,
             onDismissRequest = { restoreFile = null; restoreError = null },
-            title = { Text("ریستور بکاپ؟", fontWeight = FontWeight.Bold) },
+            title = { Text(stringResource(R.string.backup_restore_title), fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
@@ -1161,7 +1175,7 @@ internal fun BackupSection(
                         color = Warn
                     )
                     if (file.encrypted) {
-                        PasswordField("رمز این بکاپ", restorePassphrase, error = restoreError) {
+                        PasswordField(stringResource(R.string.backup_restore_pass_label), restorePassphrase, error = restoreError) {
                             restorePassphrase = it
                             restoreError = null
                         }
@@ -1176,7 +1190,7 @@ internal fun BackupSection(
                             )
                         )
                         Text(
-                            "می‌دانم دادهٔ فعلی جایگزین می‌شود.",
+                            stringResource(R.string.backup_restore_ack),
                             color = TextPrimary, fontSize = 12.sp
                         )
                     }
@@ -1207,11 +1221,11 @@ internal fun BackupSection(
                         containerColor = Danger, contentColor = AccentInk,
                         disabledContainerColor = Raised, disabledContentColor = Muted
                     )
-                ) { Text("ریستور کن", fontWeight = FontWeight.Bold) }
+                ) { Text(stringResource(R.string.backup_restore_confirm), fontWeight = FontWeight.Bold) }
             },
             dismissButton = {
                 OutlinedButton(onClick = { restoreFile = null; restoreError = null }) {
-                    Text("لغو", color = TextPrimary)
+                    Text(stringResource(R.string.backup_cancel), color = TextPrimary)
                 }
             }
         )
@@ -1221,7 +1235,7 @@ internal fun BackupSection(
         AlertDialog(
             containerColor = Surface, titleContentColor = TextPrimary, textContentColor = Muted,
             onDismissRequest = { deleteFile = null },
-            title = { Text("بکاپ حذف شود؟", fontWeight = FontWeight.Bold) },
+            title = { Text(stringResource(R.string.backup_delete_title), fontWeight = FontWeight.Bold) },
             text = {
                 Text(
                     PersianFormat.mixed(
@@ -1264,11 +1278,11 @@ internal fun BackupSection(
                     colors = ButtonDefaults.buttonColors(
                         containerColor = Danger, contentColor = AccentInk
                     )
-                ) { Text("حذف", fontWeight = FontWeight.Bold) }
+                ) { Text(stringResource(R.string.backup_delete), fontWeight = FontWeight.Bold) }
             },
             dismissButton = {
                 OutlinedButton(onClick = { deleteFile = null }) {
-                    Text("لغو", color = TextPrimary)
+                    Text(stringResource(R.string.backup_cancel), color = TextPrimary)
                 }
             }
         )

@@ -3415,7 +3415,7 @@ if re.search(r'if \(running == action\)\s*\{[^{}]*\{[^{}]*\}\s*[^{}]*\}\s*else\s
 backup_ui = ui_function("BackupSection")
 for required in ("status?.takeUnless { probing }?.let { message ->", "if (failed)", "else if (busy)",
                  "Icons.Default.Info", "modifier = Modifier.weight(1f)", "restoreError = error",
-                 "PasswordField(\"رمز این بکاپ\", restorePassphrase, error = restoreError)",
+                 "PasswordField(stringResource(R.string.backup_restore_pass_label), restorePassphrase",
                  "restoreError = null", "enabled = restoreAck", "BackupRun.passphraseError(restorePassphrase)",
                  "scheduleValidationAttempted && schedulePassphraseError != null", "برای بکاپ خودکار رمزگذاری‌شده",
                  "transferTarget = file.name", 'transferTarget = "upload"',
@@ -3429,12 +3429,12 @@ if re.search(r'^            status\?\.let\s*\{\s*Text\(it', backup_ui, re.MULTIL
     errors.append("backup global status must not return to the bottom as plain text")
 for required in ("disabledContentColor = Muted", "colors = backupOutlinedColors", "colors = restoreButtonColors",
                  "colors = deleteButtonColors", "color = LocalContentColor.current", "tint = LocalContentColor.current",
-                 "if (!current.canElevate)", "برای ریستور، دسترسی root یا sudo بدون رمز تأیید نشده است."):
+                 "if (!current.canElevate)", "R.string.backup_restore_needs_root"):
     if required not in backup_ui:
         errors.append(f"backup disabled controls/reason missing: {required}")
 if not re.search(r'PersianFormat\.isolate\(file\.name\),\s*color = TextPrimary, fontSize = 12\.sp, lineHeight = 16\.sp, fontFamily = Mono,\s*modifier = Modifier\.weight\(1f\),\s*maxLines = 3', backup_ui):
     errors.append("backup filenames must use two or more lines without changing their LTR order")
-if not re.search(r'Text\("ساخت بکاپ", color = LocalContentColor\.current', backup_ui):
+if not re.search(r'Text\(stringResource\(R\.string\.backup_create\), color = LocalContentColor\.current', backup_ui):
     errors.append("disabled backup-create text must inherit its readable button color")
 
 # Settings/security UI: field-specific PIN feedback, scrollable locks and honest disabled controls.
@@ -4442,7 +4442,7 @@ for path in EXTRACTED_SCREENS:
         errors.append(f"{path} must keep one internal composable named after the file")
 # Phase G ratchet: the Persian text budget only goes down. Migration moves text
 # into strings.xml; nothing may add new inline literals while that is in progress.
-PERSIAN_LITERAL_BUDGET = 3352
+PERSIAN_LITERAL_BUDGET = 3269
 _persian_total = 0
 for _f in sorted((root/"app/src/main/java").rglob("*.kt")):
     _code = re.sub(r"/\*.*?\*/", "", _f.read_text(), flags=re.DOTALL)
@@ -4548,6 +4548,27 @@ STRINGS_MIGRATED = (
     "app/src/main/java/com/mrm/server/ui/lock/LockScreen.kt",
     "app/src/main/java/com/mrm/server/ui/servers/AddServerScreen.kt",
 )
+
+# Some files mix user-facing labels with text that must stay in code (operation
+# titles, log lines, strings built from runtime values). Those migrate in steps:
+# the budget is the number of Persian literals still allowed in the file and it
+# may only go down. A file leaves this map only when it reaches zero.
+STRINGS_PARTIAL_BUDGET = {
+    "app/src/main/java/com/mrm/server/ui/backup/BackupSection.kt": 69,
+}
+for _rel, _budget in STRINGS_PARTIAL_BUDGET.items():
+    _path = root/_rel
+    if not _path.exists():
+        errors.append(f"partially migrated file missing: {_rel}")
+        continue
+    _code = re.sub(r"/\*.*?\*/", "", _path.read_text(), flags=re.DOTALL)
+    _code = re.sub(r"//[^\n]*", "", _code)
+    _left = len(re.findall(r'"[^"\n]*[\u0600-\u06FF][^"\n]*"', _code))
+    if _left > _budget:
+        errors.append(
+            f"{_rel} grew back to {_left} inline Persian literals (budget {_budget}); "
+            "move the new text to strings.xml"
+        )
 # The resource file and the code must agree in both directions: an unknown id will
 # not compile, and an unused entry is text nobody reads.
 _declared_strings = set(re.findall(r'<string name="([^"]+)"', strings_source))

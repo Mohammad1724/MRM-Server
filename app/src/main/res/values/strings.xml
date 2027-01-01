@@ -111,4 +111,38 @@
     <string name="add_server_cta_retry">تلاش دوباره</string>
     <string name="add_server_saved_without_test">بدون تست اتصال ذخیره شد</string>
     <string name="add_server_save_without_test">ذخیره بدون تست</string>
+    <!-- Backup section: the labels a user reads. Status lines that interpolate
+         operation output stay in code for now; they are counted by the partial
+         budget gate until they follow. -->
+    <string name="backup_archive_stays">آرشیو روی خود سرور در %1$s می‌ماند؛ دانلودش کن تا بیرون سرور هم نسخه داشته باشی.</string>
+    <string name="backup_no_targets">پنل یا تانل شناخته‌شده‌ای روی این سرور پیدا نشد؛ چیزی برای بکاپ نیست.</string>
+    <string name="backup_pick_targets">از چه چیزی بکاپ گرفته شود؟</string>
+    <string name="backup_all_items">همهٔ موارد موجود</string>
+    <string name="backup_encrypt_title">رمزگذاری آرشیو</string>
+    <string name="backup_encrypt_hint">AES-256؛ رمز را گم کنی آرشیو برنمی‌گردد.</string>
+    <string name="backup_db_volume_warning">دیتابیس داخل Volume داکر در این آرشیو نیست؛ ریستور دادهٔ فعلی را جایگزین می‌کند و قبلش بکاپ ایمنی می‌گیرد.</string>
+    <string name="backup_create">ساخت بکاپ</string>
+    <string name="backup_empty">هنوز بکاپی روی این سرور نیست.</string>
+    <string name="backup_encrypted_badge">رمزگذاری‌شده</string>
+    <string name="backup_unknown">نامعلوم</string>
+    <string name="backup_download">دانلود</string>
+    <string name="backup_restore">ریستور</string>
+    <string name="backup_delete">حذف</string>
+    <string name="backup_restore_needs_root">برای ریستور، دسترسی root یا sudo بدون رمز تأیید نشده است.</string>
+    <string name="backup_upload_from_phone">آپلود آرشیو از گوشی</string>
+    <string name="backup_upload_limit">انتقال از SSH است؛ آپلود سقف ۱۰۰ مگابایت دارد.</string>
+    <string name="backup_schedule_title">بکاپ خودکار</string>
+    <string name="backup_keep_label">نگه‌داری:</string>
+    <string name="backup_schedule_encrypt_title">رمزگذاری بکاپ خودکار</string>
+    <string name="backup_schedule_pass_hint">رمز روی خود سرور در /etc/mrm-backup.pass با دسترسی فقط root ذخیره می‌شود؛ هرکس root این سرور شود می‌تواند بخواندش.</string>
+    <string name="backup_schedule_body">بکاپ خودکار از همهٔ پنل‌ها و تانل‌های موجود گرفته می‌شود و نسخه‌های قدیمی‌تر از سقف نگه‌داری خودکار پاک می‌شوند.</string>
+    <string name="backup_apply_schedule">اعمال بکاپ خودکار</string>
+    <string name="backup_create_confirm">بگیر</string>
+    <string name="backup_cancel">لغو</string>
+    <string name="backup_apply_confirm">اعمال کن</string>
+    <string name="backup_restore_title">ریستور بکاپ؟</string>
+    <string name="backup_restore_pass_label">رمز این بکاپ</string>
+    <string name="backup_restore_ack">می‌دانم دادهٔ فعلی جایگزین می‌شود.</string>
+    <string name="backup_restore_confirm">ریستور کن</string>
+    <string name="backup_delete_title">بکاپ حذف شود؟</string>
 </resources>
