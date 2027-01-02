@@ -105,9 +105,12 @@ class BackupTest {
 
         val launch = BackupRun.launchSpec(BackupOp.CREATE, body, "correct horse battery")
         assertTrue(launch.command.contains("nohup bash"))
+        // F-02: passphrase lands only inside the private run
+        // directory, exclusively created; no fixed secret path.
         assertTrue(
-            launch.command.contains("install -m 600 /dev/stdin /tmp/.mrm-backup-pass")
+            launch.command.contains("set -C; cat > \"$run_dir/pass\"")
         )
+        assertFalse(launch.command.contains(".mrm-backup-pass"))
         // The passphrase travels only on stdin: never in the launch
         // command (plaintext or base64; remote ps argv) or the script.
         assertFalse(launch.command.contains("correct horse"))
@@ -120,11 +123,12 @@ class BackupTest {
         )
         assertEquals("correct horse battery", launch.stdinText)
         assertFalse(BackupRun.script(BackupOp.CREATE, body).contains("correct horse"))
-        // No passphrase: stdin empty and any stale pass file removed.
+        // No passphrase: stdin empty and no passphrase file at all
+        // (the run directory is fresh, so nothing stale exists).
         val plain = BackupRun.launchSpec(BackupOp.CREATE, body, null)
         assertTrue(plain.stdin.isEmpty())
-        assertTrue(plain.command.contains("rm -f /tmp/.mrm-backup-pass"))
-        assertFalse(plain.command.contains("/dev/stdin"))
+        assertFalse(plain.command.contains("run_dir/pass"))
+        assertFalse(plain.command.contains("install -m 600 /dev/stdin"))
         assertTrue(BackupRun.script(BackupOp.CREATE, body).contains("trap finish EXIT"))
         assertTrue(BackupRun.script(BackupOp.CREATE, body).contains("sudo -n bash"))
     }
@@ -150,7 +154,7 @@ class BackupTest {
         assertTrue(body.indexOf("sha256sum -c") < body.indexOf("tar -xzf"))
         // Decrypt with the temp passphrase file, never inline.
         assertTrue(body.contains("openssl enc -d -aes-256-cbc -pbkdf2"))
-        assertTrue(body.contains("-pass \"file:/tmp/.mrm-backup-pass\""))
+        assertTrue(body.contains("-pass \"file:$MRM_PASS_FILE\""))
         // Entry validation: traversal and outside-allowed-paths rejected.
         assertTrue(body.contains("*..*|/*)"))
         assertTrue(body.contains("entry outside allowed paths"))
@@ -162,8 +166,10 @@ class BackupTest {
         assertTrue(body.contains("mrm-backup-prerestore-"))
         assertTrue(body.contains("safety backup checksum failed"))
         assertTrue(body.indexOf("mrm-backup-prerestore-") < body.indexOf("tar -xzf"))
-        // Services restarted best-effort afterwards; volume limit stated.
-        assertTrue(body.contains("systemctl try-restart"))
+        // F-01: only previously running services restart, explicitly.
+        assertFalse(body.contains("try-restart"))
+        assertTrue(body.contains("systemctl restart \"$svc\""))
+        assertTrue(body.contains("ACTIVE_SERVICES"))
         assertTrue(body.contains("docker compose up -d"))
         assertTrue(body.contains("Docker volumes were not restored"))
     }
@@ -240,7 +246,7 @@ class BackupTest {
         assertTrue(body.contains("/usr/local/lib/mrm/backup.sh"))
         assertTrue(body.contains("KEEP=%s"))
         assertTrue(body.contains("'7'"))
-        assertTrue(body.contains("install -m 600 \"/tmp/.mrm-backup-pass\" /etc/mrm-backup.pass"))
+        assertTrue(body.contains("install -m 600 \"$MRM_PASS_FILE\" /etc/mrm-backup.pass"))
         assertTrue(body.contains("OnCalendar=*-*-* 03:30:00"))
         assertTrue(body.contains("Persistent=true"))
         assertTrue(body.contains("systemctl enable --now mrm-backup.timer"))
@@ -351,20 +357,28 @@ class BackupTest {
             BackupFile("mrm-backup-a.tar.gz", 10, 1)
         )
         assertTrue(restore.contains("unsafe entry type"))
-        assertTrue(restore.contains("--no-same-owner"))
-        assertTrue(restore.contains("--no-same-permissions"))
+        // F-01: owner/mode preserved; the old flags root-owned
+        // every restored file.
+        assertTrue(restore.contains("--same-owner"))
+        assertTrue(restore.contains("--same-permissions"))
+        assertFalse(restore.contains("--no-same-owner"))
+        assertFalse(restore.contains("--no-same-permissions"))
         assertTrue(restore.contains("cloudflared tailscaled zerotier-one"))
         assertTrue(restore.contains("etc/cloudflared"))
         val tunnels = BackupCatalog.byId("tunnels")!!
         assertTrue("etc/cloudflared" in tunnels.paths)
         assertTrue("var/lib/tailscale" in tunnels.paths)
         assertTrue("var/lib/zerotier-one" in tunnels.paths)
-        // Launch: synchronous, symlink-refusing, status cleared.
+        // F-02 launch: unique private run directory, status/log
+        // replaced fail-closed, never a fixed script path.
         val launch = BackupRun.launchSpec(
             BackupOp.CREATE, body, "longenough12"
         )
-        assertTrue(launch.command.contains("[ ! -L /tmp/.mrm-backup-pass ]"))
-        assertTrue(launch.command.contains(": > /tmp/.mrm-backup-create.status"))
+        assertTrue(launch.command.contains("mktemp -d /tmp/.mrm-run.XXXXXX"))
+        assertTrue(launch.command.contains("install -m 700 /dev/stdin"))
+        assertTrue(launch.command.contains("install -m 600 /dev/null /tmp/.mrm-backup-create.status"))
+        assertFalse(launch.command.contains(".mrm-backup-create.sh"))
+        assertFalse(launch.command.contains(": > /tmp/.mrm-backup-create.status"))
         assertFalse(launch.command.contains("2>&1 & echo launched"))
     }
 
@@ -379,5 +393,40 @@ class BackupTest {
         )
         // Half-up: 1.25 MiB shows ۱·۳, not truncated ۱·۲.
         assertTrue(BackupFormat.bytes(1310720).contains("۱·۳"))
+    }
+
+    @Test
+    fun restoreFailureRollsBackAndTarExitOneFails() {
+        val body = BackupRun.restoreBody(
+            BackupFile("mrm-backup-a.tar.gz", 10, 1)
+        )
+        // Any nonzero tar exit is failure, including exit 1.
+        assertTrue(body.contains("if [ \"$tar_code\" -ne 0 ]"))
+        assertFalse(body.contains("-gt 1 ]; then echo \"[mrm] extract failed"))
+        // Rollback uses the checksum-verified safety backup and
+        // restarts the previously running services/compose stacks.
+        assertTrue(body.contains("rolling back from the pre-restore safety backup"))
+        assertTrue(body.contains("sha256sum -c \"$PRE.sha256\""))
+        assertTrue(body.contains("rollback extract finished"))
+        assertTrue(body.contains("exit 20"))
+        // Compose failure is a failure exit, never a silent warning.
+        assertTrue(body.contains("compose up failed in"))
+        assertTrue(body.contains("exit 22"))
+        assertFalse(body.contains("warning: compose up failed"))
+        // Only compose stacks that were running come back.
+        assertTrue(body.contains("docker compose ps -q"))
+        assertTrue(body.contains("COMPOSE_DIRS"))
+        // Safety backup tar exit 1 aborts before anything changes;
+        // owner is numeric; absent roots are removed on rollback;
+        // running compose stacks stop before extract; restart is
+        // verified active; restart/compose failure rolls back.
+        assertTrue(body.contains("if [ \"$pre_code\" -ne 0 ]"))
+        assertTrue(body.contains("--numeric-owner"))
+        assertTrue(body.contains("--delay-directory-restore"))
+        assertTrue(body.contains("ABSENT_PATHS"))
+        assertTrue(body.contains("docker compose stop"))
+        assertTrue(body.contains("service not active after restart"))
+        assertTrue(body.contains("exit 21"))
+        assertTrue(body.contains("exit 23"))
     }
 }

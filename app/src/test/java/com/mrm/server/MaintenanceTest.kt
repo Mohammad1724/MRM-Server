@@ -940,7 +940,8 @@ class MaintenanceTest {
             MaintenanceTask.TELEGRAM_ALERTS, state, sshPort = 22
         )
         assertFalse(launch.command.contains("AAEabcdefghijklmnopqrstuvwxyz"))
-        assertTrue(launch.command.contains("install -m 600 /dev/stdin"))
+        assertTrue(launch.command.contains("set -C; cat > \"$run_dir/secret\""))
+        assertFalse(launch.command.contains(".mrm-telegram-secret"))
         assertTrue(
             launch.stdinText.contains(
                 "MRM_TELEGRAM_TOKEN=123456789:AAEabcdefghijklmnopqrstuvwxyz0123456789"
@@ -1124,8 +1125,14 @@ class MaintenanceTest {
             MaintenanceTask.UPDATE, rootState(), sshPort = 22
         )
         assertTrue(launch.command.startsWith("umask 077 &&"))
-        assertTrue(launch.command.contains("[ ! -L /tmp/.mrm-maint-update.sh ]"))
-        assertTrue(launch.command.contains(": > /tmp/.mrm-maint-update.status"))
+        // F-02: unique private run directory, no fixed script path,
+        // status replaced fail-closed instead of truncated.
+        assertTrue(launch.command.contains("mktemp -d /tmp/.mrm-run.XXXXXX"))
+        assertTrue(launch.command.contains("install -m 700 /dev/stdin"))
+        assertTrue(launch.command.contains("(set -C; : > /tmp/.mrm-maint-update.status)"))
+        assertTrue(launch.command.contains("trap '[ -n"))
+        assertFalse(launch.command.contains(".mrm-maint-update.sh"))
+        assertFalse(launch.command.contains("install -m 600 /dev/null"))
         assertTrue(launch.command.contains("{ nohup bash"))
         assertFalse(launch.command.contains("2>&1 & echo launched"))
     }
@@ -1144,7 +1151,10 @@ class MaintenanceTest {
         val swap = MaintenanceRun.script(MaintenanceTask.SWAP, rootState(), 22)
         assertTrue(swap.contains("chmod 600 /swapfile"))
         assertTrue(swap.contains("fstab.mrm-backup"))
-        val f2b = MaintenanceRun.script(MaintenanceTask.FAIL2BAN, rootState(), sshPort = 2222)
+        val f2b = MaintenanceRun.script(
+            MaintenanceTask.FAIL2BAN,
+            rootState().copy(sshConnectionPort = 2222), sshPort = 22
+        )
         assertTrue(f2b.contains("port = %s"))
         assertTrue(f2b.contains("\"2222\""))
         assertTrue(f2b.contains("jail.local.mrm-backup"))
@@ -1871,5 +1881,150 @@ class MaintenanceTest {
         assertTrue(ayeneh.contains("ayeneh-cli run"))
         assertFalse(ayeneh.contains("releases/download"))
         assertFalse(ayeneh.contains("§"))
+    }
+
+    @Test
+    fun stage1aFirewallSafetyF03ToF07() {
+        FirewallActionConfig.clear()
+        // F-05: (v6) and app-profile rules parse; OpenSSH guards 22.
+        val v6 = UfwRule.parse("[ 4] 2222/tcp (v6) ALLOW IN Anywhere (v6)")
+        assertEquals(2222, v6?.port)
+        assertEquals("Anywhere", v6?.from)
+        assertEquals(true, v6?.ipv6)
+        // Bare port, range, interface and FWD forms stay visible
+        // and guarded semantically, never invisible.
+        assertEquals(22, UfwRule.parse("[ 1] 22 ALLOW IN Anywhere")?.port)
+        val range = UfwRule.parse("[ 2] 8000:8010/tcp ALLOW IN Anywhere")
+        assertTrue(8005 in (range?.guardedPorts ?: emptySet()))
+        assertEquals(
+            22,
+            UfwRule.parse("[ 3] 22/tcp on eth0 ALLOW IN Anywhere")?.port
+        )
+        assertEquals(
+            "FWD",
+            UfwRule.parse("[ 6] 53/udp ALLOW FWD Anywhere")?.direction
+        )
+        val unknown = UfwRule.parse("[ 7] something ALLOW IN Anywhere extra")
+        assertEquals("something", unknown?.appProfile)
+        val openssh = UfwRule.parse("[ 5] OpenSSH ALLOW IN Anywhere")
+        assertEquals("OpenSSH", openssh?.appProfile)
+        assertTrue(22 in (openssh?.guardedPorts ?: emptySet()))
+        val state = rootState().copy(
+            ufwInstalled = true, ufwActive = true,
+            fail2banInstalled = true, fail2banActive = true,
+            fail2banJails = listOf("sshd"),
+            sshConnectionPort = 22,
+            dockerPublishedPorts = setOf(8000),
+            ufwRules = listOfNotNull(openssh)
+        )
+        FirewallActionConfig.selectedRule = openssh
+        assertNotNull(MaintenanceTask.UFW_RULE_DELETE.blocker(state))
+        val deleteOpenssh = MaintenanceRun.script(
+            MaintenanceTask.UFW_RULE_DELETE, state, 22
+        )
+        assertTrue(deleteOpenssh.contains("protected or ununderstood rule refused"))
+        FirewallActionConfig.clear()
+        // Probe and parser no longer cap rules at all.
+        assertFalse(MaintenanceProbe.command.contains("head -n 200"))
+        assertFalse(MaintenanceProbe.command.contains("head -n 1000"))
+
+        // F-06: real port wins over profile port; unknown fails closed.
+        val nat = state.copy(sshConnectionPort = 2222)
+        val rate = MaintenanceRun.script(MaintenanceTask.SSH_RATE_LIMIT, nat, 22)
+        assertTrue(rate.contains("limit 2222/tcp"))
+        assertFalse(rate.contains("limit 22/tcp"))
+        val f2bNat = MaintenanceRun.script(MaintenanceTask.FAIL2BAN, nat, 22)
+        assertTrue(f2bNat.contains("\"2222\""))
+        val noPort = state.copy(sshConnectionPort = null)
+        assertNotNull(MaintenanceTask.FAIL2BAN.blocker(noPort))
+        assertNotNull(MaintenanceTask.SSH_RATE_LIMIT.blocker(noPort))
+        assertNotNull(
+            MaintenanceTask.UFW.blocker(noPort.copy(ufwActive = false))
+        )
+        val f2bNoPort = MaintenanceRun.script(MaintenanceTask.FAIL2BAN, noPort, 22)
+        assertTrue(f2bNoPort.contains("real ssh port unknown; nothing changed"))
+        assertFalse(f2bNoPort.contains("mrm-sshd.local"))
+
+        // F-07 caps and preservation.
+        assertFalse(FirewallActionConfig.isValidIgnoreEntry("203.0.113.0/23"))
+        assertTrue(FirewallActionConfig.isValidIgnoreEntry("203.0.113.0/24"))
+        assertFalse(FirewallActionConfig.isValidIgnoreEntry("2001:db8::/63"))
+        assertTrue(FirewallActionConfig.isValidIgnoreEntry("2001:db8::/64"))
+        assertTrue(FirewallActionConfig.isPreservableIgnoreEntry("10.0.0.0/8"))
+        val parsed = MaintenanceProbe.parse(
+            "fail2ban_ignore=127.0.0.0/8 ::1 10.0.0.0/8 2001:db8::/32\n" +
+                "f2b_manual_sshd=1\n"
+        )
+        assertTrue("10.0.0.0/8" in parsed.fail2banIgnoreIps)
+        assertTrue("2001:db8::/32" in parsed.fail2banIgnoreIps)
+        assertEquals(true, parsed.fail2banManualSshd)
+        assertNotNull(
+            MaintenanceTask.FAIL2BAN.blocker(
+                state.copy(
+                    fail2banManualSshd = true,
+                    mrmFail2banApplied = false
+                )
+            )
+        )
+        // Merge keeps manual entries; superset verification present.
+        val mergeState = state.copy(
+            fail2banIgnoreIps = listOf("127.0.0.0/8", "::1", "198.51.100.0/24"),
+            mrmFail2banIgnoreIps = listOf("203.0.113.10")
+        )
+        FirewallActionConfig.ignoreIp = "203.0.113.11"
+        val ignore = MaintenanceRun.script(
+            MaintenanceTask.FAIL2BAN_IGNORE_IP, mergeState, 22
+        )
+        assertTrue(ignore.contains("198.51.100.0/24"))
+        assertTrue(ignore.contains("203.0.113.10"))
+        assertTrue(ignore.contains("203.0.113.11"))
+        assertTrue(ignore.contains("for want in"))
+        // Legacy broad app entry stays removable.
+        val legacy = mergeState.copy(
+            mrmFail2banIgnoreIps = listOf("203.0.113.0/16")
+        )
+        FirewallActionConfig.ignoreIp = "203.0.113.0/16"
+        assertNull(MaintenanceTask.FAIL2BAN_IGNORE_IP.blocker(legacy))
+        // Ignore change refused when the jail is not readable.
+        FirewallActionConfig.ignoreIp = "203.0.113.12"
+        assertNotNull(
+            MaintenanceTask.FAIL2BAN_IGNORE_IP.blocker(
+                mergeState.copy(fail2banActive = false)
+            )
+        )
+        FirewallActionConfig.clear()
+        // Backend is evidence-chosen and verified, never hardcoded.
+        assertTrue(f2bNat.contains("no verifiable sshd log source"))
+        assertTrue(f2bNat.contains("Journal matches"))
+        assertTrue(f2bNat.contains("File list"))
+        assertTrue(f2bNat.contains("fail2ban-regex"))
+        assertTrue(f2bNat.contains("manual sshd jail exists"))
+
+        // F-04: enable is fail-closed and direction is server-real.
+        val enable = MaintenanceRun.script(
+            MaintenanceTask.UFW,
+            rootState().copy(sshConnectionPort = 2222), 22
+        )
+        assertTrue(enable.contains("ufw already active; nothing changed"))
+        assertTrue(enable.contains("ss tcp failed; ufw not enabled"))
+        assertTrue(enable.contains("not registered; ufw not enabled"))
+        assertTrue(enable.contains("rolled back to disabled"))
+        assertTrue(enable.contains("missing after enable"))
+        assertTrue(enable.contains("ufw allow 2222/tcp"))
+        assertFalse(enable.contains("|| true\n                ufw --force enable"))
+
+        // F-03: probe counting separates proto/action/source,
+        // excludes loopback Docker publishes, expands Docker
+        // ranges, and stays unknown on probe failure.
+        assertTrue(MaintenanceProbe.command.contains("decision_list="))
+        assertTrue(MaintenanceProbe.command.contains("source-restricted"))
+        assertTrue(MaintenanceProbe.command.contains("docker_unknown"))
+        assertTrue(MaintenanceProbe.command.contains("docker_proto_ports"))
+        assertTrue(MaintenanceProbe.command.contains("grep -vE '^(127"))
+        assertTrue(
+            MaintenanceTask.SERVER_HEALTH_REPORT.confirmationDetails(
+                state.copy(exposedPortCount = 1)
+            )?.contains("Docker") == true
+        )
     }
 }

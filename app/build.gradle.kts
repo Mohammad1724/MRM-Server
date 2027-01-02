@@ -18,7 +18,7 @@ val stableStorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
 android {
  namespace="com.mrm.server"; compileSdk=36
  defaultConfig {
-  applicationId="com.mrm.server"; minSdk=26; targetSdk=36; versionCode=89; versionName="1.4.58"
+  applicationId="com.mrm.server"; minSdk=26; targetSdk=36; versionCode=90; versionName="1.4.59"
   // Phase F: on-device UI tests (androidTest). Compilation is verified in CI;
   // running them needs a device because this project has no emulator job.
   testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
