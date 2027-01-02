@@ -940,7 +940,7 @@ class MaintenanceTest {
             MaintenanceTask.TELEGRAM_ALERTS, state, sshPort = 22
         )
         assertFalse(launch.command.contains("AAEabcdefghijklmnopqrstuvwxyz"))
-        assertTrue(launch.command.contains("set -C; cat > \"$run_dir/secret\""))
+        assertTrue(launch.command.contains("set -C; cat > \"\$run_dir/secret\""))
         assertFalse(launch.command.contains(".mrm-telegram-secret"))
         assertTrue(
             launch.stdinText.contains(
@@ -1204,6 +1204,7 @@ class MaintenanceTest {
             ufwActive = true,
             fail2banInstalled = true,
             fail2banActive = true,
+            fail2banJails = parsed.fail2banJails,
             mrmFail2banApplied = true,
             sshConnectionPort = 2222,
             sshClientIp = "203.0.113.10",
