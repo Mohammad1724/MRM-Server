@@ -290,12 +290,10 @@ object BackupRun {
     const val DOWNLOAD_CHUNK_BYTES = 524_288
     const val UPLOAD_CHUNK_BYTES = 49_152
     const val MAX_UPLOAD_BYTES = 100L * 1024 * 1024
-    private const val PASS_PATH = "/tmp/.mrm-backup-pass"
     private const val SCHEDULED_PASS_PATH = "/etc/mrm-backup.pass"
 
     fun logPath(op: BackupOp) = "/tmp/.mrm-backup-${op.id}.log"
     fun statusPath(op: BackupOp) = "/tmp/.mrm-backup-${op.id}.status"
-    private fun scriptPath(op: BackupOp) = "/tmp/.mrm-backup-${op.id}.sh"
 
     /** Minimum for a NEW archive passphrase (create/schedule). */
     const val MIN_PASSPHRASE_LENGTH = 12
@@ -346,7 +344,7 @@ object BackupRun {
     fun createBody(
         targets: List<BackupTarget>,
         encrypted: Boolean,
-        passFile: String = PASS_PATH,
+        passFile: String = "\$MRM_PASS_FILE",
         pruneFromConf: Boolean = false
     ): String {
         val targetIds = targets.joinToString(",") { it.id }
@@ -446,10 +444,10 @@ object BackupRun {
             trap 'rm -rf "${'$'}TMP"' EXIT
             ${if (file.encrypted) """
             command -v openssl >/dev/null 2>&1 || { echo "[mrm] openssl missing"; exit 14; }
-            [ -s "$PASS_PATH" ] || { echo "[mrm] passphrase file missing"; exit 15; }
+            [ -s "${'$'}MRM_PASS_FILE" ] || { echo "[mrm] passphrase file missing"; exit 15; }
             openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 \
               -in "${'$'}SRC" -out "${'$'}TMP/archive.tar.gz" \
-              -pass "file:$PASS_PATH" || { echo "[mrm] decrypt failed (wrong passphrase?)"; exit 16; }
+              -pass "file:${'$'}MRM_PASS_FILE" || { echo "[mrm] decrypt failed (wrong passphrase?)"; exit 16; }
             ARCH="${'$'}TMP/archive.tar.gz"
             """.trimIndent() else """
             ARCH="${'$'}SRC"
@@ -478,7 +476,26 @@ object BackupRun {
               echo "[mrm] unsafe entry type in archive (link/device/setuid)"; exit 18
             fi
             echo "[mrm] archive entries validated"
+            # Allowed roots the archive carries but that do not exist
+            # yet: rollback removes exactly these again, so a failed
+            # restore on a fresh server leaves no half-restored tree.
+            ABSENT_PATHS=""
+            for root_path in ${BackupCatalog.allowedPaths.joinToString(" ")}; do
+              if awk -v r="${'$'}root_path" '${'$'}0 == r || index(${'$'}0, r"/") == 1 { found=1 } END { exit !found }' "${'$'}TMP/list.txt" && [ ! -e "/${'$'}root_path" ] && [ ! -L "/${'$'}root_path" ]; then
+                ABSENT_PATHS="${'$'}ABSENT_PATHS ${'$'}root_path"
+              fi
+            done
+            while IFS= read -r entry; do
+              case "${'$'}entry" in
+                etc/systemd/system/mrm-tunnel-*.service|etc/systemd/system/hysteria-server.service|etc/systemd/system/cloudflared.service|etc/systemd/system/tailscaled.service|etc/systemd/system/zerotier-one.service)
+                  if [ ! -e "/${'$'}entry" ] && [ ! -L "/${'$'}entry" ]; then
+                    ABSENT_PATHS="${'$'}ABSENT_PATHS ${'$'}entry"
+                  fi
+                  ;;
+              esac
+            done < "${'$'}TMP/list.txt"
             ${collectPaths(BackupCatalog.targets)}
+            PRE=""
             if [ "${'$'}{#PATHS[@]}" -gt 0 ]; then
               STAMP=${'$'}(date +%Y%m%d-%H%M%S)
               RAND=${'$'}(head -c 3 /dev/urandom | od -An -tx1 | tr -d ' \n')
@@ -486,35 +503,156 @@ object BackupRun {
               tar --exclude='var/lib/pasarguard/backups' --exclude='var/backups/mrm' \
                 -czf "${'$'}BDIR/.${'$'}PRE.part" -C / "${'$'}{PATHS[@]}"
               pre_code=${'$'}?
-              if [ "${'$'}pre_code" -gt 1 ]; then rm -f "${'$'}BDIR/.${'$'}PRE.part"; echo "[mrm] pre-restore safety backup failed"; exit 19; fi
+              # The safety backup is the rollback basis: even tar
+              # exit 1 (files changed while reading) makes it
+              # untrustworthy, so abort before touching anything.
+              if [ "${'$'}pre_code" -ne 0 ]; then rm -f "${'$'}BDIR/.${'$'}PRE.part"; echo "[mrm] pre-restore safety backup failed: ${'$'}pre_code; restore aborted, nothing changed"; exit 19; fi
               chmod 600 "${'$'}BDIR/.${'$'}PRE.part"
               mv "${'$'}BDIR/.${'$'}PRE.part" "${'$'}BDIR/${'$'}PRE" || exit 19
               (cd "${'$'}BDIR" && sha256sum "${'$'}PRE" > ".${'$'}PRE.sha256.part" && mv ".${'$'}PRE.sha256.part" "${'$'}PRE.sha256") || { echo "[mrm] safety backup checksum failed"; exit 19; }
               chmod 600 "${'$'}BDIR/${'$'}PRE.sha256" || exit 19
               echo "[mrm] safety backup: ${'$'}PRE"
             fi
-            for unit in /etc/systemd/system/mrm-tunnel-*.service; do
-              [ -e "${'$'}unit" ] && systemctl stop "${'$'}(basename "${'$'}unit")" 2>/dev/null || true
-            done
-            systemctl stop x-ui s-ui rebecca hysteria-server cloudflared tailscaled zerotier-one 'wg-quick@*' 'awg-quick@*' 2>/dev/null || true
-            tar -xzf "${'$'}ARCH" --no-same-owner --no-same-permissions -C /
-            tar_code=${'$'}?
-            if [ "${'$'}tar_code" -gt 1 ]; then echo "[mrm] extract failed: ${'$'}tar_code"; exit 20; fi
-            rm -f /mrm-backup-manifest.txt
-            systemctl daemon-reload 2>/dev/null || true
+            # F-01: remember exactly which services and compose
+            # stacks were running, so restore restarts only those
+            # (explicit restart, never the try variant on a stopped
+            # service) and never starts something that was down.
+            ACTIVE_SERVICES=""
+            add_active() {
+              case " ${'$'}ACTIVE_SERVICES " in
+                *" ${'$'}1 "*) ;;
+                *) ACTIVE_SERVICES="${'$'}ACTIVE_SERVICES ${'$'}1" ;;
+              esac
+            }
             for svc in x-ui s-ui rebecca hysteria-server cloudflared tailscaled zerotier-one wg-quick@mrmwg0 awg-quick@mrmag0; do
-              systemctl try-restart "${'$'}svc" 2>/dev/null || true
+              if systemctl is-active --quiet "${'$'}svc" 2>/dev/null; then add_active "${'$'}svc"; fi
             done
-            systemctl try-restart 'wg-quick@*' 'awg-quick@*' 2>/dev/null || true
+            for svc in ${'$'}(systemctl list-units 'wg-quick@*' 'awg-quick@*' --state=active --no-legend --plain 2>/dev/null | awk '{print ${'$'}1}'); do
+              add_active "${'$'}svc"
+            done
             for unit in /etc/systemd/system/mrm-tunnel-*.service; do
-              [ -e "${'$'}unit" ] && systemctl try-restart "${'$'}(basename "${'$'}unit")" 2>/dev/null || true
+              [ -e "${'$'}unit" ] || continue
+              name=${'$'}(basename "${'$'}unit")
+              if systemctl is-active --quiet "${'$'}name" 2>/dev/null; then add_active "${'$'}name"; fi
             done
+            COMPOSE_DIRS=""
             for dir in /opt/pasarguard /opt/marzban /opt/remnawave /etc/opt/marzneshin /opt/wg-easy /opt/netbird; do
               if [ -f "${'$'}dir/docker-compose.yml" ] && command -v docker >/dev/null 2>&1; then
-                echo "[mrm] docker compose up in ${'$'}dir"
-                (cd "${'$'}dir" && docker compose up -d) || echo "[mrm] warning: compose up failed in ${'$'}dir"
+                if ! ps_out=${'$'}(cd "${'$'}dir" && docker compose ps -q 2>/dev/null); then
+                  echo "[mrm] compose state unknown in ${'$'}dir; restore aborted, nothing changed"
+                  exit 19
+                fi
+                if [ -n "${'$'}ps_out" ]; then
+                  COMPOSE_DIRS="${'$'}COMPOSE_DIRS ${'$'}dir"
+                fi
               fi
             done
+            restart_services() {
+              fail=0
+              systemctl daemon-reload 2>/dev/null || fail=1
+              for svc in ${'$'}ACTIVE_SERVICES; do
+                if ! systemctl restart "${'$'}svc" 2>/dev/null; then
+                  echo "[mrm] service restart failed: ${'$'}svc"; fail=1
+                elif ! systemctl is-active --quiet "${'$'}svc" 2>/dev/null; then
+                  echo "[mrm] service not active after restart: ${'$'}svc"; fail=1
+                fi
+              done
+              return ${'$'}fail
+            }
+            compose_up() {
+              fail=0
+              for dir in ${'$'}COMPOSE_DIRS; do
+                echo "[mrm] docker compose up in ${'$'}dir"
+                (cd "${'$'}dir" && docker compose up -d) || { echo "[mrm] compose up failed in ${'$'}dir"; fail=1; }
+              done
+              return ${'$'}fail
+            }
+            # Roll back to the pre-restore state: stop compose,
+            # re-extract the checksum-verified safety backup with
+            # owner/mode preserved, remove roots that did not exist
+            # before, then restart only what was running before.
+            # Overlay limit: a brand-new file created inside a
+            # directory that already existed is not removed.
+            rollback_restore() {
+              rolled_back=0
+              rollback_fail=0
+              for dir in ${'$'}COMPOSE_DIRS; do
+                (cd "${'$'}dir" && docker compose stop) >/dev/null 2>&1 || true
+              done
+              if [ -n "${'$'}{PRE:-}" ] && [ -f "${'$'}BDIR/${'$'}PRE" ]; then
+                if (cd "${'$'}BDIR" && sha256sum -c "${'$'}PRE.sha256" >/dev/null 2>&1); then
+                  if tar -xzf "${'$'}BDIR/${'$'}PRE" --same-owner --same-permissions --numeric-owner --delay-directory-restore -C /; then
+                    rolled_back=1
+                    echo "[mrm] rollback extract finished from ${'$'}PRE"
+                  else
+                    echo "[mrm] rollback extract also failed; safety backup kept at ${'$'}BDIR/${'$'}PRE"
+                    rollback_fail=1
+                  fi
+                else
+                  echo "[mrm] safety backup checksum failed; rollback refused, archive kept at ${'$'}BDIR/${'$'}PRE"
+                  rollback_fail=1
+                fi
+              else
+                echo "[mrm] no pre-restore safety backup existed (no current paths); removing restored roots"
+                rolled_back=1
+              fi
+              for absent_path in ${'$'}ABSENT_PATHS; do
+                if [ -L "/${'$'}absent_path" ]; then
+                  echo "[mrm] rollback refused to remove symlink: /${'$'}absent_path"
+                  rollback_fail=1
+                elif [ -e "/${'$'}absent_path" ]; then
+                  rm -rf "/${'$'}absent_path" || rollback_fail=1
+                fi
+              done
+              rm -f /mrm-backup-manifest.txt
+              restart_services || rollback_fail=1
+              compose_up || rollback_fail=1
+              [ "${'$'}rolled_back" = 1 ] && [ "${'$'}rollback_fail" = 0 ]
+            }
+            stop_fail=0
+            for svc in ${'$'}ACTIVE_SERVICES; do
+              systemctl stop "${'$'}svc" 2>/dev/null || stop_fail=1
+              if systemctl is-active --quiet "${'$'}svc" 2>/dev/null; then
+                echo "[mrm] service still active after stop: ${'$'}svc"
+                stop_fail=1
+              fi
+            done
+            for dir in ${'$'}COMPOSE_DIRS; do
+              (cd "${'$'}dir" && docker compose stop) || { echo "[mrm] compose stop failed in ${'$'}dir"; stop_fail=1; }
+            done
+            if [ "${'$'}stop_fail" -ne 0 ]; then
+              echo "[mrm] could not stop everything that was running; restore aborted before extract"
+              restart_services || echo "[mrm] some services did not restart after abort; check them yourself"
+              compose_up || echo "[mrm] some compose stacks did not come back after abort; check them yourself"
+              exit 23
+            fi
+            # Preserve owner and mode from the archive (numeric
+            # owner, so a container uid is not remapped by name):
+            # the entry validation above already refused
+            # links/devices/setuid, and the old owner/mode-stripping
+            # flags left every restored file root-owned 600/700.
+            tar -xzf "${'$'}ARCH" --same-owner --same-permissions --numeric-owner --delay-directory-restore -C /
+            tar_code=${'$'}?
+            if [ "${'$'}tar_code" -ne 0 ]; then
+              echo "[mrm] extract failed: ${'$'}tar_code; rolling back from the pre-restore safety backup"
+              if rollback_restore; then
+                echo "[mrm] restore failed and was rolled back"
+              else
+                echo "[mrm] restore failed and rollback did not complete"
+              fi
+              exit 20
+            fi
+            rm -f /mrm-backup-manifest.txt
+            if ! restart_services; then
+              echo "[mrm] restore extracted but a previously running service did not restart; rolling back"
+              rollback_restore || echo "[mrm] rollback did not complete; check services yourself"
+              exit 21
+            fi
+            if ! compose_up; then
+              echo "[mrm] restore extracted but a previously running compose stack did not come back; rolling back"
+              rollback_restore || echo "[mrm] rollback did not complete; check compose stacks yourself"
+              exit 22
+            fi
             echo "[mrm] restore finished; check the panel/tunnels yourself, Docker volumes were not restored"
         """.trimIndent()
     }
@@ -551,8 +689,8 @@ object BackupRun {
             printf 'KEEP=%s\n' '$keep' > /etc/mrm-backup.conf
             chmod 600 /etc/mrm-backup.conf
             ${if (encrypted) """
-            [ -s "$PASS_PATH" ] || { echo "[mrm] passphrase file missing"; exit 13; }
-            install -m 600 "$PASS_PATH" $SCHEDULED_PASS_PATH || exit 14
+            [ -s "${'$'}MRM_PASS_FILE" ] || { echo "[mrm] passphrase file missing"; exit 13; }
+            install -m 600 "${'$'}MRM_PASS_FILE" $SCHEDULED_PASS_PATH || exit 14
             echo "[mrm] passphrase stored root-only at $SCHEDULED_PASS_PATH"
             """.trimIndent() else """
             rm -f $SCHEDULED_PASS_PATH
@@ -583,20 +721,22 @@ object BackupRun {
     }
 
     /** Detached wrapper, same shape as maintenance: self-elevating,
-     *  status + log files, passphrase temp file trap-deleted. */
+     *  status + log files; the passphrase lives inside the private
+     *  run directory (F-02) and is removed with it. */
     fun script(op: BackupOp, body: String): String = """
         #!/bin/bash
         umask 077
+        MRM_PASS_FILE="${'$'}(dirname "${'$'}0")/pass"; export MRM_PASS_FILE
         if [ "${'$'}(id -u)" != "0" ]; then
           sudo -n bash "${'$'}0" "${'$'}@"
           code=${'$'}?
-          if [ "${'$'}code" -ne 0 ]; then echo "failed:${'$'}code" > ${statusPath(op)} 2>/dev/null; rm -f $PASS_PATH; fi
+          if [ "${'$'}code" -ne 0 ]; then echo "failed:${'$'}code" > ${statusPath(op)} 2>/dev/null; case "${'$'}0" in /tmp/.mrm-run.*/script.sh) rm -rf "${'$'}(dirname "${'$'}0")";; esac; fi
           exit ${'$'}code
         fi
         echo running > ${statusPath(op)}
         finish() {
           code=${'$'}?
-          rm -f $PASS_PATH
+          case "${'$'}0" in /tmp/.mrm-run.*/script.sh) rm -rf "${'$'}(dirname "${'$'}0")";; esac
           if [ "${'$'}code" -eq 0 ]; then echo done > ${statusPath(op)}; else echo "failed:${'$'}code" > ${statusPath(op)}; fi
         }
         trap finish EXIT
@@ -614,29 +754,26 @@ object BackupRun {
     /**
      * Uploads the (secret-free) script base64 in the command and
      * launches detached. The passphrase, when present, travels only
-     * on stdin and lands in the 0600 temp file; without one any stale
-     * passphrase file is removed and stdin stays empty.
+     * on stdin and lands in the 0600 file inside the private run
+     * directory; without one no passphrase file exists and stdin
+     * stays empty.
      */
     fun launchSpec(op: BackupOp, body: String, passphrase: String? = null): LaunchSpec {
         val encoded = Base64.getEncoder()
             .encodeToString(script(op, body).toByteArray(Charsets.UTF_8))
         val passPart = if (passphrase.isNullOrEmpty()) {
-            " && rm -f $PASS_PATH"
+            ""
         } else {
-            " && ${stdinSecretFile(PASS_PATH)}"
+            " && ${exclusiveStdinSecretFile("\"\$run_dir/pass\"")}"
         }
-        // Synchronous setup under umask 077: refuse pre-planted
-        // symlinks at the fixed /tmp paths, clear any stale status,
-        // and only echo launched after the background start succeeds.
-        val setup = "${noSymlink(scriptPath(op))} && ${noSymlink(logPath(op))}" +
-            " && ${noSymlink(statusPath(op))} && ${noSymlink(PASS_PATH)}" +
-            " && printf '%s' '$encoded' | base64 -d > ${scriptPath(op)}" +
-            " && chmod 700 ${scriptPath(op)}" +
-            passPart +
-            " && : > ${logPath(op)} && chmod 600 ${logPath(op)}" +
-            " && : > ${statusPath(op)} && chmod 600 ${statusPath(op)}"
+        // F-02: script and passphrase in a unique private run
+        // directory; fixed status/log paths are replaced
+        // fail-closed, never truncated in place.
         return LaunchSpec(
-            detachedLaunch(setup, scriptPath(op)),
+            privateDetachedLaunch(
+                encoded, statusPath(op), logPath(op),
+                secretSetup = passPart
+            ),
             passphrase.orEmpty().toByteArray(Charsets.UTF_8)
         )
     }

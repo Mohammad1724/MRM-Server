@@ -415,7 +415,7 @@ for banned in ("PasswordAuthentication no", "PermitRootLogin no",
                "docker system prune -a", "--volumes", "dist-upgrade"):
     if banned in maint_src:
         errors.append(f"maintenance safety rule broken: {banned}")
-if maint_src.index("ufw allow $sshPort/tcp") > maint_src.index("ufw --force enable"):
+if maint_src.index("ufw allow $effectiveSshPort/tcp") > maint_src.index("ufw --force enable"):
     errors.append("UFW must allow the SSH port before enabling")
 probe = maint_src.split("object MaintenanceProbe")[1].split("object MaintenanceRun")[0]
 for banned in ("apt-get update", "systemctl restart", "ufw enable", "sysctl -w"):
@@ -546,8 +546,8 @@ for required in ("fun shellQuote", "fun detachedLaunch", "trap finish EXIT",
                  '"Status: active"*', "ufw default deny incoming",
                  "jail.d/mrm-sshd.local", "00-mrm-hardening.conf",
                  "sshd -T", "grep -v 'mrm-backup-prerestore-'",
-                 "grep -v 'mrm-backup-upload-'", "--no-same-owner",
-                 "--no-same-permissions", "unsafe entry type",
+                 "grep -v 'mrm-backup-upload-'", "--same-owner", "--same-permissions",
+                 "--same-permissions", "unsafe entry type",
                  "mrm-backup-*.tar.gz.enc", "val subject",
                  "MIN_PASSPHRASE_LENGTH = 12", "isValidEmail",
                  "isValidHost", "yaml_dq", "json_dq",
@@ -630,8 +630,8 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in ui_source:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=89" not in gradle or 'versionName="1.4.58"' not in gradle:
-    errors.append("1.4.58 version (versionCode 89, versionName 1.4.58) missing")
+if "versionCode=90" not in gradle or 'versionName="1.4.59"' not in gradle:
+    errors.append("1.4.59 version (versionCode 90, versionName 1.4.59) missing")
 # 1.4.58: Fail2banIgnoreMenu must not dereference nullable
 # MaintenanceState after isNullOrEmpty() on a safe-call chain
 # (no smart cast) — that broke compilation at MainActivity:3785.
@@ -956,7 +956,7 @@ for required in ("health report complete", "disk-preview.env",
                  "network diagnostics complete", "mrm-rps.service",
                  "MRM_MSS", "qdisc enabled", "fq_codel", "cake",
                  "object TelegramAlertConfig", "consumeStdin",
-                 "stdinSecretFile(\"/tmp/.mrm-telegram-secret\")",
+                 "exclusiveStdinSecretFile(",
                  "cert_nearest_days=", "oom_kills_7d=",
                  "disk_preview_total_kb=", "conntrack_max=",
                  "traffic_month_bytes=", "mrm_telegram=",
@@ -1798,7 +1798,7 @@ for banned in ("PasswordAuthentication no", "PermitRootLogin no",
                "docker system prune -a", "--volumes", "dist-upgrade"):
     if banned in maint_src:
         errors.append(f"maintenance safety rule broken: {banned}")
-if maint_src.index("ufw allow $sshPort/tcp") > maint_src.index("ufw --force enable"):
+if maint_src.index("ufw allow $effectiveSshPort/tcp") > maint_src.index("ufw --force enable"):
     errors.append("UFW must allow the SSH port before enabling")
 probe = maint_src.split("object MaintenanceProbe")[1].split("object MaintenanceRun")[0]
 for banned in ("apt-get update", "systemctl restart", "ufw enable", "sysctl -w"):
@@ -1929,8 +1929,8 @@ for required in ("fun shellQuote", "fun detachedLaunch", "trap finish EXIT",
                  '"Status: active"*', "ufw default deny incoming",
                  "jail.d/mrm-sshd.local", "00-mrm-hardening.conf",
                  "sshd -T", "grep -v 'mrm-backup-prerestore-'",
-                 "grep -v 'mrm-backup-upload-'", "--no-same-owner",
-                 "--no-same-permissions", "unsafe entry type",
+                 "grep -v 'mrm-backup-upload-'", "--same-owner", "--same-permissions",
+                 "--same-permissions", "unsafe entry type",
                  "mrm-backup-*.tar.gz.enc", "val subject",
                  "MIN_PASSPHRASE_LENGTH = 12", "isValidEmail",
                  "isValidHost", "yaml_dq", "json_dq",
@@ -2013,8 +2013,8 @@ for banned in ("encodeToString(credentialsFile", "encodeToString(passphrase",
 for required in ("launchDetached", "execWithStdin(server, password, spec.command, spec.stdin)"):
     if required not in ui_source:
         errors.append(f"UI must launch via execWithStdin: {required}")
-if "versionCode=89" not in gradle or 'versionName="1.4.58"' not in gradle:
-    errors.append("1.4.58 version (versionCode 89, versionName 1.4.58) missing")
+if "versionCode=90" not in gradle or 'versionName="1.4.59"' not in gradle:
+    errors.append("1.4.59 version (versionCode 90, versionName 1.4.59) missing")
 # 1.4.58: Fail2banIgnoreMenu must not dereference nullable
 # MaintenanceState after isNullOrEmpty() on a safe-call chain
 # (no smart cast) — that broke compilation at MainActivity:3785.
@@ -4481,7 +4481,7 @@ for _rel in [str(x.relative_to(root)) for x in sorted((root/"app/src/main/java")
 
 # Phase G ratchet: the Persian text budget only goes down. Migration moves text
 # into strings.xml; nothing may add new inline literals while that is in progress.
-PERSIAN_LITERAL_BUDGET = 2458
+PERSIAN_LITERAL_BUDGET = 2418
 _persian_total = 0
 for _f in sorted((root/"app/src/main/java").rglob("*.kt")):
     _code = re.sub(r"/\*.*?\*/", "", _f.read_text(), flags=re.DOTALL)
@@ -4667,6 +4667,57 @@ for _path in sorted((root/"app/src").rglob("*.kt")):
 if not (root/"signing/keystore.enc").exists():
     print("warning: signing/keystore.enc absent in this checkout "
           "(present on remote main; CI decrypts it)", file=sys.stderr)
+
+
+# Stage 1a (1.4.59, F-01..F-07): lockout/exposure fixes must not regress.
+_maint = (root/"app/src/main/java/com/mrm/server/model/Maintenance.kt").read_text()
+_backup = (root/"app/src/main/java/com/mrm/server/model/Backup.kt").read_text()
+_shellq = (root/"app/src/main/java/com/mrm/server/model/ShellQuote.kt").read_text()
+_section = (root/"app/src/main/java/com/mrm/server/ui/maintenance/MaintenanceSection.kt").read_text()
+for _req, _src, _name in [
+    ("--same-owner", _backup, "F-01 owner preservation"),
+    ("--same-permissions", _backup, "F-01 mode preservation"),
+    ("rolling back from the pre-restore safety backup", _backup, "F-01 rollback"),
+    ("ACTIVE_SERVICES", _backup, "F-01 previously-active restart"),
+    ("mktemp -d /tmp/.mrm-run.XXXXXX", _shellq, "F-02 private run dir"),
+    ("install -m 700 /dev/stdin", _shellq, "F-02 atomic script install"),
+    ("decision_list=", _maint, "F-03 exposed counting"),
+    ("docker_unknown", _maint, "F-03 unknown on probe failure"),
+    ("--numeric-owner", _backup, "F-01 numeric owner"),
+    ("ABSENT_PATHS", _backup, "F-01 absent-root rollback"),
+    ("MRM_PASS_FILE", _backup, "F-02 pass in run dir"),
+    ("MRM_SECRET_FILE", _maint, "F-02 telegram secret in run dir"),
+    ("exclusiveStdinSecretFile", _shellq, "F-02 exclusive secret creation"),
+    ("ufw already active; nothing changed", _maint, "F-04 server-real toggle"),
+    ("not registered; ufw not enabled", _maint, "F-04 pre-enable verification"),
+    ("guardedPorts", _maint, "F-05 semantic delete guard"),
+    ("appProfile", _maint, "F-05 app-profile parse"),
+    ("freshBefore.sshConnectionPort", _section, "F-06 real ssh port launch"),
+    ("real ssh port unknown; nothing changed", _maint, "F-06 fail closed"),
+    ("prefix in 24..32", _maint, "F-07 ipv4 cap"),
+    ("prefix in 64..128", _maint, "F-07 ipv6 cap"),
+    ("isPreservableIgnoreEntry", _maint, "F-07 preservation"),
+    ("no verifiable sshd log source", _maint, "F-07 backend evidence"),
+    ("manual sshd jail exists", _maint, "F-07 manual sshd refusal"),
+]:
+    if _req not in _src:
+        errors.append(f"stage1a gate missing: {_name} ({_req})")
+for _banned, _src, _name in [
+    ("try-restart", _backup, "F-01 try-restart back"),
+    ("--no-same-owner", _backup, "F-01 root-owned restore back"),
+    ("--no-same-permissions", _backup, "F-01 mode-stripping restore back"),
+    (".mrm-maint-${task.id}.sh", _maint, "F-02 fixed maint script path back"),
+    (".mrm-backup-${op.id}.sh", _backup, "F-02 fixed backup script path back"),
+    ("head -n 200", _maint, "F-05 200-rule cap back"),
+    ("head -n 1000", _maint, "F-05 1000-rule cap back"),
+    (".mrm-backup-pass", _backup, "F-02 fixed pass path back"),
+    (".mrm-telegram-secret", _maint, "F-02 fixed telegram secret path back"),
+    ("launchSpec(task, freshBefore, server.port)", _section, "F-06 profile port launch back"),
+    ("prefix in 16..32", _maint, "F-07 broad ipv4 cap back"),
+    ("prefix in 32..128", _maint, "F-07 broad ipv6 cap back"),
+]:
+    if _banned in _src:
+        errors.append(f"stage1a regression: {_name} ({_banned})")
 
 print("\n".join(errors) if errors else f"gates OK · inline Persian literals {_persian_total}/{PERSIAN_LITERAL_BUDGET}")
 sys.exit(1 if errors else 0)

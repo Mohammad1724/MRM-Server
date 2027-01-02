@@ -232,11 +232,11 @@ internal fun UfwRulesMenu(
     val isProtected = port != null && port in protectedPorts
     val alreadyAllowed = port != null && state?.ufwRules?.any {
         it.action == "ALLOW" && it.port == port && it.protocol == protocol &&
-            it.direction == "IN" && it.from == "Anywhere"
+            it.direction == "IN" && it.from == "Anywhere" && !it.ipv6
     } == true
     val alreadyDenied = port != null && state?.ufwRules?.any {
         it.action == "DENY" && it.port == port && it.protocol == protocol &&
-            it.direction == "IN" && it.from == "Anywhere"
+            it.direction == "IN" && it.from == "Anywhere" && !it.ipv6
     } == true
     Column(Modifier.fillMaxWidth()) {
         UpdateUnifiedRow(
@@ -260,7 +260,9 @@ internal fun UfwRulesMenu(
                 "پورت SSH و پورت شناخته‌شدهٔ پنل که واقعاً شنونده " +
                 "یا منتشرشده است محافظت می‌شود و بسته یا بی‌اجازه " +
                 "نمی‌شود. حذف، درست قبل از اجرا با قانون فعلی " +
-                "سرور تطبیق داده می‌شود.",
+                "سرور تطبیق داده می‌شود. پورت منتشرشدهٔ Docker از " +
+                "UFW رد می‌شود و قانون UFW به‌تنهایی جلویش را " +
+                "نمی‌گیرد؛ کنارش برچسب Docker می‌نشیند.",
             expanded = expanded,
             dimmed = dimmed
         ) { expanded = !expanded }
@@ -280,7 +282,10 @@ internal fun UfwRulesMenu(
                 } else {
                     state.ufwRules.forEach { rule ->
                         val ruleProtected = rule.action in setOf("ALLOW", "LIMIT") &&
-                            rule.port != null && rule.port in protectedPorts
+                            rule.guardedPorts.any { it in protectedPorts }
+                        val ruleDocker = rule.guardedPorts.any {
+                            it in (state?.dockerPublishedPorts ?: emptySet())
+                        }
                         Row(
                             Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -313,7 +318,8 @@ internal fun UfwRulesMenu(
                             }
                             if (ruleProtected) {
                                 Text(
-                                    "SSH/پنل", color = SuccessGreen,
+                                    if (ruleDocker) "Docker" else "SSH/پنل",
+                                    color = SuccessGreen,
                                     fontSize = 12.sp, fontWeight = FontWeight.Bold
                                 )
                             } else {

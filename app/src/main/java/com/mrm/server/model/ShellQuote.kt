@@ -203,6 +203,45 @@ fun detachedLaunch(setup: String, scriptPath: String): String =
     "umask 077 && $setup && { nohup bash $scriptPath >/dev/null 2>&1 </dev/null & } && echo launched"
 
 /**
+ * Detached launch for maintenance/backup (F-02): the executable
+ * script never lives at a predictable /tmp path. Setup creates a
+ * unique private directory (mktemp -d, mode 700, owner verified to
+ * be the SSH user), installs the script inside it with
+ * install -m 700, and only then backgrounds it; the script removes
+ * its own run directory when it finishes, and a setup failure
+ * removes it via trap so no script/secret orphan stays behind.
+ * The fixed status/log paths are replaced, never truncated in
+ * place: rm first (which fails closed under /tmp's sticky bit
+ * when a local attacker pre-planted the file), then exclusive
+ * creation (set -C) so a file planted in the race window fails
+ * the launch instead of being truncated or receiving status/log
+ * writes. [secretSetup] runs last, after status/log (its pipe
+ * does not consume the channel stdin), and may contain at most
+ * one exclusiveStdinSecretFile fragment inside the run directory.
+ */
+fun privateDetachedLaunch(
+    encodedScript: String,
+    statusPath: String,
+    logPath: String,
+    secretSetup: String = ""
+): String =
+    "umask 077 && run_dir=" +
+        " && trap '[ -n \"\$run_dir\" ] && rm -rf \"\$run_dir\"' EXIT" +
+        " && run_dir=\$(mktemp -d /tmp/.mrm-run.XXXXXX)" +
+        " && chmod 700 \"\$run_dir\"" +
+        " && [ ! -L \"\$run_dir\" ]" +
+        " && [ \"\$(stat -c %u \"\$run_dir\")\" = \"\$(id -u)\" ]" +
+        " && printf '%s' '$encodedScript' | base64 -d" +
+        " | install -m 700 /dev/stdin \"\$run_dir/script.sh\"" +
+        " && rm -f $statusPath $logPath" +
+        " && (set -C; : > $statusPath) && chmod 600 $statusPath" +
+        " && (set -C; : > $logPath) && chmod 600 $logPath" +
+        secretSetup +
+        " && trap - EXIT" +
+        " && { nohup bash \"\$run_dir/script.sh\" >/dev/null 2>&1 </dev/null & }" +
+        " && echo launched"
+
+/**
  * One detached launch: the SSH exec [command] plus bytes delivered on
  * the channel's stdin (see SshClient.execWithStdin). Credentials and
  * passphrases travel ONLY in [stdin], never inside [command], so they
@@ -225,6 +264,16 @@ class LaunchSpec(val command: String, val stdin: ByteArray = ByteArray(0)) {
  */
 fun stdinSecretFile(path: String): String =
     "rm -f $path && install -m 600 /dev/stdin $path"
+
+/**
+ * Secret file inside the private run directory (F-02): exclusive
+ * creation (set -C) under umask 077, so a file planted between the
+ * rm and the write fails the launch instead of receiving the
+ * secret. [path] is removed with the run directory. Consumes
+ * stdin once, so a launch setup may contain at most one.
+ */
+fun exclusiveStdinSecretFile(path: String): String =
+    "rm -f $path && (umask 077; set -C; cat > $path) && chmod 600 $path"
 
 /** Synchronous guard: refuse to follow a pre-planted symlink at [path]. */
 fun noSymlink(path: String): String = "[ ! -L $path ]"

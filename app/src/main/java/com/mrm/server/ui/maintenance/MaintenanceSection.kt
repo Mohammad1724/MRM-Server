@@ -454,7 +454,7 @@ internal fun MaintenanceSection(
             }
             status = PersianFormat.loading("${task.actionLabel(freshBefore)} شروع شد؛ روی سرور در حال انجام است…")
             val launched = launchDetached(
-                server, password, MaintenanceRun.launchSpec(task, freshBefore, server.port)
+                server, password, MaintenanceRun.launchSpec(task, freshBefore, freshBefore.sshConnectionPort ?: server.port)
             )
             if (!launchConfirmed(launched)) {
                 running = null

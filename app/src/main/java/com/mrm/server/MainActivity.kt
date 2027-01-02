@@ -1801,7 +1801,7 @@ internal fun OptimizationStatusCard(
         MaintenanceTask.SERVER_HEALTH_REPORT ->
             state.failedServiceCount == 0 &&
                 (state.certNearestDays ?: 99) > 14 &&
-                (state.exposedPortCount ?: 0) == 0
+                state.exposedPortCount == 0
         MaintenanceTask.DISK_ANALYSIS -> state.diskPreviewTotalKb != null
         MaintenanceTask.DOCKER_LOG_LIMIT -> state.mrmDockerLogLimit == true
         MaintenanceTask.CONNTRACK -> state.mrmConntrackApplied == true

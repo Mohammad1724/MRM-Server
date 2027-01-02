@@ -451,7 +451,8 @@ internal fun OptimizationActions(
                     (state?.certNearestDays ?: 99) <= 14 ||
                     (state?.exposedPortCount ?: 0) > 0,
                 good = state?.failedServiceCount == 0 &&
-                    (state.certNearestDays ?: 99) > 14
+                    (state.certNearestDays ?: 99) > 14 &&
+                    state.exposedPortCount == 0
             )
             HorizontalDivider(color = LineSoft)
             OptimizeTaskRow(

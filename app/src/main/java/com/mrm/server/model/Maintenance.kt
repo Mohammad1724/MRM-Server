@@ -2,6 +2,9 @@ package com.mrm.server.model
 
 import java.util.Base64
 
+/** Shared honest-unknown label; one literal instead of dozens. */
+private const val UNKNOWN_FA = "نامعلوم"
+
 /**
  * Update / optimize stage (2026-12-22). Every task follows the same
  * contract as panels and tunnels: a read-only precheck first, an explicit
@@ -470,10 +473,27 @@ enum class MaintenanceTask(
             return "کاربر SSH نه root است و نه sudo بدون رمز دارد؛ تغییر سیستم ممکن نیست."
         }
         return when (this) {
-            PACKAGE_REFRESH, CLEANUP, FAIL2BAN, UFW, UNATTENDED ->
+            PACKAGE_REFRESH, CLEANUP, UNATTENDED ->
                 if (state.packageManager == null)
                     "مدیر بستهٔ شناخته‌شده‌ای (apt یا dnf) پیدا نشد."
                 else null
+            FAIL2BAN -> when {
+                state.packageManager == null ->
+                    "مدیر بستهٔ شناخته‌شده‌ای (apt یا dnf) پیدا نشد."
+                state.sshConnectionPort == null ->
+                    "پورت واقعی SSH از اتصال فعلی خوانده نشد؛ اول «بررسی دوباره» را بزن تا jail روی پورت اشتباه ننشیند."
+                state.fail2banManualSshd == true &&
+                    state.mrmFail2banApplied != true ->
+                    "تنظیم دستی [sshd] در Fail2Ban از قبل هست و مال این اپ نیست؛ برای جلوگیری از تغییر تنظیم دستی، از اینجا بازنویسی نمی‌شود."
+                else -> null
+            }
+            UFW -> when {
+                state.packageManager == null ->
+                    "مدیر بستهٔ شناخته‌شده‌ای (apt یا dnf) پیدا نشد."
+                state.ufwActive != true && state.sshConnectionPort == null ->
+                    "پورت واقعی SSH از اتصال فعلی خوانده نشد؛ اول «بررسی دوباره» را بزن تا فایروال روی پورت اشتباه روشن نشود و قفل نشوی."
+                else -> null
+            }
             UPDATE, UPDATE_AND_UPGRADE -> when {
                 state.packageManager == null ->
                     "مدیر بستهٔ شناخته‌شده‌ای (apt یا dnf) پیدا نشد."
@@ -638,11 +658,11 @@ enum class MaintenanceTask(
                         "پورت ${PersianFormat.digits(port)} محافظت‌شده است (SSH یا پنلِ در حال شنود یا منتشرشده) و از اپ بسته نمی‌شود تا خودت قفل نشوی."
                     this == UFW_RULE_ALLOW && state.ufwRules.any {
                         it.action == "ALLOW" && it.port == port && it.protocol == proto &&
-                            it.direction == "IN" && it.from == "Anywhere"
+                            it.direction == "IN" && it.from == "Anywhere" && !it.ipv6
                     } -> "این پورت همین حالا در UFW باز است؛ قانون تکراری ساخته نمی‌شود."
                     this == UFW_RULE_DENY && state.ufwRules.any {
                         it.action == "DENY" && it.port == port && it.protocol == proto &&
-                            it.direction == "IN" && it.from == "Anywhere"
+                            it.direction == "IN" && it.from == "Anywhere" && !it.ipv6
                     } -> "این پورت همین حالا در UFW بسته است؛ قانون تکراری ساخته نمی‌شود."
                     else -> null
                 }
@@ -657,9 +677,13 @@ enum class MaintenanceTask(
                     state.ufwRules.none { it.raw == selected.raw } ->
                         "قانون انتخاب‌شده دیگر در فهرست تازهٔ سرور نیست؛ بررسی را تکرار کن و دوباره انتخابش کن."
                     selected.action in setOf("ALLOW", "LIMIT") &&
-                        selected.port != null &&
-                        selected.port in state.protectedFirewallPorts ->
-                        "این قانون از پورت محافظت‌شدهٔ ${PersianFormat.digits(selected.port)} نگه‌داری می‌کند و حذفش از اپ ممکن نیست تا SSH یا پنل قفل نشود."
+                        selected.guardedPorts.any { it in state.protectedFirewallPorts } ->
+                        "این قانون از پورت محافظت‌شدهٔ ${PersianFormat.digits(selected.guardedPorts.first { it in state.protectedFirewallPorts })} نگه‌داری می‌کند و حذفش از اپ ممکن نیست تا SSH یا پنل قفل نشود."
+                    (selected.action == "UNKNOWN" ||
+                        (selected.action in setOf("ALLOW", "LIMIT") &&
+                            selected.port == null && selected.appProfile != null &&
+                            selected.appProfile.lowercase() !in setOf("openssh", "ssh"))) ->
+                        "این قانون پروفایل ${selected.appProfile} است و معنای دقیقش از اپ خوانده نمی‌شود؛ حذفش از اپ ممکن نیست تا سرویسی قفل نشود."
                     state.ufwActive != true && !selected.isSimple ->
                         "فایروال خاموش است و این قانون پیچیده است؛ برای حذف امن و دقیق، اول UFW را روشن کن تا شمارهٔ واقعی قانون خوانده شود."
                     else -> null
@@ -696,7 +720,10 @@ enum class MaintenanceTask(
                 when {
                     state.fail2banInstalled != true ->
                         "Fail2Ban نصب نیست؛ اول از همین صفحه نصب و روشنش کن."
-                    !FirewallActionConfig.isValidIgnoreEntry(ip) ->
+                    state.fail2banActive != true || "sshd" !in state.fail2banJails ->
+                        "Fail2Ban یا jail مربوط به sshd فعال نیست؛ معافیت‌های دستی خوانده نمی‌شوند و تغییر معافیت از اینجا امن نیست، اول Fail2Ban را روشن کن."
+                    ip !in state.mrmFail2banIgnoreIps &&
+                        !FirewallActionConfig.isValidIgnoreEntry(ip) ->
                         "IP یا بازهٔ کوچک معتبر وارد نشده است؛ بازهٔ خیلی بزرگ برای امنیت پذیرفته نمی‌شود."
                     ip in state.fail2banIgnoreIps && ip !in state.mrmFail2banIgnoreIps ->
                         "این معافیت از قبل در تنظیم دستی تو هست و مال این اپ نیست؛ از اینجا حذف نمی‌شود."
@@ -719,12 +746,12 @@ enum class MaintenanceTask(
     /** One-line current-state badge from the precheck, honest about unknowns. */
     fun stateLabel(state: MaintenanceState): String = when (this) {
         PACKAGE_REFRESH -> when {
-            state.updatesAvailable == null -> "نامعلوم"
+            state.updatesAvailable == null -> UNKNOWN_FA
             state.updatesAvailable == 0 -> "به‌روز است"
             else -> "${PersianFormat.digits(state.updatesAvailable ?: 0)} آپدیت آماده"
         }
         UPDATE, UPDATE_AND_UPGRADE -> when {
-            state.updatesAvailable == null -> "نامعلوم"
+            state.updatesAvailable == null -> UNKNOWN_FA
             state.updatesAvailable == 0 -> "به‌روز است"
             state.updateSimulationKnown && state.installableUpdates == 0 ->
                 "${PersianFormat.digits(state.deferredUpdates)} نگه‌داشته‌شده"
@@ -733,11 +760,11 @@ enum class MaintenanceTask(
             else -> "${PersianFormat.digits(state.updatesAvailable ?: 0)} آپدیت آماده"
         }
         FULL_UPGRADE -> when {
-            state.packageManager == null -> "نامعلوم"
+            state.packageManager == null -> UNKNOWN_FA
             state.packageManager != "apt" -> "فقط برای apt"
             (state.keptBackUpdates ?: 0) > 0 ->
                 "${PersianFormat.digits(state.keptBackUpdates ?: 0)} نگه‌داشته‌شده"
-            state.keptBackUpdates == null && state.updatesAvailable != 0 -> "نامعلوم"
+            state.keptBackUpdates == null && state.updatesAvailable != 0 -> UNKNOWN_FA
             (state.phasedUpdates ?: 0) > 0 -> "مرحله‌ای؛ صبر لازم است"
             else -> "لازم نیست"
         }
@@ -748,12 +775,12 @@ enum class MaintenanceTask(
             false -> if (state.gitAvailable == true && state.cargoAvailable == true) {
                 "نصب نیست؛ قابل ساخت از سورس"
             } else "نصب نیست"
-            null -> "نامعلوم"
+            null -> UNKNOWN_FA
         }
         REBOOT -> when (state.rebootRequired) {
             true -> "ری‌استارت لازم است"
             false -> "ری‌استارت لازم نیست"
-            null -> "نامعلوم"
+            null -> UNKNOWN_FA
         }
         CLEANUP -> "مقدار قابل پاک‌سازی معلوم نیست"
         BBR -> when {
@@ -763,11 +790,11 @@ enum class MaintenanceTask(
             state.mrmBbrApplied == true -> "تنظیم اپ هست؛ وضعیت فعال بودن نامعلوم"
             state.bbrAvailable == false -> "BBR پشتیبانی نمی‌شود"
             state.congestionControl != null -> "فعلی: ${state.congestionControl}"
-            else -> "نامعلوم"
+            else -> UNKNOWN_FA
         }
         SWAP -> state.swapTotalKb?.let {
             if (it > 0) PersianFormat.gib(it) else "وجود ندارد"
-        } ?: "نامعلوم"
+        } ?: UNKNOWN_FA
         FAIL2BAN -> when {
             state.fail2banActive == true && state.mrmFail2banApplied == true ->
                 "فعال است؛ تنظیم اپ اعمال شده" +
@@ -777,7 +804,7 @@ enum class MaintenanceTask(
             state.fail2banActive == true -> "فعال است؛ تنظیم اپ اعمال نشده"
             state.fail2banInstalled == true -> "نصب است؛ فعال نیست"
             state.fail2banInstalled == false -> "نصب نیست"
-            else -> "نامعلوم"
+            else -> UNKNOWN_FA
         }
         UFW -> when {
             state.ufwActive == true ->
@@ -786,18 +813,18 @@ enum class MaintenanceTask(
             state.ufwInstalled == true ->
                 "نصب است؛ خاموش است؛ ${PersianFormat.digits(state.ufwRules.size)} قانون ذخیره‌شده"
             state.ufwInstalled == false -> "نصب نیست"
-            else -> "نامعلوم"
+            else -> UNKNOWN_FA
         }
         UFW_RULE_ALLOW, UFW_RULE_DENY, UFW_RULE_DELETE -> when {
             state.ufwInstalled == false -> "UFW نصب نیست"
-            state.ufwInstalled == null -> "نامعلوم"
+            state.ufwInstalled == null -> UNKNOWN_FA
             else -> "${PersianFormat.digits(state.ufwRules.size)} قانون واقعی خوانده شده"
         }
         SSH_RATE_LIMIT -> when {
             state.ufwInstalled == false -> "UFW نصب نیست"
             state.sshRateLimited == true -> "محدودیت نرخ SSH فعال است"
             state.sshRateLimited == false -> "محدودیت نرخ SSH فعال نیست"
-            else -> "نامعلوم"
+            else -> UNKNOWN_FA
         }
         FAIL2BAN_RECIDIVE -> when {
             state.recidiveActive == true && state.mrmRecidiveApplied == true ->
@@ -805,7 +832,7 @@ enum class MaintenanceTask(
             state.recidiveActive == true -> "مسدودی بلندمدت دستی فعال است"
             state.fail2banInstalled == false -> "Fail2Ban نصب نیست"
             state.recidiveActive == false -> "مسدودی بلندمدت فعال نیست"
-            else -> "نامعلوم"
+            else -> UNKNOWN_FA
         }
         FAIL2BAN_UNBAN -> when {
             state.fail2banActive != true -> "Fail2Ban فعال نیست"
@@ -831,12 +858,12 @@ enum class MaintenanceTask(
         SSH_HARDEN -> when (state.mrmSshHardening) {
             true -> "فعال است"
             false -> "فعال نیست"
-            null -> "نامعلوم"
+            null -> UNKNOWN_FA
         }
         UNATTENDED -> when (state.unattendedActive) {
             true -> "فعال است"
             false -> "فعال نیست"
-            null -> "نامعلوم"
+            null -> UNKNOWN_FA
         }
         TIME_SYNC -> when {
             state.timeSyncActive == true && state.ntpEnabled == false -> "همگام است؛ NTP خاموش است"
@@ -846,7 +873,7 @@ enum class MaintenanceTask(
             state.timeSyncAvailable == false -> "ابزار همگام‌سازی پیدا نشد"
             state.ntpEnabled == false -> "NTP خاموش است"
             state.timeSyncActive == false -> "همگام نیست"
-            else -> "نامعلوم"
+            else -> UNKNOWN_FA
         }
         DNS_SHECAN, DNS_403, DNS_ELECTRO, DNS_RADAR, DNS_BOGZAR,
         DNS_CLOUDFLARE, DNS_GOOGLE, DNS_QUAD9, DNS_CUSTOM ->
@@ -858,13 +885,13 @@ enum class MaintenanceTask(
         NET_PROFILE -> when {
             state.mrmNetProfileApplied == true -> "پروفایل شبکه فعال است"
             state.tcpRmemMax != null -> "بافر فعلی TCP: ${PersianFormat.mib(state.tcpRmemMax)}"
-            else -> "نامعلوم"
+            else -> UNKNOWN_FA
         }
         NOFILE_LIMIT -> when {
             state.mrmNofileApplied == true -> "سقف فایل باز بالا رفته است"
             state.nofileSoftLimit != null ->
                 "سقف فعلی: ${PersianFormat.digits(state.nofileSoftLimit)}"
-            else -> "نامعلوم"
+            else -> UNKNOWN_FA
         }
         ZRAM -> when {
             state.zramActive == true && state.zramSizeKb != null ->
@@ -873,13 +900,13 @@ enum class MaintenanceTask(
             state.zramActive == true -> "zram فعال است"
             state.zramAvailable == false -> "zram پشتیبانی نمی‌شود"
             state.zramAvailable == true -> "فعال نیست"
-            else -> "نامعلوم"
+            else -> UNKNOWN_FA
         }
         SERVER_HEALTH_REPORT -> when {
             state.failedServiceCount == null && state.certNearestDays == null &&
-                state.oomKills7d == null && state.sshFailed24h == null -> "نامعلوم"
+                state.oomKills7d == null && state.sshFailed24h == null -> UNKNOWN_FA
             else -> buildString {
-                append("سرویس خراب: ${state.failedServiceCount?.let { PersianFormat.digits(it) } ?: "نامعلوم"}")
+                append("سرویس خراب: ${state.failedServiceCount?.let { PersianFormat.digits(it) } ?: UNKNOWN_FA}")
                 state.certNearestDays?.let {
                     append("؛ نزدیک‌ترین گواهی: ${PersianFormat.digits(it)} روز")
                 }
@@ -896,7 +923,7 @@ enum class MaintenanceTask(
                 "پیش‌نمایش پاک‌سازی: ${PersianFormat.gib(state.diskPreviewTotalKb)}"
             state.diskUsedPercent != null ->
                 "مصرف دیسک: ${PersianFormat.percent(state.diskUsedPercent)}؛ فضای آزاد ${PersianFormat.gib(state.diskFreeKb)}"
-            else -> "نامعلوم"
+            else -> UNKNOWN_FA
         }
         DEEP_CLEANUP -> when {
             state.diskPreviewTotalKb != null ->
@@ -921,11 +948,11 @@ enum class MaintenanceTask(
                 }
                 if (state.mrmConntrackApplied == true) append("؛ تنظیم اپ فعال است")
             }
-            else -> "نامعلوم"
+            else -> UNKNOWN_FA
         }
         MONITORING -> when {
             state.mrmMonitorApplied == true && state.monitorLastEpochSeconds != null ->
-                "فعال است؛ آخرین ثبت ${PersianFormat.checkedAtEpoch(state.monitorLastEpochSeconds) ?: "نامعلوم"}" +
+                "فعال است؛ آخرین ثبت ${PersianFormat.checkedAtEpoch(state.monitorLastEpochSeconds) ?: UNKNOWN_FA}" +
                     (state.trafficMonthBytes?.let {
                         "؛ ترافیک ماه ${PersianFormat.gib(it / 1024)}"
                     } ?: "")
@@ -933,7 +960,7 @@ enum class MaintenanceTask(
             state.vnstatActive == true -> "vnStat فعال است؛ پایش اپ خاموش است"
             state.vnstatInstalled == true -> "vnStat نصب است؛ پایش اپ خاموش است"
             state.vnstatInstalled == false -> "فعال نیست"
-            else -> "نامعلوم"
+            else -> UNKNOWN_FA
         }
         TELEGRAM_ALERTS -> when {
             state.mrmTelegramApplied == true && state.telegramTimerActive == true ->
@@ -946,11 +973,11 @@ enum class MaintenanceTask(
         } else "اول هشدار تلگرام را تنظیم کن"
         EARLYOOM -> when {
             state.mrmEarlyoomApplied == true && state.earlyoomActive == true ->
-                "فعال است؛ swappiness فعلی ${state.swappiness?.let { PersianFormat.digits(it) } ?: "نامعلوم"}"
+                "فعال است؛ swappiness فعلی ${state.swappiness?.let { PersianFormat.digits(it) } ?: UNKNOWN_FA}"
             state.earlyoomActive == true -> "earlyoom دستی فعال است؛ تنظیمش دست نمی‌خورد"
             state.earlyoomInstalled == true -> "نصب است؛ فعال نیست"
             state.earlyoomInstalled == false -> "فعال نیست"
-            else -> "نامعلوم"
+            else -> UNKNOWN_FA
         }
         NETWORK_DIAGNOSTICS -> when {
             state.defaultInterface != null -> buildString {
@@ -965,13 +992,13 @@ enum class MaintenanceTask(
         }
         RPS -> when {
             state.mrmRpsApplied == true ->
-                "فعال است؛ ماسک هسته‌ها ${state.rpsMask ?: "نامعلوم"}"
+                "فعال است؛ ماسک هسته‌ها ${state.rpsMask ?: UNKNOWN_FA}"
             (state.cpuCount ?: 0) == 1 -> "فقط یک هسته دارد؛ لازم نیست"
             state.rpsMask != null && state.rpsMask.trim('0', ',').isNotEmpty() ->
                 "ماسک دستی فعلی: ${state.rpsMask}"
             state.cpuCount != null ->
                 "فعال نیست؛ ${PersianFormat.digits(state.cpuCount)} هسته دارد"
-            else -> "نامعلوم"
+            else -> UNKNOWN_FA
         }
         MSS_CLAMP -> if (state.mrmMssApplied == true) {
             "فعال است؛ قانون اپ روی TCP عبوری و خروجی است"
@@ -982,7 +1009,7 @@ enum class MaintenanceTask(
             state.qdiscKind == "fq_codel" -> "fq_codel از قبل فعال است"
             state.qdiscKind != null -> "صف فعلی: ${state.qdiscKind}"
             state.defaultQdisc != null -> "صف پیش‌فرض: ${state.defaultQdisc}"
-            else -> "نامعلوم"
+            else -> UNKNOWN_FA
         }
         QDISC_CAKE -> when {
             state.qdiscKind == "cake" && state.mrmQdiscApplied == true ->
@@ -990,12 +1017,12 @@ enum class MaintenanceTask(
             state.qdiscKind == "cake" -> "CAKE از قبل فعال است"
             state.qdiscKind != null -> "صف فعلی: ${state.qdiscKind}"
             state.defaultQdisc != null -> "صف پیش‌فرض: ${state.defaultQdisc}"
-            else -> "نامعلوم"
+            else -> UNKNOWN_FA
         }
         QDISC_RESTORE -> if (state.qdiscBackupPresent == true) {
             "بکاپ صف قبلی هست"
         } else "بکاپی پیدا نشد"
-        JOURNAL -> PersianFormat.journalUsageLabel(state.journalUsage)?.let { "حجم فعلی $it" } ?: "نامعلوم"
+        JOURNAL -> PersianFormat.journalUsageLabel(state.journalUsage)?.let { "حجم فعلی $it" } ?: UNKNOWN_FA
         DOCKER_CLEANUP -> if (state.dockerVersion == null) "داکر نصب نیست" else "مقدار قابل پاک‌سازی معلوم نیست"
     }
 
@@ -1032,7 +1059,7 @@ enum class MaintenanceTask(
             "${PersianFormat.digits(state.deferredUpdates)} بسته نگه داشته شده‌اند و آپگرید معمولی نصبشان نمی‌کند؛ دلیل هرکدام در فهرست آپدیت‌ها جدا شده است."
         } else null
         APT_MIRROR -> buildString {
-            append("میرور فعلی apt: ${state.aptMirror ?: "نامعلوم"}.")
+            append("میرور فعلی apt: ${state.aptMirror ?: UNKNOWN_FA}.")
             state.aptMirrorCount?.let {
                 append("\n${PersianFormat.digits(it)} منبع apt در فایل‌های منابع دیده شد؛ فقط میرور اصلی عوض می‌شود و میرور امنیتی و مخزن‌های جدا دست نمی‌خورند.")
             }
@@ -1050,7 +1077,7 @@ enum class MaintenanceTask(
                 append("تنظیم BBR متعلق به این اپ پیدا شد؛ حذف آن فقط تنظیم همین اپ را تغییر می‌دهد.")
                 if (state.bbrBackupPresent == false) append("\nپشتیبان مقدار قبلی پیدا نشد؛ اگر مقدار قبلی معلوم نباشد، تنظیم فعلی عوض نمی‌شود و ممکن است ری‌استارت لازم باشد.")
             } else {
-                append("الگوریتم فعلی: ${state.congestionControl?.let { PersianFormat.isolate(it) } ?: "نامعلوم"}؛ صف فعلی: ${state.defaultQdisc?.let { PersianFormat.isolate(it) } ?: "نامعلوم"}.")
+                append("الگوریتم فعلی: ${state.congestionControl?.let { PersianFormat.isolate(it) } ?: UNKNOWN_FA}؛ صف فعلی: ${state.defaultQdisc?.let { PersianFormat.isolate(it) } ?: UNKNOWN_FA}.")
                 if (state.bbrAvailable == true) append("\nکرنل BBR را پشتیبانی می‌کند.")
                 if (state.bbrAvailable == null) append("\nپشتیبانی کرنل از BBR هنوز مشخص نشد؛ پیش از تغییر روی سرور بررسی می‌شود.")
             }
@@ -1075,9 +1102,9 @@ enum class MaintenanceTask(
             if (state.mrmNetProfileApplied == true) {
                 append("پروفایل شبکهٔ اپ فعال است؛ حذف آن مقدارهای قبلی ذخیره‌شده را برمی‌گرداند.")
             } else {
-                append("بافر فعلی TCP: ${state.tcpRmemMax?.let { PersianFormat.mib(it) } ?: "نامعلوم"}؛ " +
-                    "صف اتصال فعلی: ${state.somaxconn?.let { PersianFormat.digits(it) } ?: "نامعلوم"}؛ " +
-                    "keepalive فعلی: ${state.tcpKeepaliveTime?.let { PersianFormat.digits(it) + " ثانیه" } ?: "نامعلوم"}.")
+                append("بافر فعلی TCP: ${state.tcpRmemMax?.let { PersianFormat.mib(it) } ?: UNKNOWN_FA}؛ " +
+                    "صف اتصال فعلی: ${state.somaxconn?.let { PersianFormat.digits(it) } ?: UNKNOWN_FA}؛ " +
+                    "keepalive فعلی: ${state.tcpKeepaliveTime?.let { PersianFormat.digits(it) + " ثانیه" } ?: UNKNOWN_FA}.")
                 append("\nبعد از فعال‌سازی: بافر تا ۶۴ مگابایت، صف اتصال ۸۱۹۲، keepalive ‏۶۰۰ ثانیه.")
             }
         }
@@ -1085,8 +1112,8 @@ enum class MaintenanceTask(
             if (state.mrmNofileApplied == true) {
                 append("سقف فایل باز اپ فعال است؛ برداشتنش فایل‌های تنظیم را حذف می‌کند و سرویس‌ها بعد از ری‌استارت خودشان سقف قبلی را می‌گیرند.")
             } else {
-                append("سقف فعلی سرویس‌ها: ${state.nofileSoftLimit?.let { PersianFormat.digits(it) } ?: "نامعلوم"}؛ " +
-                    "سقف کلی کرنل: ${state.fileMax?.let { PersianFormat.digits(it) } ?: "نامعلوم"}.")
+                append("سقف فعلی سرویس‌ها: ${state.nofileSoftLimit?.let { PersianFormat.digits(it) } ?: UNKNOWN_FA}؛ " +
+                    "سقف کلی کرنل: ${state.fileMax?.let { PersianFormat.digits(it) } ?: UNKNOWN_FA}.")
                 append("\nبعد از اعمال: ۱٬۰۴۸٬۵۷۶ برای سرویس‌ها و نشست‌های تازه؛ سرویس در حال اجرا بعد از ری‌استارت خودش آن را می‌گیرد.")
             }
         }
@@ -1094,7 +1121,7 @@ enum class MaintenanceTask(
             if (state.mrmZramApplied == true) {
                 append("zram اپ فعال است؛ خاموش کردنش دادهٔ فشرده را به رم برمی‌گرداند و ممکن است چند ثانیه طول بکشد.")
             } else {
-                append("رم سرور: ${state.memTotalKb?.let { PersianFormat.gib(it) } ?: "نامعلوم"}؛ " +
+                append("رم سرور: ${state.memTotalKb?.let { PersianFormat.gib(it) } ?: UNKNOWN_FA}؛ " +
                     "zram نصف رم و حداکثر ۸ گیگ ساخته می‌شود.")
                 if ((state.swapTotalKb ?: 0) > 0) {
                     append("\nاین سرور همین حالا ${PersianFormat.gib(state.swapTotalKb)} سواپ دارد؛ zram با اولویت بالاتر کنارش می‌نشیند و آن را حذف نمی‌کند.")
@@ -1102,15 +1129,15 @@ enum class MaintenanceTask(
             }
         }
         SERVER_HEALTH_REPORT -> buildString {
-            append("سرویس خراب: ${state.failedServiceCount?.let { PersianFormat.digits(it) } ?: "نامعلوم"}")
+            append("سرویس خراب: ${state.failedServiceCount?.let { PersianFormat.digits(it) } ?: UNKNOWN_FA}")
             if (state.failedServiceNames.isNotEmpty()) {
                 append(" (${state.failedServiceNames.take(6).joinToString("، ")})")
             }
-            append("\nری‌استارت لازم است: ${when (state.rebootRequired) { true -> "بله"; false -> "نه"; null -> "نامعلوم" }}")
+            append("\nری‌استارت لازم است: ${when (state.rebootRequired) { true -> "بله"; false -> "نه"; null -> UNKNOWN_FA }}")
             append("\nنزدیک‌ترین گواهی: ${state.certNearestDays?.let { PersianFormat.digits(it) + " روز" } ?: "پیدا نشد یا نامعلوم"}")
             state.certNearestName?.let { append(" ($it)") }
-            append("\nکمبود رم هفتهٔ گذشته: ${state.oomKills7d?.let { PersianFormat.digits(it) } ?: "نامعلوم"}؛ ورود ناموفق SSH در ۲۴ ساعت: ${state.sshFailed24h?.let { PersianFormat.digits(it) } ?: "نامعلوم"}")
-            append("\nپورت شنوندهٔ بیرونیِ بیرون از UFW: ${state.exposedPortCount?.let { PersianFormat.digits(it) } ?: "نامعلوم یا UFW خاموش"}؛ پورت منتشرشدهٔ Docker: ${PersianFormat.digits(state.dockerPublishedPorts.size)}")
+            append("\nکمبود رم هفتهٔ گذشته: ${state.oomKills7d?.let { PersianFormat.digits(it) } ?: UNKNOWN_FA}؛ ورود ناموفق SSH در ۲۴ ساعت: ${state.sshFailed24h?.let { PersianFormat.digits(it) } ?: UNKNOWN_FA}")
+            append("\nپورت شنوندهٔ بیرونیِ بیرون از UFW: ${state.exposedPortCount?.let { PersianFormat.digits(it) } ?: "نامعلوم یا UFW خاموش"}؛ پورت منتشرشدهٔ Docker: ${PersianFormat.digits(state.dockerPublishedPorts.size)} (از UFW رد می‌شود؛ قانون UFW جلویش را نمی‌گیرد)")
         }
         DISK_ANALYSIS -> buildString {
             append("فضای آزاد دیسک: ${PersianFormat.gib(state.diskFreeKb)}")
@@ -1120,7 +1147,7 @@ enum class MaintenanceTask(
         DEEP_CLEANUP -> buildString {
             append("پیش‌نمایش تازهٔ تحلیل دیسک:")
             fun line(label: String, kb: Long?) {
-                append("\n$label: ${kb?.let { PersianFormat.gib(it) } ?: "نامعلوم"}")
+                append("\n$label: ${kb?.let { PersianFormat.gib(it) } ?: UNKNOWN_FA}")
             }
             line("کرنل و بستهٔ اضافی", state.diskPreviewOldKernelsKb)
             line("لاگ چرخیدهٔ قدیمی", state.diskPreviewRotatedLogsKb)
@@ -1128,22 +1155,22 @@ enum class MaintenanceTask(
             line("کش بسته‌ها", state.diskPreviewPackageCacheKb)
             line("فایل موقت قدیمی", state.diskPreviewTmpKb)
             line("کش کاربر و سیستم", state.diskPreviewCacheKb)
-            append("\nجمع پیش‌نمایش: ${state.diskPreviewTotalKb?.let { PersianFormat.gib(it) } ?: "نامعلوم"}")
-            append("\nفایل حذف‌شدهٔ هنوز باز: ${state.diskPreviewDeletedOpenKb?.let { PersianFormat.gib(it) } ?: "نامعلوم"}؛ این بخش پاک نمی‌شود و برای آزاد شدنش سرویس صاحب فایل باید ری‌استارت شود.")
+            append("\nجمع پیش‌نمایش: ${state.diskPreviewTotalKb?.let { PersianFormat.gib(it) } ?: UNKNOWN_FA}")
+            append("\nفایل حذف‌شدهٔ هنوز باز: ${state.diskPreviewDeletedOpenKb?.let { PersianFormat.gib(it) } ?: UNKNOWN_FA}؛ این بخش پاک نمی‌شود و برای آزاد شدنش سرویس صاحب فایل باید ری‌استارت شود.")
             append("\nVolume و دیتابیس و ایمیج Docker و فایل کاربر دست نمی‌خورند.")
         }
         DOCKER_LOG_LIMIT -> buildString {
             if (state.mrmDockerLogLimit == true) {
                 append("سقف لاگ اپ فعال است؛ برداشتنش daemon.json قبلی را برمی‌گرداند و Docker ری‌استارت می‌شود.")
             } else {
-                append("Docker فعلی: ${state.dockerVersion ?: "نامعلوم"}.")
+                append("Docker فعلی: ${state.dockerVersion ?: UNKNOWN_FA}.")
                 append("\nبعد از اعمال: log-driver از نوع json-file، هر فایل حداکثر ۱۰ مگابایت و حداکثر ۳ فایل برای کانتینر تازه.")
                 append("\nDocker ری‌استارت می‌شود و کانتینر موجود بعد از ساخته‌شدن دوباره سقف تازه را می‌گیرد.")
             }
         }
         CONNTRACK -> buildString {
             val target = OptimizeStageTwo.conntrackTarget(state.memTotalKb)
-            append("رم سرور: ${state.memTotalKb?.let { PersianFormat.gib(it) } ?: "نامعلوم"}؛ سقف فعلی جدول: ${state.conntrackMax?.let { PersianFormat.digits(it) } ?: "نامعلوم"}؛ اتصال ردیابی‌شده: ${state.conntrackCount?.let { PersianFormat.digits(it) } ?: "نامعلوم"}.")
+            append("رم سرور: ${state.memTotalKb?.let { PersianFormat.gib(it) } ?: UNKNOWN_FA}؛ سقف فعلی جدول: ${state.conntrackMax?.let { PersianFormat.digits(it) } ?: UNKNOWN_FA}؛ اتصال ردیابی‌شده: ${state.conntrackCount?.let { PersianFormat.digits(it) } ?: UNKNOWN_FA}.")
             if (state.mrmConntrackApplied == true) {
                 append("\nتنظیم اپ فعال است؛ خاموش کردنش مقدار قبلی ذخیره‌شده را برمی‌گرداند.")
             } else {
@@ -1154,7 +1181,7 @@ enum class MaintenanceTask(
             if (state.mrmMonitorApplied == true) {
                 append("پایش اپ فعال است؛ خاموش کردنش تایمر ثبت منابع را متوقف می‌کند و دادهٔ vnStat و سابقه می‌مانند.")
             } else {
-                append("کارت شبکهٔ اصلی: ${state.defaultInterface ?: "نامعلوم"}؛ vnStat: ${when (state.vnstatActive) { true -> "فعال"; false -> "فعال نیست"; null -> "نامعلوم" }}.")
+                append("کارت شبکهٔ اصلی: ${state.defaultInterface ?: UNKNOWN_FA}؛ vnStat: ${when (state.vnstatActive) { true -> "فعال"; false -> "فعال نیست"; null -> UNKNOWN_FA }}.")
                 append("\nثبت منابع هر ۵ دقیقه انجام می‌شود و ترافیک روزانه و ماهانه از vnStat خوانده می‌شود.")
             }
             state.trafficTodayBytes?.let {
@@ -1177,7 +1204,7 @@ enum class MaintenanceTask(
         TELEGRAM_ALERT_TEST ->
             "یک پیام تست با ربات ذخیره‌شده فرستاده می‌شود؛ توکن در لاگ دیده نمی‌شود و تنظیم عوض نمی‌شود."
         EARLYOOM -> buildString {
-            append("رم سرور: ${state.memTotalKb?.let { PersianFormat.gib(it) } ?: "نامعلوم"}؛ swappiness فعلی: ${state.swappiness?.let { PersianFormat.digits(it) } ?: "نامعلوم"}؛ zram: ${if (state.zramActive == true) "فعال" else "فعال نیست"}.")
+            append("رم سرور: ${state.memTotalKb?.let { PersianFormat.gib(it) } ?: UNKNOWN_FA}؛ swappiness فعلی: ${state.swappiness?.let { PersianFormat.digits(it) } ?: UNKNOWN_FA}؛ zram: ${if (state.zramActive == true) "فعال" else "فعال نیست"}.")
             if (state.mrmEarlyoomApplied == true) {
                 append("\nمحافظ اپ فعال است؛ خاموش کردنش تنظیم قبلی را برمی‌گرداند.")
             } else {
@@ -1186,12 +1213,12 @@ enum class MaintenanceTask(
             }
         }
         NETWORK_DIAGNOSTICS -> buildString {
-            append("کارت اصلی: ${state.defaultInterface ?: "نامعلوم"}؛ MTU: ${state.interfaceMtu?.let { PersianFormat.digits(it) } ?: "نامعلوم"}؛ صف فعلی: ${state.qdiscKind ?: state.defaultQdisc ?: "نامعلوم"}.")
-            append("\nخطای ورودی/خروجی: ${state.interfaceRxErrors?.let { PersianFormat.digits(it) } ?: "نامعلوم"}/${state.interfaceTxErrors?.let { PersianFormat.digits(it) } ?: "نامعلوم"}؛ drop ورودی/خروجی: ${state.interfaceRxDrops?.let { PersianFormat.digits(it) } ?: "نامعلوم"}/${state.interfaceTxDrops?.let { PersianFormat.digits(it) } ?: "نامعلوم"}.")
+            append("کارت اصلی: ${state.defaultInterface ?: UNKNOWN_FA}؛ MTU: ${state.interfaceMtu?.let { PersianFormat.digits(it) } ?: UNKNOWN_FA}؛ صف فعلی: ${state.qdiscKind ?: state.defaultQdisc ?: UNKNOWN_FA}.")
+            append("\nخطای ورودی/خروجی: ${state.interfaceRxErrors?.let { PersianFormat.digits(it) } ?: UNKNOWN_FA}/${state.interfaceTxErrors?.let { PersianFormat.digits(it) } ?: UNKNOWN_FA}؛ drop ورودی/خروجی: ${state.interfaceRxDrops?.let { PersianFormat.digits(it) } ?: UNKNOWN_FA}/${state.interfaceTxDrops?.let { PersianFormat.digits(it) } ?: UNKNOWN_FA}.")
             append("\nتست سرعت یک فایل آزمایشی ۱۰ مگابایتی دانلود می‌کند و هیچ تنظیمی عوض نمی‌شود.")
         }
         RPS -> buildString {
-            append("کارت اصلی: ${state.defaultInterface ?: "نامعلوم"}؛ هسته‌ها: ${state.cpuCount?.let { PersianFormat.digits(it) } ?: "نامعلوم"}؛ ماسک فعلی: ${state.rpsMask ?: "نامعلوم"}.")
+            append("کارت اصلی: ${state.defaultInterface ?: UNKNOWN_FA}؛ هسته‌ها: ${state.cpuCount?.let { PersianFormat.digits(it) } ?: UNKNOWN_FA}؛ ماسک فعلی: ${state.rpsMask ?: UNKNOWN_FA}.")
             if (state.mrmRpsApplied == true) {
                 append("\nRPS اپ فعال است؛ خاموش کردنش ماسک قبلی صف‌ها را برمی‌گرداند.")
             }
@@ -1202,7 +1229,7 @@ enum class MaintenanceTask(
             "قانون TCPMSS با clamp-mss-to-pmtu در زنجیرهٔ جدای اپ روی FORWARD و OUTPUT می‌نشیند؛ قانون دستی تو دست نمی‌خورد."
         }
         QDISC_FQ_CODEL, QDISC_CAKE -> buildString {
-            append("کارت اصلی: ${state.defaultInterface ?: "نامعلوم"}؛ صف فعلی: ${state.qdiscKind ?: state.defaultQdisc ?: "نامعلوم"}.")
+            append("کارت اصلی: ${state.defaultInterface ?: UNKNOWN_FA}؛ صف فعلی: ${state.qdiscKind ?: state.defaultQdisc ?: UNKNOWN_FA}.")
             append("\nصف تازه: ${if (this@MaintenanceTask == QDISC_CAKE) "CAKE" else "fq_codel"}؛ صف قبلی برای برگشت ذخیره می‌شود.")
             if (state.bbrActive == true) {
                 append("\nBBR فعال است؛ صف fq برای pacing آن ساخته شده و عوض کردنش ممکن است رفتار BBR را تغییر دهد.")
@@ -1211,13 +1238,13 @@ enum class MaintenanceTask(
         QDISC_RESTORE ->
             "صف قبلی از بکاپ اپ برگردانده می‌شود و از وضعیت فعلی هم قبلش بکاپ تازه گرفته می‌شود."
         TIME_SYNC -> buildString {
-            append("وضعیت NTP: ${when (state.ntpEnabled) { true -> "روشن"; false -> "خاموش"; null -> "نامعلوم" }}؛ همگام بودن: ${when (state.timeSyncActive) { true -> "همگام"; false -> "هنوز همگام نیست"; null -> "نامعلوم" }}.")
+            append("وضعیت NTP: ${when (state.ntpEnabled) { true -> "روشن"; false -> "خاموش"; null -> UNKNOWN_FA }}؛ همگام بودن: ${when (state.timeSyncActive) { true -> "همگام"; false -> "هنوز همگام نیست"; null -> UNKNOWN_FA }}.")
             state.timezone?.let { append("\nمنطقهٔ زمانی فعلی: $it؛ این عملیات آن را تغییر نمی‌دهد.") }
             if (state.ntpEnabled == true && state.timeSyncActive != true) append("\nNTP روشن است؛ دوباره فعال می‌شود و نتیجه بررسی می‌شود.")
         }
         FAIL2BAN -> buildString {
             append("وضعیت فعلی: ${stateLabel(state)}.")
-            append("\nبعد از اعمال: ۵ ورود ناموفق در ۱۰ دقیقه، یک ساعت مسدودی برای پورت واقعی SSH.")
+            append("\nبعد از اعمال: ۵ ورود ناموفق در ۱۰ دقیقه، یک ساعت مسدودی برای پورت واقعی SSH (${state.sshConnectionPort?.let { PersianFormat.digits(it) } ?: UNKNOWN_FA}).")
             append("\nتنظیم اپ در /etc/fail2ban/jail.d/mrm-sshd.local می‌نشیند و jail.local دستی تو بازنویسی نمی‌شود.")
             if (state.allBannedIps.isNotEmpty()) {
                 append("\nهمین حالا ${PersianFormat.digits(state.allBannedIps.size)} IP مسدود است؛ ری‌لود Fail2Ban ممکن است مسدودی‌های فعلی را دوباره اعمال کند.")
@@ -1235,7 +1262,7 @@ enum class MaintenanceTask(
         UFW_RULE_ALLOW, UFW_RULE_DENY -> buildString {
             val port = FirewallActionConfig.rulePort
             val proto = FirewallActionConfig.ruleProtocol.uppercase()
-            append("پورت انتخابی: ${port?.let { PersianFormat.digits(it) } ?: "نامعلوم"}؛ پروتکل: $proto.")
+            append("پورت انتخابی: ${port?.let { PersianFormat.digits(it) } ?: UNKNOWN_FA}؛ پروتکل: $proto.")
             append("\nUFW همین حالا ${if (state.ufwActive == true) "روشن" else "خاموش"} است و ${PersianFormat.digits(state.ufwRules.size)} قانون خوانده شده است.")
             if (port != null && port in state.listeningTcpPorts) {
                 append("\nاین پورت همین حالا روی سرور شنونده است؛ ${if (this@MaintenanceTask == UFW_RULE_DENY) "بستنش کاربران همان سرویس را قطع می‌کند." else "باز کردنش همان سرویس را از بیرون در دسترس می‌کند."}")
@@ -1248,14 +1275,14 @@ enum class MaintenanceTask(
         }
         UFW_RULE_DELETE -> buildString {
             val rule = FirewallActionConfig.selectedRule
-            append("قانون انتخاب‌شده: ${rule?.raw ?: "نامعلوم"}")
+            append("قانون انتخاب‌شده: ${rule?.raw ?: UNKNOWN_FA}")
             if (rule?.port != null && rule.port in state.listeningTcpPorts) {
                 append("\nپورت این قانون همین حالا شنونده است؛ حذف قانون ممکن است دسترسی همان سرویس را عوض کند.")
             }
             append("\nدرست قبل از حذف، فهرست قانون‌ها دوباره خوانده و همین قانون تطبیق داده می‌شود.")
         }
         SSH_RATE_LIMIT -> buildString {
-            append("پورت واقعی SSH از اتصال فعلی: ${state.sshConnectionPort?.let { PersianFormat.digits(it) } ?: "نامعلوم"}.")
+            append("پورت واقعی SSH از اتصال فعلی: ${state.sshConnectionPort?.let { PersianFormat.digits(it) } ?: UNKNOWN_FA}.")
             if (state.sshRateLimited == true) {
                 append("\nمحدودیت نرخ فعال است؛ خاموش کردنش فقط قانون limit را حذف می‌کند و اجازهٔ SSH می‌ماند.")
             } else {
@@ -1530,7 +1557,7 @@ object DnsProviders {
 
     fun currentLabel(state: MaintenanceState): String {
         val servers = state.dnsServers
-        if (servers.isEmpty()) return "نامعلوم"
+        if (servers.isEmpty()) return UNKNOWN_FA
         val match = matchingTask(servers)
         return if (match != null) {
             "${labelFor(match)} (${servers.joinToString(" و ")})"
@@ -1567,11 +1594,41 @@ data class UfwRule(
     val port: Int?,
     val protocol: String?,
     val from: String,
-    val raw: String
+    val raw: String,
+    // App-profile name (e.g. OpenSSH) when the target is not a
+    // numeric port; null for plain port rules (F-05).
+    val appProfile: String? = null,
+    // True for the (v6) form: a v6-only allow never proves the
+    // IPv4 port is open (F-03/F-05).
+    val ipv6: Boolean = false,
+    // Port-range target (8000:8010/tcp): port stays null and the
+    // whole range is guarded semantically (F-05).
+    val rangeStart: Int? = null,
+    val rangeEnd: Int? = null
 ) {
+    /**
+     * Ports this rule semantically guards, for the delete guard:
+     * the numeric port, or the well-known port of an app profile
+     * (OpenSSH is 22/tcp). Unknown profiles guard nothing numeric
+     * here; the blocker refuses deleting ununderstood ALLOW/LIMIT
+     * rules outright instead of guessing.
+     */
+    val guardedPorts: Set<Int>
+        get() = buildSet {
+            port?.let { add(it) }
+            if (rangeStart != null && rangeEnd != null &&
+                rangeStart in 1..65535 && rangeEnd in rangeStart..65535
+            ) {
+                addAll(rangeStart..rangeEnd)
+            }
+            when (appProfile?.lowercase()) {
+                "openssh", "ssh" -> add(22)
+            }
+        }
+
     val isSimple: Boolean
         get() = port != null && protocol in setOf("tcp", "udp") &&
-            direction == "IN" && from == "Anywhere" &&
+            direction == "IN" && from == "Anywhere" && !ipv6 &&
             action in setOf("ALLOW", "DENY", "LIMIT", "REJECT")
 
     val actionLabel: String
@@ -1589,16 +1646,33 @@ data class UfwRule(
             if (port != null) {
                 append("؛ پورت ${PersianFormat.digits(port)}")
                 protocol?.let { append("/${it.uppercase()}") }
+            } else if (rangeStart != null && rangeEnd != null) {
+                append(
+                    "؛ پورت ${PersianFormat.digits(rangeStart)}:" +
+                        PersianFormat.digits(rangeEnd)
+                )
+                protocol?.let { append("/${it.uppercase()}") }
+            } else if (appProfile != null) {
+                append("؛ $appProfile")
             }
-            append(if (direction == "OUT") "؛ خروجی" else "؛ ورودی")
+            if (ipv6) append(" (IPv6)")
+            append(
+                when (direction) {
+                    "OUT" -> "؛ خروجی"
+                    "FWD" -> "؛ FWD"
+                    else -> "؛ ورودی"
+                }
+            )
             if (from != "Anywhere") append("؛ از $from")
         }
 
     companion object {
         private val numbered = Regex(
-            """^\[\s*(\d+)\]\s+(\S+)\s+(ALLOW|DENY|LIMIT|REJECT)\s+(IN|OUT)\s+(.+)$"""
+            """^\[\s*(\d+)\]\s+(\S+)(\s+\(v6\))?(?:\s+on\s+\S+)?\s+(ALLOW|DENY|LIMIT|REJECT)\s+(IN|OUT|FWD)\s+(.+)$"""
         )
         private val portProto = Regex("""^(\d{1,5})/(tcp|udp)$""")
+        private val barePort = Regex("""^(\d{1,5})$""")
+        private val portRange = Regex("""^(\d{1,5}):(\d{1,5})/(tcp|udp)$""")
         private val addedSimple = Regex(
             """^ufw\s+(allow|deny|limit|reject)\s+(\d{1,5})/(tcp|udp)(?:\s+comment\s+.*)?$"""
         )
@@ -1612,17 +1686,57 @@ data class UfwRule(
             numbered.matchEntire(clean)?.let { match ->
                 val target = match.groupValues[2]
                 val pp = portProto.matchEntire(target)
-                val from = match.groupValues[5].trim()
-                    .substringBefore(" #").trim().ifBlank { "Anywhere" }
+                val bare = barePort.matchEntire(target)
+                val range = portRange.matchEntire(target)
+                val fromRaw = match.groupValues[6].trim()
+                    .substringBefore(" #").trim()
+                val from = fromRaw
+                    .removeSuffix("(v6)").trim().ifBlank { "Anywhere" }
+                val numericPort = (pp?.groupValues?.get(1)
+                    ?: bare?.groupValues?.get(1))?.toIntOrNull()
+                    ?.takeIf { it in 1..65535 }
                 return UfwRule(
                     number = match.groupValues[1].toIntOrNull() ?: 0,
-                    action = match.groupValues[3],
-                    direction = match.groupValues[4],
-                    port = pp?.groupValues?.get(1)?.toIntOrNull()
-                        ?.takeIf { it in 1..65535 },
-                    protocol = pp?.groupValues?.get(2),
+                    action = match.groupValues[4],
+                    direction = match.groupValues[5],
+                    port = numericPort,
+                    protocol = pp?.groupValues?.get(2)
+                        ?: range?.groupValues?.get(3),
                     from = from.take(80),
-                    raw = clean
+                    raw = clean,
+                    appProfile = if (numericPort == null && range == null) {
+                        target.take(40)
+                    } else null,
+                    ipv6 = match.groupValues[3].isNotBlank() ||
+                        fromRaw.endsWith("(v6)"),
+                    rangeStart = range?.groupValues?.get(1)
+                        ?.toIntOrNull()?.takeIf { it in 1..65535 },
+                    rangeEnd = range?.groupValues?.get(2)
+                        ?.toIntOrNull()?.takeIf { it in 1..65535 }
+                )
+            }
+            if (clean.startsWith("[")) {
+                // A numbered rule we still do not understand must
+                // stay visible and undeletable, never invisible:
+                // placeholder with the raw line and target token.
+                val tokens = clean.split(Regex("\\s+"))
+                val number = tokens.firstOrNull()
+                    ?.trim('[', ']')?.toIntOrNull() ?: return null
+                val action = tokens.firstOrNull {
+                    it in setOf("ALLOW", "DENY", "LIMIT", "REJECT")
+                } ?: "UNKNOWN"
+                val direction = tokens.firstOrNull {
+                    it in setOf("IN", "OUT", "FWD")
+                } ?: "IN"
+                return UfwRule(
+                    number = number,
+                    action = action,
+                    direction = direction,
+                    port = null,
+                    protocol = null,
+                    from = "نامشخص",
+                    raw = clean,
+                    appProfile = tokens.getOrNull(1)?.take(40)
                 )
             }
             addedSimple.matchEntire(clean)?.let { match ->
@@ -1715,8 +1829,29 @@ object FirewallActionConfig {
         if (parts.size != 2) return false
         val prefix = parts[1].toIntOrNull() ?: return false
         return when {
-            isValidIpv4(parts[0]) -> prefix in 16..32
-            isValidIpv6(parts[0]) -> prefix in 32..128
+            isValidIpv4(parts[0]) -> prefix in 24..32
+            isValidIpv6(parts[0]) -> prefix in 64..128
+            else -> false
+        }
+    }
+
+    /**
+     * Existing ignoreip entries read back from the server are
+     * preserved as-is (F-07): a manual or legacy entry broader
+     * than today's cap must never be silently dropped by a merge.
+     * Only syntactically valid IP/CIDR forms pass; new user input
+     * always goes through [isValidIgnoreEntry].
+     */
+    fun isPreservableIgnoreEntry(text: String): Boolean {
+        val value = text.trim()
+        if (value in setOf("127.0.0.0/8", "::1/128", "::1")) return true
+        if (isValidIp(value)) return true
+        val parts = value.split("/")
+        if (parts.size != 2) return false
+        val prefix = parts[1].toIntOrNull() ?: return false
+        return when {
+            isValidIpv4(parts[0]) -> prefix in 0..32
+            isValidIpv6(parts[0]) -> prefix in 0..128
             else -> false
         }
     }
@@ -2031,6 +2166,7 @@ data class MaintenanceState(
     val mrmRecidiveApplied: Boolean? = null,
     val fail2banIgnoreIps: List<String> = emptyList(),
     val mrmFail2banIgnoreIps: List<String> = emptyList(),
+    val fail2banManualSshd: Boolean? = null,
     val telegramConfigPresent: Boolean? = null,
     val mrmSshLoginAlertApplied: Boolean? = null,
     val sshLoginAlertTimerActive: Boolean? = null
@@ -2050,7 +2186,8 @@ data class MaintenanceState(
             sshConnectionPort == null -> null
             else -> ufwRules.any {
                 it.action == "LIMIT" && it.port == sshConnectionPort &&
-                    it.protocol == "tcp" && it.direction == "IN"
+                    it.protocol == "tcp" && it.direction == "IN" &&
+                    it.from == "Anywhere" && !it.ipv6
             }
         }
 
@@ -2486,21 +2623,64 @@ object MaintenanceProbe {
         printf 'oom_kills_7d=%s\n' "${'$'}oom_kills"
         printf 'ssh_failed_24h=%s\n' "${'$'}ssh_failed"
         docker_ports=""
+        docker_proto_ports=""
+        docker_unknown=0
         if command -v docker >/dev/null 2>&1; then
-          docker_ports=${'$'}((docker ps --format '{{.Ports}}' 2>/dev/null || sudo -n docker ps --format '{{.Ports}}' 2>/dev/null) | grep -oE ':[0-9]+->' | tr -d ':->' | sort -un | tr '\n' ',')
+          if docker_raw=${'$'}(docker ps --format '{{.Ports}}' 2>/dev/null) || docker_raw=${'$'}(sudo -n docker ps --format '{{.Ports}}' 2>/dev/null); then
+            # Loopback-only publishes (127.0.0.1:8000->8000) are not
+            # published to the internet and never counted (F-03).
+            # Protocol and ranges are kept: 8000-8002/tcp expands
+            # to tcp/8000, tcp/8001, tcp/8002.
+            docker_proto_ports=${'$'}(printf '%s\n' "${'$'}docker_raw" | tr ',' '\n' | sed 's/^[[:space:]]*//' | grep -- '->' | grep -vE '^(127\.|\[::1\]:|::1:)' | sed -nE 's/.*:([0-9]+)(-([0-9]+))?->.*\/(tcp|udp).*/\4 \1 \3/p' | awk '{ end = (${'$'}3 == "" ? ${'$'}2 : ${'$'}3); for (i = ${'$'}2; i <= end; i++) print ${'$'}1 "/" i }' | sort -u)
+            docker_ports=${'$'}(printf '%s\n' "${'$'}docker_proto_ports" | sed 's#.*/##' | sort -un | tr '\n' ',')
+          else
+            docker_unknown=1
+          fi
         fi
         printf 'docker_published_ports=%s\n' "${'$'}docker_ports"
         exposed_ports=""
         ufw_now=${'$'}((ufw status 2>/dev/null || sudo -n ufw status 2>/dev/null) | head -n 1)
-        if [ "${'$'}ufw_now" = "Status: active" ]; then
-          allowed_ports=${'$'}((ufw status 2>/dev/null || sudo -n ufw status 2>/dev/null) | awk '${'$'}1 ~ /^[0-9]+(\/(tcp|udp))?$/ {split(${'$'}1,a,"/"); print a[1]}' | sort -un)
-          listening_ports=${'$'}(ss -tlnH 2>/dev/null | awk '{print ${'$'}4}' | grep -vE '^(127\.|\[::1\]|::1:)' | sed 's/.*://' | sort -un)
-          exposed_ports=0
-          for port_no in ${'$'}listening_ports; do
-            if ! printf '%s\n' "${'$'}allowed_ports" | grep -qx "${'$'}port_no"; then
-              exposed_ports=${'$'}((exposed_ports + 1))
+        if [ "${'$'}ufw_now" = "Status: active" ] && [ "${'$'}docker_unknown" = 0 ]; then
+          if ufw_rules_raw=${'$'}(ufw status 2>/dev/null) || ufw_rules_raw=${'$'}(sudo -n ufw status 2>/dev/null); then
+            # First matching ALLOW/LIMIT/DENY/REJECT IN from
+            # Anywhere governs a host port; source-restricted and
+            # (v6)-only rules do not cover the public IPv4 port,
+            # and tcp/udp are counted separately (F-03). OpenSSH
+            # is 22/tcp. Docker-published ports bypass UFW
+            # entirely, so they count as outside UFW even with a
+            # UFW allow, and a UFW deny does not stop them. Any
+            # probe failure leaves the count unknown, never zero.
+            decision_list=${'$'}(printf '%s\n' "${'$'}ufw_rules_raw" | awk '
+              {
+                target=${'$'}1; action=${'$'}2; dir=${'$'}3; from=${'$'}4
+                if (action == "(v6)") next
+                if (dir == "IN" && from == "Anywhere" && (action == "ALLOW" || action == "LIMIT" || action == "DENY" || action == "REJECT")) {
+                  if (target ~ /^[0-9]+\/(tcp|udp)$/) { split(target,a,"/"); print a[2], a[1], a[1], action }
+                  else if (target ~ /^[0-9]+$/) { print "tcp", target, target, action; print "udp", target, target, action }
+                  else if (target ~ /^[0-9]+:[0-9]+\/(tcp|udp)$/) { split(target,a,"[/:]"); print a[3], a[1], a[2], action }
+                  else if (target == "OpenSSH") { print "tcp", 22, 22, action }
+                }
+              }')
+            if tcp_raw=${'$'}(ss -tlnH 2>/dev/null) && udp_raw=${'$'}(ss -ulnH 2>/dev/null); then
+              listener_ports=${'$'}({ printf '%s\n' "${'$'}tcp_raw" | awk '{print "tcp " ${'$'}4}'; printf '%s\n' "${'$'}udp_raw" | awk '{print "udp " ${'$'}4}'; } | grep -vE '^(tcp|udp) (127\.|\[::1\]:|::1:)' | sed -E 's/^([a-z]+) .*:/\1\//' | sort -u)
+              exposed_ports=${'$'}({ printf '%s\n' "${'$'}decision_list" | sed 's/^/D /'; printf '%s\n' "${'$'}docker_proto_ports" | sed 's/^/K /'; printf '%s\n' "${'$'}listener_ports" "${'$'}docker_proto_ports" | sed 's/^/C /'; } | awk '
+                ${'$'}1 == "D" && NF == 5 { n++; dproto[n]=${'$'}2; dlo[n]=${'$'}3; dhi[n]=${'$'}4; dact[n]=${'$'}5; next }
+                ${'$'}1 == "K" && NF == 2 { docker[${'$'}2]=1; next }
+                ${'$'}1 == "C" && NF == 2 { cand[${'$'}2]=1; next }
+                END {
+                  count=0
+                  for (c in cand) {
+                    split(c, a, "/"); decision=""
+                    for (i=1; i<=n; i++) {
+                      if (dproto[i] == a[1] && a[2] >= dlo[i] && a[2] <= dhi[i]) { decision=dact[i]; break }
+                    }
+                    if (c in docker) count++
+                    else if (decision == "") count++
+                  }
+                  print count
+                }')
             fi
-          done
+          fi
         fi
         printf 'exposed_port_count=%s\n' "${'$'}exposed_ports"
         preview_file=/var/lib/mrm/disk-preview.env
@@ -2574,9 +2754,9 @@ object MaintenanceProbe {
           ufw_verbose=${'$'}(ufw status verbose 2>/dev/null || sudo -n ufw status verbose 2>/dev/null)
           ufw_default_incoming=${'$'}(printf '%s\n' "${'$'}ufw_verbose" | sed -n 's/^Default:[[:space:]]*\([a-z]*\) (incoming).*/\1/p' | head -n 1)
           if printf '%s\n' "${'$'}ufw_verbose" | head -n 1 | grep -qx 'Status: active'; then
-            (ufw status numbered 2>/dev/null || sudo -n ufw status numbered 2>/dev/null) | grep -E '^\[[[:space:]]*[0-9]+\]' | head -n 200 | while IFS= read -r ufw_rule_line; do printf 'ufw_rule=%s\n' "${'$'}ufw_rule_line"; done
+            (ufw status numbered 2>/dev/null || sudo -n ufw status numbered 2>/dev/null) | grep -E '^\[[[:space:]]*[0-9]+\]' | while IFS= read -r ufw_rule_line; do printf 'ufw_rule=%s\n' "${'$'}ufw_rule_line"; done
           else
-            (ufw show added 2>/dev/null || sudo -n ufw show added 2>/dev/null) | grep -E '^ufw ' | head -n 200 | while IFS= read -r ufw_rule_line; do printf 'ufw_rule=%s\n' "${'$'}ufw_rule_line"; done
+            (ufw show added 2>/dev/null || sudo -n ufw show added 2>/dev/null) | grep -E '^ufw ' | while IFS= read -r ufw_rule_line; do printf 'ufw_rule=%s\n' "${'$'}ufw_rule_line"; done
           fi
         fi
         printf 'ufw_default_incoming=%s\n' "${'$'}ufw_default_incoming"
@@ -2609,6 +2789,13 @@ object MaintenanceProbe {
           mrm_ignore_line=${'$'}(sudo -n sed -n 's/^[[:space:]]*ignoreip[[:space:]]*=[[:space:]]*//p' /etc/fail2ban/jail.d/mrm-ignore.local 2>/dev/null | head -n 1)
         fi
         printf 'mrm_fail2ban_ignore=%s\n' "${'$'}mrm_ignore_line"
+        f2b_manual_sshd=0
+        for f2b_file in /etc/fail2ban/jail.local /etc/fail2ban/jail.d/*.local; do
+          [ -f "${'$'}f2b_file" ] || continue
+          case "${'$'}f2b_file" in */mrm-sshd.local|*/mrm-ignore.local|*/mrm-recidive.local) continue;; esac
+          if grep -Eq '^[[:space:]]*\[sshd\]' "${'$'}f2b_file" 2>/dev/null || sudo -n grep -Eq '^[[:space:]]*\[sshd\]' "${'$'}f2b_file" 2>/dev/null; then f2b_manual_sshd=1; fi
+        done
+        printf 'f2b_manual_sshd=%s\n' "${'$'}f2b_manual_sshd"
         if [ -f /etc/mrm/telegram.env ] || sudo -n test -f /etc/mrm/telegram.env 2>/dev/null; then echo 'telegram_config=1'; else echo 'telegram_config=0'; fi
         if [ -f /usr/local/lib/mrm/ssh-login-alert.sh ]; then echo 'mrm_ssh_login_alert=1'; else echo 'mrm_ssh_login_alert=0'; fi
         if systemctl is-active --quiet mrm-ssh-login-alert.timer 2>/dev/null; then echo 'ssh_login_alert_timer=1'; else echo 'ssh_login_alert_timer=0'; fi
@@ -2689,10 +2876,9 @@ object MaintenanceProbe {
                     if (target.size < 500) target += name
                 }
             } else if (key == "ufw_rule") {
-                // Real rules from the server, bounded like packages.
-                if (ufwRules.size < 200) {
-                    UfwRule.parse(value)?.let { ufwRules += it }
-                }
+                // Real rules from the server, uncapped (F-05): a
+                // silent cap made rules invisible and counts false.
+                UfwRule.parse(value)?.let { ufwRules += it }
             } else {
                 values[key] = value
             }
@@ -2703,8 +2889,7 @@ object MaintenanceProbe {
                 .map { it.trim().trim('[', ']', '\'', '"') }
                 .filter {
                     if (ignoreEntries) {
-                        FirewallActionConfig.isValidIgnoreEntry(it) ||
-                            it in setOf("127.0.0.0/8", "::1/128", "::1")
+                        FirewallActionConfig.isPreservableIgnoreEntry(it)
                     } else FirewallActionConfig.isValidIp(it)
                 }
                 .distinct().take(200)
@@ -2939,6 +3124,7 @@ object MaintenanceProbe {
             fail2banIgnoreIps = ipList("fail2ban_ignore", ignoreEntries = true),
             mrmFail2banIgnoreIps = ipList("mrm_fail2ban_ignore", ignoreEntries = true)
                 .filter { it !in setOf("127.0.0.0/8", "::1/128", "::1") },
+            fail2banManualSshd = bool("f2b_manual_sshd"),
             telegramConfigPresent = bool("telegram_config"),
             mrmSshLoginAlertApplied = bool("mrm_ssh_login_alert"),
             sshLoginAlertTimerActive = bool("ssh_login_alert_timer")
@@ -2951,7 +3137,6 @@ object MaintenanceRun {
     // script self-elevates with sudo -n before touching the system.
     fun logPath(task: MaintenanceTask) = "/tmp/.mrm-maint-${task.id}.log"
     fun statusPath(task: MaintenanceTask) = "/tmp/.mrm-maint-${task.id}.status"
-    private fun scriptPath(task: MaintenanceTask) = "/tmp/.mrm-maint-${task.id}.sh"
 
     // Mirror bodies use § as the shell-dollar placeholder so the
     // Kotlin raw string needs no escaping on every shell variable.
@@ -3389,24 +3574,62 @@ object MaintenanceRun {
         fi
         ufw_status=§(ufw status 2>/dev/null | head -n 1)
         echo "فایروال UFW: §{ufw_status:-نامعلوم}"
-        listening=§(ss -tlnH 2>/dev/null | awk '{print §4}' | grep -vE '^(127\.|\[::1\]|::1:)' | sed 's/.*://' | sort -un | tr '\n' ' ')
-        echo "پورت‌های شنوندهٔ بیرونی: §{listening:-هیچ‌کدام یا نامعلوم}"
-        if [ "§ufw_status" = "Status: active" ]; then
-          allowed=§(ufw status 2>/dev/null | awk '§1 ~ /^[0-9]+(\/(tcp|udp))?§/ {split(§1,a,"/"); print a[1]}' | sort -un)
-          exposed=""
-          for port_no in §listening; do
-            if ! printf '%s\n' "§allowed" | grep -qx "§port_no"; then
-              exposed="§exposed §port_no"
-            fi
-          done
+        docker_proto_ports=""
+        docker_unknown=0
+        if command -v docker >/dev/null 2>&1; then
+          if docker_raw=§(docker ps --format '{{.Ports}}' 2>/dev/null) || docker_raw=§(sudo -n docker ps --format '{{.Ports}}' 2>/dev/null); then
+            docker_proto_ports=§(printf '%s\n' "§docker_raw" | tr ',' '\n' | sed 's/^[[:space:]]*//' | grep -- '->' | grep -vE '^(127\.|\[::1\]:|::1:)' | sed -nE 's/.*:([0-9]+)(-([0-9]+))?->.*\/(tcp|udp).*/\4 \1 \3/p' | awk '{ end = (§3 == "" ? §2 : §3); for (i = §2; i <= end; i++) print §1 "/" i }' | sort -u)
+          else
+            docker_unknown=1
+          fi
+        fi
+        ss_ok=0
+        listening=""
+        if tcp_raw=§(ss -tlnH 2>/dev/null) && udp_raw=§(ss -ulnH 2>/dev/null); then
+          ss_ok=1
+          listening=§({ printf '%s\n' "§tcp_raw" | awk '{print "tcp " §4}'; printf '%s\n' "§udp_raw" | awk '{print "udp " §4}'; } | grep -vE '^(tcp|udp) (127\.|\[::1\]:|::1:)' | sed -E 's/^([a-z]+) .*:/\1\//' | sort -u)
+        fi
+        listening_label=§(printf '%s' "§listening" | tr '\n' ' ')
+        echo "پورت‌های شنوندهٔ بیرونی: §{listening_label:-هیچ‌کدام یا نامعلوم}"
+        if [ "§ufw_status" = "Status: active" ] && [ "§docker_unknown" = 0 ] && [ "§ss_ok" = 1 ] && { ufw_rules_raw=§(ufw status 2>/dev/null) || ufw_rules_raw=§(sudo -n ufw status 2>/dev/null); }; then
+          decision_list=§(printf '%s\n' "§ufw_rules_raw" | awk '
+            {
+              target=§1; action=§2; dir=§3; from=§4
+              if (action == "(v6)") next
+              if (dir == "IN" && from == "Anywhere" && (action == "ALLOW" || action == "LIMIT" || action == "DENY" || action == "REJECT")) {
+                if (target ~ /^[0-9]+\/(tcp|udp)§/) { split(target,a,"/"); print a[2], a[1], a[1], action }
+                else if (target ~ /^[0-9]+§/) { print "tcp", target, target, action; print "udp", target, target, action }
+                else if (target ~ /^[0-9]+:[0-9]+\/(tcp|udp)§/) { split(target,a,"[/:]"); print a[3], a[1], a[2], action }
+                else if (target == "OpenSSH") { print "tcp", 22, 22, action }
+              }
+            }')
+          exposed=§({ printf '%s\n' "§decision_list" | sed 's/^/D /'; printf '%s\n' "§docker_proto_ports" | sed 's/^/K /'; printf '%s\n' "§listening" "§docker_proto_ports" | sed 's/^/C /'; } | awk '
+            §1 == "D" && NF == 5 { n++; dproto[n]=§2; dlo[n]=§3; dhi[n]=§4; dact[n]=§5; next }
+            §1 == "K" && NF == 2 { docker[§2]=1; next }
+            §1 == "C" && NF == 2 { cand[§2]=1; next }
+            END {
+              for (c in cand) {
+                split(c, a, "/"); decision=""
+                for (i=1; i<=n; i++) {
+                  if (dproto[i] == a[1] && a[2] >= dlo[i] && a[2] <= dhi[i]) { decision=dact[i]; break }
+                }
+                if ((c in docker) || decision == "") print c
+              }
+            }' | sort | tr '\n' ' ')
           echo "پورت شنوندهٔ بیرون از UFW:§{exposed:- هیچ‌کدام}"
+        elif [ "§ufw_status" = "Status: active" ]; then
+          echo "پورت شنوندهٔ بیرون از UFW: نامعلوم"
         else
           echo "پورت شنوندهٔ بیرون از UFW: چون UFW فعال نیست، مقایسه انجام نشد"
         fi
         if command -v docker >/dev/null 2>&1; then
-          docker_ports=§(docker ps --format '{{.Ports}}' 2>/dev/null | grep -oE ':[0-9]+->' | tr -d ':->' | sort -un | tr '\n' ' ')
-          echo "پورت منتشرشدهٔ Docker: §{docker_ports:-هیچ‌کدام}"
-          echo "یادآوری: پورت منتشرشدهٔ Docker ممکن است از UFW رد شود؛ فهرست بالا را با نیاز واقعی مقایسه کن."
+          if [ "§docker_unknown" = 1 ]; then
+            echo "پورت منتشرشدهٔ Docker: نامعلوم"
+          else
+            docker_label=§(printf '%s' "§docker_proto_ports" | tr '\n' ' ')
+            echo "پورت منتشرشدهٔ Docker: §{docker_label:-هیچ‌کدام}"
+            echo "یادآوری: پورت منتشرشدهٔ Docker از UFW رد می‌شود و قانون UFW جلویش را نمی‌گیرد؛ فهرست بالا را با نیاز واقعی مقایسه کن."
+          fi
         else
           echo "پورت منتشرشدهٔ Docker: Docker نصب نیست"
         fi
@@ -3861,7 +4084,7 @@ object MaintenanceRun {
 
     private fun telegramBody(state: MaintenanceState): String =
         if (TelegramAlertConfig.isReady) shell("""
-            secret=/tmp/.mrm-telegram-secret
+            secret="§MRM_SECRET_FILE"
             trap 'rm -f "§secret"' EXIT
             if [ ! -f "§secret" ]; then
               echo "[mrm] telegram secret payload missing; nothing changed"
@@ -4388,6 +4611,17 @@ object MaintenanceRun {
         val selectedPort = selected?.port ?: 0
         val selectedProto = selected?.protocol.orEmpty()
         val protected = protectedPortsArg(state, sshPort)
+        // F-05: semantic delete guard, re-checked server-side. An
+        // OpenSSH app-profile ALLOW guards 22 even though it has no
+        // numeric port, and an ununderstood app profile is never
+        // deleted from the app.
+        val deleteRefused = selected != null &&
+            (selected.action == "UNKNOWN" ||
+                (selected.action in setOf("ALLOW", "LIMIT") &&
+                    (selected.guardedPorts.any {
+                        it in state.protectedFirewallPorts || it == sshPort
+                    } || (selected.port == null && selected.appProfile != null &&
+                        selected.appProfile.lowercase() !in setOf("openssh", "ssh")))))
         return shell("""
             if ! command -v ufw >/dev/null 2>&1; then
               echo "[mrm] ufw is not installed; nothing changed"
@@ -4433,6 +4667,7 @@ object MaintenanceRun {
                 echo "[mrm] ufw rule denied port=${port} proto=${proto}"
                 ;;
               ufw-rule-delete)
+                ${if (deleteRefused) "echo \"[mrm] protected or ununderstood rule refused; nothing changed\"; exit 16" else ""}
                 for protected_port in §protected_ports; do
                   if [ "§protected_port" = "${selectedPort}" ] && { [ "${selectedAction}" = allow ] || [ "${selectedAction}" = limit ]; }; then
                     echo "[mrm] protected port ${selectedPort} rule refused; nothing changed"
@@ -4555,7 +4790,44 @@ object MaintenanceRun {
         fi
         had_config=0
         if [ -f "§config" ]; then had_config=1; cp -a "§config" "§backup" || exit 12; fi
-        printf '[sshd]\nenabled = true\nport = %s\nbackend = systemd\nmaxretry = 5\nfindtime = 10m\nbantime = 1h\n' "${sshPort}" > "§config" || exit 12
+        # F-07: never silently override a manual [sshd] jail. Our
+        # drop-in is read after jail.local, so a first MRM apply on
+        # top of manual settings would replace them semantically.
+        if [ "§had_config" = 0 ]; then
+          for f2b_file in /etc/fail2ban/jail.local /etc/fail2ban/jail.d/*.local; do
+            [ -f "§f2b_file" ] || continue
+            case "§f2b_file" in */mrm-sshd.local|*/mrm-ignore.local|*/mrm-recidive.local) continue;; esac
+            if grep -Eq '^[[:space:]]*\[sshd\]' "§f2b_file" 2>/dev/null; then
+              echo "[mrm] manual sshd jail exists in §f2b_file; nothing changed"
+              exit 15
+            fi
+          done
+        fi
+        # F-07: choose the backend from real log evidence, never
+        # hardcode systemd. A jail whose log source is wrong stays
+        # "active" yet never bans.
+        backend=""
+        logpath=""
+        if command -v journalctl >/dev/null 2>&1 && [ -n "§(journalctl -u ssh -u sshd _COMM=sshd -n 1 --no-pager -q 2>/dev/null)" ] && python3 -c 'import systemd' >/dev/null 2>&1; then
+          backend=systemd
+        else
+          for candidate in /var/log/auth.log /var/log/secure; do
+            if [ -f "§candidate" ] && grep -Eq 'sshd(\[[0-9]+\])?:' "§candidate" 2>/dev/null; then
+              backend=auto
+              logpath="§candidate"
+              break
+            fi
+          done
+        fi
+        if [ -z "§backend" ]; then
+          echo "[mrm] no verifiable sshd log source (journal or auth log); nothing changed"
+          exit 15
+        fi
+        if [ "§backend" = systemd ]; then
+          printf '[sshd]\nenabled = true\nport = %s\nbackend = systemd\nmaxretry = 5\nfindtime = 10m\nbantime = 1h\n' "${sshPort}" > "§config" || exit 12
+        else
+          printf '[sshd]\nenabled = true\nport = %s\nbackend = auto\nlogpath = %s\nmaxretry = 5\nfindtime = 10m\nbantime = 1h\n' "${sshPort}" "§logpath" > "§config" || exit 12
+        fi
         ${fail2banReloadSnippet()}
         rollback_fail2ban() {
           if [ "§had_config" = 1 ]; then cp -a "§backup" "§config" 2>/dev/null || true
@@ -4572,9 +4844,32 @@ object MaintenanceRun {
           echo "[mrm] fail2ban sshd jail verification failed; rolled back"
           exit 13
         fi
+        # The jail must really watch the evidence source we chose:
+        # journal matches for systemd, the file list for a log file,
+        # and the sshd filter must match a real sample line.
+        sshd_status=§(fail2ban-client status sshd 2>/dev/null)
+        source_ok=0
+        if [ "§backend" = systemd ]; then
+          case "§sshd_status" in *"Journal matches"*) source_ok=1;; esac
+          if [ "§source_ok" = 1 ] && command -v fail2ban-regex >/dev/null 2>&1; then
+            regex_out=§(fail2ban-regex systemd-journal /etc/fail2ban/filter.d/sshd.conf -m "_COMM=sshd" 2>/dev/null)
+            case "§regex_out" in *"Lines: "*) ;; *) source_ok=0;; esac
+          fi
+        else
+          case "§sshd_status" in *"File list"*"§logpath"*) source_ok=1;; esac
+          if [ "§source_ok" = 1 ] && command -v fail2ban-regex >/dev/null 2>&1; then
+            regex_out=§(fail2ban-regex "§logpath" /etc/fail2ban/filter.d/sshd.conf 2>/dev/null)
+            case "§regex_out" in *"Lines: "*) ;; *) source_ok=0;; esac
+          fi
+        fi
+        if [ "§source_ok" != 1 ]; then
+          rollback_fail2ban
+          echo "[mrm] fail2ban sshd log source verification failed backend=§backend; rolled back"
+          exit 13
+        fi
         rm -f "§backup"
         fail2ban-client status sshd
-        echo "[mrm] fail2ban sshd jail enabled and verified port=${sshPort}"
+        echo "[mrm] fail2ban sshd jail enabled and verified port=${sshPort} backend=§backend"
     """)
 
     private fun recidiveBody(state: MaintenanceState): String =
@@ -4687,20 +4982,33 @@ object MaintenanceRun {
 
     private fun ignoreBody(state: MaintenanceState): String {
         val entry = FirewallActionConfig.ignoreIp.trim()
-        if (!FirewallActionConfig.isValidIgnoreEntry(entry)) {
+        val removing = entry in state.mrmFail2banIgnoreIps
+        // Removal of a legacy/broad app entry bypasses today's cap;
+        // additions never do (F-07).
+        if (!removing && !FirewallActionConfig.isValidIgnoreEntry(entry)) {
             return shell("""
                 echo "[mrm] ignore ip not configured; nothing changed"
                 exit 14
             """)
         }
-        val removing = entry in state.mrmFail2banIgnoreIps
-        val entries = if (removing) {
-            state.mrmFail2banIgnoreIps - entry
-        } else {
-            (state.mrmFail2banIgnoreIps + entry).distinct()
-        }.filter { FirewallActionConfig.isValidIgnoreEntry(it) }
+        if (state.fail2banActive != true || "sshd" !in state.fail2banJails) {
+            return shell("""
+                echo "[mrm] fail2ban sshd jail not active; manual exemptions unreadable, nothing changed"
+                exit 14
+            """)
+        }
+        // Merge, never replace: effective exemptions (manual config
+        // included, from the fresh probe) union the app file, then
+        // toggle the one entry. Existing entries are preserved
+        // as-is even when broader than today's cap.
+        val merged = (state.fail2banIgnoreIps + state.mrmFail2banIgnoreIps)
+            .distinct()
+            .filter { FirewallActionConfig.isPreservableIgnoreEntry(it) }
+            .filter { it !in setOf("127.0.0.0/8", "::1/128", "::1") }
+        val entries = if (removing) merged - entry else (merged + entry).distinct()
         val entryLine = (listOf("127.0.0.0/8", "::1") + entries)
             .distinct().joinToString(" ")
+        val verifyEntries = entries.joinToString(" ")
         return shell("""
             if ! command -v fail2ban-client >/dev/null 2>&1; then
               echo "[mrm] fail2ban is not installed; nothing changed"
@@ -4728,12 +5036,23 @@ object MaintenanceRun {
               exit 12
             fi
             effective=§(fail2ban-client get sshd ignoreip 2>/dev/null | tr '\n' ' ')
+            # Superset verification: every merged entry (manual
+            # exemptions included) must survive in the effective
+            # list, not just the toggled one (F-07).
+            for want in ${verifyEntries}; do
+              case " §effective " in
+                *" §want "*) ;;
+                *)
+                  rollback_ignore
+                  echo "[mrm] ignoreip verification failed for §want; manual sshd ignoreip may win; rolled back"
+                  exit 13
+                  ;;
+              esac
+            done
             ${if (removing) """
             case " §effective " in
               *" ${entry} "*)
-                rollback_ignore
-                echo "[mrm] ignoreip removal verification failed; rolled back"
-                exit 13
+                echo "[mrm] ignoreip app copy removed; manual exemption remains entry=${entry}"
                 ;;
             esac
             """ else """
@@ -4831,7 +5150,7 @@ object MaintenanceRun {
             state.mrmSshLoginAlertApplied != true
         ) {
             if (TelegramAlertConfig.isReady) shell("""
-                secret=/tmp/.mrm-telegram-secret
+                secret="§MRM_SECRET_FILE"
                 trap 'rm -f "§secret"' EXIT
                 if [ ! -f "§secret" ]; then
                   echo "[mrm] telegram secret payload missing; nothing changed"
@@ -5108,6 +5427,14 @@ object MaintenanceRun {
      * No secret ever enters the script.
      */
     fun script(task: MaintenanceTask, state: MaintenanceState, sshPort: Int): String {
+        // F-06: the real connection port from the fresh probe always
+        // wins over the profile port a caller may pass; rate-limit
+        // and Fail2Ban fail closed when it is unknown.
+        val effectiveSshPort = state.sshConnectionPort ?: sshPort
+        val realPortUnknownBody = """
+            echo "[mrm] real ssh port unknown; nothing changed"
+            exit 14
+        """.trimIndent()
         val body = when (task) {
             MaintenanceTask.PACKAGE_REFRESH -> """
                 if command -v apt-get >/dev/null 2>&1; then
@@ -5281,11 +5608,11 @@ object MaintenanceRun {
                 grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
                 free -h | tail -n 1
             """.trimIndent()
-            MaintenanceTask.FAIL2BAN -> fail2banBody(sshPort)
+            MaintenanceTask.FAIL2BAN -> if (state.sshConnectionPort == null) realPortUnknownBody else fail2banBody(effectiveSshPort)
             MaintenanceTask.UFW_RULE_ALLOW,
             MaintenanceTask.UFW_RULE_DENY,
-            MaintenanceTask.UFW_RULE_DELETE -> ufwRuleBody(task, state, sshPort)
-            MaintenanceTask.SSH_RATE_LIMIT -> sshRateLimitBody(state, sshPort)
+            MaintenanceTask.UFW_RULE_DELETE -> ufwRuleBody(task, state, effectiveSshPort)
+            MaintenanceTask.SSH_RATE_LIMIT -> if (state.sshConnectionPort == null) realPortUnknownBody else sshRateLimitBody(state, effectiveSshPort)
             MaintenanceTask.FAIL2BAN_RECIDIVE -> recidiveBody(state)
             MaintenanceTask.FAIL2BAN_UNBAN -> unbanBody()
             MaintenanceTask.FAIL2BAN_IGNORE_IP -> ignoreBody(state)
@@ -5293,6 +5620,10 @@ object MaintenanceRun {
             MaintenanceTask.SSH_LOGIN_ALERT_TEST -> sshLoginAlertTestBody()
             MaintenanceTask.UFW -> if (state.ufwActive == true) """
                 ufw --force disable || exit 11
+                if [ "${'$'}(ufw status 2>/dev/null | head -n 1)" = "Status: active" ]; then
+                  echo "[mrm] ufw disable verification failed"
+                  exit 13
+                fi
                 ufw status | head -n 1
             """.trimIndent() else """
                 if ! command -v ufw >/dev/null 2>&1; then
@@ -5303,22 +5634,103 @@ object MaintenanceRun {
                     dnf -y install ufw || exit 11
                   else echo "[mrm] no apt/dnf"; exit 13; fi
                 fi
-                # Allow SSH and every non-loopback listening port BEFORE
-                # enabling, so this can never lock the user out or
-                # silently break the panel/tunnels already running.
-                # Loopback-only listeners stay loopback-only: opening
-                # them in UFW would expose local-only services.
+                # F-04: direction comes from the server's real state,
+                # not the probe snapshot. Already active means the
+                # goal is met; defaults are never rewritten under a
+                # running firewall.
+                if [ "${'$'}(ufw status 2>/dev/null | head -n 1)" = "Status: active" ]; then
+                  echo "[mrm] ufw already active; nothing changed"
+                  ufw status verbose 2>/dev/null | head -n 20 || true
+                  exit 0
+                fi
+                # Allow SSH and every non-loopback listening port
+                # BEFORE enabling, fail-closed: any ss failure, any
+                # empty listener list, or any allow that does not
+                # register aborts before enable, so this can never
+                # lock the user out or silently break the
+                # panel/tunnels already running. Loopback-only
+                # listeners stay loopback-only.
+                if ! tcp_raw=${'$'}(ss -tlnH 2>/dev/null); then
+                  echo "[mrm] ss tcp failed; ufw not enabled"
+                  exit 14
+                fi
+                if ! udp_raw=${'$'}(ss -ulnH 2>/dev/null); then
+                  echo "[mrm] ss udp failed; ufw not enabled"
+                  exit 14
+                fi
+                tcp_ports=${'$'}(printf '%s\n' "${'$'}tcp_raw" | awk '{print ${'$'}4}' | grep -vE '^(127\.|\[::1\]:|::1:)' | sed 's/.*://' | sort -un | tr '\n' ' ')
+                udp_ports=${'$'}(printf '%s\n' "${'$'}udp_raw" | awk '{print ${'$'}4}' | grep -vE '^(127\.|\[::1\]:|::1:)' | sed 's/.*://' | sort -un | tr '\n' ' ')
+                tcp_ports=${'$'}(printf '%s' "${'$'}tcp_ports" | sed 's/^ *//; s/ *$//')
+                if [ -z "${'$'}tcp_ports" ]; then
+                  echo "[mrm] no external tcp listener read (ssh must be one); ufw not enabled"
+                  exit 14
+                fi
+                case " ${'$'}tcp_ports " in
+                  *" $effectiveSshPort "*) ;;
+                  *)
+                    echo "[mrm] real ssh port $effectiveSshPort not among tcp listeners; ufw not enabled"
+                    exit 14
+                    ;;
+                esac
                 ufw default deny incoming || exit 12
-                ufw default allow outgoing >/dev/null 2>&1 || true
-                ufw allow $sshPort/tcp || exit 12
-                for p in ${'$'}(ss -tlnH 2>/dev/null | awk '{print ${'$'}4}' | grep -vE '^(127\.|\[::1\]|::1:)' | sed 's/.*://' | sort -un); do
-                  ufw allow "${'$'}p/tcp" >/dev/null 2>&1 || true
+                ufw default allow outgoing || exit 12
+                ufw allow $effectiveSshPort/tcp || exit 12
+                for p in ${'$'}tcp_ports; do
+                  case "${'$'}p" in ''|*[!0-9]*) echo "[mrm] bad tcp port read: ${'$'}p; ufw not enabled"; exit 14;; esac
+                  ufw allow "${'$'}p/tcp" >/dev/null 2>&1 || { echo "[mrm] ufw allow ${'$'}p/tcp failed; ufw not enabled"; exit 12; }
                 done
-                for p in ${'$'}(ss -ulnH 2>/dev/null | awk '{print ${'$'}4}' | grep -vE '^(127\.|\[::1\]|::1:)' | sed 's/.*://' | sort -un); do
-                  ufw allow "${'$'}p/udp" >/dev/null 2>&1 || true
+                for p in ${'$'}udp_ports; do
+                  case "${'$'}p" in ''|*[!0-9]*) echo "[mrm] bad udp port read: ${'$'}p; ufw not enabled"; exit 14;; esac
+                  ufw allow "${'$'}p/udp" >/dev/null 2>&1 || { echo "[mrm] ufw allow ${'$'}p/udp failed; ufw not enabled"; exit 12; }
                 done
-                ufw --force enable || exit 13
-                ufw status verbose | head -n 20
+                # Verify every allow really registered before enable.
+                added_rules=${'$'}(ufw show added 2>/dev/null) || { echo "[mrm] ufw show added failed; ufw not enabled"; exit 13; }
+                for p in ${'$'}tcp_ports; do
+                  if ! printf '%s\n' "${'$'}added_rules" | grep -Eq "^ufw allow ${'$'}p/tcp( |${'$'})"; then
+                    echo "[mrm] ufw allow ${'$'}p/tcp not registered; ufw not enabled"
+                    exit 13
+                  fi
+                done
+                for p in ${'$'}udp_ports; do
+                  if ! printf '%s\n' "${'$'}added_rules" | grep -Eq "^ufw allow ${'$'}p/udp( |${'$'})"; then
+                    echo "[mrm] ufw allow ${'$'}p/udp not registered; ufw not enabled"
+                    exit 13
+                  fi
+                done
+                if ! ufw --force enable; then
+                  ufw --force disable >/dev/null 2>&1 || true
+                  echo "[mrm] ufw enable failed; rolled back to disabled"
+                  exit 13
+                fi
+                if [ "${'$'}(ufw status 2>/dev/null | head -n 1)" != "Status: active" ]; then
+                  ufw --force disable >/dev/null 2>&1 || true
+                  echo "[mrm] ufw not active after enable; rolled back to disabled"
+                  exit 13
+                fi
+                # Post-enable proof: every intended allow is really
+                # in the numbered list (v4 form), not only in
+                # show added; any gap rolls back to disabled.
+                numbered_rules=${'$'}(ufw status numbered 2>/dev/null) || numbered_rules=""
+                verify_fail=0
+                for p in ${'$'}tcp_ports; do
+                  if ! printf '%s\n' "${'$'}numbered_rules" | grep -Eq "(^|[[:space:]])${'$'}p(/tcp)?[[:space:]]+ALLOW[[:space:]]+IN[[:space:]]+Anywhere"; then
+                    echo "[mrm] ufw allow ${'$'}p/tcp missing after enable"
+                    verify_fail=1
+                  fi
+                done
+                for p in ${'$'}udp_ports; do
+                  if ! printf '%s\n' "${'$'}numbered_rules" | grep -Eq "(^|[[:space:]])${'$'}p(/udp)?[[:space:]]+ALLOW[[:space:]]+IN[[:space:]]+Anywhere"; then
+                    echo "[mrm] ufw allow ${'$'}p/udp missing after enable"
+                    verify_fail=1
+                  fi
+                done
+                if [ "${'$'}verify_fail" -ne 0 ]; then
+                  ufw --force disable >/dev/null 2>&1 || true
+                  echo "[mrm] ufw verification failed after enable; rolled back to disabled"
+                  exit 13
+                fi
+                echo "[mrm] ufw enabled and verified ssh_port=$effectiveSshPort"
+                ufw status verbose 2>/dev/null | head -n 20 || true
             """.trimIndent()
             MaintenanceTask.SSH_HARDEN -> if (state.mrmSshHardening == true) """
                 rm -f /etc/ssh/sshd_config.d/00-mrm-hardening.conf /etc/ssh/sshd_config.d/99-mrm-hardening.conf
@@ -5429,15 +5841,17 @@ object MaintenanceRun {
         return """
             #!/bin/bash
             umask 077
+            MRM_SECRET_FILE="${'$'}(dirname "${'$'}0")/secret"; export MRM_SECRET_FILE
             if [ "${'$'}(id -u)" != "0" ]; then
               sudo -n bash "${'$'}0" "${'$'}@"
               code=${'$'}?
-              if [ "${'$'}code" -ne 0 ]; then echo "failed:${'$'}code" > ${statusPath(task)} 2>/dev/null; fi
+              if [ "${'$'}code" -ne 0 ]; then echo "failed:${'$'}code" > ${statusPath(task)} 2>/dev/null; case "${'$'}0" in /tmp/.mrm-run.*/script.sh) rm -rf "${'$'}(dirname "${'$'}0")";; esac; fi
               exit ${'$'}code
             fi
             echo running > ${statusPath(task)}
             finish() {
               code=${'$'}?
+              case "${'$'}0" in /tmp/.mrm-run.*/script.sh) rm -rf "${'$'}(dirname "${'$'}0")";; esac
               if [ "${'$'}code" -eq 0 ]; then echo done > ${statusPath(task)}; else echo "failed:${'$'}code" > ${statusPath(task)}; fi
             }
             trap finish EXIT
@@ -5455,10 +5869,9 @@ object MaintenanceRun {
 
     /**
      * One SSH command that uploads (base64) and launches detached.
-     * Setup (symlink refusal, script/log/status creation with modes,
-     * clearing any stale status) runs synchronously and must succeed
-     * before "launched" is echoed; the fixed /tmp paths are created
-     * under umask 077 and pre-planted symlinks are refused.
+     * Setup (unique private run directory for the script, status/log
+     * replaced fail-closed) runs synchronously and must succeed
+     * before "launched" is echoed.
      */
     fun launchSpec(task: MaintenanceTask, state: MaintenanceState, sshPort: Int): LaunchSpec {
         val encoded = Base64.getEncoder()
@@ -5473,19 +5886,21 @@ object MaintenanceRun {
             task == MaintenanceTask.SSH_LOGIN_ALERT) &&
             TelegramAlertConfig.isReady
         val secretSetup = if (telegramSetup) {
-            " && ${stdinSecretFile("/tmp/.mrm-telegram-secret")}"
+            " && ${exclusiveStdinSecretFile("\"\$run_dir/secret\"")}"
         } else ""
-        val setup = "${noSymlink(scriptPath(task))} && ${noSymlink(logPath(task))}" +
-            " && ${noSymlink(statusPath(task))}" +
-            secretSetup +
-            " && printf '%s' '$encoded' | base64 -d > ${scriptPath(task)}" +
-            " && chmod 700 ${scriptPath(task)}" +
-            " && : > ${logPath(task)} && chmod 600 ${logPath(task)}" +
-            " && : > ${statusPath(task)} && chmod 600 ${statusPath(task)}"
         val stdin = if (telegramSetup) {
             TelegramAlertConfig.consumeStdin()
         } else ByteArray(0)
-        return LaunchSpec(detachedLaunch(setup, scriptPath(task)), stdin)
+        // F-02: script and telegram secret in a unique private
+        // run directory; fixed status/log paths are replaced
+        // fail-closed, never truncated in place.
+        return LaunchSpec(
+            privateDetachedLaunch(
+                encoded, statusPath(task), logPath(task),
+                secretSetup = secretSetup
+            ),
+            stdin
+        )
     }
 
     fun pollCommand(task: MaintenanceTask): String =
@@ -6078,7 +6493,7 @@ object MaintenanceFeedback {
                     port != null && after.ufwRules.any {
                         it.action == "ALLOW" && it.port == port &&
                             it.protocol == proto && it.direction == "IN" &&
-                            it.from == "Anywhere"
+                            it.from == "Anywhere" && !it.ipv6
                     } -> OptimizationOutcome.VERIFIED
                     after.ufwInstalled == true -> OptimizationOutcome.UNCHANGED
                     else -> OptimizationOutcome.UNVERIFIED
@@ -6091,7 +6506,7 @@ object MaintenanceFeedback {
                     port != null && after.ufwRules.any {
                         it.action == "DENY" && it.port == port &&
                             it.protocol == proto && it.direction == "IN" &&
-                            it.from == "Anywhere"
+                            it.from == "Anywhere" && !it.ipv6
                     } -> OptimizationOutcome.VERIFIED
                     after.ufwInstalled == true -> OptimizationOutcome.UNCHANGED
                     else -> OptimizationOutcome.UNVERIFIED
